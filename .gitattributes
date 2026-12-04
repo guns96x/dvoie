@@ -1,0 +1,2 @@
+# скрипти bash (хуки Claude Code) — завжди з LF, інакше bash спотикається об \r
+*.sh text eol=lf
