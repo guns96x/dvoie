@@ -380,7 +380,20 @@ object Music {
  * Він же (якщо дозволено «Доступ до використання») раз на пів хвилини дивиться, чи відкрита гра.
  */
 class NowPlayingService : NotificationListenerService() {
-    companion object { @Volatile var instance: NowPlayingService? = null }
+    companion object {
+        @Volatile var instance: NowPlayingService? = null
+
+        /** Ділимося лише музикою: відомі музичні застосунки + будь-який, що сам назвався аудіозастосунком (категорія Audio).
+         *  Браузери, YouTube, месенджери й відеоплеєри сюди не потрапляють — що людина там дивиться, співрозмовнику не показуємо. */
+        val MUSIC_APPS = setOf(
+            "com.google.android.apps.youtube.music", "app.revanced.android.apps.youtube.music",
+            "com.spotify.music", "com.spotify.lite", "com.apple.android.music", "deezer.android.app", "com.soundcloud.android",
+            "com.amazon.mp3", "com.aspiro.tidal", "com.qobuz.music", "com.pandora.android", "com.audiomack",
+            "com.sec.android.app.music", "com.miui.player", "com.maxmpz.audioplayer", "com.aimp.player", "in.krosbits.musicolet",
+            "code.name.monkey.retromusic", "com.kabouzeid.gramophone", "it.vfsfitvnm.vimusic", "com.metrolist.music", "com.zionhuang.music"
+        )
+        private val MUSIC_HINTS = listOf("music", "audio", "radio", "podcast")
+    }
 
     private var msm: MediaSessionManager? = null
     private val controllers = mutableMapOf<MediaSession.Token, MediaController>()
@@ -416,7 +429,7 @@ class NowPlayingService : NotificationListenerService() {
         val now = list ?: runCatching { msm?.getActiveSessions(Music.component(this)) }.getOrNull() ?: emptyList()
         controllers.values.forEach { runCatching { it.unregisterCallback(callback) } }
         controllers.clear()
-        now.filter { it.packageName != packageName }.forEach { c ->
+        now.filter { it.packageName != packageName && isMusicApp(it.packageName) }.forEach { c ->
             controllers[c.sessionToken] = c
             runCatching { c.registerCallback(callback) }
         }
@@ -482,6 +495,13 @@ class NowPlayingService : NotificationListenerService() {
         "gameloft", "rovio", "playrix", "moonactive", "zynga", "mojang", "innersloth", "garena", "netease", "miniclip", "voodoo",
         "kiloo", "outfit7", "playtika", "scopely", "nianticlabs", "ubisoft", "square_enix", "nintendo", "epicgames", "riotgames",
     )
+
+    private fun isMusicApp(pkg: String): Boolean {
+        if (pkg in MUSIC_APPS) return true
+        val ai = runCatching { packageManager.getApplicationInfo(pkg, 0) }.getOrNull()
+        if (ai?.category == ApplicationInfo.CATEGORY_AUDIO) return true
+        return MUSIC_HINTS.any { pkg.contains(it, ignoreCase = true) }
+    }
 
     private fun isGame(pkg: String): Boolean {
         if (pkg == packageName) return false
