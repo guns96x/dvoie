@@ -20,6 +20,5 @@ if [ -n "$next" ]; then ctx="$ctx
 $next"; fi
 
 # --text — звичайний текст для людей та інших ШІ (Codex, Gemini…); без нього — JSON для хука Claude Code
-if [ "$1" = "--text" ]; then printf '%s
-' "$ctx"; exit 0; fi
+if [ "$1" = "--text" ]; then printf '%s\n' "$ctx"; exit 0; fi
 jq -n --arg c "$ctx" '{hookSpecificOutput:{hookEventName:"SessionStart",additionalContext:$c}}'
