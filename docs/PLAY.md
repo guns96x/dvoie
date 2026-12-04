@@ -21,7 +21,25 @@ $env:JAVA_HOME = "C:\Program Files\Microsoft\jdk-21.0.13.21-hotspot"
 | Точні будильники | прибрано з обох (`USE_EXACT_ALARM`) — нагадування через звичайні | так само |
 
 Перевірено: targetSdk 36 (вимога з 31.08.2026), нативні бібліотеки вирівняні під сторінки 16 КБ, лише 64-біт.
+
+**R8** (оптимізація й обфускація коду — Play вимагає ≥25%, інакше гірша видимість) увімкнено лише в `play`; правила —
+`app/proguard-rules.pro` (libsignal, WebRTC, osmdroid не перейменовуються: до них звертається нативний код).
+Файл для розшифрування стеків — `app/build/outputs/mapping/play/mapping.txt`; `publishPlayBundle` вантажить його в Play сам,
+для стеків із журналу збоїв застосунку збережіть копію поруч із версією. Перевірити на емуляторі (x86_64):
+`.\gradlew.bat :app:assemblePlay -PemuAbi` → `app/build/outputs/apk/play/app-play.apk`.
 Номери версій спільні із сайтом (`versionCode`), ключ підпису той самий.
+
+### Публікація через API (Gradle Play Publisher)
+
+Сервісний акаунт `dvoie-play-publisher@project-3c5a2214-6f22-4642-ab3.iam.gserviceaccount.com` (запрошений у Play Console),
+ключ — `android/play-api.json` (не в git). Сторінка магазину — `app/src/main/play/` (тексти, графіка, примітки до випуску).
+
+```powershell
+.\gradlew.bat :app:publishPlayListing   # сторінка магазину (uk, en-US)
+.\gradlew.bat :app:publishPlayBundle    # AAB у закрите тестування (трек alpha) як чернетка
+```
+Нова мова сторінки: спершу створити її текст (через Play Console або API), потім `publishPlayListing` — інакше картинки
+вантажаться раніше за саму сторінку й плагін падає з «Listing for language … not found».
 
 ## 2. Ключ підпису — найважливіше
 
@@ -34,8 +52,15 @@ $env:JAVA_HOME = "C:\Program Files\Microsoft\jdk-21.0.13.21-hotspot"
 
 Категорія: **Спілкування**. Пошта: guns96x@gmail.com. Сайт: https://dvoie-chat-1611.web.app
 
-Графіка — `design/play/`: `icon-512.png`, `feature-1024x500.png`, скриншоти `screen-*.png` (1080×2160; перезібрати — `design/play/render.ps1`).
-Фото на аватарках у скриншотах — тестові; перед публікацією переконатися, що їх можна використовувати (або зняти скриншоти з власними фото).
+Графіка — `design/play/` (обидві мови):
+1. Знімки екрана — емулятор, debug-збірка: `DebugDrawerActivity --ez fake true --ez real true [--ez en true] --es sealhash <16 hex>
+   [--es start chat/a_b|appearance|seal|security] [--ez capsuletest true] [--es skin paper]`; мова — `shared_prefs/i18n.xml`,
+   печатка — `files/seal.png` і `files/seals/<хеш>.webp` (картинка — `src/seal.html`). Кладуться в `raw/uk`, `raw/en` (не в git).
+2. `render.ps1` → `out/<мова>/`: рекламні скриншоти 1080×1920 (`src/shots.html`: заголовок + телефон), банер `feature.png`,
+   кадри 1920×1080 для відео; `video.ps1` → `out/<мова>/promo.mp4` (≈17 с, без звуку).
+3. Копії для Play — `android/app/src/main/play/listings/<мова>/graphics/` → `:app:publishPlayListing`.
+   Промовідео в Play — лише посилання YouTube (завантажити `promo.mp4` як «Не в списку» → «Головна сторінка магазину» → «Відео»).
+Фото на аватарках — picsum.photos (ліцензія Unsplash, можна використовувати).
 
 ### Українською (основна мова)
 
@@ -68,7 +93,7 @@ Dvoie — месенджер для найближчих: пари, родини
 
 **Title (≤30):** `Dvoie — Messenger for Two`
 
-**Short description (≤80):** `Private messenger for your closest people: encrypted, video notes, calls, no ads.`
+**Short description (≤80):** `Private messenger for your loved ones: encrypted, video notes, calls, no ads.`
 
 **Full description:**
 ```

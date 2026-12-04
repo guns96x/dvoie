@@ -33,6 +33,7 @@ $json = $info | ConvertTo-Json
 
 $html = Get-Content "$root\hosting\index.html" -Raw
 $html = [regex]::Replace($html, 'Версія [0-9.]+', "Версія $name")
+$html = [regex]::Replace($html, 'Version [0-9.]+', "Version $name")   # англійська частина сторінки (lang.js)
 [IO.File]::WriteAllText("$root\hosting\index.html", $html, (New-Object Text.UTF8Encoding $false))
 
 Push-Location $root

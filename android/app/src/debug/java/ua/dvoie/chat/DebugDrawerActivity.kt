@@ -50,20 +50,29 @@ class DebugDrawerActivity : ComponentActivity() {
             @Suppress("UNCHECKED_CAST")
             val f = ua.dvoie.chat.data.Repo::class.java.getDeclaredField("_me").apply { isAccessible = true }.get(ua.dvoie.chat.data.Repo)
                 as kotlinx.coroutines.flow.MutableStateFlow<ua.dvoie.chat.data.Repo.Profile?>
-            f.value = ua.dvoie.chat.data.Repo.Profile("me", "Павло", "pavlo", "https://picsum.photos/id/64/300", "", listOf("https://picsum.photos/id/64/300"))
+            // en — англійські імена й тексти (скриншоти для англійської сторінки Play); sealhash — печатка співрозмовника
+            // на одному повідомленні (картинку попередньо кладуть у files/seals/<хеш>.webp)
+            val en = intent.getBooleanExtra("en", false)
+            val sealHash = intent.getStringExtra("sealhash")
+            f.value = ua.dvoie.chat.data.Repo.Profile("me", if (en) "Paul" else "Павло", "pavlo", "https://picsum.photos/id/64/300", "", listOf("https://picsum.photos/id/64/300"))
             kotlinx.coroutines.runBlocking {
-                ua.dvoie.chat.data.Repo.dao.upsertChat(ua.dvoie.chat.data.Chat("a_b", "peer", "Оксана", "oksana", "https://picsum.photos/id/65/300", "AAAA"))
+                ua.dvoie.chat.data.Repo.dao.upsertChat(ua.dvoie.chat.data.Chat("a_b", "peer", if (en) "Oksana" else "Оксана", "oksana", "https://picsum.photos/id/65/300", "AAAA"))
                 val now = System.currentTimeMillis()
                 val M = ua.dvoie.chat.data.Msg::class
                 val dao = ua.dvoie.chat.data.Repo.dao
-                val texts = listOf(
+                val texts = if (en) listOf(
+                    false to "Hi! How's your day?", true to "Fine, super busy at work 😅", false to "Could you grab some bread on the way?",
+                    true to "Sure, and I'll get milk too", false to "❤️", true to "Movie tonight? I found something new we've wanted to watch",
+                    false to "Yes! I'll make popcorn 🍿", true to "Great, I'll be there at 7 pm", false to "Can't wait 😘")
+                else listOf(
                     false to "Привіт! Як день?", true to "Нормально, на роботі завал 😅", false to "Купиш хліба по дорозі?",
                     true to "Так, і молока візьму", false to "❤️", true to "Ввечері кіно? Є ідея подивитись щось нове, давно хотіли",
                     false to "Давай! Я зроблю попкорн 🍿", true to "Супер, буду о 19:00", false to "Чекаю 😘")
                 texts.forEachIndexed { i, (me, t) ->
                     dao.insert(ua.dvoie.chat.data.Msg("m$i", "a_b", me, "text", t, now - (texts.size - i) * 4 * 60_000L,
                         if (me) (if (i < 6) 3 else 2) else 1, replyTo = if (i == 3) "m2" else null,
-                        reactionPeer = if (i == 5) "❤️" else null, seen = true))
+                        reactionPeer = if (i == 5) "❤️" else null, seen = true,
+                        sealPeer = if (i == 7) sealHash else null))
                 }
                 @Suppress("UNUSED_VARIABLE") val unused = M
                 // Голосове й ще кілька розмов — щоб список і чат виглядали як живі
@@ -71,7 +80,12 @@ class DebugDrawerActivity : ComponentActivity() {
                     waveform = "0369cfilorux0369cfilorux0369cfilorux0369cfilorux".take(48), played = false, seen = true))
                 dao.insert(ua.dvoie.chat.data.Msg("v2", "a_b", true, "voice", null, now - 60_000L, 3, durationMs = 6_000,
                     waveform = "aaabbbcccdddeeefffggghhhiiijjjkkklllmmmnnnooopppq".take(48), played = true, seen = true))
-                val others = listOf(
+                val others = if (en) listOf(
+                    Triple("c_mama", "Mom", 91) to listOf(false to "Call me when you're free", false to "I baked a pie"),
+                    Triple("c_andriy", "Andrew", 177) to listOf(true to "Could you send me the documents?", false to "Ok, tonight"),
+                    Triple("c_work", "Work · team", 1027) to listOf(false to "The meeting moved to 10:00", false to "Don't forget the report"),
+                    Triple("c_iryna", "Iryna", 338) to listOf(true to "Thanks for your help!", false to "Anytime"),
+                ) else listOf(
                     Triple("c_mama", "Мама", 91) to listOf(false to "Зателефонуй, як будеш вільний", false to "Я спекла пиріг"),
                     Triple("c_andriy", "Андрій", 177) to listOf(true to "Скинь, будь ласка, документи", false to "Ок, ввечері"),
                     Triple("c_work", "Робота · команда", 1027) to listOf(false to "Зустріч перенесли на 10:00", false to "Не забудьте звіт"),
@@ -196,11 +210,12 @@ class DebugDrawerActivity : ComponentActivity() {
         }
         if (intent.getBooleanExtra("capsuletest", false)) kotlinx.coroutines.runBlocking {
             val now = System.currentTimeMillis()
-            ua.dvoie.chat.data.Repo.dao.insert(ua.dvoie.chat.data.Msg("CAP1", "a_b", false, "text", "Таємниця на тиждень", now - 5_000, 1,
+            val en = intent.getBooleanExtra("en", false)
+            ua.dvoie.chat.data.Repo.dao.insert(ua.dvoie.chat.data.Msg("CAP1", "a_b", false, "text", if (en) "A secret for a week" else "Таємниця на тиждень", now - 5_000, 1,
                 openAt = now + 7 * 86_400_000L))
-            ua.dvoie.chat.data.Repo.dao.insert(ua.dvoie.chat.data.Msg("CAP2", "a_b", true, "text", "Відкриється за 40 секунд", now - 3_000, 1,
+            ua.dvoie.chat.data.Repo.dao.insert(ua.dvoie.chat.data.Msg("CAP2", "a_b", true, "text", if (en) "Happy anniversary, my love ❤️" else "З річницею, кохана ❤️", now - 3_000, 1,
                 openAt = now + 40_000L))
-            ua.dvoie.chat.data.Repo.dao.insert(ua.dvoie.chat.data.Msg("CAP3", "a_b", false, "text", "Скоро відкриюсь!", now - 1_000, 1,
+            ua.dvoie.chat.data.Repo.dao.insert(ua.dvoie.chat.data.Msg("CAP3", "a_b", false, "text", if (en) "Opening soon!" else "Скоро відкриюсь!", now - 1_000, 1,
                 openAt = now + 40_000L))
             ua.dvoie.chat.ui.Capsules.schedule(this@DebugDrawerActivity)
         }

@@ -1,0 +1,17 @@
+Dvoie is a messenger for the people closest to you: partners, family, friends. Everything you write is encrypted on your phone and can only be decrypted by the person you're talking to. Keys never leave your devices, and your chats are stored only on them.
+
+What Dvoie can do:
+• End-to-end encrypted messages, photos, videos, files and voice notes
+• Round video notes and voice messages that play one after another
+• Voice and video calls
+• Location sharing — once or live for a chosen time
+• Shared notes, shopping lists and reminders
+• Time capsules: messages that open on a date you choose
+• Seal — your personal mark, stamped on a message with one tap
+• Styles, themes, custom colors and patterns
+• Protected chats, passcode lock, emergency wipe
+• Backups that you encrypt yourself
+
+The optional AI assistant uses your own free Google Gemini key — requests go from your phone straight to Google, and only when you tap a button.
+
+No ads. We don't sell or analyse your data.

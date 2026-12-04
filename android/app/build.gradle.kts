@@ -7,6 +7,7 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
     id("com.google.devtools.ksp")
     id("com.google.gms.google-services")
+    id("com.github.triplet.play")
 }
 
 val keys = Properties().apply {
@@ -26,8 +27,8 @@ android {
         applicationId = "ua.dvoie.chat"
         minSdk = 26
         targetSdk = 36
-        versionCode = 56
-        versionName = "2.12.0"
+        versionCode = 57
+        versionName = "2.12.1"
         buildConfigField("String", "KLIPY_KEY", "\"${keys.getProperty("KLIPY_KEY", "")}\"")
         // Плитки карт для Play (geo/Geo.kt). Порожньо — OpenStreetMap, як раніше.
         buildConfigField("String", "MAPTILER_KEY", "\"${keys.getProperty("MAPTILER_KEY", "")}\"")
@@ -74,6 +75,13 @@ android {
             initWith(getByName("release"))
             buildConfigField("boolean", "PLAY", "true")
             matchingFallbacks += listOf("release")
+            // R8: Play вимагає оптимізації/обфускації коду (поріг 25%). Правила — proguard-rules.pro;
+            // mapping.txt плагін публікації вантажить у Play сам, копія — releases/ (для стеків із CrashLog).
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            // Лише для перевірки на емуляторі: .\gradlew.bat :app:bundlePlay -PemuAbi
+            if (project.hasProperty("emuAbi")) ndk { abiFilters += listOf("x86_64") }
         }
     }
 
@@ -83,10 +91,24 @@ android {
         isCoreLibraryDesugaringEnabled = true // потрібно бібліотеці Signal
     }
     buildFeatures { compose = true; buildConfig = true }
+    // Публікація в Play — лише для типу збірки «play» (налаштування — блок play {} нижче)
+    playConfigs { register("play") { enabled.set(true) } }
 }
 
 kotlin {
     compilerOptions { jvmTarget.set(JvmTarget.JVM_17) }
+}
+
+// Публікація в Google Play через API (Gradle Play Publisher). Ключ сервісного акаунта — android/play-api.json (не в git).
+// Сторінка магазину — app/src/main/play/ (тексти й графіка). Лише тип збірки «play»:
+//   .\gradlew.bat :app:publishPlayBundle      — AAB у закрите тестування (чернетка)
+//   .\gradlew.bat :app:publishPlayListing     — сторінка магазину
+play {
+    enabled.set(false)
+    serviceAccountCredentials.set(rootProject.file("play-api.json"))
+    defaultToAppBundles.set(true)
+    track.set("alpha")                                                  // закрите тестування
+    releaseStatus.set(com.github.triplet.gradle.androidpublisher.ReleaseStatus.DRAFT)
 }
 
 dependencies {

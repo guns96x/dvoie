@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="uk">
+<html lang="uk" data-title-en="Privacy Policy — Dvoie">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -21,7 +21,7 @@
 </style>
 </head>
 <body>
-<nav><a href="/">Dvoie</a><a href="terms.html">Угода</a><a href="privacy.html">Конфіденційність</a><a href="delete-account.html">Видалення акаунта</a><a href="child-safety.html">Безпека дітей</a><a href="licenses.html">Ліцензії</a></nav>
+<div data-lang="uk">
 <main>
 <h1>Політика конфіденційності</h1>
 <p class="muted">Редакція 1 · чинна з 19 листопада 2026 р.</p>
@@ -54,7 +54,7 @@
 передається в Google без наскрізного шифрування за умовами Google; на безкоштовному тарифі Google може використовувати запити для навчання.</li>
 <li><b>Google Диск / Dropbox</b> — лише якщо ви самі підключили резервні копії; копії зашифровані вашим паролем.</li>
 <li><b>KLIPY</b> — пошук GIF і стікерів (передається пошуковий запит).</li>
-<li><b>OpenStreetMap</b> — підвантаження карт при перегляді геопозиції.</li>
+<li><b>OpenStreetMap / MapTiler</b> — підвантаження карт при перегляді геопозиції.</li>
 </ul>
 
 <h2>4. Ваші права й керування</h2>
@@ -80,5 +80,68 @@
 для користувачів з ЄС — також GDPR.</p>
 
 </main>
+</div>
+
+<div data-lang="en" hidden>
+<main>
+<h1>Privacy Policy</h1>
+<p class="muted">Version 1 · effective from November 19, 2026. This is a translation; if the texts differ, the Ukrainian version prevails.</p>
+<p>This page honestly describes what data Dvoie processes, why, and how you control it. Most importantly: <b>the content of your messages, calls and files
+is end-to-end encrypted — neither we nor Google can read it.</b></p>
+
+<h2>1. What data and why</h2>
+<table>
+<tr><th>Data</th><th>Why</th><th>Where it's stored</th></tr>
+<tr><td>Name, email, photo from your Google account; username; public encryption keys</td><td>sign-in, finding contacts, showing your profile</td><td>Firebase (Google Cloud)</td></tr>
+<tr><td>Messages, voice notes, photos, videos, files, location</td><td>delivery to the other person</td><td>only encrypted and temporarily — until delivered (up to 30 days); after that only on the participants' phones</td></tr>
+<tr><td>Notification token, "online" presence, service markers (delivered/read)</td><td>notifications and statuses</td><td>Firebase</td></tr>
+<tr><td>Error log (phone model, Android and app version, technical description of the crash)</td><td>fixing bugs</td><td>Firebase, in your private section</td></tr>
+<tr><td>Anonymous statistics: which features are used, duration and size of steps (e.g. sending a video) — without content, contacts or places</td><td>improving speed and features</td><td>Firebase, in your private section; can be turned off</td></tr>
+<tr><td>Suggestions and bug reports you send</td><td>developing the app</td><td>Firebase, in your private section</td></tr>
+</table>
+
+<h2>2. What we DON'T do</h2>
+<ul>
+<li>we don't and can't read your messages;</li>
+<li>we don't sell data or show ads based on your data;</li>
+<li>we don't share contacts or messages with third parties.</li>
+</ul>
+
+<h2>3. Third-party services</h2>
+<ul>
+<li><b>Google Firebase</b> (sign-in, database, storage of encrypted files, notifications, hosting) — data processor.</li>
+<li><b>Cloudflare</b> — relaying encrypted call audio and video when a direct connection isn't possible.</li>
+<li><b>Google Gemini</b> — only if you connected your own key and started an AI feature yourself. The selected content (text, photo or audio)
+is then sent to Google without end-to-end encryption under Google's terms; on the free tier Google may use requests for training.</li>
+<li><b>Google Drive / Dropbox</b> — only if you connected backups yourself; backups are encrypted with your password.</li>
+<li><b>KLIPY</b> — GIF and sticker search (the search query is sent).</li>
+<li><b>OpenStreetMap / MapTiler</b> — loading maps when viewing a location.</li>
+</ul>
+
+<h2>4. Your rights and controls</h2>
+<ul>
+<li>turn off anonymous statistics: Settings → App;</li>
+<li>disappearing messages, screenshot blocking, blocking AI for your messages — in each chat's menu;</li>
+<li>delete your account: Settings → Account → "Delete account", or <a href="delete-account.html">this way</a>;</li>
+<li>access, correction, deletion of data, withdrawing consent — write to <a class="mail"></a>.</li>
+</ul>
+
+<h2>5. Retention</h2>
+<p>Undelivered encrypted messages — up to 30 days. Profile and service data — as long as the account exists; after a deletion request — erased within 30 days.
+Error logs and statistics — up to 12 months.</p>
+
+<h2>6. Children</h2>
+<p>The app is not intended for people under 16.</p>
+
+<h2>7. Security</h2>
+<p>End-to-end encryption (Signal protocol), encryption of files with separate keys, keys stored in Android's secure storage, passcode and biometrics.</p>
+
+<h2>8. Changes and contacts</h2>
+<p>We'll notify you about material changes in the app. Data controller — the developer of Dvoie, contact: <a class="mail"></a>. Applicable law: the Law of Ukraine
+"On Personal Data Protection"; for users in the EU — also the GDPR.</p>
+</main>
+</div>
+<script src="/nav.js"></script>
+<script src="/lang.js"></script>
 </body>
 </html>

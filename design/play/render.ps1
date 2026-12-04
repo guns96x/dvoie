@@ -1,23 +1,26 @@
-# Картинки для сторінки Dvoie в Google Play (design/play):
-#   icon-512.png — значок; feature-1024x500.png — банер; screen-*.png — скриншоти 1080×2160 (Play: довша сторона ≤ 2× коротшої).
-# Скриншоти знімаються на емуляторі (raw/), тут лише обрізаються від рядка стану й смужки жестів.
+# Картинки для сторінки Dvoie в Google Play і на сайті (design/play), рендер через Edge headless:
+#   icon-512.png — значок (src/art.html?icon)
+#   out/<мова>/feature.png — банер 1024×500; out/<мова>/N.png — рекламні скриншоти 1080×1920 (src/shots.html)
+#   out/<мова>/wide-N.png — кадри 1920×1080 для промовідео (video.ps1)
+# Знімки екрана — raw/<мова>/*.png (емулятор, DebugDrawerActivity: fake + real + en + sealhash; див. docs/PLAY.md).
+param([string[]]$Langs = @("uk", "en"))
 $ErrorActionPreference = "Stop"
 $dir = $PSScriptRoot
 $edge = @("${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe", "$env:ProgramFiles\Microsoft\Edge\Application\msedge.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
-$page = ([Uri](Join-Path $dir "src\art.html")).AbsoluteUri
 $tmp = Join-Path $env:TEMP "dvoie-edge"
-& $edge --headless=new --disable-gpu --hide-scrollbars --allow-file-access-from-files --user-data-dir=$tmp --window-size=512,512 --screenshot="$dir\icon-512.png" "$page`?icon" 2>$null
-& $edge --headless=new --disable-gpu --hide-scrollbars --allow-file-access-from-files --user-data-dir=$tmp --window-size=1024,500 --screenshot="$dir\feature-1024x500.png" "$page" 2>$null
-Start-Sleep 2
-
-Add-Type -AssemblyName System.Drawing
-Get-ChildItem (Join-Path $dir "raw") -Filter *.png | ForEach-Object {
-    $src = [System.Drawing.Image]::FromFile($_.FullName)
-    $top = 130; $h = 2160
-    $dst = New-Object System.Drawing.Bitmap $src.Width, $h
-    $g = [System.Drawing.Graphics]::FromImage($dst)
-    $g.DrawImage($src, (New-Object System.Drawing.Rectangle 0, 0, $src.Width, $h), (New-Object System.Drawing.Rectangle 0, $top, $src.Width, $h), [System.Drawing.GraphicsUnit]::Pixel)
-    $dst.Save((Join-Path $dir ("screen-" + $_.Name)), [System.Drawing.Imaging.ImageFormat]::Png)
-    $g.Dispose(); $dst.Dispose(); $src.Dispose()
+function Shot([string]$page, [string]$query, [int]$w, [int]$h, [string]$out) {
+    $url = ([Uri](Join-Path $dir "src\$page")).AbsoluteUri + "?" + $query
+    & $edge --headless=new --disable-gpu --hide-scrollbars --allow-file-access-from-files --virtual-time-budget=3000 `
+        --user-data-dir=$tmp --window-size="$w,$h" --screenshot="$out" $url 2>$null | Out-Null
 }
-Get-ChildItem $dir -Filter *.png | Select-Object Name, Length
+Shot "art.html" "icon" 512 512 (Join-Path $dir "icon-512.png")
+foreach ($l in $Langs) {
+    $o = Join-Path $dir "out\$l"; New-Item -ItemType Directory -Force $o | Out-Null
+    Shot "shots.html" "lang=$l&feature" 1024 500 (Join-Path $o "feature.png")
+    foreach ($i in 1..7) {
+        Shot "shots.html" "lang=$l&i=$i" 1080 1920 (Join-Path $o "$i.png")
+        Shot "shots.html" "lang=$l&wide=$i" 1920 1080 (Join-Path $o "wide-$i.png")
+    }
+    Shot "shots.html" "lang=$l&outro" 1920 1080 (Join-Path $o "wide-8.png")
+}
+Get-ChildItem (Join-Path $dir "out") -Recurse -File | Measure-Object | ForEach-Object { "готово: $($_.Count) файлів" }

@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<!--
+  Рекламні картинки для Google Play і сайту. Рендер — design/play/render.ps1 (Edge headless).
+  ?lang=uk|en&i=1..7  — скриншот 1080×1920 (заголовок + телефон із знімком екрана з raw/<мова>/)
+  ?lang=uk|en&feature — банер 1024×500
+  ?lang=uk|en&wide=1..7 — кадр 1920×1080 для промовідео (текст ліворуч, телефон праворуч)
+-->
+<html><head><meta charset="utf-8">
+<style>
+@font-face { font-family: Onest; src: url("../../../android/app/src/main/res/font/onest.ttf"); }
+* { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; overflow: hidden; background: #120F2B; font-family: Onest, system-ui, sans-serif; }
+.stage { position: relative; overflow: hidden; color: #fff; }
+.bg { position: absolute; inset: 0; }
+.glow { position: absolute; border-radius: 50%; filter: blur(90px); }
+.grain { position: absolute; inset: 0; opacity: .07; mix-blend-mode: overlay;
+  background-image: radial-gradient(#fff 1px, transparent 1px); background-size: 6px 6px; }
+.brand { display: inline-flex; align-items: center; gap: 14px; padding: 12px 22px 12px 14px; border-radius: 40px;
+  background: rgba(255,255,255,.09); border: 1px solid rgba(255,255,255,.16); backdrop-filter: blur(10px);
+  font-size: 30px; font-weight: 600; letter-spacing: .3px; }
+.brand svg { width: 44px; height: 44px; }
+h1 { margin: 0; font-weight: 700; letter-spacing: -1.5px; line-height: 1.04; }
+h1 em { font-style: normal; background: linear-gradient(90deg, #C9B8FF, #FF8CC6); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.sub { color: #D6CEFF; font-weight: 400; line-height: 1.3; }
+.phone { position: absolute; border-radius: 96px; padding: 16px; background: linear-gradient(160deg, #3a3458, #15122a 40%, #0c0a1a);
+  box-shadow: 0 60px 120px rgba(5,3,20,.65), 0 0 0 2px rgba(255,255,255,.12) inset, 0 0 80px rgba(157,107,255,.25); }
+.phone .scr { width: 100%; height: 100%; border-radius: 82px; overflow: hidden; position: relative; background: #000; }
+.phone img { width: 100%; display: block; }
+.phone .cam { position: absolute; top: 34px; left: 50%; width: 30px; height: 30px; margin-left: -15px; border-radius: 50%; background: #05040c;
+  box-shadow: 0 0 0 4px #15122a; z-index: 2; }
+.chip { position: absolute; display: flex; align-items: center; gap: 16px; padding: 22px 30px; border-radius: 30px;
+  background: rgba(24,20,48,.78); border: 1px solid rgba(255,255,255,.18); backdrop-filter: blur(16px);
+  box-shadow: 0 24px 60px rgba(0,0,0,.45); font-size: 32px; font-weight: 600; white-space: nowrap; }
+.chip .ic { width: 58px; height: 58px; border-radius: 18px; display: flex; align-items: center; justify-content: center; font-size: 32px;
+  background: linear-gradient(135deg, #8B73FF, #E06BB0); }
+.sticker { position: absolute; filter: drop-shadow(0 30px 40px rgba(40,5,30,.55)); }
+</style></head>
+<body>
+<svg width="0" height="0" style="position:absolute"><defs>
+  <linearGradient id="h1g" x1="24" y1="26" x2="84" y2="80" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#A68BFF"/><stop offset="1" stop-color="#7650F0"/></linearGradient>
+  <linearGradient id="h2g" x1="24" y1="26" x2="84" y2="80" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#FF8CC6"/><stop offset="1" stop-color="#FF5FA2"/></linearGradient>
+  <clipPath id="heart"><path d="M54,80 C29,63 24,51 24,42 C24,32 32,26 40,26 C46,26 51,29 54,34 C57,29 62,26 68,26 C76,26 84,32 84,42 C84,51 79,63 54,80Z"/></clipPath>
+  <g id="mark">
+    <path d="M54,80 C29,63 24,51 24,42 C24,32 32,26 40,26 C46,26 51,29 54,34 C57,29 62,26 68,26 C76,26 84,32 84,42 C84,51 79,63 54,80Z" fill="url(#h1g)"/>
+    <path clip-path="url(#heart)" d="M54,18 L54,34 C66,43 64,49 54,55 C44,61 45,68 54,82 L96,82 L96,18Z" fill="url(#h2g)"/>
+    <path fill="#fff" d="M82,23 Q83.2,28.8 89,30 Q83.2,31.2 82,37 Q80.8,31.2 75,30 Q80.8,28.8 82,23Z"/>
+  </g>
+</defs></svg>
+<div id="root"></div>
+<script>
+var P = new URLSearchParams(location.search);
+var lang = P.get('lang') || 'uk';
+var T = {
+  uk: [
+    { img: '1_chats', h: 'Тільки <em>ви двоє</em>', s: 'Наскрізне шифрування Signal. Переписка живе лише на ваших телефонах.', chip: ['🔒', 'Сервер не бачить нічого'], hue: 0 },
+    { img: '2_chat', h: 'Поруч, навіть <em>коли далеко</em>', s: 'Голосові, кружечки, дзвінки й відео — легко навіть на слабкому інтернеті.', chip: ['🎙️', 'Голосові з хвилею'], hue: 1 },
+    { img: '5_seal', h: 'Ваша <em>печатка</em>', s: 'Свій знак на повідомленні — одним дотиком. Намалюйте, візьміть фото чи згенеруйте.', sticker: true, hue: 2 },
+    { img: '7_capsule', h: 'Капсула <em>часу</em>', s: 'Лист, що відкриється в обраний день — на річницю, день народження чи через рік.', chip: ['🎁', 'Відкриється 14 лютого'], hue: 3 },
+    { img: '4_appearance', h: 'Сім <em>стилів</em>', s: 'Теми, свої кольори й візерунки — під настрій і під вас.', chip: ['🎨', 'Аврора · Неон · Папір…'], hue: 4 },
+    { img: '3_chat_light', h: 'Без реклами. <em>Без стеження.</em>', s: 'Ми не продаємо й не аналізуємо ваші дані. Ніколи.', chip: ['🛡️', '0 реклами · 0 трекерів'], hue: 5 },
+    { img: '6_security', h: 'Захист від <em>чужих очей</em>', s: 'Код-пароль, заборона скриншотів, екстрене стирання.', chip: ['🔐', 'Пароль під примусом'], hue: 6 }
+  ],
+  en: [
+    { img: '1_chats', h: 'Just <em>the two of you</em>', s: 'Signal end-to-end encryption. Your chats live only on your phones.', chip: ['🔒', 'The server sees nothing'], hue: 0 },
+    { img: '2_chat', h: 'Close, even <em>when apart</em>', s: 'Voice notes, video notes, calls and video — smooth even on weak internet.', chip: ['🎙️', 'Voice notes with waveform'], hue: 1 },
+    { img: '5_seal', h: 'Your personal <em>seal</em>', s: 'Stamp your mark on a message with one tap. Draw it, use a photo or generate one.', sticker: true, hue: 2 },
+    { img: '7_capsule', h: 'Time <em>capsule</em>', s: 'A message that opens on the day you choose — an anniversary, a birthday, or a year from now.', chip: ['🎁', 'Opens on February 14'], hue: 3 },
+    { img: '4_appearance', h: 'Seven <em>styles</em>', s: 'Themes, your own colors and patterns — to match your mood.', chip: ['🎨', 'Aurora · Neon · Paper…'], hue: 4 },
+    { img: '3_chat_light', h: 'No ads. <em>No tracking.</em>', s: "We don't sell or analyse your data. Ever.", chip: ['🛡️', '0 ads · 0 trackers'], hue: 5 },
+    { img: '6_security', h: 'Safe from <em>prying eyes</em>', s: 'Passcode lock, screenshot blocking, emergency wipe.', chip: ['🔐', 'Duress password'], hue: 6 }
+  ]
+};
+var tag = { uk: 'Месенджер для двох', en: 'Messenger for two' };
+// Палітри фону: у кожного слайда свій відтінок, але одна родина кольорів
+var PAL = [
+  ['#1B1543', '#3A1C6B', '#6A47F5', '#E0559F', '#3D7BE0'],
+  ['#1A1240', '#46206F', '#8E4DF6', '#FF6FB1', '#4B6BFF'],
+  ['#2A0F35', '#5A1A55', '#C2408A', '#FFB86B', '#7A4DF0'],
+  ['#1E1432', '#4A2A4F', '#E7B563', '#E0559F', '#6A47F5'],
+  ['#101A3E', '#22305F', '#3D7BE0', '#E0559F', '#8E4DF6'],
+  ['#18143A', '#2D2466', '#9D8BFF', '#6BD6C9', '#E0559F'],
+  ['#0F0E25', '#2A1C4F', '#6A47F5', '#3D7BE0', '#C2408A']
+];
+function brand(size) {
+  return '<div class="brand" style="font-size:' + size + 'px"><svg viewBox="20 20 72 66"><use href="#mark"/></svg>Dvoie</div>';
+}
+function background(p, w, h) {
+  return '<div class="bg" style="background:linear-gradient(160deg,' + p[0] + ' 0%,' + p[1] + ' 100%)"></div>' +
+    '<div class="glow" style="left:' + (-w * .25) + 'px;top:' + (-h * .1) + 'px;width:' + (w * .9) + 'px;height:' + (w * .9) + 'px;background:' + p[2] + ';opacity:.55"></div>' +
+    '<div class="glow" style="right:' + (-w * .3) + 'px;top:' + (h * .35) + 'px;width:' + (w * .8) + 'px;height:' + (w * .8) + 'px;background:' + p[3] + ';opacity:.32"></div>' +
+    '<div class="glow" style="left:' + (w * .1) + 'px;bottom:' + (-h * .2) + 'px;width:' + (w * .9) + 'px;height:' + (w * .7) + 'px;background:' + p[4] + ';opacity:.28"></div>' +
+    '<div class="grain"></div>';
+}
+function phone(src, x, y, w, rot) {
+  var h = w * 2400 / 1080 + 32;
+  return '<div class="phone" style="left:' + x + 'px;top:' + y + 'px;width:' + w + 'px;height:' + h + 'px;transform:rotate(' + (rot || 0) + 'deg)">' +
+    '<div class="scr"><div class="cam"></div><img src="../raw/' + lang + '/' + src + '.png"></div></div>';
+}
+var root = document.getElementById('root'), html = '';
+if (P.has('feature')) {
+  // Банер 1024×500: знак і слоган ліворуч, два телефони праворуч
+  var p = PAL[0];
+  html = '<div class="stage" style="width:1024px;height:500px">' + background(p, 1024, 500) +
+    '<div style="position:absolute;left:64px;top:118px;width:520px">' +
+      '<svg viewBox="20 20 72 66" style="width:92px;height:84px"><use href="#mark"/></svg>' +
+      '<h1 style="font-size:64px;margin-top:14px">Dvoie</h1>' +
+      '<div class="sub" style="font-size:30px;margin-top:8px;color:#fff;font-weight:600">' + tag[lang] + '</div>' +
+      '<div class="sub" style="font-size:21px;margin-top:12px">' + (lang === 'en' ? 'Encrypted · video notes · calls · no ads' : 'Шифрування · кружечки · дзвінки · без реклами') + '</div>' +
+    '</div>' +
+    phone(T[lang][1].img, 600, 70, 230, -8).replace('border-radius: 96px', '') +
+    phone(T[lang][0].img, 770, 40, 230, 6) + '</div>';
+  root.innerHTML = html;
+  document.querySelectorAll('.phone').forEach(function (e) { e.style.borderRadius = '34px'; e.style.padding = '7px'; e.querySelector('.scr').style.borderRadius = '28px'; e.querySelector('.cam').style.display = 'none'; });
+} else if (P.has('outro')) {
+  // Фінальний кадр відео 1920×1080: знак, назва й заклик
+  var p = PAL[0];
+  html = '<div class="stage" style="width:1920px;height:1080px;text-align:center">' + background(p, 1920, 1080) +
+    '<div style="position:absolute;left:0;right:0;top:220px">' +
+      '<svg viewBox="20 20 72 66" style="width:230px;height:210px"><use href="#mark"/></svg>' +
+      '<h1 style="font-size:150px;margin-top:20px">Dvoie</h1>' +
+      '<div class="sub" style="font-size:52px;margin-top:10px;color:#fff;font-weight:600">' + tag[lang] + '</div>' +
+      '<div style="display:inline-block;margin-top:56px;padding:26px 54px;border-radius:30px;font-size:42px;font-weight:600;' +
+        'background:linear-gradient(135deg,#8B73FF,#E06BB0);box-shadow:0 20px 60px rgba(139,115,255,.45)">' +
+        (lang === 'en' ? 'Join the beta on Google Play' : 'Приєднуйтесь до бета-тесту в Google Play') + '</div>' +
+    '</div></div>';
+  root.innerHTML = html;
+} else if (P.has('wide')) {
+  // Кадр 1920×1080 для відео
+  var i = +P.get('wide') - 1, d = T[lang][i], p = PAL[d.hue];
+  html = '<div class="stage" style="width:1920px;height:1080px">' + background(p, 1920, 1080) +
+    '<div style="position:absolute;left:150px;top:300px;width:900px">' + brand(34) +
+      '<h1 style="font-size:104px;margin-top:40px">' + d.h + '</h1>' +
+      '<div class="sub" style="font-size:42px;margin-top:28px">' + d.s + '</div></div>' +
+    phone(d.img, 1180, 110, 560, 0) +
+    (d.sticker ? '<img class="sticker" src="seal.png" style="left:1080px;top:600px;width:300px;transform:rotate(-12deg)">' :
+      '<div class="chip" style="left:1020px;top:820px"><div class="ic">' + d.chip[0] + '</div>' + d.chip[1] + '</div>') + '</div>';
+  root.innerHTML = html;
+} else {
+  // Скриншот 1080×1920
+  var i = +(P.get('i') || 1) - 1, d = T[lang][i], p = PAL[d.hue];
+  html = '<div class="stage" style="width:1080px;height:1920px">' + background(p, 1080, 1920) +
+    '<div id="txt" style="position:absolute;left:0;right:0;top:96px;text-align:center;padding:0 70px">' + brand(32) +
+      '<h1 style="font-size:92px;margin-top:44px">' + d.h + '</h1>' +
+      '<div class="sub" style="font-size:38px;margin-top:26px">' + d.s + '</div></div>' +
+    phone(d.img, 150, 640, 780, 0) +
+    (d.sticker ? '<img class="sticker" src="seal.png" style="left:640px;top:1180px;width:360px;transform:rotate(-12deg)">' :
+      '<div class="chip" style="left:' + (i % 2 ? 80 : 420) + 'px;top:' + (1380 + (i % 3) * 90) + 'px"><div class="ic">' + d.chip[0] + '</div>' + d.chip[1] + '</div>') + '</div>';
+  root.innerHTML = html;
+  // Телефон — одразу під текстом (заголовок буває в один чи два рядки); наліпка й плашка зсуваються разом із ним
+  document.fonts.ready.then(function () {
+    var top = document.getElementById('txt').getBoundingClientRect().bottom + 64;
+    var ph = document.querySelector('.phone'), dy = top - 640;
+    ph.style.top = top + 'px';
+    document.querySelectorAll('.chip,.sticker').forEach(function (e) { e.style.top = (parseFloat(e.style.top) + dy) + 'px'; });
+  });
+}
+</script>
+</body></html>

@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<!-- Показова печатка для скриншотів (сургуч із серцем). Рендер: Edge headless 512×512 з прозорим тлом. -->
+<html><head><meta charset="utf-8"><style>html,body{margin:0;background:transparent;overflow:hidden}</style></head>
+<body>
+<svg width="512" height="512" viewBox="0 0 512 512" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <radialGradient id="wax" cx="40%" cy="35%" r="70%">
+      <stop offset="0" stop-color="#C2408A"/><stop offset=".55" stop-color="#8E2467"/><stop offset="1" stop-color="#5A1244"/>
+    </radialGradient>
+    <radialGradient id="inner" cx="45%" cy="40%" r="65%">
+      <stop offset="0" stop-color="#A93179"/><stop offset="1" stop-color="#6C1852"/>
+    </radialGradient>
+    <linearGradient id="gold" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#FFE7B0"/><stop offset=".5" stop-color="#E7B563"/><stop offset="1" stop-color="#B98436"/>
+    </linearGradient>
+    <filter id="sh" x="-20%" y="-20%" width="140%" height="140%"><feDropShadow dx="0" dy="6" stdDeviation="8" flood-color="#2a0620" flood-opacity=".45"/></filter>
+  </defs>
+  <!-- неровний край сургучу -->
+  <path id="edge" filter="url(#sh)" fill="url(#wax)"/>
+  <circle cx="256" cy="256" r="168" fill="url(#inner)"/>
+  <circle cx="256" cy="256" r="150" fill="none" stroke="url(#gold)" stroke-width="5" opacity=".9"/>
+  <circle cx="256" cy="256" r="138" fill="none" stroke="url(#gold)" stroke-width="2" stroke-dasharray="3 9" opacity=".8"/>
+  <!-- серце з двох половинок, як у знаку Dvoie -->
+  <path fill="url(#gold)" d="M256 352c-62-42-92-74-92-110 0-28 20-48 46-48 20 0 36 11 46 28 10-17 26-28 46-28 26 0 46 20 46 48 0 36-30 68-92 110z"/>
+  <path fill="#fff" opacity=".28" d="M210 206c-16 0-28 12-28 30 0 6 1 11 3 16 6-22 20-36 40-42-4-2-9-4-15-4z"/>
+</svg>
+<script>
+  // Хвилястий край: коло з нерівними «напливами» сургучу
+  var d = '', n = 180;
+  for (var i = 0; i <= n; i++) {
+    var a = i / n * Math.PI * 2;
+    var r = 214 + 14 * Math.sin(a * 9) + 7 * Math.sin(a * 4 + 1.3) + 4 * Math.sin(a * 17 + .7);
+    d += (i ? 'L' : 'M') + (256 + r * Math.cos(a)).toFixed(1) + ' ' + (256 + r * Math.sin(a)).toFixed(1);
+  }
+  document.getElementById('edge').setAttribute('d', d + 'Z');
+</script>
+</body></html>

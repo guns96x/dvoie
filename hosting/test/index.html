@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="uk" data-title-en="Dvoie — beta testing">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Dvoie — тестування</title>
+<!-- Одне посилання для тестувальників закритого тесту Google Play: три кроки, кнопка встановлення відкриває саме Play Маркет -->
+<style>
+  :root { --bg:#0f0e17; --card:#1c1a2e; --text:#f1f2f7; --muted:#a3a8bf; --accent:#8b73ff; --accent2:#c86bf2; --line:#2c2945; --ok:#5fd39a; }
+  * { box-sizing:border-box; }
+  body { margin:0; min-height:100vh; color:var(--text); font:16px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+         background:radial-gradient(900px 500px at 10% -10%, #5b3fe0 0%, transparent 60%), radial-gradient(700px 400px at 100% 0%, #8e4df6 0%, transparent 55%), var(--bg); }
+  .wrap { max-width:520px; margin:0 auto; padding:32px 20px 48px; }
+  .head { text-align:center; margin-bottom:26px; }
+  .head img { width:84px; height:84px; border-radius:22px; box-shadow:0 14px 40px rgba(139,115,255,.4); }
+  h1 { font-size:26px; margin:14px 0 6px; letter-spacing:-.3px; }
+  .lead { color:var(--muted); margin:0; }
+  .step { background:var(--card); border:1px solid var(--line); border-radius:18px; padding:18px; margin:14px 0; display:flex; gap:14px; }
+  .num { flex:none; width:34px; height:34px; border-radius:50%; background:linear-gradient(135deg,var(--accent),var(--accent2));
+         display:flex; align-items:center; justify-content:center; font-weight:700; }
+  .step.done .num { background:var(--ok); color:#0f0e17; }
+  .body { flex:1; }
+  .body h2 { font-size:17px; margin:4px 0 4px; }
+  .body p { color:var(--muted); font-size:14px; margin:0 0 12px; }
+  .btn { display:block; text-align:center; background:linear-gradient(135deg,var(--accent),var(--accent2)); color:#fff; text-decoration:none;
+         font-weight:600; padding:13px 16px; border-radius:13px; box-shadow:0 8px 24px rgba(139,115,255,.3); }
+  .note { color:var(--muted); font-size:13px; text-align:center; margin-top:22px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="head">
+    <img src="/img/icon-192.png" alt="Dvoie">
+    <h1 data-t="title">Тестування Dvoie</h1>
+    <p class="lead" data-t="lead">Три кроки — і ви тестувальник. Дякую, що допомагаєте! 💜</p>
+  </div>
+
+  <div class="step" id="s1">
+    <div class="num">1</div>
+    <div class="body">
+      <h2 data-t="s1h">Вступіть у групу</h2>
+      <p data-t="s1p">Натисніть «Приєднатися до групи» / «Join group». Тим самим акаунтом Google, що в Play Маркеті.</p>
+      <a class="btn" href="https://groups.google.com/g/dvoie-testers" target="_blank" rel="noopener" data-t="s1b">Відкрити групу</a>
+    </div>
+  </div>
+
+  <div class="step" id="s2">
+    <div class="num">2</div>
+    <div class="body">
+      <h2 data-t="s2h">Станьте тестувальником</h2>
+      <p data-t="s2p">Натисніть «Стати тестувальником» / «Become a tester». Має з'явитися «Ви тестувальник».</p>
+      <a class="btn" href="https://play.google.com/apps/testing/ua.dvoie.chat" target="_blank" rel="noopener" data-t="s2b">Стати тестувальником</a>
+    </div>
+  </div>
+
+  <div class="step" id="s3">
+    <div class="num">3</div>
+    <div class="body">
+      <h2 data-t="s3h">Встановіть Dvoie</h2>
+      <p data-t="s3p">Кнопка відкриє Dvoie одразу в Play Маркеті. Якщо пише, що застосунок недоступний, — зачекайте кілька хвилин після кроку 2.</p>
+      <a class="btn" id="install" href="https://play.google.com/store/apps/details?id=ua.dvoie.chat" data-t="s3b">Встановити з Play Маркету</a>
+    </div>
+  </div>
+
+  <p class="note" data-t="note">Не видаляйте застосунок 14 днів і час від часу заглядайте — Google перевіряє, що тестувальники справді ним користуються.
+    Вже маєте Dvoie з сайту? Версія з Play стане поверх, листування збережеться. Помилки й ідеї — у відгуках у Play Маркеті.</p>
+</div>
+<script>
+  // На Android кнопка «Встановити» відкриває застосунок Play Маркет напряму (у браузерній версії Play застосунки закритого тесту часто не видно)
+  if (/Android/i.test(navigator.userAgent)) {
+    document.getElementById('install').href = 'intent://details?id=ua.dvoie.chat#Intent;scheme=market;package=com.android.vending;' +
+      'S.browser_fallback_url=' + encodeURIComponent('https://play.google.com/store/apps/details?id=ua.dvoie.chat') + ';end';
+  }
+  // Позначаємо пройдені кроки, щоб після повернення на сторінку було видно, що далі
+  ['s1', 's2', 's3'].forEach(function (id) {
+    var el = document.getElementById(id);
+    if (localStorage.getItem('dvoie_test_' + id)) el.classList.add('done');
+    el.querySelector('.btn').addEventListener('click', function () { localStorage.setItem('dvoie_test_' + id, '1'); el.classList.add('done'); });
+  });
+  var en = {
+    title: 'Dvoie testing', lead: 'Three steps and you’re a tester. Thank you for helping! 💜',
+    s1h: 'Join the group', s1p: 'Tap “Join group” — with the same Google account you use in Google Play.', s1b: 'Open the group',
+    s2h: 'Become a tester', s2p: 'Tap “Become a tester”. You should see “You are a tester”.', s2b: 'Become a tester',
+    s3h: 'Install Dvoie', s3p: 'The button opens Dvoie right in the Google Play app. If it says the app isn’t available, wait a few minutes after step 2.',
+    s3b: 'Install from Google Play',
+    note: 'Please keep the app installed for 14 days and open it now and then — Google checks that testers actually use it. Already have Dvoie from the website? The Google Play version installs right over it and your chats stay. Bugs and ideas — in Google Play reviews.'
+  };
+  var uk = {}, cur = 'uk';
+  document.querySelectorAll('[data-t]').forEach(function (e) { uk[e.dataset.t] = e.textContent; });
+  function setLang(l) {
+    cur = l; var d = l === 'en' ? en : uk;
+    document.querySelectorAll('[data-t]').forEach(function (e) { e.textContent = d[e.dataset.t]; });
+  }
+  // Мову обирає спільний lang.js (перемикач — у шапці й шторці nav.js)
+  document.addEventListener('dvoie-lang', function (e) { setLang(e.detail); });
+</script>
+<script src="/nav.js"></script>
+<script src="/lang.js"></script>
+</body>
+</html>

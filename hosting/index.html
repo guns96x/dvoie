@@ -1,139 +1,356 @@
 <!doctype html>
-<html lang="uk">
+<html lang="uk" data-title-en="Dvoie — a private messenger for the two of you">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="robots" content="noindex, nofollow">
-<title>Dvoie — приватний месенджер</title>
-<meta name="description" content="Dvoie — приватний месенджер для близьких: наскрізне шифрування, дзвінки, голосові й кружечки, капсули часу, тихий режим.">
+<title>Dvoie — приватний месенджер для двох</title>
+<meta name="description" content="Dvoie — приватний месенджер для найближчих: наскрізне шифрування, кружечки, дзвінки, печатка, капсули часу. Без реклами. Бета-тест у Google Play.">
+<meta property="og:title" content="Dvoie — месенджер для двох">
+<meta property="og:description" content="Наскрізне шифрування, кружечки, дзвінки й без реклами. Приєднуйтесь до бета-тесту в Google Play.">
+<meta property="og:image" content="https://dvoie-chat-1611.web.app/img/uk/poster.webp">
+<meta name="theme-color" content="#120F2B">
+<link rel="icon" href="/img/icon-192.png">
 <style>
-  :root { --bg:#0f0e17; --bg2:#16142a; --card:#1c1a2e; --text:#f1f2f7; --muted:#a3a8bf; --accent:#8b73ff; --accent2:#c86bf2; --line:#2c2945; }
+  :root { --bg:#0E0C22; --bg2:#151230; --card:rgba(255,255,255,.05); --text:#F3F1FF; --muted:#B4AED6; --line:rgba(255,255,255,.1);
+          --a1:#8B73FF; --a2:#E06BB0; --gold:#E7B563; }
   * { box-sizing:border-box; }
+  [hidden] { display:none !important; }   /* інакше display:block у стилях перебиває hidden (друга мова) */
   html { scroll-behavior:smooth; }
-  body { margin:0; background:var(--bg); color:var(--text); font:16px/1.6 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; }
-  a { color:var(--accent); }
-  .wrap { max-width:1080px; margin:0 auto; padding:0 20px; }
-  header { background:radial-gradient(1200px 500px at 15% -10%, #5b3fe0 0%, transparent 60%), radial-gradient(900px 500px at 90% 10%, #8e4df6 0%, transparent 55%), var(--bg); }
-  nav { display:flex; align-items:center; justify-content:space-between; padding:18px 0; }
-  .brand { display:flex; align-items:center; gap:10px; font-weight:700; font-size:20px; color:var(--text); text-decoration:none; }
-  .brand .dot { width:34px; height:34px; border-radius:50%; background:linear-gradient(135deg,#7c5cff,#b45bf2); display:flex; align-items:center; justify-content:center; }
-  nav .links a { color:var(--muted); text-decoration:none; margin-left:18px; font-size:15px; }
-  .hero { display:grid; grid-template-columns:1.1fr .9fr; gap:40px; align-items:center; padding:40px 0 70px; }
-  .hero h1 { font-size:46px; line-height:1.1; margin:0 0 14px; letter-spacing:-.5px; }
-  .hero p.lead { color:var(--muted); font-size:19px; margin:0 0 26px; }
-  .btn { display:inline-block; background:linear-gradient(135deg,var(--accent),var(--accent2)); color:#fff; text-decoration:none; font-weight:600;
-         font-size:17px; padding:15px 26px; border-radius:14px; box-shadow:0 10px 30px rgba(139,115,255,.35); }
-  .ver { color:var(--muted); font-size:13px; margin-top:12px; }
-  .phones { position:relative; height:520px; }
-  .phones img { position:absolute; width:240px; border-radius:30px; border:6px solid #23203a; box-shadow:0 30px 60px rgba(0,0,0,.5); }
-  .phones img.a { left:0; top:30px; transform:rotate(-6deg); }
-  .phones img.b { right:0; top:0; transform:rotate(5deg); }
-  section { padding:60px 0; }
-  section h2 { font-size:30px; margin:0 0 8px; }
-  section p.sub { color:var(--muted); margin:0 0 30px; }
-  .grid { display:grid; grid-template-columns:repeat(3,1fr); gap:16px; }
-  .f { background:var(--card); border:1px solid var(--line); border-radius:18px; padding:20px; }
-  .f .ic { font-size:26px; }
-  .f h3 { margin:8px 0 6px; font-size:17px; }
-  .f p { margin:0; color:var(--muted); font-size:14.5px; }
-  .shots { display:flex; gap:18px; justify-content:center; flex-wrap:wrap; }
-  .shots img { width:230px; border-radius:26px; border:5px solid #23203a; }
-  .steps { counter-reset:s; display:grid; grid-template-columns:repeat(4,1fr); gap:16px; }
-  .step { background:var(--card); border:1px solid var(--line); border-radius:18px; padding:18px; }
-  .step::before { counter-increment:s; content:counter(s); display:inline-flex; width:30px; height:30px; border-radius:50%;
-                  background:linear-gradient(135deg,var(--accent),var(--accent2)); color:#fff; font-weight:700; align-items:center; justify-content:center; margin-bottom:8px; }
-  .step p { margin:0; color:var(--muted); font-size:14.5px; }
-  .band { background:var(--bg2); }
-  footer { border-top:1px solid var(--line); padding:30px 0 40px; color:var(--muted); font-size:14px; }
+  body { margin:0; background:var(--bg); color:var(--text); font:16px/1.6 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; overflow-x:hidden; }
+  a { color:inherit; }
+  .wrap { max-width:1160px; margin:0 auto; padding:0 22px; }
+  .grad { background:linear-gradient(90deg,#C9B8FF,#FF8CC6); -webkit-background-clip:text; background-clip:text; color:transparent; }
+
+  /* Шапка з вкладками */
+  header.top { position:sticky; top:0; z-index:20; backdrop-filter:blur(18px); background:rgba(14,12,34,.72); border-bottom:1px solid var(--line); }
+  .bar { display:flex; align-items:center; gap:18px; height:68px; }
+  .brand { display:flex; align-items:center; gap:10px; font-weight:700; font-size:21px; text-decoration:none; }
+  .brand img { width:36px; height:36px; border-radius:10px; }
+  .tabs { display:flex; gap:4px; margin-left:18px; }
+  .tabs button { background:none; border:0; color:var(--muted); font:inherit; font-size:15px; padding:9px 14px; border-radius:12px; cursor:pointer; }
+  .tabs button:hover { color:var(--text); background:rgba(255,255,255,.05); }
+  .tabs button[aria-selected="true"] { color:var(--text); background:rgba(139,115,255,.18); }
+  .bar .sp { flex:1; }
+  #langSwitch { background:none; border:1px solid var(--line); color:var(--muted); border-radius:11px; padding:7px 12px; font:inherit; font-size:13px; cursor:pointer; }
+  .btn { display:inline-flex; align-items:center; gap:10px; background:linear-gradient(135deg,var(--a1),var(--a2)); color:#fff; text-decoration:none;
+         font-weight:650; border-radius:16px; padding:15px 26px; box-shadow:0 12px 34px rgba(139,115,255,.38); transition:transform .15s, box-shadow .15s; }
+  .btn:hover { transform:translateY(-2px); box-shadow:0 16px 40px rgba(224,107,176,.45); }
+  .btn.sm { padding:9px 16px; font-size:14px; border-radius:12px; box-shadow:none; }
+  .btn.ghost { background:rgba(255,255,255,.07); border:1px solid var(--line); box-shadow:none; }
+
+  /* Перший екран */
+  /* Сяйво й телефони виходять за край екрана: обрізаємо, інакше на телефоні сторінка ширша за екран —
+     кнопка меню й вкладки з'їжджають за край і «зникають». clip, а не hidden: не ламає липку шапку */
+  html, body { overflow-x:clip; }
+  .hero { position:relative; padding:64px 0 40px; overflow-x:clip; }
+  .hero .glow { position:absolute; border-radius:50%; filter:blur(110px); pointer-events:none; }
+  .hero-grid { position:relative; display:grid; grid-template-columns:1.05fr .95fr; gap:40px; align-items:center; }
+  .pill { display:inline-flex; align-items:center; gap:10px; padding:7px 14px 7px 8px; border-radius:30px; background:rgba(255,255,255,.07);
+          border:1px solid var(--line); font-size:14px; color:#E9E4FF; text-decoration:none; }
+  .pill b { background:linear-gradient(135deg,var(--a1),var(--a2)); padding:3px 10px; border-radius:20px; font-size:12px; letter-spacing:.3px; }
+  .dot { width:8px; height:8px; border-radius:50%; background:#6BE3A4; box-shadow:0 0 0 4px rgba(107,227,164,.18); }
+  h1 { font-size:62px; line-height:1.03; letter-spacing:-1.8px; margin:22px 0 18px; }
+  .lead { font-size:20px; color:var(--muted); max-width:540px; margin:0 0 30px; }
+  .cta { display:flex; gap:14px; flex-wrap:wrap; align-items:center; }
+  .cta .btn { font-size:18px; padding:18px 30px; }
+  .note { color:var(--muted); font-size:14px; margin-top:18px; display:flex; gap:18px; flex-wrap:wrap; }
+  .phones { position:relative; height:600px; }
+  .ph { position:absolute; width:270px; border-radius:40px; padding:9px; background:linear-gradient(160deg,#3a3458,#15122a 40%,#0c0a1a);
+        box-shadow:0 40px 90px rgba(5,3,20,.7), 0 0 0 1px rgba(255,255,255,.12) inset; }
+  .ph img { width:100%; display:block; border-radius:32px; }
+  .ph.a { left:6%; top:46px; transform:rotate(-7deg); }
+  .ph.b { right:4%; top:0; transform:rotate(5deg); }
+  .seal { position:absolute; width:150px; right:40%; bottom:20px; transform:rotate(-12deg); filter:drop-shadow(0 20px 30px rgba(40,5,30,.6)); }
+
+  /* Вкладки */
+  main { scroll-margin-top:60px; }   /* щоб розділ після переходу не ховався під липкою шапкою */
+  .panel { padding:30px 0 80px; animation:fade .35s ease; }
+  .panel[hidden] { display:none; }
+  @keyframes fade { from { opacity:0; transform:translateY(8px); } to { opacity:1; transform:none; } }
+  h2 { font-size:38px; letter-spacing:-.8px; margin:0 0 10px; text-align:center; }
+  .sub { color:var(--muted); text-align:center; margin:0 auto 38px; max-width:620px; font-size:17px; }
+  .video { max-width:960px; margin:0 auto 70px; border-radius:26px; overflow:hidden; border:1px solid var(--line); box-shadow:0 30px 80px rgba(0,0,0,.5); }
+  .video video { width:100%; display:block; background:#000; }
+  .shots { display:flex; gap:18px; overflow-x:auto; scroll-snap-type:x mandatory; padding:6px 22px 22px; margin:0 -22px;
+           scrollbar-width:thin; scrollbar-color:rgba(255,255,255,.2) transparent; }
+  .shots img { width:270px; flex:none; border-radius:22px; scroll-snap-align:center; box-shadow:0 20px 50px rgba(0,0,0,.45); }
+  .grid { display:grid; grid-template-columns:repeat(3,1fr); gap:18px; }
+  .f { background:var(--card); border:1px solid var(--line); border-radius:22px; padding:24px; transition:border-color .2s, transform .2s; }
+  .f:hover { border-color:rgba(139,115,255,.45); transform:translateY(-3px); }
+  .f .ic { width:48px; height:48px; border-radius:14px; display:flex; align-items:center; justify-content:center; font-size:24px;
+           background:linear-gradient(135deg,rgba(139,115,255,.35),rgba(224,107,176,.3)); margin-bottom:14px; }
+  .f h3 { margin:0 0 6px; font-size:18px; }
+  .f p { margin:0; color:var(--muted); font-size:15px; }
+  .sec { display:grid; grid-template-columns:1fr 1fr; gap:18px; }
+  .big { background:linear-gradient(135deg,rgba(139,115,255,.16),rgba(224,107,176,.1)); border:1px solid var(--line); border-radius:26px; padding:30px; }
+  .big h3 { font-size:22px; margin:0 0 10px; }
+  .big ul { margin:0; padding-left:20px; color:var(--muted); }
+  .big li { margin:6px 0; }
+  details { background:var(--card); border:1px solid var(--line); border-radius:18px; padding:18px 22px; margin:0 auto 12px; max-width:820px; }
+  summary { cursor:pointer; font-weight:600; font-size:17px; list-style:none; display:flex; justify-content:space-between; gap:12px; }
+  summary::after { content:"+"; color:var(--a1); font-size:22px; line-height:1; }
+  details[open] summary::after { content:"−"; }
+  details p { color:var(--muted); margin:12px 0 0; }
+
+  /* Смуга бета-тесту */
+  .beta { position:relative; overflow:hidden; border-radius:32px; padding:54px 40px; margin:20px auto 70px; text-align:center;
+          background:radial-gradient(600px 300px at 15% 0%,rgba(139,115,255,.45),transparent 70%), radial-gradient(500px 300px at 90% 100%,rgba(224,107,176,.35),transparent 70%), var(--bg2);
+          border:1px solid var(--line); }
+  .beta h2 { margin-bottom:8px; }
+  .steps { display:grid; grid-template-columns:repeat(3,1fr); gap:16px; margin:30px 0 34px; text-align:left; }
+  .step { background:rgba(255,255,255,.05); border:1px solid var(--line); border-radius:18px; padding:18px 20px; }
+  .step span { display:inline-flex; width:30px; height:30px; border-radius:50%; align-items:center; justify-content:center; font-weight:700;
+               background:linear-gradient(135deg,var(--a1),var(--a2)); margin-bottom:8px; }
+  .step p { margin:0; color:var(--muted); font-size:15px; }
+
+  /* Контакти */
+  .contact { display:grid; grid-template-columns:repeat(2,1fr); gap:18px; max-width:900px; margin:0 auto; }
+  .contact .big p { color:var(--muted); margin:0 0 16px; }
+  .contact .mail { font-weight:650; font-size:19px; color:var(--text); text-decoration:none; word-break:break-all; }
+  .contact .row { display:flex; gap:10px; flex-wrap:wrap; align-items:center; }
+  .copy { background:rgba(255,255,255,.07); border:1px solid var(--line); color:var(--text); border-radius:11px; padding:7px 13px; font:inherit; font-size:14px; cursor:pointer; }
+
+  footer { border-top:1px solid var(--line); padding:30px 0 44px; color:var(--muted); font-size:14px; }
   footer .cols { display:flex; justify-content:space-between; gap:20px; flex-wrap:wrap; }
-  footer a { color:var(--muted); margin-right:16px; }
-  @media (max-width: 860px) {
-    .hero { grid-template-columns:1fr; text-align:center; padding-top:20px; }
-    .phones { height:420px; max-width:420px; margin:0 auto; }
-    .phones img { width:190px; }
+  footer nav a { color:var(--muted); margin-right:16px; text-decoration:none; }
+  footer nav a:hover { color:var(--text); }
+
+  @media (max-width: 900px) {
+    .hero-grid { grid-template-columns:1fr; text-align:center; }
+    .lead { margin-left:auto; margin-right:auto; }
+    .cta, .note { justify-content:center; }
+    .phones { height:470px; max-width:460px; margin:0 auto; }
+    .ph { width:210px; }
+    .seal { width:110px; }
+    h1 { font-size:44px; }
     .grid { grid-template-columns:1fr 1fr; }
-    .steps { grid-template-columns:1fr 1fr; }
-    nav .links { display:none; }
-    .hero h1 { font-size:36px; }
+    .sec, .steps { grid-template-columns:1fr; }
+    .tabs { margin-left:0; overflow-x:auto; scrollbar-width:none; }
+    .tabs::-webkit-scrollbar { display:none; }
+    .tabs button { white-space:nowrap; }
+    .bar { flex-wrap:wrap; height:auto; padding:10px 0; gap:10px; }
+    .tabs { order:3; width:100%; }
+    main { scroll-margin-top:105px; }
+    .contact { grid-template-columns:1fr; }
   }
-  @media (max-width: 520px) { .grid, .steps { grid-template-columns:1fr; } .phones img.a { left:4%; } .phones img.b { right:4%; } }
+  @media (max-width: 560px) { .tabs { gap:2px; } .tabs button { font-size:14px; padding:8px 10px; } .grid { grid-template-columns:1fr; } h2 { font-size:30px; } .beta { padding:40px 20px; } .btn.sm.hide-m { display:none; } }
 </style>
 </head>
 <body>
-<header>
-  <div class="wrap">
-    <nav>
-      <a class="brand" href="#"><span class="dot">
-        <svg width="20" height="20" viewBox="20 20 68 68" aria-hidden="true"><path fill="#fff" fill-opacity=".55" d="M48,34h26c5.5,0 10,4.5 10,10v14c0,5.5 -4.5,10 -10,10h-2v8l-9,-8h-15c-5.5,0 -10,-4.5 -10,-10v-14c0,-5.5 4.5,-10 10,-10z"/><path fill="#fff" d="M34,28h26c5.5,0 10,4.5 10,10v14c0,5.5 -4.5,10 -10,10h-15l-9,8v-8h-2c-5.5,0 -10,-4.5 -10,-10v-14c0,-5.5 4.5,-10 10,-10z"/></svg>
-      </span>Dvoie</a>
-      <div class="links"><a href="#features">Можливості</a><a href="#install">Встановлення</a><a href="privacy.html">Конфіденційність</a></div>
-    </nav>
-    <div class="hero">
-      <div>
-        <h1>Месенджер для найближчих</h1>
-        <p class="lead">Переписка, дзвінки, голосові й кружечки — з наскрізним шифруванням. Ваші розмови бачите лише ви двоє.</p>
-        <a class="btn" href="Dvoie.apk" download>Завантажити для Android</a>
-        <p class="ver">Версія 2.11.0 · безкоштовно · Android 8 і новіші</p>
-      </div>
-      <div class="phones">
-        <img class="a" src="img/list.jpg" alt="Список чатів Dvoie">
-        <img class="b" src="img/chat.jpg" alt="Чат у Dvoie">
-      </div>
+
+<header class="top">
+  <div class="wrap bar">
+    <a class="brand" href="/" data-home><img src="/img/icon-192.png" alt="">Dvoie</a>
+    <div class="tabs" role="tablist">
+      <button role="tab" data-tab="overview" aria-selected="true"><span data-lang="uk">Огляд</span><span data-lang="en" hidden>Overview</span></button>
+      <button role="tab" data-tab="features"><span data-lang="uk">Можливості</span><span data-lang="en" hidden>Features</span></button>
+      <button role="tab" data-tab="privacy"><span data-lang="uk">Безпека</span><span data-lang="en" hidden>Privacy</span></button>
+      <button role="tab" data-tab="faq"><span data-lang="uk">Питання</span><span data-lang="en" hidden>FAQ</span></button>
+      <button role="tab" data-tab="contacts"><span data-lang="uk">Контакти</span><span data-lang="en" hidden>Contact</span></button>
     </div>
+    <div class="sp"></div>
+    <button id="langSwitch">English</button>
+    <a class="btn sm hide-m" href="/test/"><span data-lang="uk">Бета-тест</span><span data-lang="en" hidden>Join beta</span></a>
   </div>
 </header>
 
-<section id="features">
-  <div class="wrap">
-    <h2>Усе для спілкування — і нічого зайвого</h2>
-    <p class="sub">Зроблено для пар, родин і близьких — зокрема для тих, хто далеко від дому.</p>
-    <div class="grid">
-      <div class="f"><div class="ic">🔒</div><h3>Наскрізне шифрування</h3><p>Протокол Signal. Сервер не може прочитати ні повідомлення, ні фото, ні дзвінки — переписка зберігається лише на ваших телефонах.</p></div>
-      <div class="f"><div class="ic">📞</div><h3>Дзвінки й відео</h3><p>Аудіо- й відеодзвінки, навушники й Bluetooth, робота навіть на слабкому мобільному інтернеті.</p></div>
-      <div class="f"><div class="ic">🎙️</div><h3>Голосові й кружечки</h3><p>Голосові з хвилею й швидкістю, відеокружечки з зумом, що грають підряд.</p></div>
-      <div class="f"><div class="ic">📦</div><h3>Капсула часу</h3><p>Повідомлення, яке відкриється в обрану дату й час — хоч через рік.</p></div>
-      <div class="f"><div class="ic">🌙</div><h3>Тихий режим</h3><p>Без звуку, вібрації й підсвічування — за розкладом або одним дотиком у шторці.</p></div>
-      <div class="f"><div class="ic">✨</div><h3>Помічник ШІ</h3><p>Переклад, голос у текст, пошук по переписці — лише коли ви самі натиснули й погодились.</p></div>
-      <div class="f"><div class="ic">💾</div><h3>Резервні копії</h3><p>У ваш Google Диск, Dropbox чи папку — зашифровані вашим паролем.</p></div>
-      <div class="f"><div class="ic">🛡️</div><h3>Безпека</h3><p>Код-пароль і відбиток, пароль під примусом, екстрене стирання, самознищення повідомлень, заборона скріншотів.</p></div>
-      <div class="f"><div class="ic">🎨</div><h3>Свій стиль</h3><p>Сім стилів оформлення зі своїми шрифтами, текстурами й іконкою застосунку.</p></div>
+<section class="hero">
+  <div class="glow" style="left:-160px;top:-120px;width:620px;height:620px;background:#6A47F5;opacity:.42"></div>
+  <div class="glow" style="right:-140px;top:120px;width:520px;height:520px;background:#E0559F;opacity:.26"></div>
+  <div class="wrap hero-grid">
+    <div>
+      <a class="pill" href="/test/"><b>BETA</b><span class="dot"></span>
+        <span data-lang="uk">Відкритий набір тестувальників у Google Play</span><span data-lang="en" hidden>Beta testers wanted on Google Play</span></a>
+      <h1><span data-lang="uk">Месенджер <span class="grad">для двох</span></span><span data-lang="en" hidden>A messenger <span class="grad">for two</span></span></h1>
+      <p class="lead"><span data-lang="uk">Переписка, дзвінки, голосові й кружечки — з наскрізним шифруванням. Ваші розмови бачите лише ви двоє.</span><span data-lang="en" hidden>Messages, calls, voice and video notes — end-to-end encrypted. Only the two of you can see your conversations.</span></p>
+      <div class="cta">
+        <a class="btn" href="/test/"><span data-lang="uk">Приєднатися до бета-тесту</span><span data-lang="en" hidden>Join the beta</span> →</a>
+        <a class="btn ghost" href="#video" data-open="overview">▶ <span data-lang="uk">Дивитися відео</span><span data-lang="en" hidden>Watch the video</span></a>
+      </div>
+      <div class="note"><span>🔒 Signal</span><span data-lang="uk">Безкоштовно · без реклами</span><span data-lang="en" hidden>Free · no ads</span><span>Android 8+</span></div>
+    </div>
+    <div class="phones">
+      <div class="ph a"><img data-lang="uk" src="/img/uk/2_chat.webp" alt="Чат у Dvoie"><img data-lang="en" hidden src="/img/en/2_chat.webp" alt="A chat in Dvoie"></div>
+      <div class="ph b"><img data-lang="uk" src="/img/uk/1_chats.webp" alt="Список чатів"><img data-lang="en" hidden src="/img/en/1_chats.webp" alt="Chat list"></div>
+      <img class="seal" src="/img/seal.webp" alt="">
     </div>
   </div>
 </section>
 
-<section class="band">
-  <div class="wrap">
-    <h2>Як це виглядає</h2>
-    <p class="sub">Сучасний, легкий і зрозумілий інтерфейс.</p>
-    <div class="shots">
-      <img src="img/list.jpg" alt="Список чатів">
-      <img src="img/chat.jpg" alt="Чат">
-      <img src="img/settings.jpg" alt="Налаштування">
+<main class="wrap">
+  <!-- Огляд: відео й скриншоти -->
+  <section class="panel" data-panel="overview" id="video">
+    <div class="video">
+      <video data-lang="uk" controls muted playsinline preload="none" poster="/img/uk/poster.webp" src="/media/promo-uk.mp4"></video>
+      <video data-lang="en" hidden controls muted playsinline preload="none" poster="/img/en/poster.webp" src="/media/promo-en.mp4"></video>
     </div>
-  </div>
-</section>
+    <h2><span data-lang="uk">Як це виглядає</span><span data-lang="en" hidden>How it looks</span></h2>
+    <p class="sub"><span data-lang="uk">Гортайте — сім причин закохатися в Dvoie.</span><span data-lang="en" hidden>Swipe through — seven reasons to love Dvoie.</span></p>
+    <div class="shots" data-lang="uk"></div>
+    <div class="shots" data-lang="en" hidden></div>
+  </section>
 
-<section id="install">
-  <div class="wrap">
-    <h2>Як встановити</h2>
-    <p class="sub">Скоро — у Google Play. Поки що — напряму з цього сайту, застосунок оновлюється сам.</p>
+  <!-- Можливості -->
+  <section class="panel" data-panel="features" hidden>
+    <h2><span data-lang="uk">Усе для близьких — і нічого зайвого</span><span data-lang="en" hidden>Everything for loved ones — nothing extra</span></h2>
+    <p class="sub"><span data-lang="uk">Зроблено для пар, родин і близьких — зокрема для тих, хто далеко від дому.</span><span data-lang="en" hidden>Made for couples, families and close friends — including those far from home.</span></p>
+    <div class="grid" id="feat"></div>
+  </section>
+
+  <!-- Безпека -->
+  <section class="panel" data-panel="privacy" hidden>
+    <h2><span data-lang="uk">Ваші розмови — лише ваші</span><span data-lang="en" hidden>Your conversations are yours alone</span></h2>
+    <p class="sub"><span data-lang="uk">Ми не можемо прочитати вашу переписку — навіть якби захотіли.</span><span data-lang="en" hidden>We can't read your messages — even if we wanted to.</span></p>
+    <div class="sec">
+      <div class="big"><h3>🔒 <span data-lang="uk">Як це працює</span><span data-lang="en" hidden>How it works</span></h3>
+        <ul data-lang="uk"><li>Протокол Signal (Double Ratchet + постквантовий PQXDH).</li><li>Ключі створюються й живуть лише на ваших телефонах.</li>
+          <li>Сервер передає тільки шифротекст і видаляє його після доставки.</li><li>Файли, фото й кружечки шифруються окремими ключами.</li></ul>
+        <ul data-lang="en" hidden><li>The Signal protocol (Double Ratchet + post-quantum PQXDH).</li><li>Keys are created and stay only on your phones.</li>
+          <li>The server only relays ciphertext and deletes it after delivery.</li><li>Files, photos and video notes are encrypted with separate keys.</li></ul></div>
+      <div class="big"><h3>🛡️ <span data-lang="uk">Чого ми не робимо</span><span data-lang="en" hidden>What we don't do</span></h3>
+        <ul data-lang="uk"><li>Не показуємо рекламу й не маємо трекерів.</li><li>Не продаємо й не аналізуємо ваші дані.</li>
+          <li>Не бачимо контакти, повідомлення й дзвінки.</li><li>Помічник ШІ — лише з вашим ключем і лише коли ви натиснули.</li></ul>
+        <ul data-lang="en" hidden><li>No ads and no trackers.</li><li>We don't sell or analyse your data.</li>
+          <li>We can't see your contacts, messages or calls.</li><li>The AI assistant uses your own key and runs only when you tap.</li></ul></div>
+      <div class="big"><h3>🔐 <span data-lang="uk">Захист телефона</span><span data-lang="en" hidden>Phone protection</span></h3>
+        <ul data-lang="uk"><li>Код-пароль і відбиток пальця.</li><li>Пароль під примусом і маскування під калькулятор.</li><li>Екстрене стирання й самознищення повідомлень.</li><li>Заборона скриншотів.</li></ul>
+        <ul data-lang="en" hidden><li>Passcode and fingerprint lock.</li><li>Duress password and calculator disguise.</li><li>Emergency wipe and disappearing messages.</li><li>Screenshot blocking.</li></ul></div>
+      <div class="big"><h3>📄 <span data-lang="uk">Відкрито й чесно</span><span data-lang="en" hidden>Open and honest</span></h3>
+        <ul data-lang="uk"><li>Код застосунку відкритий на <a href="https://github.com/guns96x/dvoie">GitHub</a>.</li><li><a href="privacy.html">Політика конфіденційності</a> простою мовою.</li><li><a href="delete-account.html">Видалення акаунта</a> будь-коли.</li></ul>
+        <ul data-lang="en" hidden><li>The app's code is open on <a href="https://github.com/guns96x/dvoie">GitHub</a>.</li><li>A plain-language <a href="privacy.html">Privacy Policy</a>.</li><li><a href="delete-account.html">Delete your account</a> anytime.</li></ul></div>
+    </div>
+  </section>
+
+  <!-- Питання -->
+  <section class="panel" data-panel="faq" hidden>
+    <h2><span data-lang="uk">Питання й відповіді</span><span data-lang="en" hidden>Questions and answers</span></h2>
+    <p class="sub"></p>
+    <div id="faq"></div>
+  </section>
+
+  <!-- Контакти -->
+  <section class="panel" data-panel="contacts" hidden>
+    <h2><span data-lang="uk">Напишіть нам</span><span data-lang="en" hidden>Get in touch</span></h2>
+    <p class="sub"><span data-lang="uk">Питання, ідеї, знайдена помилка чи просто «дякую» — читаємо все й відповідаємо особисто, українською чи англійською.</span><span data-lang="en" hidden>Questions, ideas, a bug you found or just a "thank you" — we read everything and reply personally, in English or Ukrainian.</span></p>
+    <div class="contact">
+      <div class="big"><h3>✉️ <span data-lang="uk">Пошта</span><span data-lang="en" hidden>Email</span></h3>
+        <p><span data-lang="uk">Для будь-яких питань, співпраці, запитів щодо даних і скарг.</span><span data-lang="en" hidden>For any questions, partnerships, data requests and reports.</span></p>
+        <div class="row"><a class="mail" id="cmail"></a><button class="copy" type="button" id="copyMail"><span data-lang="uk">Копіювати</span><span data-lang="en" hidden>Copy</span></button></div></div>
+      <div class="big"><h3>🧪 <span data-lang="uk">Тестувальникам</span><span data-lang="en" hidden>For testers</span></h3>
+        <p><span data-lang="uk">Група бета-тесту в Google Groups: новини, нові версії, обговорення.</span><span data-lang="en" hidden>The beta group on Google Groups: news, new versions, discussion.</span></p>
+        <div class="row"><a class="btn sm" href="https://groups.google.com/g/dvoie-testers" target="_blank" rel="noopener"><span data-lang="uk">Відкрити групу</span><span data-lang="en" hidden>Open the group</span> ↗</a></div></div>
+      <div class="big"><h3>🐞 <span data-lang="uk">Помилки й ідеї</span><span data-lang="en" hidden>Bugs and ideas</span></h3>
+        <p><span data-lang="uk">Відгук у Google Play або задача на GitHub — так ми точно нічого не загубимо.</span><span data-lang="en" hidden>A Google Play review or a GitHub issue — that way nothing gets lost.</span></p>
+        <div class="row"><a class="btn sm ghost" href="https://github.com/guns96x/dvoie/issues" target="_blank" rel="noopener">GitHub Issues ↗</a></div></div>
+      <div class="big"><h3>🛡️ <span data-lang="uk">Безпека й скарги</span><span data-lang="en" hidden>Safety and reports</span></h3>
+        <p><span data-lang="uk">Поскаржитися на користувача можна просто в застосунку або поштою. Як ми реагуємо — у правилах безпеки дітей.</span><span data-lang="en" hidden>You can report a user right in the app or by email. How we respond is described in our child safety standards.</span></p>
+        <div class="row"><a class="btn sm ghost" href="child-safety.html"><span data-lang="uk">Правила безпеки</span><span data-lang="en" hidden>Safety standards</span></a><a class="btn sm ghost" href="delete-account.html"><span data-lang="uk">Видалення акаунта</span><span data-lang="en" hidden>Delete account</span></a></div></div>
+    </div>
+  </section>
+
+  <!-- Бета-тест — на кожній вкладці -->
+  <section class="beta" id="beta">
+    <h2><span data-lang="uk">Станьте одним із перших</span><span data-lang="en" hidden>Be one of the first</span></h2>
+    <p class="sub" style="margin-bottom:0"><span data-lang="uk">Dvoie виходить у Google Play. Допоможіть із бета-тестом — займе хвилину.</span><span data-lang="en" hidden>Dvoie is coming to Google Play. Help us with the beta — it takes a minute.</span></p>
     <div class="steps">
-      <div class="step"><p>Натисніть «Завантажити для Android» і відкрийте файл <b>Dvoie.apk</b>.</p></div>
-      <div class="step"><p>Якщо телефон попросить — дозвольте браузеру встановлювати застосунки.</p></div>
-      <div class="step"><p>Якщо з'явиться Play Захист — «Більше відомостей» → «Усе одно встановити».</p></div>
-      <div class="step"><p>Увійдіть через Google і знайдіть співрозмовника за нікнеймом.</p></div>
+      <div class="step"><span>1</span><p data-lang="uk">Вступіть у групу тестувальників тим самим акаунтом Google, що в Play Маркеті.</p><p data-lang="en" hidden>Join the testers group with the Google account you use in Google Play.</p></div>
+      <div class="step"><span>2</span><p data-lang="uk">Натисніть «Стати тестувальником».</p><p data-lang="en" hidden>Tap "Become a tester".</p></div>
+      <div class="step"><span>3</span><p data-lang="uk">Встановіть Dvoie з Play Маркету й не видаляйте 14 днів.</p><p data-lang="en" hidden>Install Dvoie from Google Play and keep it for 14 days.</p></div>
     </div>
-    <p style="text-align:center;margin-top:30px"><a class="btn" href="Dvoie.apk" download>Завантажити для Android</a></p>
-  </div>
-</section>
+    <a class="btn" href="/test/" style="font-size:18px;padding:18px 32px"><span data-lang="uk">Приєднатися до бета-тесту</span><span data-lang="en" hidden>Join the beta</span> →</a>
+  </section>
+</main>
 
 <footer>
   <div class="wrap cols">
-    <div>© 2026 Dvoie · питання й пропозиції: <a href="mailto:guns96x@gmail.com">guns96x@gmail.com</a></div>
-    <div>
-      <a href="terms.html">Угода</a><a href="privacy.html">Конфіденційність</a><a href="delete-account.html">Видалення акаунта</a><a href="child-safety.html">Безпека дітей</a><a href="licenses.html">Ліцензії</a>
-    </div>
+    <div data-lang="uk">© 2026 Dvoie · питання й пропозиції: <a href="mailto:guns96x@gmail.com">guns96x@gmail.com</a></div>
+    <div data-lang="en" hidden>© 2026 Dvoie · questions and suggestions: <a class="mail"></a></div>
+    <nav>
+      <a href="#contacts" data-open="contacts"><span data-lang="uk">Контакти</span><span data-lang="en" hidden>Contact</span></a><a href="terms.html"><span data-lang="uk">Угода</span><span data-lang="en" hidden>Terms</span></a><a href="privacy.html"><span data-lang="uk">Конфіденційність</span><span data-lang="en" hidden>Privacy</span></a><a href="delete-account.html"><span data-lang="uk">Видалення акаунта</span><span data-lang="en" hidden>Delete account</span></a><a href="child-safety.html"><span data-lang="uk">Безпека дітей</span><span data-lang="en" hidden>Child safety</span></a><a href="licenses.html"><span data-lang="uk">Ліцензії</span><span data-lang="en" hidden>Licenses</span></a><a href="https://github.com/guns96x/dvoie">GitHub</a>
+    </nav>
   </div>
 </footer>
+
+<script>
+  // Скриншоти, можливості й питання — з одного опису для двох мов
+  var shotsAlt = {
+    uk: ['Тільки ви двоє', 'Поруч, навіть коли далеко', 'Ваша печатка', 'Капсула часу', 'Сім стилів', 'Без реклами й стеження', 'Захист від чужих очей'],
+    en: ['Just the two of you', 'Close, even when apart', 'Your personal seal', 'Time capsule', 'Seven styles', 'No ads, no tracking', 'Safe from prying eyes']
+  };
+  document.querySelectorAll('.shots').forEach(function (box) {
+    var l = box.getAttribute('data-lang');
+    box.innerHTML = shotsAlt[l].map(function (a, i) { return '<img loading="lazy" src="/img/' + l + '/s' + (i + 1) + '.webp" alt="' + a + '">'; }).join('');
+  });
+  var feat = [
+    ['🔒', 'Наскрізне шифрування', 'Протокол Signal. Сервер не може прочитати ні повідомлення, ні фото, ні дзвінки.', 'End-to-end encryption', 'The Signal protocol. The server can\'t read messages, photos or calls.'],
+    ['🎙️', 'Голосові й кружечки', 'Голосові з хвилею й швидкістю, відеокружечки, що грають підряд.', 'Voice and video notes', 'Voice notes with waveform and speed, round video notes that play one after another.'],
+    ['📞', 'Дзвінки й відео', 'Аудіо- й відеодзвінки, що працюють навіть на слабкому мобільному інтернеті.', 'Voice and video calls', 'Audio and video calls that work even on weak mobile internet.'],
+    ['💮', 'Печатка', 'Ваш знак на повідомленні одним дотиком: малюнок, фото чи картинка від ШІ.', 'Seal', 'Your mark on a message with one tap: a drawing, a photo or an AI image.'],
+    ['📦', 'Капсула часу', 'Повідомлення, яке відкриється в обрану дату — хоч через рік.', 'Time capsule', 'A message that opens on a date you choose — even a year from now.'],
+    ['📍', 'Геопозиція наживо', 'Разово або наживо на обраний час — щоб знати, що близька людина дісталася.', 'Live location', 'Once or live for a chosen time — to know your loved one got there safely.'],
+    ['📝', 'Спільні нотатки', 'Списки покупок, нотатки й нагадування на двох — теж зашифровані.', 'Shared notes', 'Shopping lists, notes and reminders for two — encrypted too.'],
+    ['🌙', 'Тихий режим', 'Без звуку, вібрації й підсвічування — за розкладом або одним дотиком.', 'Quiet mode', 'No sound, vibration or screen light — on a schedule or with one tap.'],
+    ['🎨', 'Сім стилів', 'Теми зі своїми шрифтами, кольорами, візерунками й іконкою.', 'Seven styles', 'Themes with their own fonts, colors, patterns and app icon.'],
+    ['✨', 'Помічник ШІ', 'Переклад, голос у текст, пошук по переписці — з вашим ключем Gemini.', 'AI assistant', 'Translation, speech to text, chat search — with your own Gemini key.'],
+    ['💾', 'Резервні копії', 'У Google Диск, Dropbox чи папку — зашифровані вашим паролем.', 'Backups', 'To Google Drive, Dropbox or a folder — encrypted with your password.'],
+    ['🛡️', 'Безпека', 'Код-пароль, пароль під примусом, екстрене стирання, заборона скриншотів.', 'Security', 'Passcode, duress password, emergency wipe, screenshot blocking.']
+  ];
+  document.getElementById('feat').innerHTML = feat.map(function (f) {
+    return '<div class="f"><div class="ic">' + f[0] + '</div><h3><span data-lang="uk">' + f[1] + '</span><span data-lang="en" hidden>' + f[3] + '</span></h3>' +
+      '<p><span data-lang="uk">' + f[2] + '</span><span data-lang="en" hidden>' + f[4] + '</span></p></div>';
+  }).join('');
+  var faq = [
+    ['Що таке бета-тест?', 'Це перша версія Dvoie в Google Play для обмеженого кола людей. Google вимагає, щоб нові застосунки 14 днів тестували щонайменше 12 людей, — тоді Dvoie стане доступним усім.',
+     'What is the beta?', 'It\'s the first Google Play version of Dvoie for a limited group of people. Google requires new apps to be tested by at least 12 people for 14 days — then Dvoie becomes available to everyone.'],
+    ['У мене Dvoie з сайту — листування збережеться?', 'Так. Версія з Google Play встановлюється поверх і має той самий підпис — чати, печатка й налаштування лишаються.',
+     'I have Dvoie from the website — will my chats stay?', 'Yes. The Google Play version installs right over it with the same signature — chats, seal and settings stay.'],
+    ['Скільки коштує?', 'Dvoie безкоштовний і без реклами.', 'How much does it cost?', 'Dvoie is free and has no ads.'],
+    ['Хто може прочитати мої повідомлення?', 'Лише ви й ваш співрозмовник. Повідомлення шифруються на телефоні протоколом Signal; сервер бачить тільки шифротекст і видаляє його після доставки.',
+     'Who can read my messages?', 'Only you and the person you\'re talking to. Messages are encrypted on the phone with the Signal protocol; the server only sees ciphertext and deletes it after delivery.'],
+    ['А як щодо iPhone чи комп\'ютера?', 'Поки що Dvoie — лише для Android 8 і новіших.', 'What about iPhone or desktop?', 'For now Dvoie is Android-only (Android 8 and newer).'],
+    ['Навіщо помічнику ШІ мій ключ?', 'Помічник працює через Google Gemini з вашим власним безкоштовним ключем: запит іде з вашого телефона напряму в Google і лише тоді, коли ви натиснули кнопку. Без ключа Dvoie працює повністю.',
+     'Why does the AI assistant need my key?', 'The assistant works through Google Gemini with your own free key: requests go from your phone straight to Google, and only when you tap a button. Dvoie works fully without it.']
+  ];
+  document.getElementById('faq').innerHTML = faq.map(function (q, i) {
+    return '<details' + (i ? '' : ' open') + '><summary><span data-lang="uk">' + q[0] + '</span><span data-lang="en" hidden>' + q[2] + '</span></summary>' +
+      '<p><span data-lang="uk">' + q[1] + '</span><span data-lang="en" hidden>' + q[3] + '</span></p></details>';
+  }).join('');
+
+  // Вкладки: перемикання панелей і адреса #вкладка (щоб посиланням можна було відкрити потрібну)
+  var tabs = document.querySelectorAll('[role="tab"]');
+  function openTab(id, scroll) {
+    if (!document.querySelector('[data-panel="' + id + '"]')) id = 'overview';
+    tabs.forEach(function (t) { t.setAttribute('aria-selected', t.dataset.tab === id);
+      if (t.dataset.tab === id) t.parentNode.scrollTo({ left: t.offsetLeft - t.parentNode.offsetLeft - (t.parentNode.clientWidth - t.offsetWidth) / 2, behavior: 'smooth' }); });
+    document.querySelectorAll('[data-panel]').forEach(function (p) { p.hidden = p.dataset.panel !== id; });
+    document.dispatchEvent(new CustomEvent('dvoie-tab', { detail: id }));
+    if (scroll) document.querySelector('main').scrollIntoView({ behavior: 'smooth' });
+  }
+  // Відкрити вкладку з адресою (#вкладка); «Головна» — огляд і на самий верх сторінки. Цим користується й шторка (nav.js)
+  window.dvoieOpen = function (id) {
+    if (id === 'overview') { history.replaceState(null, '', location.pathname); openTab(id); window.scrollTo({ top: 0, behavior: 'smooth' }); }
+    else { history.replaceState(null, '', '#' + id); openTab(id, true); }
+  };
+  tabs.forEach(function (t) { t.addEventListener('click', function () { dvoieOpen(t.dataset.tab); }); });
+  document.querySelector('[data-home]').addEventListener('click', function (e) { e.preventDefault(); dvoieOpen('overview'); });
+  document.querySelectorAll('[data-open]').forEach(function (a) { a.addEventListener('click', function (e) {
+    if (a.dataset.open !== 'overview') { e.preventDefault(); dvoieOpen(a.dataset.open); } else openTab('overview'); }); });
+  function fromHash() { var h = location.hash.slice(1); if (h !== 'video') openTab(h || 'overview', !!h); }
+  fromHash(); window.addEventListener('hashchange', fromHash);
+  // Копіювати пошту
+  document.getElementById('copyMail').addEventListener('click', function () {
+    var b = this, m = document.getElementById('cmail').textContent;
+    (navigator.clipboard ? navigator.clipboard.writeText(m) : Promise.reject()).then(function () {
+      var old = b.innerHTML; b.textContent = '✓'; setTimeout(function () { b.innerHTML = old; }, 1500);
+    }, function () { location.href = 'mailto:' + m; });
+  });
+  // Відео грає саме, коли видно (без звуку), і зупиняється, коли прокрутили далі
+  var io = new IntersectionObserver(function (es) { es.forEach(function (e) {
+    var v = e.target; if (v.hidden) return; if (e.isIntersecting) { v.preload = 'auto'; v.play().catch(function () {}); } else v.pause(); }); }, { threshold: .5 });
+  document.querySelectorAll('video').forEach(function (v) { io.observe(v); });
+  document.addEventListener('dvoie-lang', function () { document.querySelectorAll('video').forEach(function (v) { if (v.hidden) v.pause(); }); });
+</script>
+<script src="/nav.js"></script>
+<script src="/lang.js"></script>
 </body>
 </html>
