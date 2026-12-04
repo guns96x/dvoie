@@ -92,7 +92,7 @@ import java.util.Calendar
 @Composable
 private fun rememberPairChat(): Pair<String, String>? {
     val v by produceState<Pair<String, String>?>(null) {
-        value = Repo.dao.chats().firstOrNull()?.let { it.chatId to it.peerName }
+        value = Repo.dao.chats().firstOrNull { !it.isGroup }?.let { it.chatId to it.peerName }
     }
     return v
 }

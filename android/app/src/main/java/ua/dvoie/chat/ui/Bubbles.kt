@@ -281,7 +281,9 @@ fun Bubble(
     val meta = if (out) c.metaOut else c.metaIn
     val isMedia = m.type == "image" || m.type == "video" || m.type == "gif"
     val bigEmoji = m.type == "text" && reply == null && isEmojiOnly(m.text)
-    val reactions = listOfNotNull(m.reactionPeer, m.reactionMine)
+    val group = LocalGroup.current
+    // у групі реакції інших — мапа uid → емодзі (rx); у особистому — одна від співрозмовника
+    val reactions = listOfNotNull(m.reactionPeer, m.reactionMine) + (if (group != null) ua.dvoie.chat.data.Groups.reactions(m.rx).values else emptyList())
     val accent = if (out) c.accentOut else c.accent
     val hl by androidx.compose.animation.core.animateFloatAsState(if (highlight) 1f else 0f, androidx.compose.animation.core.tween(350), label = "hl")
     // Щойно надіслане вилітає з поля вводу: знизу, трохи менше, з пружинкою.
@@ -360,6 +362,7 @@ fun Bubble(
                 .padding(top = if (groupTop) 5.dp else 1.dp, bottom = if (tail) 3.dp else 1.dp),
             horizontalAlignment = if (out) Alignment.End else Alignment.Start
         ) {
+            if (group != null && !out && groupTop) SenderName(m.sender)
             val shape = BubbleShape(out, tail, groupTop, c.look?.corner ?: 17f)
             var bubbleW by remember(m.id) { androidx.compose.runtime.mutableIntStateOf(0) }   // для місця печатки
             val view = LocalView.current
@@ -434,7 +437,7 @@ fun Bubble(
                         ) {
                             Box(Modifier.width(3.dp).height(40.dp).background(accent))
                             Column(Modifier.padding(horizontal = 8.dp, vertical = 3.dp)) {
-                                Text(if (reply.fromMe) L("Ви") else peerName, color = accent,
+                                Text(if (reply.fromMe) L("Ви") else if (group != null) memberName(group.firstOrNull { it.uid == reply.sender }) else peerName, color = accent,
                                     fontWeight = FontWeight.SemiBold, fontSize = 14.sp, maxLines = 1)
                                 Text(Notifier.preview(reply), color = if (out) c.textOut else c.text, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }

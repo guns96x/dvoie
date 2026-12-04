@@ -80,6 +80,8 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
                     composable("settings") { SettingsScreen(nav) }
                     composable("settings/{sec}") { SettingsScreen(nav, it.arguments?.getString("sec")) }
                     composable("chat/{id}") { ChatScreen(nav, it.arguments!!.getString("id")!!) }
+                    composable("newgroup") { ua.dvoie.chat.ui.NewGroupScreen(nav) }
+                    composable("group/{id}") { ua.dvoie.chat.ui.GroupInfoScreen(nav, it.arguments!!.getString("id")!!) }
                     composable("peer/{id}") { PeerScreen(nav, it.arguments!!.getString("id")!!) }
                     composable("view/{id}") { MediaViewer(nav, it.arguments!!.getString("id")!!) }
                     composable("security") { ua.dvoie.chat.ui.SecurityScreen(nav) }

@@ -274,6 +274,9 @@ interface MsgDao {
 
     @Query("DELETE FROM chats")
     suspend fun clearChats()
+
+    @Query("DELETE FROM chats WHERE chatId = :id")
+    suspend fun deleteChat(id: String)
 }
 
 val MIGRATION_1_2 = object : Migration(1, 2) {

@@ -101,6 +101,32 @@ class DebugDrawerActivity : ComponentActivity() {
                 }
             }
         }
+        // Група «Родина» з 4 учасниками: імена авторів, мітки, системні рядки, реакції кількох людей (docs/GROUPS.md).
+        if (intent.getBooleanExtra("grouptest", false)) kotlinx.coroutines.runBlocking {
+            val G = ua.dvoie.chat.data.Groups
+            val gid = "g" + "0".repeat(32)
+            val list = listOf(
+                ua.dvoie.chat.data.Groups.Member("me", "Павло", "pavlo", "https://picsum.photos/id/64/300", "owner", "Тато"),
+                ua.dvoie.chat.data.Groups.Member("u1", "Оксана", "oksana", "https://picsum.photos/id/65/300", "admin", "Мама"),
+                ua.dvoie.chat.data.Groups.Member("u2", "Аня", "anya", "https://picsum.photos/id/91/300"),
+                ua.dvoie.chat.data.Groups.Member("u3", "Бабуся Ніна", "nina", null),
+            )
+            val dao = ua.dvoie.chat.data.Repo.dao
+            dao.upsertChat(ua.dvoie.chat.data.Chat(gid, "", "Родина", "", null, "", kind = 1, members = G.toJson(list), role = "owner"))
+            val now = System.currentTimeMillis()
+            fun M(id: String, from: String?, t: String, ago: Long, type: String = "text", rx: String? = null) =
+                ua.dvoie.chat.data.Msg(id, gid, from == null, type, t, now - ago, if (from == null) 3 else 1, seen = true, sender = from, rx = rx)
+            listOf(
+                M("G0", null, "Ви створили групу «Родина»", 3_600_000, "sys"),
+                M("G1", "u1", "Всім привіт! Тепер у нас є своя група 🏡", 3_000_000),
+                M("G2", "u1", "Хто сьогодні на вечерю?", 2_950_000),
+                M("G3", "u2", "Я буду о 19:00", 2_400_000, rx = "{\"u1\":\"❤️\",\"u3\":\"❤️\"}"),
+                M("G4", null, "Я теж, куплю хліба", 1_800_000),
+                M("G5", "u3", "А я спечу пиріг 🥧", 1_200_000, rx = "{\"u1\":\"😍\",\"u2\":\"😍\"}"),
+                M("G6", null, "Оксана додала: Аня", 900_000, "sys"),
+                M("G7", "u2", "Дякую, що додали!", 600_000),
+            ).forEach { dao.insert(it) }
+        }
         // Закріплені: три повідомлення в чаті a_b (панель угорі, список, підтвердження відкріплення).
         if (intent.getBooleanExtra("pintest", false)) {
             ua.dvoie.chat.ui.Prefs.setPin("a_b", null)
@@ -272,6 +298,8 @@ class DebugDrawerActivity : ComponentActivity() {
                         composable("search") { ua.dvoie.chat.ui.SearchScreen(nav) }
                         composable("chat/{id}") { ua.dvoie.chat.ui.ChatScreen(nav, it.arguments!!.getString("id")!!) }
                         composable("peer/{id}") { ua.dvoie.chat.ui.PeerScreen(nav, it.arguments!!.getString("id")!!) }
+                        composable("newgroup") { ua.dvoie.chat.ui.NewGroupScreen(nav) }
+                        composable("group/{id}") { ua.dvoie.chat.ui.GroupInfoScreen(nav, it.arguments!!.getString("id")!!) }
                         composable("settings/{sec}") { ua.dvoie.chat.ui.SettingsScreen(nav, it.arguments?.getString("sec")) }
                         composable("appearance") { ua.dvoie.chat.ui.AppearanceScreen(nav) }
                         composable("seal") { ua.dvoie.chat.ui.SealScreen(nav) }

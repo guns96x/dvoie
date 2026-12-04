@@ -1,0 +1,432 @@
+package ua.dvoie.chat.ui
+
+import android.widget.Toast
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.snapshots.SnapshotStateList
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.navigation.NavController
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import ua.dvoie.chat.L
+import ua.dvoie.chat.data.Chat
+import ua.dvoie.chat.data.Groups
+import ua.dvoie.chat.data.Repo
+import kotlin.math.abs
+
+/** Учасники групи для бульбашок (імена авторів, мітки); null — особистий чат. */
+val LocalGroup = staticCompositionLocalOf<List<Groups.Member>?> { null }
+
+private val memberPalette = listOf(
+    Color(0xFFFF7A59), Color(0xFF4FC3F7), Color(0xFFB388FF), Color(0xFF66BB6A), Color(0xFFFFB74D),
+    Color(0xFFF06292), Color(0xFF4DD0E1), Color(0xFFAED581), Color(0xFF9575CD), Color(0xFFFF8A65),
+)
+
+/** Сталий колір учасника (ім'я над бульбашкою). */
+fun memberColor(uid: String?) = memberPalette[abs((uid ?: "").hashCode()) % memberPalette.size]
+
+fun memberName(m: Groups.Member?) = m?.name?.ifEmpty { m.username }?.ifEmpty { null } ?: L("Учасник")
+
+fun Chat.toProfile() = Repo.Profile(peerUid, peerName, peerUsername, peerPhoto, peerKey)
+
+/** Рядок групи посередині чату: «Оксана додала Олега», «Ви створили групу». */
+@Composable
+fun SysLine(text: String) {
+    val c = LocalChat.current
+    Box(Modifier.fillMaxWidth().padding(vertical = 6.dp, horizontal = 24.dp), contentAlignment = Alignment.Center) {
+        Text(text, color = c.secondary, fontSize = 13.sp, textAlign = TextAlign.Center,
+            modifier = Modifier.clip(RoundedCornerShape(12.dp)).background(c.card.copy(alpha = 0.55f)).padding(horizontal = 12.dp, vertical = 5.dp))
+    }
+}
+
+/** Ім'я автора над вхідною бульбашкою в групі (+ мітка «Мама»). */
+@Composable
+fun SenderName(uid: String?) {
+    val g = LocalGroup.current ?: return
+    val m = g.firstOrNull { it.uid == uid }
+    Row(Modifier.padding(start = 10.dp, end = 10.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(memberName(m), color = memberColor(uid), fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
+            overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+        m?.label?.let { Text(" · $it", color = LocalChat.current.secondary, fontSize = 12.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+    }
+}
+
+/** Вибір людей: з особистих чатів і пошук за нікнеймом. */
+@Composable
+private fun PeoplePicker(exclude: Set<String>, picked: SnapshotStateList<Repo.Profile>, modifier: Modifier = Modifier) {
+    val c = LocalChat.current
+    val rows by Repo.dao.chatRows().collectAsState(initial = emptyList())
+    val me = Repo.uid
+    val contacts = remember(rows, exclude) { rows.map { it.chat }.filter { !it.isGroup && it.peerUid.isNotEmpty() && it.peerUid != me && it.peerUid !in exclude }.map { it.toProfile() } }
+    var q by remember { mutableStateOf("") }
+    var found by remember { mutableStateOf<List<Repo.Profile>>(emptyList()) }
+    LaunchedEffect(q) {
+        if (q.trim().length < 3) { found = emptyList(); return@LaunchedEffect }
+        delay(350)
+        found = runCatching { Repo.search(q) }.getOrDefault(emptyList()).filter { it.uid != me && it.uid !in exclude }
+    }
+    val local = contacts.filter { q.isBlank() || it.name.contains(q.trim(), true) || it.username.contains(q.trim().removePrefix("@"), true) }
+    val list = (local + found.filter { f -> local.none { it.uid == f.uid } })
+    Column(modifier) {
+        Row(Modifier.padding(horizontal = 16.dp, vertical = 6.dp).fillMaxWidth().height(44.dp).glass(RoundedCornerShape(22.dp)).padding(horizontal = 14.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            Icon(Lu.Search, null, tint = c.secondary, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(10.dp))
+            BasicTextField(q, { q = it }, singleLine = true, textStyle = TextStyle(color = c.text, fontSize = 16.sp, fontFamily = Onest),
+                cursorBrush = SolidColor(c.accent), modifier = Modifier.weight(1f),
+                decorationBox = { inner -> if (q.isEmpty()) Text(L("Ім'я або нікнейм"), color = c.secondary, fontSize = 16.sp); inner() })
+        }
+        if (picked.isNotEmpty()) Text(L("Вибрано: {0}", picked.size), color = c.accent, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp))
+        LazyColumn(Modifier.fillMaxWidth().weight(1f)) {
+            if (list.isEmpty()) item {
+                Text(if (q.trim().length >= 3) L("Нікого не знайдено") else L("Почніть вводити нікнейм — або виберіть зі своїх чатів"),
+                    color = c.secondary, fontSize = 14.sp, modifier = Modifier.padding(20.dp))
+            }
+            items(list, key = { it.uid }) { p ->
+                val on = picked.any { it.uid == p.uid }
+                Row(Modifier.fillMaxWidth().clickable {
+                    if (on) picked.removeAll { it.uid == p.uid }
+                    else if (picked.size + exclude.size < Groups.MAX) picked.add(p)
+                }.padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Avatar(p.name, p.photo, p.uid, 44.dp)
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(p.name, color = c.text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text("@" + p.username, color = c.secondary, fontSize = 13.sp, maxLines = 1)
+                    }
+                    Checkbox(on, null)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun NewGroupScreen(nav: NavController) {
+    val c = LocalChat.current
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val picked = remember { mutableStateListOf<Repo.Profile>() }
+    var step by remember { mutableIntStateOf(0) }
+    var title by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    androidx.activity.compose.BackHandler(step == 1) { step = 0 }
+    Column(Modifier.fillMaxSize().auroraStatic(c).navigationBarsPadding().imePadding()) {
+        ScreenHeader(if (step == 0) L("Нова група") else L("Назва групи"), onBack = { if (step == 1) step = 0 else nav.back() })
+        if (step == 0) {
+            PeoplePicker(emptySet(), picked, Modifier.weight(1f))
+            Button({ step = 1 }, enabled = picked.isNotEmpty(), modifier = Modifier.fillMaxWidth().padding(16.dp).height(50.dp)) {
+                Text(L("Далі"), fontSize = 16.sp)
+            }
+        } else {
+            Column(Modifier.weight(1f).padding(horizontal = 20.dp)) {
+                Spacer(Modifier.height(12.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Avatar(title.ifBlank { "?" }, null, title, 64.dp)
+                    Spacer(Modifier.width(14.dp))
+                    OutlinedTextField(title, { if (it.length <= 60) title = it }, singleLine = true, label = { Text(L("Назва")) },
+                        placeholder = { Text(L("Наприклад, «Родина»")) }, modifier = Modifier.weight(1f))
+                }
+                Spacer(Modifier.height(18.dp))
+                Text(L("Учасники: {0}", picked.size + 1), color = c.secondary, fontSize = 14.sp)
+                Spacer(Modifier.height(6.dp))
+                Text(picked.joinToString { it.name }, color = c.text, fontSize = 15.sp)
+                Spacer(Modifier.height(18.dp))
+                Text(L("Повідомлення шифруються наскрізно для кожного учасника окремо. Нові учасники не бачать попередньої переписки."),
+                    color = c.secondary, fontSize = 13.sp)
+            }
+            Button({
+                busy = true
+                scope.launch {
+                    try {
+                        val id = Groups.create(title, picked.toList())
+                        nav.navigate("chat/$id") { popUpTo("chats") }
+                    } catch (e: Exception) {
+                        Repo.logError("group-create-ui", e)
+                        Toast.makeText(ctx, L("Не вдалося створити групу: {0}", e.message ?: ""), Toast.LENGTH_LONG).show()
+                    } finally { busy = false }
+                }
+            }, enabled = title.isNotBlank() && !busy, modifier = Modifier.fillMaxWidth().padding(16.dp).height(50.dp)) {
+                if (busy) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = Color.White) else Text(L("Створити групу"), fontSize = 16.sp)
+            }
+        }
+    }
+}
+
+@Composable
+fun GroupInfoScreen(nav: NavController, chatId: String) {
+    val c = LocalChat.current
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val chat by Repo.dao.chatFlow(chatId).collectAsState(initial = null)
+    val presence by Repo.presence.collectAsState()
+    val ch = chat ?: return
+    val me = Repo.uid ?: ""
+    val members = remember(ch.members) { Groups.members(ch).sortedWith(compareBy({ it.uid != me }, { when (it.role) { "owner" -> 0; "admin" -> 1; else -> 2 } }, { it.name })) }
+    val mine = members.firstOrNull { it.uid == me }
+    val admin = mine?.isAdmin == true && Groups.active(ch)
+    val canAdd = Groups.active(ch) && (admin || Groups.addAll(chatId))
+    var renameDlg by remember { mutableStateOf(false) }
+    var labelDlg by remember { mutableStateOf(false) }
+    var addSheet by remember { mutableStateOf(false) }
+    var leaveAsk by remember { mutableStateOf(false) }
+    var deleteAsk by remember { mutableStateOf(false) }
+    var memberMenu by remember { mutableStateOf<Groups.Member?>(null) }
+    var removeAsk by remember { mutableStateOf<Groups.Member?>(null) }
+    var addAll by remember(chatId) { mutableStateOf(Groups.addAll(chatId)) }
+    fun act(block: suspend () -> Unit) = scope.launch {
+        try { block() } catch (e: Exception) {
+            Repo.logError("group-ui", e)
+            Toast.makeText(ctx, L("Не вдалося: {0}", e.message ?: ""), Toast.LENGTH_LONG).show()
+        }
+    }
+
+    Column(Modifier.fillMaxSize().auroraStatic(c)) {
+        ScreenHeader(L("Група"), onBack = { nav.back() }) {
+            if (admin) IconButton({ renameDlg = true }) { Icon(Lu.SquarePen, L("Змінити назву"), tint = c.text) }
+        }
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 32.dp)) {
+            item {
+                Column(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Avatar(ch.peerName, ch.peerPhoto, ch.chatId, 96.dp)
+                    Spacer(Modifier.height(10.dp))
+                    Text(ch.peerName, color = c.text, fontSize = 24.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center,
+                        modifier = Modifier.padding(horizontal = 24.dp))
+                    Text(when (ch.role) {
+                        "left" -> L("Ви вийшли з групи")
+                        "removed" -> L("Ви більше не учасник")
+                        else -> L("Учасників: {0}", members.size)
+                    }, color = c.secondary, fontSize = 14.sp)
+                }
+            }
+            item {
+                SettingsGroup(null) {
+                    val muted = Prefs.isMuted(chatId)
+                    ToggleItem(Lu.BellOff, L("Без звуку"), L("Сповіщення приходитимуть беззвучно"), muted, c.accent) { on ->
+                        Prefs.setMute(chatId, if (on) Long.MAX_VALUE else 0)
+                    }
+                    if (Groups.active(ch)) {
+                        RowDivider()
+                        SettingsItem(Lu.Tag, L("Моя мітка в групі"), mine?.label ?: L("Наприклад, «Мама» чи «Тато Ані»"), c.accent) { labelDlg = true }
+                    }
+                    if (admin) {
+                        ToggleItem(Lu.UserPlus, L("Учасники можуть додавати"), L("Інакше — лише адміни"), addAll, c.accent) { on ->
+                            addAll = on; act { Groups.setAddAll(chatId, on) }
+                        }
+                    }
+                }
+            }
+            item {
+                Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp, top = 14.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(L("Учасники"), color = c.secondary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                    if (canAdd) TextButton({ addSheet = true }) {
+                        Icon(Lu.UserPlus, null, modifier = Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text(L("Додати"))
+                    }
+                }
+            }
+            items(members, key = { it.uid }) { m ->
+                val pr = presence[m.uid]
+                Box {
+                    Row(Modifier.fillMaxWidth().clickable(enabled = m.uid != me) { memberMenu = m }.padding(horizontal = 16.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Avatar(memberName(m), m.photo, m.uid, 44.dp, online = pr?.online == true)
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(if (m.uid == me) L("Ви") else memberName(m), color = c.text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            val sub = listOfNotNull(m.label, m.username.takeIf { it.isNotEmpty() }?.let { "@$it" }).joinToString(" · ")
+                            if (sub.isNotEmpty()) Text(sub, color = c.secondary, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        when (m.role) {
+                            "owner" -> Icon(Lu.Crown, L("Власник"), tint = Color(0xFFFFB300), modifier = Modifier.size(18.dp))
+                            "admin" -> Text(L("адмін"), color = c.accent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                    DropdownMenu(memberMenu?.uid == m.uid, { memberMenu = null }, containerColor = c.card) {
+                        DropdownMenuItem(text = { Text(L("Написати")) }, leadingIcon = { Icon(Lu.MessageCircle, null) }, onClick = {
+                            memberMenu = null
+                            act {
+                                val p = Repo.fetchProfile(m.uid) ?: return@act
+                                nav.navigate("chat/" + Repo.openChatWith(p))
+                            }
+                        })
+                        if (admin && m.role != "owner") {
+                            DropdownMenuItem(text = { Text(if (m.role == "admin") L("Зняти адміна") else L("Зробити адміном")) },
+                                leadingIcon = { Icon(Lu.ShieldCheck, null) },
+                                onClick = { memberMenu = null; act { Groups.setAdmin(chatId, m.uid, m.role != "admin") } })
+                            if (m.role != "admin" || mine?.role == "owner")
+                                DropdownMenuItem(text = { Text(L("Вилучити з групи"), color = MaterialTheme.colorScheme.error) },
+                                    leadingIcon = { Icon(Lu.UserMinus, null, tint = MaterialTheme.colorScheme.error) },
+                                    onClick = { memberMenu = null; removeAsk = m })
+                        }
+                    }
+                }
+            }
+            item {
+                Spacer(Modifier.height(16.dp))
+                SettingsGroup(null) {
+                    if (Groups.active(ch)) SettingsItem(Lu.LogOut, L("Вийти з групи"), "", MaterialTheme.colorScheme.error) { leaveAsk = true }
+                    if (Groups.active(ch) && mine?.role == "owner") {
+                        SettingsItem(Lu.TrashTwo, L("Видалити групу для всіх"), "", MaterialTheme.colorScheme.error) { deleteAsk = true }
+                    }
+                    if (!Groups.active(ch)) SettingsItem(Lu.TrashTwo, L("Прибрати групу з телефона"), "", MaterialTheme.colorScheme.error) {
+                        act { Repo.dao.clearChat(chatId); Repo.dao.deleteChat(chatId); nav.navigate("chats") { popUpTo("chats") { inclusive = true } } }
+                    }
+                }
+            }
+        }
+    }
+
+    if (renameDlg) TextAskDialog(L("Назва групи"), ch.peerName, 60, onDismiss = { renameDlg = false }) { t -> renameDlg = false; act { Groups.rename(chatId, t) } }
+    if (labelDlg) TextAskDialog(L("Моя мітка в групі"), mine?.label ?: "", 30, hint = L("Інші бачитимуть її біля вашого імені"),
+        onDismiss = { labelDlg = false }) { t -> labelDlg = false; act { Groups.setLabel(chatId, t) } }
+    if (leaveAsk) ConfirmDialog(L("Вийти з групи?"), L("Переписка лишиться на телефоні, але нові повідомлення не приходитимуть."), L("Вийти"),
+        onDismiss = { leaveAsk = false }) { leaveAsk = false; act { Groups.leave(chatId) } }
+    if (deleteAsk) ConfirmDialog(L("Видалити групу для всіх?"), L("Групу буде закрито для всіх учасників. Переписка лишиться в них на телефонах."), L("Видалити"),
+        onDismiss = { deleteAsk = false }) { deleteAsk = false; act { Groups.deleteForAll(chatId) } }
+    removeAsk?.let { m ->
+        ConfirmDialog(L("Вилучити {0}?", memberName(m)), L("Людина більше не отримуватиме повідомлень групи."), L("Вилучити"),
+            onDismiss = { removeAsk = null }) { removeAsk = null; act { Groups.remove(chatId, m.uid) } }
+    }
+    if (addSheet) AddMembersSheet(members.map { it.uid }.toSet(), onDismiss = { addSheet = false }) { list ->
+        addSheet = false; act { Groups.add(chatId, list) }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun AddMembersSheet(exclude: Set<String>, onDismiss: () -> Unit, onAdd: (List<Repo.Profile>) -> Unit) {
+    val c = LocalChat.current
+    val picked = remember { mutableStateListOf<Repo.Profile>() }
+    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = c.card) {
+        Text(L("Додати учасників"), color = c.text, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 20.dp))
+        PeoplePicker(exclude, picked, Modifier.fillMaxWidth().height(440.dp))
+        Button({ onAdd(picked.toList()) }, enabled = picked.isNotEmpty(), modifier = Modifier.fillMaxWidth().padding(16.dp).height(48.dp)) {
+            Text(if (picked.isEmpty()) L("Додати") else L("Додати ({0})", picked.size))
+        }
+        Spacer(Modifier.navigationBarsPadding())
+    }
+}
+
+@Composable
+private fun TextAskDialog(title: String, initial: String, max: Int, hint: String? = null, onDismiss: () -> Unit, onOk: (String) -> Unit) {
+    val c = LocalChat.current
+    var t by remember { mutableStateOf(initial) }
+    AlertDialog(onDismissRequest = onDismiss, containerColor = c.card,
+        title = { Text(title) },
+        text = {
+            Column {
+                hint?.let { Text(it, color = c.secondary, fontSize = 14.sp); Spacer(Modifier.height(8.dp)) }
+                OutlinedTextField(t, { if (it.length <= max) t = it }, singleLine = true)
+            }
+        },
+        confirmButton = { TextButton({ onOk(t) }) { Text(L("Зберегти")) } },
+        dismissButton = { TextButton(onDismiss) { Text(L("Скасувати")) } })
+}
+
+@Composable
+private fun ConfirmDialog(title: String, text: String, ok: String, onDismiss: () -> Unit, onOk: () -> Unit) {
+    val c = LocalChat.current
+    AlertDialog(onDismissRequest = onDismiss, containerColor = c.card,
+        title = { Text(title) }, text = { Text(text, color = c.secondary, fontSize = 14.sp) },
+        confirmButton = { TextButton(onOk) { Text(ok, color = MaterialTheme.colorScheme.error) } },
+        dismissButton = { TextButton(onDismiss) { Text(L("Скасувати")) } })
+}
+
+/** Плашки над полем вводу в групі: додав незнайомий / ви не учасник / невідомий учасник. */
+@Composable
+fun GroupBanners(nav: NavController, ch: Chat) {
+    val c = LocalChat.current
+    val scope = rememberCoroutineScope()
+    val ghosts by Groups.ghosts.collectAsState()
+    val g = ghosts[ch.chatId]
+    if (!g.isNullOrEmpty()) BannerRow(L("У групі є невідомий учасник — йому повідомлення не надсилаються"), c.secondary)
+    if (ch.addedBy != null && Groups.active(ch)) {
+        val by = memberName(Groups.members(ch).firstOrNull { it.uid == ch.addedBy })
+        Column(Modifier.padding(horizontal = 12.dp, vertical = 4.dp).fillMaxWidth().glass(RoundedCornerShape(18.dp), depth = 8.dp).padding(14.dp)) {
+            Text(L("{0} додав(-ла) вас до групи. Ви не листувалися раніше.", by), color = c.text, fontSize = 14.sp)
+            Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.End) {
+                TextButton({ scope.launch { Groups.leave(ch.chatId); ch.addedBy?.let { ua.dvoie.chat.data.Blocks.set(it, true) } } }) {
+                    Text(L("Вийти й заблокувати"), color = MaterialTheme.colorScheme.error)
+                }
+                TextButton({ scope.launch { Groups.leave(ch.chatId) } }) { Text(L("Вийти")) }
+                Button({ scope.launch { Groups.accept(ch.chatId) } }) { Text(L("Залишитися")) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun BannerRow(text: String, color: Color) {
+    Row(Modifier.padding(horizontal = 12.dp, vertical = 4.dp).fillMaxWidth().glass(RoundedCornerShape(16.dp), depth = 8.dp)
+        .padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+        Icon(Lu.Info, null, tint = color, modifier = Modifier.size(18.dp))
+        Spacer(Modifier.width(10.dp))
+        Text(text, color = color, fontSize = 13.sp)
+    }
+}
+
+/** Замість поля вводу, коли ви вже не в групі. */
+@Composable
+fun GroupClosedBar(ch: Chat) {
+    val c = LocalChat.current
+    Box(Modifier.fillMaxWidth().navigationBarsPadding().padding(16.dp).glass(RoundedCornerShape(22.dp)).padding(16.dp), contentAlignment = Alignment.Center) {
+        Text(if (ch.role == "left") L("Ви вийшли з цієї групи") else L("Ви більше не учасник цієї групи"), color = c.secondary, fontSize = 14.sp)
+    }
+}
+
+/** Хто прочитав моє повідомлення в групі. */
+@Composable
+fun GroupReadDialog(chatId: String, ts: Long, onDismiss: () -> Unit) {
+    val c = LocalChat.current
+    val chat by Repo.dao.chatFlow(chatId).collectAsState(initial = null)
+    val reads by Groups.reads.collectAsState()
+    val me = Repo.uid
+    val members = Groups.members(chat).filter { it.uid != me }
+    val r = reads[chatId].orEmpty()
+    val (read, not) = members.partition { (r[it.uid] ?: 0L) >= ts }
+    AlertDialog(onDismissRequest = onDismiss, containerColor = c.card,
+        title = { Text(L("Прочитали {0} з {1}", read.size, members.size)) },
+        text = {
+            Column(Modifier.heightIn(max = 400.dp).verticalScrollCompat()) {
+                read.forEach { MemberLine(it, true) }
+                not.forEach { MemberLine(it, false) }
+            }
+        },
+        confirmButton = { TextButton(onDismiss) { Text(L("Закрити")) } })
+}
+
+@Composable
+private fun MemberLine(m: Groups.Member, read: Boolean) {
+    val c = LocalChat.current
+    Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Avatar(memberName(m), m.photo, m.uid, 32.dp)
+        Spacer(Modifier.width(10.dp))
+        Text(memberName(m), color = c.text, fontSize = 15.sp, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Icon(if (read) Lu.CheckCheck else Lu.Check, null, tint = if (read) c.accent else c.secondary, modifier = Modifier.size(18.dp))
+    }
+}
+
+@Composable
+private fun Modifier.verticalScrollCompat() = this.verticalScroll(androidx.compose.foundation.rememberScrollState())

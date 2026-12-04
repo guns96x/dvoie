@@ -301,9 +301,20 @@ private fun UnreadDivider() {
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ChatScreen(nav: NavController, chatId: String) {
+    val chat by Repo.dao.chatFlow(chatId).collectAsState(initial = null)
+    val members = remember(chat?.members, chat?.kind) { if (chat?.isGroup == true || ua.dvoie.chat.data.Groups.isGroupId(chatId)) ua.dvoie.chat.data.Groups.members(chat) else null }
+    androidx.compose.runtime.CompositionLocalProvider(LocalGroup provides members) { ChatScreenInner(nav, chatId) }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ChatScreenInner(nav: NavController, chatId: String) {
+    val isGroup = ua.dvoie.chat.data.Groups.isGroupId(chatId)
+    val gMembers = LocalGroup.current.orEmpty()
+    val typingWho by ua.dvoie.chat.data.Groups.typingWho.collectAsState()
+    var readInfo by remember { mutableStateOf<Msg?>(null) }
     val ctx = LocalContext.current
     val c = LocalChat.current
     val chat by Repo.dao.chatFlow(chatId).collectAsState(initial = null)
@@ -493,6 +504,7 @@ fun ChatScreen(nav: NavController, chatId: String) {
     val aiGuard = rememberAiGuard(chatId)
     fun aiErr(e: Throwable) = Toast.makeText(ctx, e.message ?: L("Помилка ШІ"), Toast.LENGTH_LONG).show()
     ocrFor?.let { pm -> OcrDialog(pm) { ocrFor = null } }
+    readInfo?.let { rm -> GroupReadDialog(chatId, rm.ts) { readInfo = null } }
     aiFor?.let { am -> AiMessageSheet(am, ch?.peerName ?: "", onReply = { t -> replyTo = am; editing = null; input = t }) { aiFor = null } }
     summary?.let { s ->
         androidx.compose.material3.AlertDialog(onDismissRequest = { summary = null }, containerColor = c.card,
@@ -694,10 +706,13 @@ fun ChatScreen(nav: NavController, chatId: String) {
                         if (older == null || !sameDay(older.ts, m.ts)) DateChip(dayLabel(m.ts))
                         if (m.id == unreadAnchor) UnreadDivider()
                         val tail = newer == null || newer.fromMe != m.fromMe || !sameDay(newer.ts, m.ts) ||
-                            newer.ts - m.ts > 5 * 60_000
+                            newer.ts - m.ts > 5 * 60_000 || newer.sender != m.sender || newer.type == "sys"
+                        if (m.type == "sys") SysLine(m.text ?: "") else
                         androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalViewConfiguration provides fastTaps) { Bubble(
-                            m = m, reply = m.replyTo?.let { byId[it] }, peerName = ch?.peerName ?: "", tail = tail,
-                            groupTop = older == null || older.fromMe != m.fromMe || !sameDay(older.ts, m.ts) || m.ts - older.ts > 5 * 60_000,
+                            m = m, reply = m.replyTo?.let { byId[it] },
+                            peerName = if (isGroup) memberName(gMembers.firstOrNull { it.uid == m.sender }) else ch?.peerName ?: "", tail = tail,
+                            groupTop = older == null || older.fromMe != m.fromMe || !sameDay(older.ts, m.ts) || m.ts - older.ts > 5 * 60_000 ||
+                                older.sender != m.sender || older.type == "sys",
                             onLong = { menuFor = m },
                             onOpen = {
                                 val k = if (it.type == "text") Effects.kindFor(it.text) else null
@@ -897,13 +912,15 @@ fun ChatScreen(nav: NavController, chatId: String) {
                     }
                     Row(
                         Modifier.weight(1f).fillMaxHeight()
-                            .pointerInput(chatId) { detectTapGestures(onTap = { bscope.launch { tapper.tap() } }) },
+                            .pointerInput(chatId) { detectTapGestures(onTap = {
+                                if (isGroup) { Haptic.tick(hv); expanded = !expanded } else bscope.launch { tapper.tap() }
+                            }) },
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Box {
                             Box(Modifier.size(32.dp).clip(CircleShape)
                                 .border(2.dp, if (online) c.online else Color.Transparent, CircleShape).padding(2.5.dp)) {
-                                Avatar(ch?.peerName ?: "", ch?.peerPhoto, ch?.peerUid ?: "", 27.dp)
+                                Avatar(ch?.peerName ?: "", ch?.peerPhoto, if (isGroup) chatId else ch?.peerUid ?: "", 27.dp)
                             }
                             BuzzHearts(hearts)
                         }
@@ -919,7 +936,7 @@ fun ChatScreen(nav: NavController, chatId: String) {
                         }
                         if (ChatSafety.isSecure(chatId)) Icon(Lu.EyeOff, L("Скріншоти заборонено"), tint = c.accent,
                             modifier = Modifier.padding(start = 6.dp).size(13.dp))
-                        val stKey = when { showFloat && fd != null -> "d:" + fd; peerBusy != null -> "b:" + peerBusy; pr != null -> "s"; else -> "" }
+                        val stKey = when { showFloat && fd != null -> "d:" + fd; peerBusy != null -> "b:" + peerBusy; isGroup -> "g"; pr != null -> "s"; else -> "" }
                         if (stKey.isNotEmpty()) Text("  ·  ", color = c.secondary.copy(alpha = 0.6f), fontSize = 12.sp)
                         androidx.compose.animation.AnimatedContent(
                             stKey,
@@ -928,7 +945,9 @@ fun ChatScreen(nav: NavController, chatId: String) {
                         ) { k ->
                             when {
                                 k.startsWith("d:") -> Text(k.drop(2).lowercase(), color = c.text.copy(alpha = 0.8f), fontSize = 13.sp, maxLines = 1)
-                                k.startsWith("b:") -> TypingDots(if (c.look == null && c.dark) Color(0xFF5FF3EC) else c.accent, activityLabel(k.drop(2)), 13.sp)
+                                k.startsWith("b:") -> TypingDots(if (c.look == null && c.dark) Color(0xFF5FF3EC) else c.accent,
+                                    (if (isGroup) memberName(gMembers.firstOrNull { it.uid == typingWho[chatId] }) + " " else "") + activityLabel(k.drop(2)), 13.sp)
+                                k == "g" -> Text(L("учасників: {0}", gMembers.size), color = c.secondary, fontSize = 13.sp, maxLines = 1)
                                 pr != null -> Text(lastSeenText(online, pr.lastSeen),
                                     color = if (online) c.online else c.secondary, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 else -> Spacer(Modifier.width(1.dp))
@@ -997,8 +1016,8 @@ fun ChatScreen(nav: NavController, chatId: String) {
             }
         }
         // 🎵 / 🎮 Що слухає чи в що грає партнер
-        if (!selecting) ua.dvoie.chat.music.ActivityBar(chatId, ch?.peerName ?: "")
-        ua.dvoie.chat.music.MusicRequestDialog(chatId, ch?.peerName ?: "")
+        if (!selecting && !isGroup) ua.dvoie.chat.music.ActivityBar(chatId, ch?.peerName ?: "")
+        if (!isGroup) ua.dvoie.chat.music.MusicRequestDialog(chatId, ch?.peerName ?: "")
         if (soundsDlg) ChatSoundsDialog(chatId, ch?.peerName ?: "") { soundsDlg = false }
         // 📌 Закріплені: тап — перейти й перемкнути на попереднє, довго або значок — список усіх.
         // Хрестика на панелі немає навмисно: відкріплення діє в обох, тому лише зі списку й з підтвердженням.
@@ -1143,6 +1162,8 @@ fun ChatScreen(nav: NavController, chatId: String) {
             }
         }
 
+        if (isGroup) ch?.let { GroupBanners(nav, it) }
+        if (isGroup && ch != null && !ua.dvoie.chat.data.Groups.active(ch)) GroupClosedBar(ch) else
         InputBar(
             chatId = chatId,
             aiRecent = { msgs.take(20) },
@@ -1211,14 +1232,15 @@ fun ChatScreen(nav: NavController, chatId: String) {
                             .padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 12.dp)
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.clip(RoundedCornerShape(18.dp)).clickable { expanded = false; nav.navigate("peer/$chatId") }) {
+                            modifier = Modifier.clip(RoundedCornerShape(18.dp)).clickable { expanded = false; nav.navigate(if (isGroup) "group/$chatId" else "peer/$chatId") }) {
                             Box(Modifier.size(64.dp).clip(CircleShape).border(2.dp, if (online) c.online else Aurora.glassLine(c), CircleShape).padding(3.dp)) {
-                                Avatar(ch?.peerName ?: "", ch?.peerPhoto, ch?.peerUid ?: "", 58.dp)
+                                Avatar(ch?.peerName ?: "", ch?.peerPhoto, if (isGroup) chatId else ch?.peerUid ?: "", 58.dp)
                             }
                             Spacer(Modifier.width(14.dp))
                             Column(Modifier.weight(1f)) {
                                 Text(ch?.peerName ?: "", color = c.text, fontSize = 21.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 when {
+                                    isGroup && peerBusy == null -> Text(L("учасників: {0}", gMembers.size), color = c.secondary, fontSize = 13.sp)
                                     peerBusy != null -> TypingDots(c.accent, activityLabel(peerBusy))
                                     pr != null -> Text(lastSeenText(pr.online, pr.lastSeen),
                                         color = if (online) c.online else c.secondary, fontSize = 13.sp)
@@ -1228,8 +1250,12 @@ fun ChatScreen(nav: NavController, chatId: String) {
                         Spacer(Modifier.height(14.dp))
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                             val muted = Prefs.isMuted(chatId)
-                            HeaderAction(Lu.Phone, L("Дзвінок"), primary = true) { expanded = false; startCall(false) }
-                            HeaderAction(Lu.Video, L("Відео")) { expanded = false; startCall(true) }
+                            if (isGroup) {
+                                HeaderAction(Lu.Users, L("Учасники"), primary = true) { expanded = false; nav.navigate("group/$chatId") }
+                            } else {
+                                HeaderAction(Lu.Phone, L("Дзвінок"), primary = true) { expanded = false; startCall(false) }
+                                HeaderAction(Lu.Video, L("Відео")) { expanded = false; startCall(true) }
+                            }
                             HeaderAction(Lu.Search, L("Пошук")) { expanded = false; searching = true }
                             HeaderAction(Lu.BellOff, if (muted) L("Увімкнути") else L("Тихо"), primary = muted) {
                                 if (muted) Prefs.setMute(chatId, 0) else muteMenu = true
@@ -1237,17 +1263,17 @@ fun ChatScreen(nav: NavController, chatId: String) {
                             Box {
                                 HeaderAction(Lu.Ellipsis, L("Ще")) { chatMenu = true }
                         DropdownMenu(chatMenu, { chatMenu = false }, containerColor = c.card) {
-                            DropdownMenuItem(text = { Text(L("Автовидалення") + ChatSafety.ttlOf(chatId).let { if (it > 0) ": " + ChatSafety.label(it) else "" }) },
+                            if (!isGroup) DropdownMenuItem(text = { Text(L("Автовидалення") + ChatSafety.ttlOf(chatId).let { if (it > 0) ": " + ChatSafety.label(it) else "" }) },
                                 leadingIcon = { Icon(Lu.Timer, null, tint = c.accent) },
                                 onClick = { chatMenu = false; expanded = false; ttlDlg = true })
-                            DropdownMenuItem(text = { Text(if (secureChat) L("Дозволити скріншоти") else L("Заборонити скріншоти")) },
+                            if (!isGroup) DropdownMenuItem(text = { Text(if (secureChat) L("Дозволити скріншоти") else L("Заборонити скріншоти")) },
                                 leadingIcon = { Icon(Lu.EyeOff, null, tint = c.accent) },
                                 onClick = {
                                     chatMenu = false; expanded = false
                                     Repo.setChatSecure(chatId, !secureChat)
                                     android.widget.Toast.makeText(ctx, if (secureChat) L("Скріншоти в чаті дозволено") else L("Скріншоти в чаті заборонено для обох"), android.widget.Toast.LENGTH_SHORT).show()
                                 })
-                            DropdownMenuItem(text = { Text(if (ChatSafety.noAiMine[chatId] == true) L("Дозволити ШІ для моїх повідомлень") else L("Заборонити ШІ для моїх повідомлень")) },
+                            if (!isGroup) DropdownMenuItem(text = { Text(if (ChatSafety.noAiMine[chatId] == true) L("Дозволити ШІ для моїх повідомлень") else L("Заборонити ШІ для моїх повідомлень")) },
                                 leadingIcon = { Icon(androidx.compose.material.icons.Icons.Rounded.AutoAwesome, null, tint = c.accent) },
                                 onClick = {
                                     chatMenu = false; expanded = false
@@ -1257,9 +1283,9 @@ fun ChatScreen(nav: NavController, chatId: String) {
                                 })
                             DropdownMenuItem(text = { Text(L("Перейти до дати")) }, leadingIcon = { Icon(Lu.CalendarSearch, null, tint = c.accent) },
                                 onClick = { chatMenu = false; expanded = false; datePick = true })
-                            DropdownMenuItem(text = { Text(L("Спільні нотатки")) }, leadingIcon = { Icon(Lu.NotebookPen, null, tint = c.accent) },
+                            if (!isGroup) DropdownMenuItem(text = { Text(L("Спільні нотатки")) }, leadingIcon = { Icon(Lu.NotebookPen, null, tint = c.accent) },
                                 onClick = { chatMenu = false; expanded = false; nav.navigate("notes") })
-                            if (ua.dvoie.chat.music.Music.peerSharing[chatId] != true) DropdownMenuItem(
+                            if (!isGroup && ua.dvoie.chat.music.Music.peerSharing[chatId] != true) DropdownMenuItem(
                                 text = { Text(L("Попросити ділитися музикою")) },
                                 leadingIcon = { Icon(Lu.MusicTwo, null, tint = c.accent) },
                                 onClick = {
@@ -1273,8 +1299,8 @@ fun ChatScreen(nav: NavController, chatId: String) {
                             DropdownMenuItem(text = { Text(L("Додати на робочий стіл")) },
                                 leadingIcon = { Icon(Lu.HousePlus, null, tint = c.accent) },
                                 onClick = { chatMenu = false; expanded = false; scope.launch { Shortcuts.pin(ctx, chatId) } })
-                            DropdownMenuItem(text = { Text(L("Шифрування і код безпеки")) }, leadingIcon = { Icon(Lu.Lock, null, tint = if (ch?.verified == true) c.online else c.accent) },
-                                onClick = { chatMenu = false; expanded = false; nav.navigate("peer/$chatId") })
+                            DropdownMenuItem(text = { Text(if (isGroup) L("Про групу") else L("Шифрування і код безпеки")) }, leadingIcon = { Icon(if (isGroup) Lu.Users else Lu.Lock, null, tint = if (ch?.verified == true) c.online else c.accent) },
+                                onClick = { chatMenu = false; expanded = false; nav.navigate(if (isGroup) "group/$chatId" else "peer/$chatId") })
                             DropdownMenuItem(text = { Text(L("Очистити історію"), color = MaterialTheme.colorScheme.error) },
                                 leadingIcon = { Icon(Lu.TrashTwo, null, tint = MaterialTheme.colorScheme.error) },
                                 onClick = { chatMenu = false; expanded = false; clearAsk = true })
@@ -1416,6 +1442,7 @@ fun ChatScreen(nav: NavController, chatId: String) {
             // Не надіслалось («!»): тап по кружечку/відео керує плеєром, тож повтор має бути й тут
             if (m.fromMe && m.status == -1) MenuItem(Lu.RefreshCw, L("Надіслати ще раз")) { Repo.retry(m); menuFor = null }
             MenuItem(Lu.Reply, L("Відповісти")) { endEdit(); replyTo = m; menuFor = null }
+            if (isGroup && m.fromMe && m.status >= 1) MenuItem(Lu.CheckCheck, L("Хто прочитав")) { readInfo = m; menuFor = null }
             MenuItem(Lu.CircleCheck, L("Виділити")) { selected.add(m.id); menuFor = null }
             if (m.id in Prefs.pinList(chatId)) MenuItem(Lu.Pin, L("Відкріпити")) { Repo.pin(chatId, m.id, false); menuFor = null }
             else MenuItem(Lu.Pin, L("Закріпити")) { Repo.pin(chatId, m.id); menuFor = null; Toast.makeText(ctx, L("Повідомлення закріплено"), Toast.LENGTH_SHORT).show() }
@@ -2181,7 +2208,7 @@ private fun InputBar(
             SendOption(Lu.Siren, L("Терміново"), L("Пробʼє тихий режим і беззвучний чат")) { sendMenu = false; onSendUrgent() }
             SendOption(Lu.BellOff, L("Надіслати без звуку"), L("Сповіщення прийде тихо")) { sendMenu = false; onSendWith(true, 0L, 0L) }
             SendOption(Lu.Clock, L("Відкласти"), L("Надіслати пізніше в обраний час")) { sendMenu = false; schedule = true }
-            SendOption(Lu.Radio, L("Надіслати, коли {0} буде в мережі", peerName.ifBlank { L("співрозмовник") }), L("Повідомлення чекатиме, доки {0} з'явиться в мережі", peerName.ifBlank { L("співрозмовник") })) { sendMenu = false; onSendWith(false, -1L, 0L) }
+            if (LocalGroup.current == null) SendOption(Lu.Radio, L("Надіслати, коли {0} буде в мережі", peerName.ifBlank { L("співрозмовник") }), L("Повідомлення чекатиме, доки {0} з'явиться в мережі", peerName.ifBlank { L("співрозмовник") })) { sendMenu = false; onSendWith(false, -1L, 0L) }
             SendOption(Lu.Gift, L("Капсула часу"), L("Відкриється в обрану дату — хоч через рік")) { sendMenu = false; capsule = true }
             Spacer(Modifier.height(28.dp))
         }

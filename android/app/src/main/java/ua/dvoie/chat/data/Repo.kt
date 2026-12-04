@@ -142,7 +142,7 @@ object Repo {
     fun announceBack(gap: Long) = scope.launch {
         if (uid == null || !::db.isInitialized) return@launch
         val since = System.currentTimeMillis() - 30 * 86_400_000L
-        dao.chats().filter { (dao.lastTs(it.chatId) ?: 0L) > since }.forEach { ch ->
+        dao.chats().filter { !it.isGroup && (dao.lastTs(it.chatId) ?: 0L) > since }.forEach { ch ->
             sendControl(ch.chatId, JSONObject().put("k", "back").put("gap", gap).put("at", System.currentTimeMillis()))
         }
         Metrics.count("back_online")
@@ -282,6 +282,7 @@ object Repo {
 
     suspend fun pushActivity(chatId: String, field: String, j: JSONObject?) {
         val me = uid ?: return
+        if (Groups.isGroupId(chatId)) return   // «Зараз грає» — лише в особистих чатах
         val ref = fs.collection("chats").document(chatId)
         if (j == null) { ref.update("$field.$me", FieldValue.delete()).await(); return }
         val chat = dao.chat(chatId) ?: return

@@ -107,6 +107,8 @@ fun LocationSheet(chatId: String, onDismiss: () -> Unit) {
                 val l = loc ?: return@LocOption
                 Haptic.confirm(view); Repo.sendLocation(chatId, l.latitude, l.longitude, l.accuracy); onDismiss()
             }
+            // Наживо в групі — етап 2 (docs/GROUPS.md): поки лише разова геопозиція
+            if (!ua.dvoie.chat.data.Groups.isGroupId(chatId)) {
             Text(L("Транслювати наживо"), color = c.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 20.dp, top = 8.dp))
             Text(L("Співрозмовник бачитиме, як ви рухаєтесь. Можна зупинити будь-коли."), color = c.secondary, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 20.dp))
             Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -117,6 +119,7 @@ fun LocationSheet(chatId: String, onDismiss: () -> Unit) {
                             Toast.makeText(ctx, L("Маячок увімкнено на {0}", label), Toast.LENGTH_SHORT).show()
                         }.padding(vertical = 12.dp), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                 }
+            }
             }
             // Нагадування про безпеку: координати точні, а пересланий знімок мапи живе далі
             Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {

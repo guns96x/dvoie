@@ -81,7 +81,7 @@ adb shell am start -n ua.dvoie.chat/.DebugDrawerActivity --ez fake true --ez rea
 ```
 Корисні прапорці `DebugDrawerActivity`: `skin <id>`, `theme`, `start <маршрут>` (`settings`, `settings/backup`, `chat/a_b`…),
 `savetest` (фото/голосове/документ), `roundtest` (тестові кружечки), `long` (довга історія), `ttlmin`, `disguise`,
-`backuptest` (копія туди-назад з перевірками, результат у `files/backuptest.txt`), `capsuletest` (капсули часу), `pintest` (3 закріплені), `memtest` (спогад + «знову на зв'язку»),
+`backuptest` (копія туди-назад з перевірками, результат у `files/backuptest.txt`), `capsuletest` (капсули часу), `pintest` (3 закріплені), `grouptest` (група «Родина»), `memtest` (спогад + «знову на зв'язку»),
 `failtest` (ненадіслані «!»: текст і кружечок без файлу, вхідне з номером і поштою, порожній чат `chat/c_empty`). На емуляторі
 немає входу в акаунт, тож «Повторити» чесно падає назад у «!» (`not signed in`) — це очікувано.
 
@@ -122,6 +122,15 @@ Firebase-проєкт: `dvoie-chat-1611` (регіон функцій `europe-ce
 `t` — тип (`text`, `image`, `video`, `voice`, `round`, `file`, `location`, `live`, `gif`, `sticker`, `call`), `x` — текст, `ts` — час,
 `r` — відповідь на, `wf` — хвиля голосового, `lp` — картка посилання, `s` — без звуку, `oa` — капсула часу (коли відкрити),
 `m` — медіа (`p` шлях, `k` ключ, `mime`, `w`/`h`, `d` тривалість, `n` ім'я, `s` розмір, `th` мініатюра, `inl` вбудований файл).
+
+**Групи** (`data/Groups.kt`, `ui/GroupUi.kt`; задум і правила — docs/GROUPS.md). Група — це `Chat` з `kind = 1`, id `g` + 32 hex
+(особисті чати мають `_` в id — `Groups.isGroupId`). Документ `groups/{gid}` (склад для правил і пушів), конверт на кожного учасника
+`groups/{gid}/messages/{msgId}.{uid}` — та сама попарна сесія Signal, що й в особистому чаті (`Repo.signalBody`, `Groups.fanout`).
+У пейлоаді `_g` (id групи) — сервер не перекладе конверт в іншу групу. Медіа шифрується й вивантажується один раз у `gmedia/{gid}/…`
+(не вбудовується; отримувачі не видаляють — прибирає `cleanup`). Склад, якому довіряє телефон, — `Chat.members` (JSON учасників),
+його змінюють лише службові `gop`/`gstate`/`gmeta` від адмінів; хтось є на сервері, але не доданий так — «привид», йому не шлемо.
+`Msg.sender` — автор вхідного в групі, `Msg.rx` — реакції інших (`{uid: емодзі}`). Пуш — `onGroupMessage`, тип `gmsg`.
+Перевірка на емуляторі: `DebugDrawerActivity --ez grouptest true` (група «Родина», 4 учасники; відкривати зі списку).
 
 Додаючи поле в `Msg` — **обов'язково міграція** в `Db.kt` (+1 до `version`) і, якщо поле має бути в копіях, — у `Backup.msgJson/msgFrom`.
 

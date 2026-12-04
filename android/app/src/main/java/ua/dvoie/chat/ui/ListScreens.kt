@@ -469,13 +469,23 @@ private fun ChatRowItem(r: ChatRow, typing: Boolean, online: Boolean, onClick: (
         r.lastType == "file" -> L("Файл · {0}", r.lastFile ?: "")
         else -> r.lastText?.let { RichText.plain(it) } ?: ""
     }
+    // група: «Оксана: текст»; хто друкує — на ім'я
+    val group = r.chat.isGroup
+    val gMembers = remember(r.chat.members) { if (group) ua.dvoie.chat.data.Groups.members(r.chat) else emptyList() }
+    val author = if (group && r.lastFromMe != true && r.lastType != "sys" && r.lastSender != null && draft == null && !typing)
+        memberName(gMembers.firstOrNull { it.uid == r.lastSender }) else null
     Row(
         // Рядок просто на фоні — без плашок і рамок; підсвічується лише під пальцем
         Modifier.fillMaxWidth()
             .springClick(RoundedCornerShape(20.dp), onClick = onClick).padding(horizontal = 10.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Avatar(r.chat.peerName, r.chat.peerPhoto, r.chat.peerUid, 52.dp, online = online)
+        if (group) Box(Modifier.size(52.dp)) {
+            Avatar(r.chat.peerName, r.chat.peerPhoto, r.chat.chatId, 52.dp)
+            Box(Modifier.align(Alignment.BottomEnd).size(20.dp).clip(CircleShape).background(c.card), contentAlignment = Alignment.Center) {
+                Icon(Lu.Users, null, tint = c.accent, modifier = Modifier.size(12.dp))
+            }
+        } else Avatar(r.chat.peerName, r.chat.peerPhoto, r.chat.peerUid, 52.dp, online = online)
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -502,7 +512,8 @@ private fun ChatRowItem(r: ChatRow, typing: Boolean, online: Boolean, onClick: (
                     androidx.compose.ui.text.buildAnnotatedString {
                         if (draft != null) {
                             pushStyle(androidx.compose.ui.text.SpanStyle(color = Color(0xFFE5484D))); append(L("Чернетка: ")); pop()
-                        } else if (r.lastFromMe == true && !typing) append(L("Ви: "))
+                        } else if (r.lastFromMe == true && !typing && r.lastType != "sys") append(L("Ви: "))
+                        else if (author != null) { pushStyle(androidx.compose.ui.text.SpanStyle(color = c.text.copy(alpha = 0.85f))); append("$author: "); pop() }
                         append(preview)
                     },
                     color = if (typing) c.accent else if (r.unread > 0) c.text.copy(alpha = 0.92f) else c.secondary, fontSize = 14.5.sp,
@@ -559,6 +570,19 @@ fun SearchScreen(nav: NavController) {
                 )
             }
         )
+        if (q.isBlank()) Row(
+            Modifier.fillMaxWidth().clickable { nav.navigate("newgroup") }.padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(Modifier.size(48.dp).clip(CircleShape).background(c.brand), contentAlignment = Alignment.Center) {
+                Icon(Lu.Users, null, tint = Color.White, modifier = Modifier.size(24.dp))
+            }
+            Spacer(Modifier.width(12.dp))
+            Column {
+                Text(L("Нова група"), fontWeight = FontWeight.SemiBold, fontSize = 16.sp, color = c.text)
+                Text(L("Родина, друзі — до {0} людей", ua.dvoie.chat.data.Groups.MAX), color = c.secondary, fontSize = 13.sp)
+            }
+        }
         if (busy) Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
         error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(16.dp)) }
         if (!busy && q.trim().length >= 3 && results.isEmpty() && error == null) {
