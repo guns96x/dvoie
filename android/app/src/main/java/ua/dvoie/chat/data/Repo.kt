@@ -57,7 +57,7 @@ object Repo {
     val dao get() = db.dao()
     val scope = safeScope("repo", Dispatchers.IO)
     private val auth get() = Firebase.auth
-    private val fs get() = Firebase.firestore
+    internal val fs get() = Firebase.firestore
     private val st get() = Firebase.storage
 
     val uid: String? get() = auth.currentUser?.uid
@@ -70,7 +70,7 @@ object Repo {
     data class Presence(val online: Boolean, val lastSeen: Long)
 
     /** chatId -> мітка часу, коли співрозмовник востаннє друкував. */
-    private val _typing = MutableStateFlow<Map<String, Long>>(emptyMap())
+    internal val _typing = MutableStateFlow<Map<String, Long>>(emptyMap())
     val typing = _typing.asStateFlow()
     /** msgId -> прогрес 0..1 (стиснення, відправка, завантаження) — для відсотків на бульбашці. */
     private val _progress = MutableStateFlow<Map<String, Float>>(emptyMap())
@@ -78,11 +78,12 @@ object Repo {
     private fun setProgress(id: String, p: Float?) { _progress.value = if (p == null) _progress.value - id else _progress.value + (id to p) }
 
     /** chatId -> (вид дії, час): voice | round | photo | file. */
-    private val _activity = MutableStateFlow<Map<String, Pair<String, Long>>>(emptyMap())
+    internal val _activity = MutableStateFlow<Map<String, Pair<String, Long>>>(emptyMap())
     val activity = _activity.asStateFlow()
     private val _presence = MutableStateFlow<Map<String, Presence>>(emptyMap())
     val presence = _presence.asStateFlow()
 
+    private var groupsListener: ListenerRegistration? = null
     private var chatsListener: ListenerRegistration? = null
     private val msgListeners = mutableMapOf<String, ListenerRegistration>()
     private val peerListeners = mutableMapOf<String, ListenerRegistration>()
@@ -97,7 +98,7 @@ object Repo {
 
     fun init(a: Application) {
         app = a
-        db = Room.databaseBuilder(a, AppDb::class.java, "dvoie.db").addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8).build()
+        db = Room.databaseBuilder(a, AppDb::class.java, "dvoie.db").addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9).build()
         ProcessLifecycleOwner.get().lifecycle.addObserver(LifecycleEventObserver { _, e ->
             when (e) {
                 Lifecycle.Event.ON_START -> {
@@ -223,6 +224,8 @@ object Repo {
     }
 
     fun uuid() = UUID.randomUUID().toString().replace("-", "")
+    /** Документ чату: особистий — chats/{id}, група — groups/{id}. */
+    internal fun chatRef(chatId: String) = fs.collection(if (Groups.isGroupId(chatId)) "groups" else "chats").document(chatId)
     private fun aad(chatId: String, from: String, to: String, id: String) = "$chatId|$from|$to|$id".toByteArray()
 
     // ---------------- Геолокація ----------------
@@ -544,11 +547,27 @@ object Repo {
                     }
                 }
             }
+        // Групи — окрема колекція (старі версії застосунку їх не бачать), docs/GROUPS.md
+        groupsListener = fs.collection("groups").whereArrayContains("members", me)
+            .addSnapshotListener { snap, err ->
+                if (err != null) { Log.w(TAG, "groups", err); return@addSnapshotListener }
+                snap ?: return@addSnapshotListener
+                for (ch in snap.documentChanges) {
+                    val gid = ch.document.id
+                    if (ch.type == DocumentChange.Type.REMOVED) {
+                        if (!ch.document.metadata.hasPendingWrites()) scope.launch { Groups.onGone(gid) }
+                        continue
+                    }
+                    scope.launch { Groups.onDoc(ch.document) }
+                    synchronized(msgListeners) { if (gid !in msgListeners) msgListeners[gid] = listenMessages(gid, me) }
+                }
+            }
     }
 
     @Synchronized
     fun stopSync() {
         chatsListener?.remove(); chatsListener = null
+        groupsListener?.remove(); groupsListener = null
         ua.dvoie.chat.call.CallManager.stopListening()
         synchronized(msgListeners) {
             msgListeners.values.forEach { it.remove() }; msgListeners.clear()
@@ -576,7 +595,7 @@ object Repo {
     }
 
     private fun listenMessages(chatId: String, me: String): ListenerRegistration =
-        fs.collection("chats").document(chatId).collection("messages")
+        chatRef(chatId).collection("messages")
             .whereEqualTo("to", me)
             .addSnapshotListener { snap, err ->
                 if (err != null) { Log.w(TAG, "messages", err); return@addSnapshotListener }
@@ -606,18 +625,25 @@ object Repo {
         if (now - (lastResync[peer] ?: 0L) < 60_000) return
         lastResync[peer] = now
         ua.dvoie.chat.signal.Sig.reset(peer)
-        scope.launch { sendControl(chatId, JSONObject().put("k", "rst")) }
+        scope.launch {
+            if (Groups.isGroupId(chatId)) runCatching { Groups.fanout(chatId, uuid(), JSONObject().put("k", "rst"), listOf(peer)) }
+            else sendControl(chatId, JSONObject().put("k", "rst"))
+        }
     }
 
     suspend fun processIncoming(chatId: String, d: DocumentSnapshot): Boolean {
         val me = uid ?: return false
+        val group = Groups.isGroupId(chatId)
+        // у групі конверт на кожного учасника: id документа = «<id повідомлення>.<uid отримувача>»
+        val msgId = if (group) d.id.substringBefore('.') else d.id
         if (!processing.add(d.id)) return false
         try {
-            if (dao.msg(d.id) != null) { runCatching { d.reference.delete() }; return false }
+            if (dao.msg(msgId) != null) { runCatching { d.reference.delete() }; return false }
             val from = d.getString("from") ?: return false
+            if (group && d.getString("to") != me) return false
             // заблокований — конверт прибираємо, нічого не показуємо
             if (Blocks.isBlocked(from)) { runCatching { d.reference.delete().await() }; return false }
-            var chat = ensureChat(chatId, from) ?: return false
+            var chat = (if (group) Groups.ensureLocal(chatId, from) else ensureChat(chatId, from)) ?: return false
             val plain = if ((d.getLong("v") ?: 0L) == 2L) {
                 val before = ua.dvoie.chat.signal.Sig.peerIdentity(from)
                 val out = try {
@@ -631,10 +657,12 @@ object Repo {
                     throw e
                 }
                 val after = ua.dvoie.chat.signal.Sig.peerIdentity(from)
-                if (before != null && after != null && !before.contentEquals(after))
-                    dao.chat(chatId)?.let { dao.upsertChat(it.copy(keyChanged = true, verified = false)) }
+                if (before != null && after != null && !before.contentEquals(after)) {
+                    if (group) Groups.onKeyChanged(chatId, from)
+                    else dao.chat(chatId)?.let { dao.upsertChat(it.copy(keyChanged = true, verified = false)) }
+                }
                 out
-            } else try {
+            } else if (group) error("group: no signal") else try {
                 Crypto.open(d.getString("eph")!!, d.getString("iv")!!, d.getString("ct")!!,
                     Crypto.b64d(chat.peerKey), aad(chatId, from, me, d.id))
             } catch (e: Exception) {
@@ -648,18 +676,22 @@ object Repo {
                 } else throw e
             }
             val pj = JSONObject(String(plain))
-            if (pj.has("_id") && pj.optString("_id") != d.id) error(L("Повідомлення підмінено (інший id)"))
-            val isNew = apply(chatId, d.id, pj)
+            if (pj.has("_id") && pj.optString("_id") != msgId) error(L("Повідомлення підмінено (інший id)"))
+            // група: конверт прив'язаний до групи — сервер не перекладе його в іншу
+            if (group && pj.optString("_g") != chatId) error("group mismatch")
+            if (!group && pj.has("_g")) error("group mismatch")
+            val isNew = apply(chatId, msgId, pj, from)
             runCatching { d.reference.delete().await() }
             if (isNew) {
-                if (!(foreground && activeChat == chatId)) Notifier.showChat(app, chatId)
+                if (!(foreground && activeChat == chatId) && Groups.shouldNotify(chatId)) Notifier.showChat(app, chatId)
                 else { if (viewing == chatId) markRead(chatId); ua.dvoie.chat.ui.SoundFx.receive() }
             }
             return isNew
         } catch (e: Exception) {
             logError("processIncoming", e)
-            dao.insert(Msg(d.id, chatId, false, "text", L("🔒 Не вдалося розшифрувати повідомлення"),
-                d.getTimestamp("ts")?.toDate()?.time ?: System.currentTimeMillis(), 1))
+            dao.insert(Msg(msgId, chatId, false, "text", L("🔒 Не вдалося розшифрувати повідомлення"),
+                d.getTimestamp("ts")?.toDate()?.time ?: System.currentTimeMillis(), 1,
+                sender = if (group) d.getString("from") else null))
             runCatching { d.reference.delete() }
             return false
         } finally {
@@ -668,12 +700,17 @@ object Repo {
     }
 
     suspend fun fetchAndProcess(chatId: String, msgId: String): Boolean {
-        val d = fs.collection("chats").document(chatId).collection("messages").document(msgId).get().await()
+        val d = chatRef(chatId).collection("messages").document(msgId).get().await()
         return if (d.exists()) processIncoming(chatId, d) else false
     }
 
-    private suspend fun apply(chatId: String, docId: String, j: JSONObject): Boolean {
-        when (j.optString("k", "msg")) {
+    private suspend fun apply(chatId: String, docId: String, j: JSONObject, from: String): Boolean {
+        val group = Groups.isGroupId(chatId)
+        val k = j.optString("k", "msg")
+        // у групі — лише те, що має сенс для кількох людей; службове про склад — у Groups
+        if (group && k in Groups.CONTROL) { Groups.onControl(chatId, from, k, j); return false }
+        if (group && k in setOf("clear", "buzz", "npreq", "ttl", "secure", "noai", "back")) return false
+        when (k) {
             "msg" -> {
                 val media = j.optJSONObject("m")
                 var m = Msg(
@@ -698,6 +735,7 @@ object Repo {
                     silent = j.optBoolean("s", false),
                     urgent = j.optBoolean("u", false),
                     openAt = j.optLong("oa", 0L),
+                    sender = if (group) from else null,
                 )
                 // Дрібний файл прийшов прямо в повідомленні — одразу на диск, без окремого завантаження.
                 media?.optString("inl")?.takeIf { it.isNotEmpty() }?.let { b64 ->
@@ -714,9 +752,9 @@ object Repo {
                 return inserted
             }
             "edit" -> dao.msg(j.optString("target"))?.let {
-                if (!it.fromMe) dao.update(it.copy(text = j.optString("x"), edited = true))
+                if (!it.fromMe && it.chatId == chatId && (!group || it.sender == from)) dao.update(it.copy(text = j.optString("x"), edited = true))
             }
-            "del" -> dao.msg(j.optString("target"))?.let { victim ->
+            "del" -> dao.msg(j.optString("target"))?.takeIf { it.chatId == chatId && (!group || it.sender == from || Groups.isAdmin(chatId, from)) }?.let { victim ->
                 withContext(Dispatchers.Main) { ua.dvoie.chat.ui.Dust.start(victim.id) }
                 scope.launch {
                     delay(ua.dvoie.chat.ui.Dust.DURATION + 100L)
@@ -750,8 +788,9 @@ object Repo {
             "secure" -> withContext(Dispatchers.Main) { ua.dvoie.chat.ui.ChatSafety.applySecure(chatId, j.optBoolean("on")) }
             "noai" -> withContext(Dispatchers.Main) { ua.dvoie.chat.ui.ChatSafety.applyNoAiPeer(chatId, j.optBoolean("on")) }
             "back" -> BackOnline.onReceived(app, chatId, dao.chat(chatId)?.peerName ?: L("Співрозмовник"), j.optLong("gap"), j.optLong("at"))
-            "react" -> dao.msg(j.optString("target"))?.let {
-                dao.update(it.copy(reactionPeer = j.optString("e").ifEmpty { null }))
+            "react" -> dao.msg(j.optString("target"))?.takeIf { it.chatId == chatId }?.let {
+                if (group) dao.update(it.copy(rx = Groups.withReaction(it.rx, from, j.optString("e").ifEmpty { null })))
+                else dao.update(it.copy(reactionPeer = j.optString("e").ifEmpty { null }))
             }
             "seal" -> dao.msg(j.optString("target"))?.let {
                 val h = j.optString("h").takeIf { s -> ua.dvoie.chat.ui.Seal.validHash(s) }
@@ -793,7 +832,18 @@ object Repo {
             com.google.firebase.firestore.FirebaseFirestoreException.Code.INVALID_ARGUMENT,
             com.google.firebase.firestore.FirebaseFirestoreException.Code.NOT_FOUND))
 
-    private suspend fun sendPayload(chatId: String, docId: String, j: JSONObject) {
+    /** Шифротекст Signal для одного отримувача; null — у нього ще немає ключів Signal (дуже стара версія). */
+    internal suspend fun signalBody(peer: String, plain: ByteArray): Map<String, Any>? {
+        val bundle = if (ua.dvoie.chat.signal.Sig.hasSession(peer)) null
+            else fetchProfile(peer)?.sig?.let { ua.dvoie.chat.signal.Bundle.fromMap(it) }
+        if (!ua.dvoie.chat.signal.Sig.hasSession(peer) && bundle == null) return null
+        return ua.dvoie.chat.signal.Sig.encrypt(peer, plain, bundle).let { (t, b) -> mapOf("v" to 2, "st" to t, "ct" to Crypto.b64e(b)) }
+    }
+
+    internal fun permanent(msg: String): Exception = PermanentSendError(msg)
+
+    internal suspend fun sendPayload(chatId: String, docId: String, j: JSONObject) {
+        if (Groups.isGroupId(chatId)) { Groups.fanout(chatId, docId, j); return }
         val me = uid ?: throw PermanentSendError("not signed in")
         val chat = dao.chat(chatId) ?: throw PermanentSendError("chat $chatId missing")
         val peer = chat.peerUid
@@ -844,7 +894,7 @@ object Repo {
         return try {
             val f = m.localPath?.let { File(it) }
             val needsFile = f != null && m.remotePath == null && m.type in MEDIA_TYPES
-            if (needsFile && m.type in setOf("voice", "image") && f!!.length() in 1..INLINE_MAX) {
+            if (needsFile && !Groups.isGroupId(m.chatId) && m.type in setOf("voice", "image") && f!!.length() in 1..INLINE_MAX) {
                 val j = m.payload().put("m", JSONObject()
                     .put("inl", Crypto.b64e(f.readBytes())).put("mime", m.mime ?: "")
                     .put("w", m.width).put("h", m.height).put("d", m.durationMs)
@@ -856,7 +906,8 @@ object Repo {
                 // Окремий файл на кожну спробу: інакше нова спроба перезапише його іншим ключем,
                 // поки попередня ще вивантажує, і в хмару піде суміш, яку не розшифрувати
                 val enc = File(app.cacheDir, "${m.id}.${System.nanoTime()}.enc")
-                val path = "media/${m.chatId}/${m.id}"
+                // група: окрема тека (правила сховища читають склад з документа групи); файл один на всіх
+                val path = if (Groups.isGroupId(m.chatId)) "gmedia/${m.chatId}/${m.id}" else "media/${m.chatId}/${m.id}"
                 try {
                     val t0 = System.currentTimeMillis()
                     Crypto.encryptFile(File(m.localPath!!).inputStream(), enc.outputStream(), key)
@@ -1266,7 +1317,8 @@ object Repo {
             val fresh = dao.msg(m.id)
             if (fresh == null || fresh.deleted) out.delete()
             else dao.update(fresh.copy(localPath = out.path, dl = 0))
-            runCatching { ref.delete().await() }
+            // у групі файл потрібен іншим учасникам — його прибере щоденне прибирання на сервері
+            if (!path.startsWith("gmedia/")) runCatching { ref.delete().await() }
             true
         } catch (e: CancellationException) {
             withContext(NonCancellable) { setProgress(m.id, null); setDl(m.id, 1) }
@@ -1299,7 +1351,7 @@ object Repo {
         val me = uid ?: return
         if ((acked[chatId] ?: 0L) >= ts) return
         acked[chatId] = ts
-        scope.launch { runCatching { fs.collection("chats").document(chatId).update("dlv.$me", ts).await() } }
+        scope.launch { runCatching { chatRef(chatId).update("dlv.$me", ts).await() } }
     }
 
     fun markRead(chatId: String) = scope.launch {
@@ -1308,7 +1360,7 @@ object Repo {
         Notifier.cancel(app, chatId)
         val ts = dao.lastIncomingTs(chatId) ?: return@launch
         runCatching {
-            fs.collection("chats").document(chatId).update(mapOf("read.$me" to ts, "readAt.$me" to System.currentTimeMillis())).await()
+            chatRef(chatId).update(mapOf("read.$me" to ts, "readAt.$me" to System.currentTimeMillis())).await()
         }
     }
 
@@ -1318,7 +1370,7 @@ object Repo {
         val now = System.currentTimeMillis()
         if (now - lastTypingSent < 3000) return
         lastTypingSent = now
-        fs.collection("chats").document(chatId).update("typing.$me", now)
+        chatRef(chatId).update("typing.$me", now)
     }
 
     private var lastActSent = 0L
@@ -1328,7 +1380,7 @@ object Repo {
         val now = System.currentTimeMillis()
         if (now - lastActSent < 3000) return
         lastActSent = now
-        fs.collection("chats").document(chatId).update("act.$me", mapOf("k" to kind, "t" to now))
+        chatRef(chatId).update("act.$me", mapOf("k" to kind, "t" to now))
     }
 
     private fun setPresence(online: Boolean) {

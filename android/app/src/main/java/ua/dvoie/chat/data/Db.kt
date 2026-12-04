@@ -61,6 +61,10 @@ data class Msg(
     /** Печатки на повідомленні (хеш картинки в files/seals): моя й співрозмовника. */
     val sealMine: String? = null,
     val sealPeer: String? = null,
+    /** Група: uid автора вхідного повідомлення (у 1:1 і для моїх — null). */
+    val sender: String? = null,
+    /** Група: реакції інших учасників, JSON {uid: емодзі}. */
+    val rx: String? = null,
 )
 
 @Entity(tableName = "chats")
@@ -74,7 +78,17 @@ data class Chat(
     val verified: Boolean = false,
     val keyChanged: Boolean = false,
     val draft: String? = null,
-)
+    /** 0 — особистий чат, 1 — група (docs/GROUPS.md). Для групи peerName — назва, peerUid/peerKey — порожні. */
+    @ColumnInfo(defaultValue = "0") val kind: Int = 0,
+    /** Група: перевірений склад (JSON, див. data/Groups.kt) — лише зі зашифрованих службових повідомлень. */
+    val members: String? = null,
+    /** Група: моя роль — owner | admin | member | left | removed. */
+    val role: String? = null,
+    /** Група: хто мене додав (uid). Якщо з ним немає особистого чату — показуємо «Вас додали до групи» з вибором. */
+    val addedBy: String? = null,
+) {
+    val isGroup get() = kind == 1
+}
 
 data class ChatRow(
     @Embedded val chat: Chat,
@@ -85,6 +99,7 @@ data class ChatRow(
     val lastStatus: Int?,
     val lastFile: String?,
     val lastOpenAt: Long?,
+    val lastSender: String?,
     val unread: Int,
 )
 
@@ -93,7 +108,7 @@ interface MsgDao {
     @Query(
         """
         SELECT c.*, m.text AS lastText, m.type AS lastType, m.ts AS lastTs, m.fromMe AS lastFromMe,
-               m.status AS lastStatus, m.fileName AS lastFile, m.openAt AS lastOpenAt,
+               m.status AS lastStatus, m.fileName AS lastFile, m.openAt AS lastOpenAt, m.sender AS lastSender,
                (SELECT COUNT(*) FROM messages u WHERE u.chatId = c.chatId AND u.fromMe = 0
                     AND u.seen = 0 AND u.deleted = 0) AS unread
         FROM chats c
@@ -308,7 +323,18 @@ val MIGRATION_7_8 = object : Migration(7, 8) {
     }
 }
 
-@Database(entities = [Msg::class, Chat::class], version = 8, exportSchema = false)
+val MIGRATION_8_9 = object : Migration(8, 9) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE messages ADD COLUMN sender TEXT")
+        db.execSQL("ALTER TABLE messages ADD COLUMN rx TEXT")
+        db.execSQL("ALTER TABLE chats ADD COLUMN kind INTEGER NOT NULL DEFAULT 0")
+        db.execSQL("ALTER TABLE chats ADD COLUMN members TEXT")
+        db.execSQL("ALTER TABLE chats ADD COLUMN role TEXT")
+        db.execSQL("ALTER TABLE chats ADD COLUMN addedBy TEXT")
+    }
+}
+
+@Database(entities = [Msg::class, Chat::class], version = 9, exportSchema = false)
 abstract class AppDb : RoomDatabase() {
     abstract fun dao(): MsgDao
 }

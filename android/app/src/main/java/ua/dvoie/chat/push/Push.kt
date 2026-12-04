@@ -66,7 +66,7 @@ class PushService : FirebaseMessagingService() {
                 val noteId = d["noteId"] ?: return@runBlocking
                 withTimeoutOrNull(9_000) { runCatching { ua.dvoie.chat.data.Shared.onPushNote(this@PushService, chatId, noteId, d["action"] ?: "create") } }
             }
-            "msg" -> {
+            "msg", "gmsg" -> {
                 val chatId = d["chatId"] ?: return
                 val msgId = d["msgId"] ?: return
                 runBlocking {
@@ -206,7 +206,7 @@ object Notifier {
         val b = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
         val c = Canvas(b)
         val p = Paint(Paint.ANTI_ALIAS_FLAG)
-        p.color = avatarColors[abs(chat.peerUid.hashCode()) % avatarColors.size]
+        p.color = avatarColors[abs((if (chat.isGroup) chat.chatId else chat.peerUid).hashCode()) % avatarColors.size]
         c.drawCircle(size / 2f, size / 2f, size / 2f, p)
         p.color = 0xFFFFFFFF.toInt()
         p.textSize = size * 0.4f
@@ -244,7 +244,17 @@ object Notifier {
         val peer = Person.Builder().setName(chat.peerName).setKey(chat.peerUid)
             .setIcon(IconCompat.createWithBitmap(avatar(ctx, chat))).build()
         val style = NotificationCompat.MessagingStyle(me)
-        msgs.forEach { style.addMessage((if (it.urgent) "🚨 " else "") + preview(it), it.ts, peer) }
+        if (chat.isGroup) {
+            // Група: назва — заголовок розмови, кожне повідомлення — від свого автора
+            val people = ua.dvoie.chat.data.Groups.members(chat).associateBy { it.uid }
+            style.setConversationTitle(chat.peerName).setGroupConversation(true)
+            msgs.forEach { m ->
+                val who = m.sender?.let { people[it] }
+                val person = if (m.type == "sys" || who == null) null
+                    else Person.Builder().setName(who.name.ifEmpty { who.username }).setKey(who.uid).build()
+                style.addMessage((if (m.urgent) "🚨 " else "") + preview(m), m.ts, person)
+            }
+        } else msgs.forEach { style.addMessage((if (it.urgent) "🚨 " else "") + preview(it), it.ts, peer) }
 
         val code = chatId.hashCode()
         val open = PendingIntent.getActivity(

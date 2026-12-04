@@ -335,10 +335,11 @@ object Backup {
     private fun chatJson(c: Chat) = JSONObject().put("chatId", c.chatId).put("peerUid", c.peerUid).put("peerName", c.peerName)
         .put("peerUsername", c.peerUsername).put("peerPhoto", c.peerPhoto ?: JSONObject.NULL).put("peerKey", c.peerKey)
         .put("verified", c.verified)
+        .apply { if (c.isGroup) { put("kind", c.kind); c.members?.let { put("members", it) }; c.role?.let { put("role", it) }; c.addedBy?.let { put("addedBy", it) } } }
 
     private fun chatFrom(j: JSONObject) = Chat(j.getString("chatId"), j.getString("peerUid"), j.optString("peerName"),
         j.optString("peerUsername"), j.optString("peerPhoto").takeIf { it.isNotEmpty() && it != "null" }, j.optString("peerKey"),
-        verified = j.optBoolean("verified"))
+        verified = j.optBoolean("verified"), kind = j.optInt("kind", 0), members = j.s("members"), role = j.s("role"), addedBy = j.s("addedBy"))
 
     private fun msgJson(m: Msg): JSONObject = JSONObject().apply {
         put("id", m.id); put("chatId", m.chatId); put("fromMe", m.fromMe); put("type", m.type); put("ts", m.ts); put("status", m.status)
@@ -351,6 +352,7 @@ object Backup {
         put("readAt", m.readAt); m.preview?.let { put("preview", it) }; put("silent", m.silent); put("openAt", m.openAt); if (m.urgent) put("urgent", true)
         m.transcript?.let { put("transcript", it) }; m.translation?.let { put("translation", it) }
         m.sealMine?.let { put("sealMine", it) }; m.sealPeer?.let { put("sealPeer", it) }
+        m.sender?.let { put("sender", it) }; m.rx?.let { put("rx", it) }
     }
 
     private fun JSONObject.s(k: String) = optString(k).takeIf { has(k) && !isNull(k) }
@@ -362,7 +364,7 @@ object Backup {
         mediaKey = j.s("mediaKey"), reactionMine = j.s("reactionMine"), reactionPeer = j.s("reactionPeer"), edited = j.optBoolean("edited"),
         seen = j.optBoolean("seen", true), waveform = j.s("waveform"), played = j.optBoolean("played"), readAt = j.optLong("readAt"),
         preview = j.s("preview"), silent = j.optBoolean("silent"), urgent = j.optBoolean("urgent"), openAt = j.optLong("openAt"), transcript = j.s("transcript"), translation = j.s("translation"),
-        sealMine = j.s("sealMine"), sealPeer = j.s("sealPeer"),
+        sealMine = j.s("sealMine"), sealPeer = j.s("sealPeer"), sender = j.s("sender"), rx = j.s("rx"),
     )
 
     fun human(b: Long): String = when {

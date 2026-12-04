@@ -49,6 +49,13 @@ exports.onMessage = onDocumentCreated("chats/{chatId}/messages/{msgId}", async (
   await push(m.to, { type: "msg", chatId: event.params.chatId, msgId: event.params.msgId, sender: m.from }, 24 * 3600);
 });
 
+// Групи: конверт на кожного учасника — пуш саме йому (тип gmsg, chatId = id групи).
+exports.onGroupMessage = onDocumentCreated("groups/{gid}/messages/{msgId}", async (event) => {
+  const m = event.data && event.data.data();
+  if (!m || !m.to) return;
+  await push(m.to, { type: "gmsg", chatId: event.params.gid, msgId: event.params.msgId, sender: m.from }, 24 * 3600);
+});
+
 exports.onSignal = onDocumentCreated("chats/{chatId}/signals/{sigId}", async (event) => {
   const s = event.data && event.data.data();
   if (!s || !s.to) return;
@@ -348,7 +355,8 @@ exports.cleanup = onSchedule("every day 04:00", async () => {
     if (!snap.empty) await batch.commit();
   }
   const [files] = await admin.storage().bucket().getFiles({ prefix: "media/" });
-  await Promise.all(files
+  const [gfiles] = await admin.storage().bucket().getFiles({ prefix: "gmedia/" });
+  await Promise.all(files.concat(gfiles)
     .filter((f) => now - new Date(f.metadata.timeCreated).getTime() > 14 * 864e5)
     .map((f) => f.delete().catch(() => {})));
 });

@@ -11,6 +11,17 @@ service firebase.storage {
       allow create: if isMember() && request.resource.size < 200 * 1024 * 1024;
       allow update: if false;
     }
+    // Зашифровані медіа груп: читають і вивантажують учасники (склад — з документа групи у Firestore).
+    // Один файл на всіх, тож отримувачі його не видаляють — прибирає щоденна функція cleanup.
+    match /gmedia/{gid}/{fileId} {
+      function inGroup() {
+        return request.auth != null
+          && request.auth.uid in firestore.get(/databases/(default)/documents/groups/$(gid)).data.members;
+      }
+      allow read: if inGroup();
+      allow create: if inGroup() && request.resource.size < 200 * 1024 * 1024;
+      allow update, delete: if false;
+    }
     // Аватарки: бачать усі, хто увійшов; змінює лише власник.
     match /avatars/{file} {
       allow read: if request.auth != null;
