@@ -1,0 +1,30 @@
+# Ключі, паролі й акаунти — реєстр (без значень)
+
+Усі секрети лежать **у папці проєкту**, але **не в git** (`.gitignore`): репозиторій публічний. Тут — що це, де лежить, хто
+користується і як відновити. Значення сюди не пишемо ніколи. Новий ключ чи сервіс — додайте рядок.
+
+⚠️ **Резервна копія.** Файли нижче є лише на цьому комп'ютері. Найцінніше — ключ підпису (`android/keystore/` + `keystore.properties`):
+без нього не можна випустити оновлення сайтової версії, а Play-версії — лише через скидання ключа завантаження в Play Console.
+Тримайте зашифровану копію всієї цієї таблиці файлів поза комп'ютером (флешка, менеджер паролів).
+
+## Файли
+
+| Файл | Що всередині | Хто користується | Як відновити |
+|---|---|---|---|
+| `android/keystore/` | Ключ підпису застосунку (той самий для сайту й Play) | `assembleRelease`, `bundlePlay` | Лише з резервної копії. Втрата = нові версії не стануть поверх старих |
+| `android/keystore.properties` | `storeFile`, `storePassword`, `keyAlias`, `keyPassword` | `app/build.gradle.kts` (підпис) | З резервної копії / менеджера паролів |
+| `android/keys.properties` | `KLIPY_KEY` (GIF), `MAPTILER_KEY` (карти), `DROPBOX_KEY` (резервні копії, не секретний) | `app/build.gradle.kts` → `BuildConfig` | Перевипустити в кабінетах Klipy, MapTiler, Dropbox |
+| `android/play-api.json` | Ключ сервісного акаунта Google Play (`dvoie-play-publisher@…`) | Gradle Play Publisher, скрипти API | Google Cloud → IAM → сервісний акаунт → новий ключ; старий видалити |
+| `android/app/google-services.json` | Налаштування Firebase для застосунку (не секрет, але не в git) | Збірка (Firebase) | Firebase Console → Налаштування проєкту → застосунок Android |
+| `functions/.env` | `TELEGRAM_BOT_TOKEN`, `REBUILD_KEY`, `CF_TURN_KEY_ID`, `CF_TURN_KEY_TOKEN`, `TURN_URLS`, `TURN_USER`, `TURN_PASS` | Хмарні функції (`functions/index.js`) | Перевипустити в BotFather, Cloudflare (TURN); `REBUILD_KEY` — придумати новий |
+| `android/local.properties` | Шлях до Android SDK (не секрет) | Gradle | Створює Android Studio |
+
+## Акаунти й доступи поза папкою
+
+| Що | Де | Примітка |
+|---|---|---|
+| Firebase / Google Cloud | Проєкт `dvoie-chat-1611`; вхід `firebase login` (у профілі Windows) | Хостинг, Firestore, функції, сповіщення |
+| Google Play Console | Особистий акаунт розробника власника | Агент працює через `play-api.json`; Play App Signing — наявний ключ |
+| Play Developer Reporting API | Google Cloud, проєкт 472187455787 | Вимкнено; потрібен, щоб агент читав Vitals |
+| GitHub | Репозиторій `guns96x/dvoie`, вхід через `gh` | Публічний |
+| Google Group тестувальників | `dvoie-testers@googlegroups.com` | Підключена до закритого тесту Play |
