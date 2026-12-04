@@ -68,6 +68,7 @@ Claude Code підхоплює цей файл через `CLAUDE.md`; Codex, Ge
 | [docs/LEGAL.md](docs/LEGAL.md) | Правова частина: ліцензії (AGPL), політика, вимоги Play |
 | [docs/PRODUCT.md](docs/PRODUCT.md) | Продуктове дослідження й план |
 | [docs/MICROFEATURES.md](docs/MICROFEATURES.md) | Перелік дрібниць (мікрофіч) для впровадження |
+| [docs/GROUPS.md](docs/GROUPS.md) | Групові чати: продукт, UX, шифрування (fan-out), дані, правила, етапи — проєкт до наступного оновлення |
 
 ## 3. Карта папок
 
