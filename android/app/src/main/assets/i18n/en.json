@@ -1268,5 +1268,8 @@
  "🔥 Популярне": "🔥 Popular",
  "😂 Меми": "😂 Memes",
  "🛒 Список: ": "🛒 List: ",
- "🟢 {0} знову на зв'язку": "🟢 {0} is back in touch"
+ "🟢 {0} знову на зв'язку": "🟢 {0} is back in touch",
+ "Відкріпити всі ({0})?": "Unpin all ({0})?",
+ "Відкріпити повідомлення?": "Unpin this message?",
+ "Його буде відкріплено і в співрозмовника.": "It will be unpinned for the other person too."
 }

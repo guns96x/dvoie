@@ -101,6 +101,11 @@ class DebugDrawerActivity : ComponentActivity() {
                 }
             }
         }
+        // Закріплені: три повідомлення в чаті a_b (панель угорі, список, підтвердження відкріплення).
+        if (intent.getBooleanExtra("pintest", false)) {
+            ua.dvoie.chat.ui.Prefs.setPin("a_b", null)
+            listOf("m1", "m3", "v1").forEach { ua.dvoie.chat.ui.Prefs.setPinned("a_b", it, true) }
+        }
         ua.dvoie.chat.ui.Aurora.noHaze = intent.getBooleanExtra("nohaze", false)
         ua.dvoie.chat.ui.Aurora.noShadow = intent.getBooleanExtra("noshadow", false)
         ua.dvoie.chat.ui.Aurora.debugSilent = intent.getBooleanExtra("silent", false)

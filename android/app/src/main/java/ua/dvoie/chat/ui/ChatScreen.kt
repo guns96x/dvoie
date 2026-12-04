@@ -1000,46 +1000,57 @@ fun ChatScreen(nav: NavController, chatId: String) {
         if (!selecting) ua.dvoie.chat.music.ActivityBar(chatId, ch?.peerName ?: "")
         ua.dvoie.chat.music.MusicRequestDialog(chatId, ch?.peerName ?: "")
         if (soundsDlg) ChatSoundsDialog(chatId, ch?.peerName ?: "") { soundsDlg = false }
-        // 📌 Закріплені (як у Telegram): тап — перейти й перемкнути на попереднє, довго — список усіх, хрестик — відкріпити це.
+        // 📌 Закріплені: тап — перейти й перемкнути на попереднє, довго або значок — список усіх.
+        // Хрестика на панелі немає навмисно: відкріплення діє в обох, тому лише зі списку й з підтвердженням.
         val pinIds = Prefs.pinList(chatId).filter { byId[it] != null }
         var pinIdx by remember(chatId) { androidx.compose.runtime.mutableIntStateOf(Int.MAX_VALUE) }
         var pinSheet by remember { mutableStateOf(false) }
-        if (pinIds.isNotEmpty() && !selecting) {
+        AnimatedVisibility(pinIds.isNotEmpty() && !selecting,
+            enter = expandVertically(spring(dampingRatio = 0.85f, stiffness = 420f), expandFrom = Alignment.Top) + fadeIn(tween(160)),
+            exit = shrinkVertically(tween(180), shrinkTowards = Alignment.Top) + fadeOut(tween(120))) {
+            if (pinIds.isEmpty()) return@AnimatedVisibility
             val pi = pinIdx.coerceIn(0, pinIds.size - 1)
-            val pinned = byId[pinIds[pi]]!!
+            val pinned = byId[pinIds[pi]] ?: return@AnimatedVisibility
             val pv = LocalView.current
             Row(
-                Modifier.padding(horizontal = 12.dp, vertical = 4.dp).fillMaxWidth().glass(RoundedCornerShape(18.dp), depth = 10.dp)
+                Modifier.padding(horizontal = 12.dp, vertical = 4.dp).fillMaxWidth().glass(RoundedCornerShape(16.dp), depth = 8.dp)
+                    .clip(RoundedCornerShape(16.dp))
                     .combinedClickable(
                         onClick = { Haptic.tick(pv); jumpTo(pinned.id); pinIdx = if (pi == 0) pinIds.size - 1 else pi - 1 },
                         onLongClick = { Haptic.long(pv); pinSheet = true },
                     )
-                    .padding(start = 12.dp, top = 6.dp, bottom = 6.dp),
+                    .padding(start = 10.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 val segs = pinIds.size.coerceAtMost(4)
                 val cur = if (pinIds.size <= 4) pi else (pi * segs / pinIds.size)
-                Column(Modifier.width(3.dp).height(36.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Column(Modifier.width(3.dp).height(34.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     repeat(segs) { k ->
-                        Box(Modifier.weight(1f).fillMaxWidth().clip(RoundedCornerShape(2.dp))
-                            .background(if (k == cur) c.brand else androidx.compose.ui.graphics.SolidColor(c.accent.copy(alpha = 0.25f))))
+                        val on by animateFloatAsState(if (k == cur) 1f else 0.25f, tween(200), label = "seg")
+                        Box(Modifier.weight(1f).fillMaxWidth().clip(RoundedCornerShape(2.dp)).background(c.accent.copy(alpha = on)))
                     }
                 }
                 Spacer(Modifier.width(10.dp))
                 Column(Modifier.weight(1f)) {
                     Text(if (pinIds.size > 1) L("Закріплене {0} з {1}", pi + 1, pinIds.size) else L("Закріплене повідомлення"),
-                        color = c.accent, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                    Text(Notifier.preview(pinned), color = c.text, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        color = c.accent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                    androidx.compose.animation.AnimatedContent(pinned, label = "pinTxt",
+                        contentKey = { it.id },
+                        transitionSpec = {
+                            (androidx.compose.animation.slideInVertically(tween(220)) { it / 2 } + fadeIn(tween(220))) togetherWith
+                                (androidx.compose.animation.slideOutVertically(tween(180)) { -it / 2 } + fadeOut(tween(150)))
+                        }) { m ->
+                        Text(Notifier.preview(m), color = c.text, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
                 }
-                if (pinIds.size > 1) IconButton({ pinSheet = true }) {
-                    Icon(Lu.Pin, L("Усі закріплені"), tint = c.secondary)
+                IconButton({ Haptic.tick(pv); pinSheet = true }, Modifier.size(40.dp)) {
+                    Icon(Lu.Pin, L("Усі закріплені"), tint = c.secondary, modifier = Modifier.size(18.dp))
                 }
-                IconButton({ Repo.pin(chatId, pinned.id, false) }) { Icon(Lu.X, L("Відкріпити"), tint = c.secondary) }
             }
         }
         if (pinSheet) PinnedSheet(pinIds.reversed().mapNotNull { byId[it] }, onDismiss = { pinSheet = false },
             onOpen = { id -> pinSheet = false; jumpTo(id); pinIdx = pinIds.indexOf(id) },
-            onUnpin = { id -> Repo.pin(chatId, id, false) },
+            onUnpin = { id -> Repo.pin(chatId, id, false); if (pinIds.size <= 1) pinSheet = false },
             onUnpinAll = { pinSheet = false; Repo.pin(chatId, null) })
         MiniPlayer { if (it != chatId) nav.navigate("chat/$it") }
         if (ch?.keyChanged == true) {
@@ -2294,30 +2305,50 @@ private fun ScheduleDialog(onDismiss: () -> Unit, title: String = L("Коли н
     }
 }
 
-/** Список усіх закріплених: прогорнути, вибрати, відкріпити. */
+/** Список усіх закріплених: прогорнути, вибрати, відкріпити (з підтвердженням — відкріплення діє в обох). */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun PinnedSheet(items: List<Msg>, onDismiss: () -> Unit, onOpen: (String) -> Unit, onUnpin: (String) -> Unit, onUnpinAll: () -> Unit) {
     val c = LocalChat.current
+    var ask by remember { mutableStateOf<String?>(null) } // id або "*" — усі
     androidx.compose.material3.ModalBottomSheet(onDismissRequest = onDismiss, containerColor = c.card) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Lu.Pin, null, tint = c.accent, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(8.dp))
             Text(L("Закріплені · {0}", items.size), color = c.text, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-            if (items.size > 1) TextButton(onUnpinAll) { Text(L("Відкріпити всі"), color = MaterialTheme.colorScheme.error) }
+            if (items.size > 1) TextButton({ ask = "*" }) { Text(L("Відкріпити всі"), color = c.secondary, fontSize = 14.sp) }
         }
-        androidx.compose.foundation.lazy.LazyColumn(Modifier.fillMaxWidth().heightIn(max = 520.dp)) {
-            items(items.size) { k ->
+        androidx.compose.foundation.lazy.LazyColumn(Modifier.fillMaxWidth().heightIn(max = 520.dp),
+            contentPadding = PaddingValues(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            items(items.size, key = { items[it].id }) { k ->
                 val m = items[k]
-                Row(Modifier.fillMaxWidth().clickable { onOpen(m.id) }.padding(start = 20.dp, end = 8.dp, top = 10.dp, bottom = 10.dp),
+                Row(Modifier.animateItem().fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(c.text.copy(alpha = 0.05f))
+                    .clickable { onOpen(m.id) }.padding(start = 12.dp, end = 2.dp, top = 10.dp, bottom = 10.dp),
                     verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.width(3.dp).height(32.dp).clip(RoundedCornerShape(2.dp)).background(c.accent.copy(alpha = 0.6f)))
+                    Spacer(Modifier.width(10.dp))
                     Column(Modifier.weight(1f)) {
                         Text(Notifier.preview(m), color = c.text, fontSize = 15.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
                         Text(dayLabel(m.ts) + " · " + timeOf(m.ts), color = c.secondary, fontSize = 12.sp)
                     }
-                    IconButton({ onUnpin(m.id) }) { Icon(Lu.X, L("Відкріпити"), tint = c.secondary) }
+                    IconButton({ ask = m.id }) { Icon(Lu.PinOff, L("Відкріпити"), tint = c.secondary, modifier = Modifier.size(20.dp)) }
                 }
             }
         }
         Spacer(Modifier.navigationBarsPadding().height(16.dp))
+    }
+    ask?.let { id ->
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { ask = null }, containerColor = c.card,
+            title = { Text(if (id == "*") L("Відкріпити всі ({0})?", items.size) else L("Відкріпити повідомлення?")) },
+            text = { Text(L("Його буде відкріплено і в співрозмовника."), color = c.secondary, fontSize = 14.sp) },
+            confirmButton = {
+                TextButton({ ask = null; if (id == "*") onUnpinAll() else onUnpin(id) }) {
+                    Text(L("Відкріпити"), color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = { TextButton({ ask = null }) { Text(L("Скасувати")) } },
+        )
     }
 }
 
