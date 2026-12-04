@@ -170,6 +170,7 @@ object E2E {
                 val u = profile(a[1]).uid
                 ok(Repo.dao.chats().none { it.peerUid == u }, "немає чату з ${a[1]}")
             }
+            "expectnogroup" -> ok(Repo.dao.chats().none { it.isGroup && it.peerName == a[1] }, "немає групи ${a[1]}")
             "block" -> {
                 val u = profile(a[1]).uid
                 kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) { ua.dvoie.chat.data.Blocks.set(u, a[2] == "on") }

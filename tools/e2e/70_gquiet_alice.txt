@@ -1,0 +1,9 @@
+# Група: «друкує…» і код під примусом (групове повідомлення під час «порожнього» режиму). Сторона alice
+group Тиша-@R bob
+expect g:Тиша-@R Готовий @R
+expecttyping g:Тиша-@R
+decoy on
+sleep 15
+expectnogroup Тиша-@R
+decoy off
+expect g:Тиша-@R Під примусом у групі @R

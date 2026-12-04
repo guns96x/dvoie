@@ -4,7 +4,7 @@
 cd "$(dirname "$0")"
 OUT="${TMPDIR:-/tmp}/dvoie-e2e"; mkdir -p "$OUT"
 total=0
-for pre in ${1:-10 20 30 40 60}; do
+for pre in ${1:-10 20 30 40 60 70}; do
   export E2E_RUN="$pre$(date +%H%M%S)"
   echo "### сценарій $pre ($E2E_RUN)"
   for u in bob cat alice; do
