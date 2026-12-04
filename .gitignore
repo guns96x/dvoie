@@ -1,0 +1,27 @@
+android/app/google-services.json
+android/keystore/
+android/keystore.properties
+android/local.properties
+android/.gradle/
+android/build/
+android/app/build/
+android/.idea/
+*.iml
+functions/node_modules/
+.firebase/
+firebase-debug.log
+android/keys.properties
+functions/.env
+
+# зібрані APK (великі; джерело правди — код)
+releases/
+hosting/Dvoie.apk
+*.apk
+android/.kotlin/
+android/app/release/
+.claude/
+# сирі скриншоти емулятора (оброблені — design/play/screen-*.png)
+design/play/raw/
+# Play-збірка й ключ для Play App Signing
+*.aab
+*.zip

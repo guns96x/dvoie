@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <group android:scaleX="0.74" android:scaleY="0.74" android:pivotX="54" android:pivotY="54">
+        <group android:translateY="3">
+            <path android:pathData="M54,80 C29,63 24,51 24,42 C24,32 32,26 40,26 C46,26 51,29 54,34 C57,29 62,26 68,26 C76,26 84,32 84,42 C84,51 79,63 54,80Z">
+                <aapt:attr name="android:fillColor">
+                    <gradient android:type="linear" android:startX="24" android:startY="26" android:endX="84" android:endY="80">
+                        <item android:offset="0" android:color="#FF3A3A3A" />
+                        <item android:offset="1" android:color="#FF111111" />
+                    </gradient>
+                </aapt:attr>
+            </path>
+            <group>
+                <clip-path android:pathData="M54,80 C29,63 24,51 24,42 C24,32 32,26 40,26 C46,26 51,29 54,34 C57,29 62,26 68,26 C76,26 84,32 84,42 C84,51 79,63 54,80Z" />
+                <path android:pathData="M54,18 L54,34 C66,43 64,49 54,55 C44,61 45,68 54,82 L96,82 L96,18Z">
+                    <aapt:attr name="android:fillColor">
+                        <gradient android:type="linear" android:startX="24" android:startY="26" android:endX="84" android:endY="80">
+                            <item android:offset="0" android:color="#FF7A756B" />
+                            <item android:offset="1" android:color="#FF45423C" />
+                        </gradient>
+                    </aapt:attr>
+                </path>
+            </group>
+        </group>
+        <path android:fillColor="#FF111111"
+            android:pathData="M82,23 Q83.2,28.8 89,30 Q83.2,31.2 82,37 Q80.8,31.2 75,30 Q80.8,28.8 82,23Z" />
+        <path android:fillColor="#FF111111"
+            android:pathData="M90,38.5 Q90.6,41.4 93.5,42 Q90.6,42.6 90,45.5 Q89.4,42.6 86.5,42 Q89.4,41.4 90,38.5Z" />
+    </group>
+</vector>

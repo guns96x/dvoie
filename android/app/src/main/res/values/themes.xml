@@ -1,0 +1,14 @@
+<resources>
+    <string name="app_name">Dvoie</string>
+    <string name="calc_name">Калькулятор</string>
+    <style name="Theme.Dvoie" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/splash</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <!-- Глибші тіні під склом «Аврори» (за замовчуванням Android їх майже гасить) -->
+        <item name="android:ambientShadowAlpha">0.32</item>
+        <item name="android:spotShadowAlpha">0.6</item>
+    </style>
+    <color name="splash">#FF1B1543</color>
+    <color name="ic_bg">#FF1B1543</color>
+</resources>

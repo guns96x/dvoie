@@ -1,0 +1,129 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><style>
+*{box-sizing:border-box}
+body{margin:0;background:#0b0a16;font-family:"Segoe UI",Roboto,sans-serif;color:#F2F1FA;width:1360px;padding:28px 24px}
+h1{font-size:30px;font-weight:700;margin:0 8px 4px}
+.sub{color:#A9A7C2;margin:0 8px 22px;font-size:17px}
+.row{display:flex;gap:26px;justify-content:center}
+.phone{width:400px;height:860px;border-radius:44px;position:relative;overflow:hidden;border:2px solid #2a2840;box-shadow:0 30px 80px #000a}
+.lbl{text-align:center;color:#A9A7C2;margin-top:12px;font-size:16px}
+.aur{position:absolute;inset:0;background:#0d0b1f}
+.blob{position:absolute;border-radius:50%;filter:blur(60px);opacity:.75}
+.glass{background:rgba(255,255,255,.08);backdrop-filter:blur(22px);-webkit-backdrop-filter:blur(22px);border:1px solid rgba(255,255,255,.14)}
+.status{position:absolute;top:14px;left:28px;right:28px;display:flex;justify-content:space-between;font-size:14px;opacity:.9}
+.cap{position:absolute;left:16px;right:16px;border-radius:26px}
+.grad{background:linear-gradient(135deg,#7B5CFF,#E06BC8)}
+.av{border-radius:50%;background:center/cover}
+.btn{width:56px;height:56px;border-radius:20px;display:flex;align-items:center;justify-content:center;font-size:24px}
+.small{font-size:13px;color:#C9C6E6}
+.bub{position:absolute;max-width:250px;padding:10px 14px;border-radius:20px;font-size:15px;line-height:1.35}
+.in{left:16px;background:rgba(255,255,255,.10);backdrop-filter:blur(18px);border:1px solid rgba(255,255,255,.12);border-bottom-left-radius:6px}
+.out{right:16px;background:linear-gradient(135deg,#7B5CFF,#C45FE6);border-bottom-right-radius:6px;box-shadow:0 8px 30px #9b5cff55}
+.meta{font-size:11px;opacity:.75;margin-left:6px}
+.tick{color:#5FF3EC;font-size:12px}
+.chip{display:inline-flex;align-items:center;gap:6px;padding:6px 12px;border-radius:14px;font-size:13px}
+.row2{display:flex;gap:10px}
+.set{display:flex;align-items:center;gap:14px;padding:13px 16px;font-size:16px}
+.ico{width:36px;height:36px;border-radius:12px;display:flex;align-items:center;justify-content:center;font-size:18px}
+.dock{position:absolute;bottom:22px;left:50%;transform:translateX(-50%);display:flex;gap:6px;padding:6px;border-radius:26px}
+.dock div{padding:10px 18px;border-radius:20px;font-size:14px}
+.on{background:linear-gradient(135deg,#7B5CFF,#E06BC8)}
+</style></head><body>
+<h1>Dvoie · концепт «Аврора»</h1>
+<p class="sub">Живий нічний фон з переливами сяйва · скляні напівпрозорі панелі · плаваючі капсули · список чатів зі скляними картками й улюбленими контактами</p>
+<div class="row">
+
+<!-- ГОЛОВНИЙ -->
+<div><div class="phone">
+ <div class="aur"><div class="blob" style="width:340px;height:340px;background:#5B3FE0;left:-90px;top:-60px"></div><div class="blob" style="width:300px;height:300px;background:#E06BC8;right:-110px;top:300px;opacity:.55"></div><div class="blob" style="width:280px;height:280px;background:#2F80ED;left:-60px;bottom:-40px;opacity:.45"></div></div>
+ <div class="status"><span>21:30</span><span>●●● 87%</span></div>
+ <div style="position:absolute;top:50px;left:22px;right:22px;display:flex;justify-content:space-between;align-items:center">
+  <div style="font-size:28px;font-weight:800;letter-spacing:.5px">Чати</div>
+  <div style="display:flex;gap:8px"><div class="glass" style="width:44px;height:44px;border-radius:16px;display:flex;align-items:center;justify-content:center">✎</div></div>
+ </div>
+ <div class="cap glass" style="top:106px;height:46px;display:flex;align-items:center;gap:10px;padding:0 16px;border-radius:23px;color:#A9A7C2">🔍 Пошук людей і повідомлень</div>
+ <!-- улюблені -->
+ <div style="position:absolute;top:168px;left:16px;right:0;display:flex;gap:14px">
+  <div style="text-align:center;width:62px"><div class="av" style="width:60px;height:60px;background-image:url('https://picsum.photos/id/65/200');box-shadow:0 0 0 2px #0d0b1f,0 0 0 4px #3DDC84"></div><div style="font-size:12px;margin-top:6px;color:#D9D6F2">Оксана</div></div><div style="text-align:center;width:62px"><div class="av" style="width:60px;height:60px;background-image:url('https://picsum.photos/id/91/200');box-shadow:0 0 0 2px #0d0b1f,0 0 0 4px #7B5CFF"></div><div style="font-size:12px;margin-top:6px;color:#D9D6F2">Мама</div></div><div style="text-align:center;width:62px"><div class="av" style="width:60px;height:60px;background-image:url('https://picsum.photos/id/177/200');box-shadow:0 0 0 2px #0d0b1f,0 0 0 4px transparent"></div><div style="font-size:12px;margin-top:6px;color:#D9D6F2">Андрій</div></div><div style="text-align:center;width:62px"><div class="av" style="width:60px;height:60px;background-image:url('https://picsum.photos/id/338/200');box-shadow:0 0 0 2px #0d0b1f,0 0 0 4px #3DDC84"></div><div style="font-size:12px;margin-top:6px;color:#D9D6F2">Ірина</div></div><div style="text-align:center;width:62px"><div class="av" style="width:60px;height:60px;background-image:url('https://picsum.photos/id/1027/200');box-shadow:0 0 0 2px #0d0b1f,0 0 0 4px transparent"></div><div style="font-size:12px;margin-top:6px;color:#D9D6F2">Робота</div></div>
+ </div>
+ <!-- список -->
+ <div class="cap glass" style="top:262px;border-radius:28px;overflow:hidden">
+  <div style="display:flex;align-items:center;gap:12px;padding:12px 14px;">
+   <div class="av" style="width:52px;height:52px;background-image:url('https://picsum.photos/id/65/200');box-shadow:0 0 0 2px #0d0b1f,0 0 0 4px #3DDC84"></div>
+   <div style="flex:1;min-width:0"><div style="display:flex;justify-content:space-between"><b>Оксана</b><span class="small" style="color:#E06BC8">21:12</span></div>
+   <div style="display:flex;justify-content:space-between;align-items:center;margin-top:3px"><span class="small" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:220px;color:#5FF3EC">друкує…</span><span class="grad" style="min-width:22px;height:22px;border-radius:11px;font-size:12px;display:flex;align-items:center;justify-content:center;padding:0 7px">2</span></div></div>
+  </div>
+  <div style="display:flex;align-items:center;gap:12px;padding:12px 14px;border-top:1px solid #ffffff10">
+   <div class="av" style="width:52px;height:52px;background-image:url('https://picsum.photos/id/91/200');"></div>
+   <div style="flex:1;min-width:0"><div style="display:flex;justify-content:space-between"><b>Мама</b><span class="small" style="">20:40</span></div>
+   <div style="display:flex;justify-content:space-between;align-items:center;margin-top:3px"><span class="small" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:220px;">Ви: Зателефоную завтра 👍</span></div></div>
+  </div>
+  <div style="display:flex;align-items:center;gap:12px;padding:12px 14px;border-top:1px solid #ffffff10">
+   <div class="av" style="width:52px;height:52px;background-image:url('https://picsum.photos/id/177/200');"></div>
+   <div style="flex:1;min-width:0"><div style="display:flex;justify-content:space-between"><b>Андрій</b><span class="small" style="">18:05</span></div>
+   <div style="display:flex;justify-content:space-between;align-items:center;margin-top:3px"><span class="small" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:220px;">📷 Фото</span></div></div>
+  </div>
+  <div style="display:flex;align-items:center;gap:12px;padding:12px 14px;border-top:1px solid #ffffff10">
+   <div class="av" style="width:52px;height:52px;background-image:url('https://picsum.photos/id/1027/200');"></div>
+   <div style="flex:1;min-width:0"><div style="display:flex;justify-content:space-between"><b>Робота · команда</b><span class="small" style="color:#E06BC8">17:22</span></div>
+   <div style="display:flex;justify-content:space-between;align-items:center;margin-top:3px"><span class="small" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:220px;">Ірина: Зустріч перенесли на 10:00</span><span class="grad" style="min-width:22px;height:22px;border-radius:11px;font-size:12px;display:flex;align-items:center;justify-content:center;padding:0 7px">5</span></div></div>
+  </div>
+  <div style="display:flex;align-items:center;gap:12px;padding:12px 14px;border-top:1px solid #ffffff10">
+   <div class="av" style="width:52px;height:52px;background-image:url('https://picsum.photos/id/338/200');box-shadow:0 0 0 2px #0d0b1f,0 0 0 4px #3DDC84"></div>
+   <div style="flex:1;min-width:0"><div style="display:flex;justify-content:space-between"><b>Ірина</b><span class="small" style="">вчора</span></div>
+   <div style="display:flex;justify-content:space-between;align-items:center;margin-top:3px"><span class="small" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:220px;">🎤 Голосове · 0:24</span></div></div>
+  </div>
+
+ </div>
+ <div class="dock glass"><div class="on">Чати</div><div>Дзвінки</div><div>Нотатки</div><div>⚙️</div></div>
+</div><div class="lbl">Головний: чати, улюблені контакти зверху</div></div>
+
+<!-- ЧАТ -->
+<div><div class="phone">
+ <div class="aur"><div class="blob" style="width:320px;height:320px;background:#5B3FE0;right:-120px;top:40px;opacity:.6"></div><div class="blob" style="width:300px;height:300px;background:#E06BC8;left:-140px;top:420px;opacity:.45"></div></div>
+ <div class="status"><span>21:30</span><span>●●● 87%</span></div>
+ <div class="cap glass" style="top:46px;height:62px;display:flex;align-items:center;gap:12px;padding:0 12px;border-radius:24px">
+  <span style="font-size:20px">‹</span>
+  <div class="av" style="width:40px;height:40px;background-image:url('https://picsum.photos/id/65/200');box-shadow:0 0 0 2px #0d0b1f,0 0 0 4px #3DDC84"></div>
+  <div style="flex:1"><div style="font-weight:700">Оксана</div><div class="small" style="font-size:12px;color:#5FF3EC">друкує…</div></div>
+  <span>📞</span><span>🎥</span><span>⋮</span>
+ </div>
+ <div class="chip glass" style="position:absolute;top:126px;left:50%;transform:translateX(-50%)">Сьогодні</div>
+ <div class="bub in" style="top:172px">Привіт! Як день? 😊<span class="meta">21:02</span></div>
+ <div class="bub out" style="top:226px">Нормально, на роботі завал 😅<span class="meta">21:03 <span class="tick">✓✓</span></span></div>
+ <div class="bub in" style="top:290px">Купиш хліба по дорозі?<span class="meta">21:05</span></div>
+ <div class="bub out" style="top:344px">Так, і молока візьму ❤️<span class="meta">21:06 <span class="tick">✓✓</span></span>
+  <div style="position:absolute;left:-10px;bottom:-14px" class="chip glass">❤️ 1</div></div>
+ <div class="bub in" style="top:420px;padding:6px;border-radius:22px"><div style="width:220px;height:150px;border-radius:16px;background:url('https://picsum.photos/id/1080/440/300') center/cover"></div></div>
+ <div class="bub out" style="top:590px;display:flex;align-items:center;gap:10px"><span style="width:30px;height:30px;border-radius:50%;background:#fff3;display:flex;align-items:center;justify-content:center">▶</span>
+  <span style="letter-spacing:-1px;opacity:.9">▂▅▇▃▆▂▇▅▃▆▇▂▅▃</span><span class="meta">0:12</span></div>
+ <div class="bub in" style="top:660px">Чекаю 😘<span class="meta">21:12</span></div>
+ <div class="cap glass" style="bottom:22px;height:58px;display:flex;align-items:center;gap:10px;padding:0 8px 0 16px;border-radius:29px">
+  <span>😊</span><span style="flex:1;color:#A9A7C2">Повідомлення</span><span>📎</span>
+  <div class="grad" style="width:44px;height:44px;border-radius:50%;display:flex;align-items:center;justify-content:center;box-shadow:0 6px 24px #b45bf288">🎤</div>
+ </div>
+</div><div class="lbl">Чат: скляна шапка й поле вводу, сяйво під бульбашками</div></div>
+
+<!-- НАЛАШТУВАННЯ -->
+<div><div class="phone">
+ <div class="aur"><div class="blob" style="width:360px;height:360px;background:#5B3FE0;left:-80px;top:-80px;opacity:.7"></div><div class="blob" style="width:260px;height:260px;background:#E06BC8;right:-80px;top:140px;opacity:.5"></div></div>
+ <div class="status"><span>21:30</span><span>●●● 87%</span></div>
+ <div style="position:absolute;top:70px;left:0;right:0;text-align:center">
+  <div class="av" style="width:110px;height:110px;margin:0 auto;background-image:url('https://picsum.photos/id/64/300');box-shadow:0 0 0 4px #ffffff22,0 10px 40px #E06BC877"></div>
+  <div style="font-size:26px;font-weight:800;margin-top:12px">Павло</div>
+  <div class="small">@pavlo</div>
+ </div>
+ <div class="cap glass" style="top:290px;border-radius:26px;overflow:hidden">
+  <div class="set"><div class="ico" style="background:#7C5CFF">👤</div>Акаунт<span style="margin-left:auto;opacity:.5">›</span></div>
+  <div class="set" style="border-top:1px solid #ffffff12"><div class="ico" style="background:#F2B33D">🔔</div>Сповіщення і звуки<span style="margin-left:auto;opacity:.5">›</span></div>
+  <div class="set" style="border-top:1px solid #ffffff12"><div class="ico" style="background:#5B6CFF">🎨</div>Теми й кольори<span style="margin-left:auto;opacity:.5">›</span></div>
+  <div class="set" style="border-top:1px solid #ffffff12"><div class="ico" style="background:#3A8DFF">🔒</div>Конфіденційність і безпека<span style="margin-left:auto;opacity:.5">›</span></div>
+ </div>
+ <div class="cap glass" style="top:560px;border-radius:26px;overflow:hidden">
+  <div class="set"><div class="ico" style="background:#E5508C">🎵</div>Зараз грає<span style="margin-left:auto;opacity:.5">›</span></div>
+  <div class="set" style="border-top:1px solid #ffffff12"><div class="ico" style="background:#14B8A6">✨</div>Застосунок<span style="margin-left:auto;opacity:.5">›</span></div>
+ </div>
+ <div class="dock glass"><div>Чати</div><div>Дзвінки</div><div>Нотатки</div><div class="on">⚙️</div></div>
+</div><div class="lbl">Налаштування: скляні блоки на сяйві</div></div>
+
+</div></body></html>

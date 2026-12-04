@@ -1,0 +1,604 @@
+package ua.dvoie.chat.call
+
+import ua.dvoie.chat.L
+
+import android.content.Context
+import android.content.Intent
+import android.media.AudioDeviceInfo
+import android.media.AudioManager
+import android.os.Build
+import android.util.Log
+import com.google.firebase.firestore.DocumentSnapshot
+import com.google.firebase.firestore.FieldValue
+import com.google.firebase.firestore.ListenerRegistration
+import com.google.firebase.firestore.firestore
+import com.google.firebase.Firebase
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+import org.webrtc.AudioTrack
+import org.webrtc.Camera2Enumerator
+import org.webrtc.CameraVideoCapturer
+import org.webrtc.DataChannel
+import org.webrtc.DefaultVideoDecoderFactory
+import org.webrtc.DefaultVideoEncoderFactory
+import org.webrtc.EglBase
+import org.webrtc.IceCandidate
+import org.webrtc.MediaConstraints
+import org.webrtc.MediaStream
+import org.webrtc.PeerConnection
+import org.webrtc.PeerConnectionFactory
+import org.webrtc.RtpTransceiver
+import org.webrtc.SdpObserver
+import org.webrtc.SessionDescription
+import org.webrtc.SurfaceTextureHelper
+import org.webrtc.VideoSource
+import org.webrtc.VideoTrack
+import org.webrtc.audio.JavaAudioDeviceModule
+import ua.dvoie.chat.crypto.Crypto
+import ua.dvoie.chat.data.Repo
+import java.net.HttpURLConnection
+import java.net.URL
+import java.util.Collections
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
+
+private const val TAG = "DvoieCall"
+
+/** Спільні об'єкти WebRTC: створюються один раз. */
+object Rtc {
+    val egl: EglBase by lazy { EglBase.create() }
+    @Volatile private var factory: PeerConnectionFactory? = null
+
+    fun factory(ctx: Context): PeerConnectionFactory = factory ?: synchronized(this) {
+        factory ?: run {
+            PeerConnectionFactory.initialize(PeerConnectionFactory.InitializationOptions.builder(ctx.applicationContext).createInitializationOptions())
+            val adm = JavaAudioDeviceModule.builder(ctx.applicationContext)
+                .setUseHardwareAcousticEchoCanceler(true)
+                .setUseHardwareNoiseSuppressor(true)
+                .createAudioDeviceModule()
+            PeerConnectionFactory.builder()
+                .setAudioDeviceModule(adm)
+                .setVideoEncoderFactory(DefaultVideoEncoderFactory(egl.eglBaseContext, true, true))
+                .setVideoDecoderFactory(DefaultVideoDecoderFactory(egl.eglBaseContext))
+                .createPeerConnectionFactory()
+                .also { factory = it }
+        }
+    }
+
+    private var iceCache: Pair<Long, List<PeerConnection.IceServer>>? = null
+
+    /** STUN + TURN (Cloudflare) з нашого сервера; тимчасові облікові дані кешуються на 12 год. */
+    /** Чи є в останньому списку TURN-ретранслятор (для журналу, якщо з'єднання не встановиться). */
+    @Volatile var hasTurn = false
+
+    suspend fun iceServers(): List<PeerConnection.IceServer> = withContext(Dispatchers.IO) {
+        // кешуємо ЛИШЕ повний список із TURN: без ретранслятора телефони в мобільних мережах не з'єднуються,
+        // тож «порожній» запасний варіант не запам'ятовуємо (раніше він «залипав» на 12 годин)
+        iceCache?.let { (t, v) -> if (System.currentTimeMillis() - t < (if (hasTurn) 6 * 3600_000L else 90_000L)) return@withContext v }
+        val fallback = listOf(PeerConnection.IceServer.builder(listOf("stun:stun.l.google.com:19302", "stun:stun1.l.google.com:19302")).createIceServer())
+        val got = fetchIce()   // одна швидка спроба: дзвінок не має чекати
+        val list = got ?: fallback
+        hasTurn = list.any { s -> s.urls.any { it.startsWith("turn") } }
+        iceCache = System.currentTimeMillis() to list   // без TURN — лише на 90 с (див. вище)
+        if (!hasTurn) Repo.logError("ice", IllegalStateException(L("немає TURN-ретранслятора: ") + (if (got == null) L("сервер не відповів") else L("сервер віддав лише STUN"))))
+        list
+    }
+
+    private suspend fun fetchIce(): List<PeerConnection.IceServer>? = run {
+        val fallback: List<PeerConnection.IceServer>? = null
+        runCatching {
+            val user = com.google.firebase.auth.FirebaseAuth.getInstance().currentUser ?: return@runCatching fallback
+            val token = user.getIdToken(false).await().token
+            val c = URL("https://europe-central2-dvoie-chat-1611.cloudfunctions.net/iceServers").openConnection() as HttpURLConnection
+            c.connectTimeout = 4000; c.readTimeout = 5000
+            c.setRequestProperty("Authorization", "Bearer $token")
+            val arr = JSONObject(c.inputStream.bufferedReader().use { it.readText() }).getJSONArray("iceServers")
+            (0 until arr.length()).map { i ->
+                val o = arr.getJSONObject(i)
+                val urlsJ = o.get("urls")
+                val urls = if (urlsJ is JSONArray) (0 until urlsJ.length()).map { urlsJ.getString(it) } else listOf(urlsJ.toString())
+                val b = PeerConnection.IceServer.builder(urls)
+                if (o.has("username")) b.setUsername(o.getString("username")).setPassword(o.getString("credential"))
+                b.createIceServer()
+            }
+        }.getOrDefault(fallback)
+    }
+}
+
+private suspend fun PeerConnection.awaitSdp(create: (SdpObserver) -> Unit): SessionDescription =
+    suspendCancellableCoroutine { cont ->
+        create(object : SdpObserver {
+            override fun onCreateSuccess(s: SessionDescription) { if (cont.isActive) cont.resume(s) }
+            override fun onSetSuccess() {}
+            override fun onCreateFailure(e: String?) { if (cont.isActive) cont.resumeWithException(IllegalStateException(e)) }
+            override fun onSetFailure(e: String?) {}
+        })
+    }
+
+private suspend fun PeerConnection.awaitSet(set: (SdpObserver) -> Unit) =
+    suspendCancellableCoroutine { cont ->
+        set(object : SdpObserver {
+            override fun onCreateSuccess(s: SessionDescription?) {}
+            override fun onSetSuccess() { if (cont.isActive) cont.resume(Unit) }
+            override fun onCreateFailure(e: String?) {}
+            override fun onSetFailure(e: String?) { if (cont.isActive) cont.resumeWithException(IllegalStateException(e)) }
+        })
+    }
+
+/** Одна розмова. */
+class CallSession(
+    private val ctx: Context,
+    val chatId: String,
+    val peerUid: String,
+    val callId: String,
+    val video: Boolean,
+    val outgoing: Boolean,
+) {
+    enum class Phase { Ringing, Connecting, Active, Ended }
+
+    val phase = MutableStateFlow(if (outgoing) Phase.Ringing else Phase.Connecting)
+    val startedAt = MutableStateFlow(0L)
+    val remoteVideo = MutableStateFlow<VideoTrack?>(null)
+    val muted = MutableStateFlow(false)
+    val cameraOn = MutableStateFlow(video)
+    val speaker = MutableStateFlow(video)
+    /** Назва підключених навушників (Bluetooth / дротові), якщо є — звук іде в них. */
+    val headset = MutableStateFlow<String?>(null)
+    val frontCamera = MutableStateFlow(true)
+    var endReason: String = ""
+
+    private val scope = ua.dvoie.chat.data.safeScope("call", Dispatchers.Main)
+    private var pc: PeerConnection? = null
+    private var audioTrack: AudioTrack? = null
+    var localVideo: VideoTrack? = null
+        private set
+    private var videoSource: VideoSource? = null
+    private var capturer: CameraVideoCapturer? = null
+    private var surfaceHelper: SurfaceTextureHelper? = null
+    private val pendingIce = Collections.synchronizedList(mutableListOf<IceCandidate>())
+    @Volatile private var remoteSet = false
+    private var ringTimeout: Job? = null
+    private var connectTimeout: Job? = null
+    /** Діагностика з'єднання: типи кандидатів (host — локальна мережа, srflx — зовнішня адреса, relay — ретранслятор TURN). */
+    private val localTypes = java.util.concurrent.ConcurrentHashMap<String, Int>()
+    private val remoteTypes = java.util.concurrent.ConcurrentHashMap<String, Int>()
+    private fun typeOf(sdp: String) = Regex(""" typ (\w+)""").find(sdp)?.groupValues?.get(1) ?: "?"
+    fun diagnosis(): String = L("свої: ") + localTypes.entries.joinToString { "${it.key}=${it.value}" }.ifEmpty { L("немає") } +
+        L("; співрозмовника: ") + remoteTypes.entries.joinToString { "${it.key}=${it.value}" }.ifEmpty { L("немає") } + L("; TURN у списку: {0}", Rtc.hasTurn)
+    /** Чому не з'єдналось — людською мовою (для екрана дзвінка). */
+    val failHint: String get() = when {
+        !Rtc.hasTurn || localTypes["relay"] == null -> L("немає сервера-ретранслятора")
+        remoteTypes.isEmpty() -> L("не дійшли дані від співрозмовника")
+        else -> L("мережа блокує з'єднання")
+    }
+
+    /** Після «відповіли» даємо 25 с на з'єднання — інакше чесно завершуємо з діагностикою (а не висимо на «З'єднання…»). */
+    private fun armConnectTimeout() {
+        connectTimeout?.cancel()
+        connectTimeout = scope.launch {
+            delay(25_000)
+            if (phase.value != Phase.Active && phase.value != Phase.Ended) {
+                ua.dvoie.chat.data.Metrics.count("call_failed")
+                Repo.logError("call-ice", IllegalStateException(L("не з'єдналось за 25 с (") + diagnosis() + L(", вихідний: {0}, відео: {1})", outgoing, video)))
+                hangup("failed")
+            }
+        }
+    }
+    private var disconnectJob: Job? = null
+    private val am = ctx.getSystemService(AudioManager::class.java)
+
+    private suspend fun createPc() {
+        val f = Rtc.factory(ctx)
+        val cfg = PeerConnection.RTCConfiguration(Rtc.iceServers()).apply {
+            sdpSemantics = PeerConnection.SdpSemantics.UNIFIED_PLAN
+            continualGatheringPolicy = PeerConnection.ContinualGatheringPolicy.GATHER_CONTINUALLY
+            bundlePolicy = PeerConnection.BundlePolicy.MAXBUNDLE
+            rtcpMuxPolicy = PeerConnection.RtcpMuxPolicy.REQUIRE
+        }
+        pc = f.createPeerConnection(cfg, object : PeerConnection.Observer {
+            override fun onSignalingChange(s: PeerConnection.SignalingState?) {}
+            override fun onIceConnectionChange(s: PeerConnection.IceConnectionState?) {}
+            override fun onIceConnectionReceivingChange(b: Boolean) {}
+            override fun onIceGatheringChange(s: PeerConnection.IceGatheringState?) {}
+            override fun onIceCandidate(c: IceCandidate) {
+                localTypes.merge(typeOf(c.sdp), 1, Int::plus)
+                scope.launch {
+                    CallManager.send(chatId, peerUid, "ice", callId, video,
+                        JSONObject().put("mid", c.sdpMid).put("idx", c.sdpMLineIndex).put("c", c.sdp))
+                }
+            }
+            override fun onIceCandidatesRemoved(c: Array<out IceCandidate>?) {}
+            override fun onAddStream(s: MediaStream?) {}
+            override fun onRemoveStream(s: MediaStream?) {}
+            override fun onDataChannel(d: DataChannel?) {}
+            override fun onRenegotiationNeeded() {}
+            override fun onTrack(t: RtpTransceiver) {
+                (t.receiver.track() as? VideoTrack)?.let { v -> scope.launch { remoteVideo.value = v } }
+            }
+            override fun onConnectionChange(s: PeerConnection.PeerConnectionState) {
+                scope.launch {
+                    when (s) {
+                        PeerConnection.PeerConnectionState.CONNECTED -> {
+                            disconnectJob?.cancel()
+                            if (phase.value != Phase.Active) {
+                                phase.value = Phase.Active
+                                startedAt.value = System.currentTimeMillis()
+                                CallTones.stop()
+                                runCatching { CallTones.connected() }
+                                ua.dvoie.chat.data.Metrics.count(if (video) "call_video_ok" else "call_audio_ok")
+                            }
+                        }
+                        PeerConnection.PeerConnectionState.DISCONNECTED -> {
+                            disconnectJob?.cancel()
+                            disconnectJob = scope.launch { delay(12_000); hangup("lost") }
+                        }
+                        PeerConnection.PeerConnectionState.FAILED -> {
+                            ua.dvoie.chat.data.Metrics.count("call_failed")
+                            Repo.logError("call-ice", IllegalStateException(L("з'єднання не встановилось (") + diagnosis() + L(", вихідний: {0}, відео: {1})", outgoing, video)))
+                            hangup("failed")
+                        }
+                        else -> {}
+                    }
+                }
+            }
+        }) ?: error(L("PeerConnection не створено"))
+
+        val audioSrc = f.createAudioSource(MediaConstraints())
+        audioTrack = f.createAudioTrack("a0", audioSrc).also { pc!!.addTrack(it, listOf("s0")) }
+        if (video) startCamera(f)
+        setupAudio()
+    }
+
+    private fun startCamera(f: PeerConnectionFactory) {
+        val en = Camera2Enumerator(ctx)
+        val name = en.deviceNames.firstOrNull { en.isFrontFacing(it) } ?: en.deviceNames.firstOrNull() ?: return
+        val cap = en.createCapturer(name, null)
+        val helper = SurfaceTextureHelper.create("DvoieCapture", Rtc.egl.eglBaseContext)
+        val src = f.createVideoSource(false)
+        cap.initialize(helper, ctx, src.capturerObserver)
+        cap.startCapture(1280, 720, 30)
+        capturer = cap; surfaceHelper = helper; videoSource = src
+        localVideo = f.createVideoTrack("v0", src).also { pc!!.addTrack(it, listOf("s0")) }
+    }
+
+    /** Навушники в порядку пріоритету: Bluetooth (звичайні й LE), дротові, USB. */
+    private val headsetTypes = buildList {
+        add(AudioDeviceInfo.TYPE_BLUETOOTH_SCO)
+        if (Build.VERSION.SDK_INT >= 31) { add(AudioDeviceInfo.TYPE_BLE_HEADSET); add(AudioDeviceInfo.TYPE_BLE_SPEAKER) }
+        add(AudioDeviceInfo.TYPE_WIRED_HEADSET); add(AudioDeviceInfo.TYPE_WIRED_HEADPHONES)
+        add(AudioDeviceInfo.TYPE_USB_HEADSET)
+    }
+    private var scoOn = false
+
+    /** Підключили чи від'єднали навушники посеред дзвінка — одразу перемикаємо звук. */
+    private val deviceCb = object : android.media.AudioDeviceCallback() {
+        override fun onAudioDevicesAdded(added: Array<out AudioDeviceInfo>?) { applySpeaker(speaker.value, headsetChanged = true) }
+        override fun onAudioDevicesRemoved(removed: Array<out AudioDeviceInfo>?) { applySpeaker(speaker.value, headsetChanged = true) }
+    }
+
+    private fun setupAudio() {
+        am.mode = AudioManager.MODE_IN_COMMUNICATION
+        runCatching { am.registerAudioDeviceCallback(deviceCb, android.os.Handler(android.os.Looper.getMainLooper())) }
+        // Є навушники — за замовчуванням говоримо в них, навіть у відеодзвінку
+        if (findHeadset() != null) speaker.value = false
+        applySpeaker(speaker.value)
+    }
+
+    private fun findHeadset(): AudioDeviceInfo? {
+        val devs = if (Build.VERSION.SDK_INT >= 31) am.availableCommunicationDevices
+            else am.getDevices(AudioManager.GET_DEVICES_OUTPUTS).toList()
+        return headsetTypes.firstNotNullOfOrNull { t -> devs.firstOrNull { it.type == t } }
+    }
+
+    /**
+     * Куди йде звук: «Динамік» — гучний динамік; інакше навушники (якщо підключені), а без них — розмовний динамік біля вуха.
+     */
+    private fun applySpeaker(on: Boolean, headsetChanged: Boolean = false): Unit = runCatching<Unit> {
+        val hs = findHeadset()
+        headset.value = hs?.let { d -> d.productName?.toString()?.takeIf { it.isNotBlank() } ?: L("Навушники") }
+        // щойно підключили навушники — звук у них, навіть якщо був увімкнений гучний динамік
+        if (headsetChanged && hs != null && on) { speaker.value = false; applySpeaker(false); return@runCatching }
+        if (Build.VERSION.SDK_INT >= 31) {
+            val target = when {
+                on -> am.availableCommunicationDevices.firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER }
+                hs != null -> hs
+                else -> am.availableCommunicationDevices.firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_EARPIECE }
+            }
+            target?.let { am.setCommunicationDevice(it) }
+        } else {
+            @Suppress("DEPRECATION")
+            run {
+                val bt = hs?.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO
+                if (!on && bt) {
+                    if (!scoOn) { am.startBluetoothSco(); scoOn = true }
+                    am.isBluetoothScoOn = true
+                } else if (scoOn) {
+                    am.isBluetoothScoOn = false; am.stopBluetoothSco(); scoOn = false
+                }
+                am.isSpeakerphoneOn = on
+            }
+        }
+    }.let { }
+
+
+    suspend fun startOutgoing() {
+        createPc()
+        val p = pc!!
+        val c = MediaConstraints().apply {
+            mandatory.add(MediaConstraints.KeyValuePair("OfferToReceiveAudio", "true"))
+            mandatory.add(MediaConstraints.KeyValuePair("OfferToReceiveVideo", video.toString()))
+        }
+        val offer = p.awaitSdp { p.createOffer(it, c) }
+        p.awaitSet { p.setLocalDescription(it, offer) }
+        CallManager.send(chatId, peerUid, "offer", callId, video, JSONObject().put("sdp", offer.description))
+        CallTones.ringback()
+        ringTimeout = scope.launch { delay(45_000); if (phase.value == Phase.Ringing) hangup("timeout") }
+    }
+
+    suspend fun acceptIncoming(offerSdp: String, earlyIce: List<IceCandidate>) {
+        createPc()
+        val p = pc!!
+        p.awaitSet { p.setRemoteDescription(it, SessionDescription(SessionDescription.Type.OFFER, offerSdp)) }
+        remoteSet = true
+        earlyIce.forEach { remoteTypes.merge(typeOf(it.sdp), 1, Int::plus); p.addIceCandidate(it) }
+        flushIce()
+        val answer = p.awaitSdp { p.createAnswer(it, MediaConstraints()) }
+        p.awaitSet { p.setLocalDescription(it, answer) }
+        CallManager.send(chatId, peerUid, "answer", callId, video, JSONObject().put("sdp", answer.description))
+        if (phase.value == Phase.Ringing) phase.value = Phase.Connecting
+        armConnectTimeout()
+    }
+
+    suspend fun onAnswer(sdp: String) {
+        val p = pc ?: return
+        ringTimeout?.cancel()
+        CallTones.stop()
+        phase.value = Phase.Connecting
+        p.awaitSet { p.setRemoteDescription(it, SessionDescription(SessionDescription.Type.ANSWER, sdp)) }
+        remoteSet = true
+        flushIce()
+        armConnectTimeout()
+    }
+
+    fun onIce(c: IceCandidate) {
+        remoteTypes.merge(typeOf(c.sdp), 1, Int::plus)
+        val p = pc
+        if (p != null && remoteSet) p.addIceCandidate(c) else pendingIce.add(c)
+    }
+
+    private fun flushIce() {
+        val p = pc ?: return
+        synchronized(pendingIce) { pendingIce.forEach { p.addIceCandidate(it) }; pendingIce.clear() }
+    }
+
+    fun toggleMute() { muted.value = !muted.value; audioTrack?.setEnabled(!muted.value) }
+    fun toggleSpeaker() { speaker.value = !speaker.value; applySpeaker(speaker.value) }
+    fun toggleCamera() { cameraOn.value = !cameraOn.value; localVideo?.setEnabled(cameraOn.value) }
+    fun switchCamera() { capturer?.switchCamera(null); frontCamera.value = !frontCamera.value }
+
+    /** Завершити дзвінок (reason: hangup, declined, busy, timeout, lost, failed, remote). */
+    fun hangup(reason: String, notifyPeer: Boolean = reason != "remote" && reason != "declined_remote" && reason != "busy_remote") {
+        // Уже завершено — але переконуємось, що менеджер про це знає (інакше «завислий» дзвінок блокує всі наступні)
+        if (phase.value == Phase.Ended) { CallManager.onSessionEnded(this); return }
+        try {
+            endReason = reason
+            val wasActive = phase.value == Phase.Active
+            val duration = if (startedAt.value > 0) System.currentTimeMillis() - startedAt.value else 0L
+            phase.value = Phase.Ended
+            ringTimeout?.cancel(); disconnectJob?.cancel(); connectTimeout?.cancel()
+            CallTones.stop()
+            // короткий сигнал: «зайнято» або «завершено» (у тому ж пристрої, де йшла розмова)
+            runCatching { if (reason == "busy_remote") CallTones.busy() else if (wasActive || outgoing) CallTones.end() }
+            if (notifyPeer) Repo.scope.launch { runCatching { CallManager.send(chatId, peerUid, "hangup", callId, video, JSONObject().put("r", reason)) } }
+            // Запис у чаті робить той, хто дзвонив.
+            if (outgoing) runCatching { Repo.sendCallLog(chatId, video, duration, answered = wasActive) }
+            runCatching { capturer?.stopCapture() }
+            // спершу з'єднання (воно тримає доріжки), потім джерела — інакше WebRTC може впасти
+            runCatching { pc?.dispose() }; pc = null
+            runCatching { capturer?.dispose() }; runCatching { videoSource?.dispose() }; runCatching { surfaceHelper?.dispose() }
+            runCatching { am.unregisterAudioDeviceCallback(deviceCb) }
+            @Suppress("DEPRECATION")
+            if (scoOn) runCatching { am.isBluetoothScoOn = false; am.stopBluetoothSco(); scoOn = false }
+            // гудок «завершено» ще звучить — режим зв'язку знімаємо трохи пізніше
+            Repo.scope.launch(Dispatchers.Main) {
+                kotlinx.coroutines.delay(700)
+                if (CallManager.session.value == null) {
+                    runCatching { am.mode = AudioManager.MODE_NORMAL }
+                    if (Build.VERSION.SDK_INT >= 31) runCatching { am.clearCommunicationDevice() }
+                }
+            }
+        } catch (e: Exception) {
+            Repo.logError("call-hangup", e)
+        } finally {
+            CallManager.onSessionEnded(this)
+        }
+    }
+}
+
+/** Керування дзвінками: вхідні, вихідні, сигналізація (зашифрована, як і повідомлення). */
+object CallManager {
+    data class Incoming(
+        val chatId: String, val callId: String, val peerUid: String, val video: Boolean, val sdp: String,
+        val receivedAt: Long = System.currentTimeMillis(),
+    )
+
+    private val _incoming = MutableStateFlow<Incoming?>(null)
+    val incoming = _incoming.asStateFlow()
+    private val _session = MutableStateFlow<CallSession?>(null)
+    val session = _session.asStateFlow()
+    private val earlyIce = mutableMapOf<String, MutableList<IceCandidate>>()
+    private val handled = Collections.synchronizedSet(mutableSetOf<String>())
+    private val listeners = mutableMapOf<String, ListenerRegistration>()
+    private lateinit var app: Context
+
+    fun init(ctx: Context) { app = ctx.applicationContext }
+
+    private fun aad(chatId: String, from: String, to: String, id: String) = "$chatId|sig|$from|$to|$id".toByteArray()
+
+    suspend fun send(chatId: String, peer: String, kind: String, callId: String, video: Boolean, payload: JSONObject) {
+        val me = Repo.uid ?: return
+        val chat = Repo.dao.chat(chatId) ?: return
+        val ref = Firebase.firestore.collection("chats").document(chatId).collection("signals").document()
+        val s = Crypto.seal(payload.toString().toByteArray(), Crypto.b64d(chat.peerKey), aad(chatId, me, peer, ref.id))
+        runCatching {
+            ref.set(
+                mapOf(
+                    "from" to me, "to" to peer, "kind" to kind, "callId" to callId, "video" to video,
+                    "ts" to FieldValue.serverTimestamp(), "eph" to s.eph, "iv" to s.iv, "ct" to s.ct,
+                )
+            ).await()
+        }.onFailure { Log.w(TAG, "send $kind", it) }
+    }
+
+    /** Слухаємо сигнали в кожному чаті (поки застосунок живий). */
+    fun listen(chatId: String) {
+        val me = Repo.uid ?: return
+        synchronized(listeners) {
+            if (chatId in listeners) return
+            listeners[chatId] = Firebase.firestore.collection("chats").document(chatId).collection("signals")
+                .whereEqualTo("to", me)
+                .addSnapshotListener { snap, err ->
+                    if (err != null) Repo.logError("signals-listen", err)
+                    snap?.documents?.forEach { d -> Repo.scope.launch { handle(chatId, d) } }
+                }
+        }
+    }
+
+    fun stopListening() = synchronized(listeners) { listeners.values.forEach { it.remove() }; listeners.clear() }
+
+    suspend fun fetchAndHandle(chatId: String, sigId: String) {
+        val d = Firebase.firestore.collection("chats").document(chatId).collection("signals").document(sigId).get().await()
+        if (d.exists()) handle(chatId, d)
+    }
+
+    suspend fun handle(chatId: String, d: DocumentSnapshot) {
+        val me = Repo.uid ?: return
+        if (!handled.add(d.id)) return
+        try {
+            val from = d.getString("from") ?: return
+            val kind = d.getString("kind") ?: return
+            val callId = d.getString("callId") ?: return
+            val video = d.getBoolean("video") ?: false
+            val ts = d.getTimestamp("ts")?.toDate()?.time ?: System.currentTimeMillis()
+            val chat = Repo.dao.chat(chatId) ?: return
+            val j = JSONObject(String(Crypto.open(d.getString("eph")!!, d.getString("iv")!!, d.getString("ct")!!,
+                Crypto.b64d(chat.peerKey), aad(chatId, from, me, d.id))))
+            withContext(Dispatchers.Main) { dispatch(chatId, from, kind, callId, video, ts, j) }
+        } catch (e: Exception) {
+            Repo.logError("signal", e)
+        } finally {
+            runCatching { d.reference.delete() }
+        }
+    }
+
+    private suspend fun dispatch(chatId: String, from: String, kind: String, callId: String, video: Boolean, ts: Long, j: JSONObject) {
+        val s = _session.value
+        when (kind) {
+            "offer" -> {
+                if (System.currentTimeMillis() - ts > 50_000) return // застарілий дзвінок
+                if (ua.dvoie.chat.data.Blocks.isBlocked(from)) return   // заблокований — не дзвонить
+                // «завислі» стани з минулих дзвінків не мають блокувати новий
+                if (s != null && s.phase.value == CallSession.Phase.Ended) _session.value = null
+                _incoming.value?.let { old -> if (System.currentTimeMillis() - old.receivedAt > 60_000) { _incoming.value = null; IncomingUi.cancel(app) } }
+                if (_session.value != null || _incoming.value != null) {
+                    Repo.diag("callBusy", mapOf("session" to (_session.value != null), "incoming" to (_incoming.value != null)))
+                    send(chatId, from, "busy", callId, video, JSONObject()); return
+                }
+                val inc = Incoming(chatId, callId, from, video, j.getString("sdp"))
+                _incoming.value = inc
+                IncomingUi.show(app, inc)
+                // ніхто не відповів і сигнал «поклав слухавку» загубився — прибираємо самі
+                Repo.scope.launch(Dispatchers.Main) {
+                    kotlinx.coroutines.delay(55_000)
+                    if (_incoming.value?.callId == callId) { _incoming.value = null; IncomingUi.cancel(app) }
+                }
+            }
+            "answer" -> if (s?.callId == callId) s.onAnswer(j.getString("sdp"))
+            "ice" -> {
+                val c = IceCandidate(j.optString("mid"), j.optInt("idx"), j.getString("c"))
+                if (s?.callId == callId) s.onIce(c) else synchronized(earlyIce) { earlyIce.getOrPut(callId) { mutableListOf() }.add(c) }
+            }
+            "hangup", "decline", "busy" -> {
+                if (s?.callId == callId) s.hangup(if (kind == "busy") "busy_remote" else if (kind == "decline") "declined_remote" else "remote")
+                if (_incoming.value?.callId == callId) {
+                    _incoming.value = null
+                    IncomingUi.cancel(app)
+                }
+
+            }
+        }
+    }
+
+    /**
+     * «Прийнято» й дані з'єднання (ICE) сервер не «штовхає» — їх ловить живе прослуховування бази. Якщо воно з якоїсь
+     * причини не працює, дзвінок висів би на гудках. Тож поки дзвінок не з'єднався — самі перепитуємо базу кожні 1,5 с.
+     */
+    private var pollJob: kotlinx.coroutines.Job? = null
+    private fun pollSignals(sess: CallSession) {
+        pollJob?.cancel()
+        pollJob = Repo.scope.launch {
+            val me = Repo.uid ?: return@launch
+            repeat(70) {
+                val ph = sess.phase.value
+                if (_session.value !== sess || ph == CallSession.Phase.Active || ph == CallSession.Phase.Ended) return@launch
+                runCatching {
+                    Firebase.firestore.collection("chats").document(sess.chatId).collection("signals")
+                        .whereEqualTo("to", me).get().await().documents.forEach { d -> handle(sess.chatId, d) }
+                }.onFailure { if (it.message?.contains("PERMISSION") == true) Repo.logError("signals-poll", it) }
+                kotlinx.coroutines.delay(1500)
+            }
+        }
+    }
+
+    fun startOutgoing(ctx: Context, chatId: String, peerUid: String, video: Boolean) {
+        _session.value?.let { old -> if (old.phase.value == CallSession.Phase.Ended) _session.value = null else return }
+        val sess = CallSession(ctx.applicationContext, chatId, peerUid, Repo.uuid(), video, outgoing = true)
+        _session.value = sess
+        CallService.start(ctx, video)
+        Repo.scope.launch(Dispatchers.Main) {
+            try { sess.startOutgoing() } catch (e: Exception) { Repo.logError("call-out", e); sess.hangup("failed") }
+        }
+        pollSignals(sess)
+        ctx.startActivity(Intent(ctx, CallActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    }
+
+    fun accept(ctx: Context) {
+        val inc = _incoming.value ?: return
+        _incoming.value = null
+        IncomingUi.cancel(ctx)
+        val sess = CallSession(ctx.applicationContext, inc.chatId, inc.peerUid, inc.callId, inc.video, outgoing = false)
+        _session.value = sess
+        CallService.start(ctx, inc.video)
+        val ice = synchronized(earlyIce) { earlyIce.remove(inc.callId) ?: mutableListOf() }
+        Repo.scope.launch(Dispatchers.Main) {
+            try { sess.acceptIncoming(inc.sdp, ice) } catch (e: Exception) { Repo.logError("call-in", e); sess.hangup("failed") }
+        }
+        pollSignals(sess)
+    }
+
+    fun decline(ctx: Context) {
+        val inc = _incoming.value ?: return
+        _incoming.value = null
+        IncomingUi.cancel(ctx)
+        Repo.scope.launch { send(inc.chatId, inc.peerUid, "decline", inc.callId, inc.video, JSONObject()) }
+    }
+
+    /** Щойно завершений дзвінок — екран ще 3 с показує причину («Не вдалося з'єднатися: …»). */
+    val lastEnded = MutableStateFlow<CallSession?>(null)
+
+    fun onSessionEnded(s: CallSession) {
+        if (_session.value === s) { lastEnded.value = s; _session.value = null }
+        CallService.stop(app)
+    }
+}

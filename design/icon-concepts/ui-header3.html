@@ -1,0 +1,81 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<script src="https://unpkg.com/lucide@0.452.0/dist/umd/lucide.min.js"></script>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#0b0a16;font-family:"Segoe UI",Roboto,sans-serif;color:#F2F1FA;width:1360px;padding:28px 24px}
+h1{font-size:30px;font-weight:700;margin:0 8px 4px}
+.sub{color:#A9A7C2;margin:0 8px 22px;font-size:17px}
+.row{display:flex;gap:26px;justify-content:center;align-items:flex-start}
+.phone{width:400px;height:860px;border-radius:44px;position:relative;overflow:hidden;border:2px solid #2a2840;box-shadow:0 30px 80px #000a}
+.lbl{text-align:center;color:#A9A7C2;margin-top:12px;font-size:16px;max-width:400px}
+.aur{position:absolute;inset:0;background:#0d0b1f}
+.blob{position:absolute;border-radius:50%;filter:blur(60px)}
+.glass{background:rgba(255,255,255,.07);backdrop-filter:blur(22px);border:1px solid rgba(255,255,255,.13)}
+.status{position:absolute;top:14px;left:28px;right:28px;display:flex;justify-content:space-between;font-size:14px;opacity:.9}
+.av{border-radius:50%;background:center/cover}
+.small{font-size:13px;color:#BDBAD9}
+.bub{position:absolute;max-width:255px;padding:9px 13px;border-radius:20px;font-size:15px;line-height:1.35}
+.in{left:16px;background:rgba(255,255,255,.09);backdrop-filter:blur(18px);border:1px solid rgba(255,255,255,.11);border-bottom-left-radius:6px}
+.out{right:16px;background:linear-gradient(135deg,#7258F5,#B05BE6);border-bottom-right-radius:6px}
+.meta{font-size:11px;opacity:.72;margin-left:6px;display:inline-flex;align-items:center;gap:2px;vertical-align:middle}
+.ic{width:20px;height:20px;stroke-width:1.8}
+.ib{width:40px;height:40px;border-radius:50%;display:flex;align-items:center;justify-content:center}
+.grad{background:linear-gradient(135deg,#7B5CFF,#D561D9)}
+.steps{display:flex;flex-direction:column;gap:14px;width:400px;padding-top:10px}
+.step{background:#16142a;border:1px solid #2a2840;border-radius:20px;padding:16px;font-size:15px;color:#D9D6F2;line-height:1.45}
+.step b{color:#fff}
+</style></head><body>
+<h1>Шапка чату + дата</h1>
+<p class="sub">Дата — тонкий роздільник між повідомленнями · під час гортання дата показується прямо в смужці зверху</p>
+<div class="row">
+ <div><div class="phone" id="p1"></div><div class="lbl">Згорнуто: лише смужка — максимум місця для переписки</div></div>
+ <div><div class="phone" id="p2"></div><div class="lbl">Розгорнуто: аватар, статус, «зараз грає» і швидкі дії</div></div>
+ <div><div class="phone" id="p3"></div><div class="lbl">Під час гортання: у смужці замість «друкує…» — дата</div></div>
+ <div class="steps" style="display:none">
+  <div class="step"><b>1 · Смужка.</b> Висотою з рядок тексту: маленька аватарка з кільцем «у мережі», ім'я, «друкує…». Під нею — крихітний «язичок» зі стрілочкою.</div>
+  <div class="step"><b>2 · Тап.</b> Смужка плавно росте вниз (пружна анімація ~350 мс), фон чату трохи притемнюється й розмивається, кнопки з'являються одна за одною.</div>
+  <div class="step"><b>3 · Дії.</b> Дзвінок, відео, пошук у чаті, без звуку, «ще» (тема чату, звуки, нотатки, профіль).</div>
+  <div class="step"><b>4 · Закрити.</b> Тап поза панеллю, по стрілочці або свайп угору. При прокрутці переписки панель сама згортається.</div>
+ </div>
+</div>
+<script>
+const body=`
+ <div class="aur"><div class="blob" style="width:320px;height:320px;background:#5B3FE0;right:-120px;top:40px;opacity:.55"></div><div class="blob" style="width:300px;height:300px;background:#C45FE6;left:-140px;top:440px;opacity:.4"></div></div>
+ <div class="status"><span>21:30</span><span>87%</span></div>
+ <div style="position:absolute;top:112px;left:40px;right:40px;display:flex;align-items:center;gap:10px;font-size:12px;color:#BDBAD9"><div style="flex:1;height:1px;background:linear-gradient(90deg,transparent,#ffffff30)"></div>Сьогодні<div style="flex:1;height:1px;background:linear-gradient(90deg,#ffffff30,transparent)"></div></div>
+ <div class="bub in" style="top:146px">Привіт! Як день?<span class="meta">21:02</span></div>
+ <div class="bub out" style="top:200px">Нормально, на роботі завал<span class="meta">21:03 <i data-lucide="check-check" style="width:14px;height:14px;color:#5FF3EC"></i></span></div>
+ <div class="bub in" style="top:254px">Купиш хліба по дорозі?<span class="meta">21:05</span></div>
+ <div class="bub out" style="top:308px">Так, і молока візьму<span class="meta">21:06 <i data-lucide="check-check" style="width:14px;height:14px;color:#5FF3EC"></i></span></div>
+ <div class="bub in" style="top:372px;padding:5px;border-radius:22px"><div style="width:220px;height:150px;border-radius:17px;background:url('https://picsum.photos/id/1080/440/300') center/cover"></div></div>
+ <div class="bub out" style="top:544px;display:flex;align-items:center;gap:10px;padding:8px 12px 8px 8px"><span class="ib" style="width:34px;height:34px;background:#ffffff2a"><i data-lucide="play" style="width:16px;height:16px;fill:#fff"></i></span><svg width="120" height="24">${Array.from({length:30},(_,i)=>{const h=4+Math.round(16*Math.abs(Math.sin(i*1.7)));return `<rect x="${i*4}" y="${12-h/2}" width="2.4" height="${h}" rx="1.2" fill="#fff" opacity="${i<11?1:.55}"/>`}).join('')}</svg><span class="meta">0:12</span></div>
+ <div class="bub in" style="top:608px">До вечора!<span class="meta">21:12</span></div>
+ <div class="bub out" style="top:662px">Добре 👌<span class="meta">21:13 <i data-lucide="check-check" style="width:14px;height:14px;color:#5FF3EC"></i></span></div>
+ <div style="position:absolute;bottom:20px;left:12px;right:12px;display:flex;align-items:center;gap:8px">
+  <div class="glass" style="flex:1;height:52px;border-radius:26px;display:flex;align-items:center;padding:0 8px 0 16px;gap:8px;color:#A9A7C2"><i data-lucide="smile" class="ic"></i><span style="flex:1">Повідомлення</span><div class="ib" style="width:36px;height:36px"><i data-lucide="paperclip" class="ic"></i></div><div class="ib" style="width:36px;height:36px"><i data-lucide="camera" class="ic"></i></div></div>
+  <div class="ib grad" style="width:54px;height:54px;box-shadow:0 0 0 6px #7b5cff22,0 8px 26px #9a5cff66"><i data-lucide="mic" style="width:24px;height:24px;stroke-width:1.8"></i></div>
+ </div>`;
+const strip=`<div style="position:absolute;top:44px;left:50%;transform:translateX(-50%);display:flex;flex-direction:column;align-items:center">
+  <div class="glass" style="width:300px;height:28px;border-radius:14px;display:flex;align-items:center;gap:7px;padding:0 12px 0 6px">
+   <i data-lucide="chevron-left" style="width:16px;height:16px;stroke-width:2"></i>
+   <div class="av" style="width:20px;height:20px;background-image:url('https://picsum.photos/id/65/200');box-shadow:0 0 0 1.5px #3DDC84"></div>
+   <span style="font-size:13px;font-weight:700">Оксана</span><span style="flex:1"></span><span style="font-size:11.5px;color:#5FF3EC">друкує…</span></div>
+  <i data-lucide="chevron-down" style="width:16px;height:16px;stroke-width:1.6;opacity:.55;margin-top:3px"></i>
+ </div>`;
+const acts=[["phone","Дзвінок",1],["video","Відео",0],["search","Пошук",0],["bell-off","Тихо",0],["ellipsis","Ще",0]].map(([ic,t,g])=>`<div style="text-align:center;width:60px;font-size:11px;color:#D9D6F2"><div class="ib ${g?'grad':'glass'}" style="width:48px;height:48px;margin:0 auto 5px"><i data-lucide="${ic}" class="ic"></i></div>${t}</div>`).join('');
+const panel=`<div style="position:absolute;inset:0;background:rgba(8,6,20,.45);backdrop-filter:blur(3px)"></div>
+ <div class="glass" style="position:absolute;top:38px;left:12px;right:12px;border-radius:30px;padding:16px 16px 6px;background:rgba(44,32,90,.62);box-shadow:0 24px 60px #000a">
+  <div style="display:flex;align-items:center;gap:14px">
+   <div class="av" style="width:64px;height:64px;background-image:url('https://picsum.photos/id/65/200');box-shadow:0 0 0 2px #1a1440,0 0 0 4px #3DDC84"></div>
+   <div style="flex:1"><div style="font-size:21px;font-weight:800">Оксана</div><div style="font-size:13px;color:#5FF3EC">у мережі · друкує…</div>
+   <div class="small" style="display:flex;align-items:center;gap:5px;margin-top:3px"><i data-lucide="music-2" style="width:14px;height:14px"></i>слухає · Океан Ельзи — Обійми</div></div>
+  </div>
+  <div style="display:flex;justify-content:space-between;margin-top:16px">${acts}</div>
+  <div style="display:flex;justify-content:center;margin-top:6px"><i data-lucide="chevron-up" style="width:16px;height:16px;opacity:.7"></i></div>
+ </div>`;
+document.getElementById('p1').innerHTML=body+strip;
+document.getElementById('p3').innerHTML=body.replace('Сьогодні<','Вчора<')+strip.replace('<span style="font-size:11.5px;color:#5FF3EC">друкує…</span>','<span style="font-size:12px;color:#C9C6E6;padding-right:8px;display:flex;align-items:center;gap:4px"><i data-lucide="calendar" style="width:12px;height:12px"></i>вчора</span>');
+document.getElementById('p2').innerHTML=body+panel;
+lucide.createIcons();
+</script></body></html>

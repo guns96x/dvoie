@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Dvoie — приватний месенджер</title>
+<meta name="description" content="Dvoie — приватний месенджер для близьких: наскрізне шифрування, дзвінки, голосові й кружечки, капсули часу, тихий режим.">
+<style>
+  :root { --bg:#0f0e17; --bg2:#16142a; --card:#1c1a2e; --text:#f1f2f7; --muted:#a3a8bf; --accent:#8b73ff; --accent2:#c86bf2; --line:#2c2945; }
+  * { box-sizing:border-box; }
+  html { scroll-behavior:smooth; }
+  body { margin:0; background:var(--bg); color:var(--text); font:16px/1.6 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; }
+  a { color:var(--accent); }
+  .wrap { max-width:1080px; margin:0 auto; padding:0 20px; }
+  header { background:radial-gradient(1200px 500px at 15% -10%, #5b3fe0 0%, transparent 60%), radial-gradient(900px 500px at 90% 10%, #8e4df6 0%, transparent 55%), var(--bg); }
+  nav { display:flex; align-items:center; justify-content:space-between; padding:18px 0; }
+  .brand { display:flex; align-items:center; gap:10px; font-weight:700; font-size:20px; color:var(--text); text-decoration:none; }
+  .brand .dot { width:34px; height:34px; border-radius:50%; background:linear-gradient(135deg,#7c5cff,#b45bf2); display:flex; align-items:center; justify-content:center; }
+  nav .links a { color:var(--muted); text-decoration:none; margin-left:18px; font-size:15px; }
+  .hero { display:grid; grid-template-columns:1.1fr .9fr; gap:40px; align-items:center; padding:40px 0 70px; }
+  .hero h1 { font-size:46px; line-height:1.1; margin:0 0 14px; letter-spacing:-.5px; }
+  .hero p.lead { color:var(--muted); font-size:19px; margin:0 0 26px; }
+  .btn { display:inline-block; background:linear-gradient(135deg,var(--accent),var(--accent2)); color:#fff; text-decoration:none; font-weight:600;
+         font-size:17px; padding:15px 26px; border-radius:14px; box-shadow:0 10px 30px rgba(139,115,255,.35); }
+  .ver { color:var(--muted); font-size:13px; margin-top:12px; }
+  .phones { position:relative; height:520px; }
+  .phones img { position:absolute; width:240px; border-radius:30px; border:6px solid #23203a; box-shadow:0 30px 60px rgba(0,0,0,.5); }
+  .phones img.a { left:0; top:30px; transform:rotate(-6deg); }
+  .phones img.b { right:0; top:0; transform:rotate(5deg); }
+  section { padding:60px 0; }
+  section h2 { font-size:30px; margin:0 0 8px; }
+  section p.sub { color:var(--muted); margin:0 0 30px; }
+  .grid { display:grid; grid-template-columns:repeat(3,1fr); gap:16px; }
+  .f { background:var(--card); border:1px solid var(--line); border-radius:18px; padding:20px; }
+  .f .ic { font-size:26px; }
+  .f h3 { margin:8px 0 6px; font-size:17px; }
+  .f p { margin:0; color:var(--muted); font-size:14.5px; }
+  .shots { display:flex; gap:18px; justify-content:center; flex-wrap:wrap; }
+  .shots img { width:230px; border-radius:26px; border:5px solid #23203a; }
+  .steps { counter-reset:s; display:grid; grid-template-columns:repeat(4,1fr); gap:16px; }
+  .step { background:var(--card); border:1px solid var(--line); border-radius:18px; padding:18px; }
+  .step::before { counter-increment:s; content:counter(s); display:inline-flex; width:30px; height:30px; border-radius:50%;
+                  background:linear-gradient(135deg,var(--accent),var(--accent2)); color:#fff; font-weight:700; align-items:center; justify-content:center; margin-bottom:8px; }
+  .step p { margin:0; color:var(--muted); font-size:14.5px; }
+  .band { background:var(--bg2); }
+  footer { border-top:1px solid var(--line); padding:30px 0 40px; color:var(--muted); font-size:14px; }
+  footer .cols { display:flex; justify-content:space-between; gap:20px; flex-wrap:wrap; }
+  footer a { color:var(--muted); margin-right:16px; }
+  @media (max-width: 860px) {
+    .hero { grid-template-columns:1fr; text-align:center; padding-top:20px; }
+    .phones { height:420px; max-width:420px; margin:0 auto; }
+    .phones img { width:190px; }
+    .grid { grid-template-columns:1fr 1fr; }
+    .steps { grid-template-columns:1fr 1fr; }
+    nav .links { display:none; }
+    .hero h1 { font-size:36px; }
+  }
+  @media (max-width: 520px) { .grid, .steps { grid-template-columns:1fr; } .phones img.a { left:4%; } .phones img.b { right:4%; } }
+</style>
+</head>
+<body>
+<header>
+  <div class="wrap">
+    <nav>
+      <a class="brand" href="#"><span class="dot">
+        <svg width="20" height="20" viewBox="20 20 68 68" aria-hidden="true"><path fill="#fff" fill-opacity=".55" d="M48,34h26c5.5,0 10,4.5 10,10v14c0,5.5 -4.5,10 -10,10h-2v8l-9,-8h-15c-5.5,0 -10,-4.5 -10,-10v-14c0,-5.5 4.5,-10 10,-10z"/><path fill="#fff" d="M34,28h26c5.5,0 10,4.5 10,10v14c0,5.5 -4.5,10 -10,10h-15l-9,8v-8h-2c-5.5,0 -10,-4.5 -10,-10v-14c0,-5.5 4.5,-10 10,-10z"/></svg>
+      </span>Dvoie</a>
+      <div class="links"><a href="#features">Можливості</a><a href="#install">Встановлення</a><a href="privacy.html">Конфіденційність</a></div>
+    </nav>
+    <div class="hero">
+      <div>
+        <h1>Месенджер для найближчих</h1>
+        <p class="lead">Переписка, дзвінки, голосові й кружечки — з наскрізним шифруванням. Ваші розмови бачите лише ви двоє.</p>
+        <a class="btn" href="Dvoie.apk" download>Завантажити для Android</a>
+        <p class="ver">Версія 2.11.0 · безкоштовно · Android 8 і новіші</p>
+      </div>
+      <div class="phones">
+        <img class="a" src="img/list.jpg" alt="Список чатів Dvoie">
+        <img class="b" src="img/chat.jpg" alt="Чат у Dvoie">
+      </div>
+    </div>
+  </div>
+</header>
+
+<section id="features">
+  <div class="wrap">
+    <h2>Усе для спілкування — і нічого зайвого</h2>
+    <p class="sub">Зроблено для пар, родин і близьких — зокрема для тих, хто далеко від дому.</p>
+    <div class="grid">
+      <div class="f"><div class="ic">🔒</div><h3>Наскрізне шифрування</h3><p>Протокол Signal. Сервер не може прочитати ні повідомлення, ні фото, ні дзвінки — переписка зберігається лише на ваших телефонах.</p></div>
+      <div class="f"><div class="ic">📞</div><h3>Дзвінки й відео</h3><p>Аудіо- й відеодзвінки, навушники й Bluetooth, робота навіть на слабкому мобільному інтернеті.</p></div>
+      <div class="f"><div class="ic">🎙️</div><h3>Голосові й кружечки</h3><p>Голосові з хвилею й швидкістю, відеокружечки з зумом, що грають підряд.</p></div>
+      <div class="f"><div class="ic">📦</div><h3>Капсула часу</h3><p>Повідомлення, яке відкриється в обрану дату й час — хоч через рік.</p></div>
+      <div class="f"><div class="ic">🌙</div><h3>Тихий режим</h3><p>Без звуку, вібрації й підсвічування — за розкладом або одним дотиком у шторці.</p></div>
+      <div class="f"><div class="ic">✨</div><h3>Помічник ШІ</h3><p>Переклад, голос у текст, пошук по переписці — лише коли ви самі натиснули й погодились.</p></div>
+      <div class="f"><div class="ic">💾</div><h3>Резервні копії</h3><p>У ваш Google Диск, Dropbox чи папку — зашифровані вашим паролем.</p></div>
+      <div class="f"><div class="ic">🛡️</div><h3>Безпека</h3><p>Код-пароль і відбиток, пароль під примусом, екстрене стирання, самознищення повідомлень, заборона скріншотів.</p></div>
+      <div class="f"><div class="ic">🎨</div><h3>Свій стиль</h3><p>Сім стилів оформлення зі своїми шрифтами, текстурами й іконкою застосунку.</p></div>
+    </div>
+  </div>
+</section>
+
+<section class="band">
+  <div class="wrap">
+    <h2>Як це виглядає</h2>
+    <p class="sub">Сучасний, легкий і зрозумілий інтерфейс.</p>
+    <div class="shots">
+      <img src="img/list.jpg" alt="Список чатів">
+      <img src="img/chat.jpg" alt="Чат">
+      <img src="img/settings.jpg" alt="Налаштування">
+    </div>
+  </div>
+</section>
+
+<section id="install">
+  <div class="wrap">
+    <h2>Як встановити</h2>
+    <p class="sub">Скоро — у Google Play. Поки що — напряму з цього сайту, застосунок оновлюється сам.</p>
+    <div class="steps">
+      <div class="step"><p>Натисніть «Завантажити для Android» і відкрийте файл <b>Dvoie.apk</b>.</p></div>
+      <div class="step"><p>Якщо телефон попросить — дозвольте браузеру встановлювати застосунки.</p></div>
+      <div class="step"><p>Якщо з'явиться Play Захист — «Більше відомостей» → «Усе одно встановити».</p></div>
+      <div class="step"><p>Увійдіть через Google і знайдіть співрозмовника за нікнеймом.</p></div>
+    </div>
+    <p style="text-align:center;margin-top:30px"><a class="btn" href="Dvoie.apk" download>Завантажити для Android</a></p>
+  </div>
+</section>
+
+<footer>
+  <div class="wrap cols">
+    <div>© 2026 Dvoie · питання й пропозиції: <a href="mailto:guns96x@gmail.com">guns96x@gmail.com</a></div>
+    <div>
+      <a href="terms.html">Угода</a><a href="privacy.html">Конфіденційність</a><a href="delete-account.html">Видалення акаунта</a><a href="child-safety.html">Безпека дітей</a><a href="licenses.html">Ліцензії</a>
+    </div>
+  </div>
+</footer>
+</body>
+</html>

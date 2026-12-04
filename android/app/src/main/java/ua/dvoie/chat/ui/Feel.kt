@@ -1,0 +1,253 @@
+package ua.dvoie.chat.ui
+
+import android.content.Context
+import android.media.AudioAttributes
+import android.media.AudioManager
+import android.media.SoundPool
+import android.os.Build
+import android.view.HapticFeedbackConstants
+import android.view.View
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.ui.composed
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.runtime.mutableStateOf
+import java.io.File
+import java.io.FileOutputStream
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import kotlin.math.PI
+import kotlin.math.exp
+import kotlin.math.min
+import kotlin.math.sin
+
+/** Налаштування відчуттів: звуки, вібрація, тема. */
+object Prefs {
+    private lateinit var sp: android.content.SharedPreferences
+    val sounds = mutableStateOf(true)
+    val haptics = mutableStateOf(true)
+    val theme = mutableIntStateOf(0) // 0 як у системі, 1 світла, 2 темна
+    /** Економія трафіку (слабкий зв'язок): менші фото, сильніше стиснення відео й голосу, без карток посилань. */
+    val lowData = mutableStateOf(false)
+
+    fun init(ctx: Context) {
+        sp = ctx.getSharedPreferences("feel", Context.MODE_PRIVATE)
+        sounds.value = sp.getBoolean("sounds", true)
+        haptics.value = sp.getBoolean("haptics", true)
+        theme.intValue = sp.getInt("theme", 0)
+        lowData.value = sp.getBoolean("lowData", false)
+        sp.getString("mutes", "")!!.split(";").mapNotNull { e -> e.split("=").takeIf { it.size == 2 } }
+            .forEach { (k, v) -> v.toLongOrNull()?.let { mutes[k] = it } }
+        sp.getString("pins", "")!!.split(";").mapNotNull { e -> e.split("=").takeIf { it.size == 2 } }.forEach { (k, v) -> pins[k] = v }
+    }
+
+    /** Вимкнені сповіщення чатів: chatId -> до якого часу (Long.MAX_VALUE — назавжди). */
+    val mutes = androidx.compose.runtime.mutableStateMapOf<String, Long>()
+
+    fun isMuted(chatId: String) = (mutes[chatId] ?: 0L) > System.currentTimeMillis()
+
+    fun setMute(chatId: String, until: Long) {
+        if (until <= 0) mutes.remove(chatId) else mutes[chatId] = until
+        sp.edit().putString("mutes", mutes.entries.joinToString(";") { "${it.key}=${it.value}" }).apply()
+    }
+
+    /** Закріплені повідомлення: chatId -> msgId. */
+    val pins = androidx.compose.runtime.mutableStateMapOf<String, String>()
+    /** Закріплені в чаті: кілька, від найстаршого до найновішого (як у Telegram). */
+    fun pinList(chatId: String): List<String> = pins[chatId]?.split(",")?.filter { it.isNotBlank() }.orEmpty()
+    fun setPinned(chatId: String, msgId: String, on: Boolean) {
+        val l = pinList(chatId).filter { it != msgId } + (if (on) listOf(msgId) else emptyList())
+        savePins(chatId, l)
+    }
+    /** Старий формат (одне закріплене): null — відкріпити все. */
+    fun setPin(chatId: String, msgId: String?) = savePins(chatId, listOfNotNull(msgId))
+    private fun savePins(chatId: String, l: List<String>) {
+        if (l.isEmpty()) pins.remove(chatId) else pins[chatId] = l.joinToString(",")
+        sp.edit().putString("pins", pins.entries.joinToString(";") { "${it.key}=${it.value}" }).apply()
+    }
+
+    fun setSounds(v: Boolean) { sounds.value = v; sp.edit().putBoolean("sounds", v).apply() }
+    fun setHaptics(v: Boolean) { haptics.value = v; sp.edit().putBoolean("haptics", v).apply() }
+    fun setTheme(v: Int) { theme.intValue = v; sp.edit().putInt("theme", v).apply() }
+    fun setLowData(v: Boolean) { lowData.value = v; sp.edit().putBoolean("lowData", v).apply() }
+}
+
+/**
+ * Тактильні відгуки. Використовуємо смислові константи Android:
+ * система сама підбирає чітку коротку вібрацію під конкретний телефон і поважає налаштування користувача.
+ */
+object Haptic {
+    private fun play(v: View, c: Int) {
+        if (Prefs.haptics.value && !Quiet.active()) v.performHapticFeedback(c)
+    }
+
+    /** Легкий тік: реакція, перемикач, тап по хвилі. */
+    fun tick(v: View) = play(v, HapticFeedbackConstants.CLOCK_TICK)
+
+    /** Досягнуто порогу жесту (свайп-відповідь, фіксація запису). */
+    fun threshold(v: View) = play(
+        v, if (Build.VERSION.SDK_INT >= 34) HapticFeedbackConstants.SEGMENT_TICK else HapticFeedbackConstants.CONTEXT_CLICK
+    )
+
+    /** Успіх: надіслано. */
+    fun confirm(v: View) = play(
+        v, if (Build.VERSION.SDK_INT >= 30) HapticFeedbackConstants.CONFIRM else HapticFeedbackConstants.KEYBOARD_TAP
+    )
+
+    /** Помилка або скасування. */
+    fun reject(v: View) = play(
+        v, if (Build.VERSION.SDK_INT >= 30) HapticFeedbackConstants.REJECT else HapticFeedbackConstants.LONG_PRESS
+    )
+
+    /** Довгий тап: відкрилось меню. */
+    fun long(v: View) = play(v, HapticFeedbackConstants.LONG_PRESS)
+
+    /** Початок жесту (запис голосового). */
+    fun start(v: View) = play(
+        v, if (Build.VERSION.SDK_INT >= 30) HapticFeedbackConstants.GESTURE_START else HapticFeedbackConstants.VIRTUAL_KEY
+    )
+}
+
+/**
+ * М'які звуки інтерфейсу. Синтезуються на льоту (без сторонніх файлів):
+ * короткі, тихі, без різкої атаки, щоб не втомлювали.
+ */
+object SoundFx {
+    private var pool: SoundPool? = null
+    private var sendId = 0
+    private var recvId = 0
+    private var recStartId = 0
+    private var recStopId = 0
+    private var lockId = 0
+    private var trashId = 0
+    private lateinit var am: AudioManager
+
+    fun init(ctx: Context) {
+        am = ctx.getSystemService(AudioManager::class.java)
+        val p = SoundPool.Builder().setMaxStreams(2).setAudioAttributes(
+            AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build()
+        ).build()
+        val dir = File(ctx.cacheDir, "sfx").apply { mkdirs() }
+        val send = File(dir, "send_v1.wav")
+        val recv = File(dir, "recv_v1.wav")
+        if (!send.exists()) writeWav(send, synthSend())
+        if (!recv.exists()) writeWav(recv, synthRecv())
+        sendId = p.load(send.path, 1)
+        recvId = p.load(recv.path, 1)
+        fun gen(name: String, s: () -> ShortArray): Int { val f = File(dir, name); if (!f.exists()) writeWav(f, s()); return p.load(f.path, 1) }
+        recStartId = gen("rec_start_v1.wav") { tone(660.0, 990.0, 0.07) }
+        recStopId = gen("rec_stop_v1.wav") { tone(990.0, 660.0, 0.07) }
+        lockId = gen("lock_v1.wav") { click() }
+        trashId = gen("trash_v1.wav") { swoosh() }
+        pool = p
+    }
+
+    private fun allowed() = Prefs.sounds.value && !Quiet.active() && ::am.isInitialized && am.ringerMode == AudioManager.RINGER_MODE_NORMAL
+
+    fun send() { if (allowed()) pool?.play(sendId, 0.55f, 0.55f, 1, 0, 1f) }
+    fun receive() { if (allowed()) pool?.play(recvId, 0.6f, 0.6f, 1, 0, 1f) }
+    fun recStart() { if (allowed()) pool?.play(recStartId, 0.45f, 0.45f, 1, 0, 1f) }
+    fun recStop() { if (allowed()) pool?.play(recStopId, 0.45f, 0.45f, 1, 0, 1f) }
+    fun lock() { if (allowed()) pool?.play(lockId, 0.5f, 0.5f, 1, 0, 1f) }
+    fun trash() { if (allowed()) pool?.play(trashId, 0.5f, 0.5f, 1, 0, 1f) }
+
+    /** Короткий тон із плавною зміною частоти. */
+    private fun tone(f0: Double, f1: Double, dur: Double): ShortArray {
+        val n = (RATE * dur).toInt(); var ph = 0.0
+        return ShortArray(n) { i ->
+            val k = i / n.toDouble(); val t = i / RATE.toDouble()
+            ph += 2 * PI * (f0 + (f1 - f0) * k) / RATE
+            val env = min(1.0, t / 0.004) * min(1.0, (dur - t) / 0.02)
+            (sin(ph) * env * 0.28 * Short.MAX_VALUE).toInt().toShort()
+        }
+    }
+
+    /** Подвійний клац замка. */
+    private fun click(): ShortArray {
+        val n = (RATE * 0.09).toInt()
+        fun hit(t: Double) = if (t < 0) 0.0 else sin(2 * PI * 1800 * t) * exp(-t / 0.006)
+        return ShortArray(n) { i -> val t = i / RATE.toDouble(); ((hit(t) + 0.8 * hit(t - 0.045)) * 0.3 * Short.MAX_VALUE).toInt().coerceIn(-32767, 32767).toShort() }
+    }
+
+    /** М'яке «викидання»: шум, що згасає донизу. */
+    private fun swoosh(): ShortArray {
+        val n = (RATE * 0.22).toInt(); val r = java.util.Random(7); var lp = 0.0
+        return ShortArray(n) { i ->
+            val k = i / n.toDouble()
+            val a = 0.35 - 0.3 * k   // фільтр стає темнішим
+            lp += a * ((r.nextDouble() * 2 - 1) - lp)
+            val env = min(1.0, k / 0.08) * (1 - k)
+            (lp * env * 0.9 * Short.MAX_VALUE).toInt().coerceIn(-32767, 32767).toShort()
+        }
+    }
+
+    private const val RATE = 44100
+
+    /** "Свуш" угору: висхідний тон 520→1040 Гц, 110 мс. */
+    private fun synthSend(): ShortArray {
+        val n = (RATE * 0.11).toInt()
+        var phase = 0.0
+        return ShortArray(n) { i ->
+            val t = i / RATE.toDouble()
+            val k = i / n.toDouble()
+            val f = 520 + 520 * k * k
+            phase += 2 * PI * f / RATE
+            val env = min(1.0, t / 0.006) * exp(-t / 0.045)
+            (sin(phase) * env * 0.32 * Short.MAX_VALUE).toInt().toShort()
+        }
+    }
+
+    /** М'який "поп" із двох нот (як дерев'яна маримба): 784 Гц, потім 1175 Гц. */
+    private fun synthRecv(): ShortArray {
+        val n = (RATE * 0.26).toInt()
+        fun note(t: Double, f: Double): Double {
+            if (t < 0) return 0.0
+            val env = min(1.0, t / 0.004) * exp(-t / 0.055)
+            return (sin(2 * PI * f * t) + 0.25 * sin(2 * PI * f * 2 * t)) * env
+        }
+        return ShortArray(n) { i ->
+            val t = i / RATE.toDouble()
+            val v = note(t, 784.0) * 0.6 + note(t - 0.07, 1175.0) * 0.5
+            (v * 0.33 * Short.MAX_VALUE).toInt().coerceIn(-32767, 32767).toShort()
+        }
+    }
+
+    private fun writeWav(f: File, s: ShortArray) {
+        val data = s.size * 2
+        val b = ByteBuffer.allocate(44 + data).order(ByteOrder.LITTLE_ENDIAN)
+        b.put("RIFF".toByteArray()).putInt(36 + data).put("WAVE".toByteArray())
+        b.put("fmt ".toByteArray()).putInt(16).putShort(1).putShort(1).putInt(RATE).putInt(RATE * 2).putShort(2).putShort(16)
+        b.put("data".toByteArray()).putInt(data)
+        s.forEach { b.putShort(it) }
+        FileOutputStream(f).use { it.write(b.array()) }
+    }
+}
+
+/**
+ * Натискання з «пружиною»: рядок ледь стискається під пальцем (98%) і м'яко повертається — відчуття дорогого інтерфейсу.
+ * Замінює `.clickable(onClick)`; ripple лишається.
+ */
+fun androidx.compose.ui.Modifier.springClick(shape: androidx.compose.ui.graphics.Shape = androidx.compose.ui.graphics.RectangleShape, scale: Float = 0.975f, onLongClick: (() -> Unit)? = null, onClick: () -> Unit): androidx.compose.ui.Modifier =
+    this.then(composed {
+        val src = androidx.compose.runtime.remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+        val pressed by src.collectIsPressedAsState()
+        val s by androidx.compose.animation.core.animateFloatAsState(if (pressed) scale else 1f,
+            androidx.compose.animation.core.spring(dampingRatio = 0.6f, stiffness = 700f), label = "press")
+        androidx.compose.ui.Modifier
+            .graphicsLayer { scaleX = s; scaleY = s }
+            .clip(shape)
+            .combinedClickable(interactionSource = src, indication = androidx.compose.material3.ripple(), onLongClick = onLongClick, onClick = onClick)
+    })
+
+/** Переходи між екранами: коротке проявлення (зсув назад на слабких телефонах сіпався — прибрали). */
+object NavFx {
+    val enter = androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(200))
+    val exit = androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(150))
+    val popEnter = enter
+    val popExit = exit
+}

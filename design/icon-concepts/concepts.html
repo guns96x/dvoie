@@ -1,0 +1,37 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><style>
+body{margin:0;background:#1F1E2B;font-family:Segoe UI,Roboto,sans-serif;color:#F2F1FA;width:1000px}
+h1{font-size:30px;font-weight:600;margin:28px 32px 6px}
+p.sub{margin:0 32px 18px;color:#A9A7C2;font-size:18px}
+.grid{display:grid;grid-template-columns:repeat(4,1fr);gap:16px;padding:0 24px 28px}
+.card{background:#2B2A3B;border-radius:22px;padding:18px 10px;text-align:center}
+.t{font-size:21px;font-weight:600;margin:10px 0 2px}.d{font-size:15px;color:#A9A7C2;min-height:38px}
+.small{display:flex;gap:10px;justify-content:center;margin-top:10px}
+</style></head><body>
+<svg width="0" height="0" style="position:absolute"><defs>
+<linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#4F35D6"/><stop offset=".55" stop-color="#9A4DF2"/><stop offset="1" stop-color="#E06BC8"/></linearGradient>
+<linearGradient id="bgo" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#6A4BF0"/><stop offset="1" stop-color="#C062F0"/></linearGradient>
+<radialGradient id="hl" cx=".3" cy=".22" r=".6"><stop offset="0" stop-color="#fff" stop-opacity=".28"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></radialGradient>
+<clipPath id="hc"><path d="M54,80 C29,63 24,51 24,42 C24,32 32,26 40,26 C46,26 51,29 54,34 C57,29 62,26 68,26 C76,26 84,32 84,42 C84,51 79,63 54,80Z"/></clipPath>
+<clipPath id="ca"><circle cx="44" cy="54" r="18"/></clipPath>
+<symbol id="A" viewBox="0 0 108 108"><circle cx="64" cy="54" r="18" fill="#fff" clip-path="url(#ca)"/><circle cx="44" cy="54" r="18" fill="none" stroke="#fff" stroke-width="5"/><circle cx="64" cy="54" r="18" fill="none" stroke="#fff" stroke-width="5"/></symbol>
+<symbol id="B" viewBox="0 0 108 108"><path d="M54,76 C32,62 28,51 28,43 C28,34 35,28 42,28 C47,28 51,31 54,35 C57,31 61,28 66,28 C73,28 80,34 80,43 C80,51 76,62 54,76Z" fill="#fff"/><path d="M38,63 L30,79 L47,70Z" fill="#fff"/><circle cx="44" cy="47" r="3.2" fill="#7C5CFF"/><circle cx="54" cy="47" r="3.2" fill="#7C5CFF"/><circle cx="64" cy="47" r="3.2" fill="#7C5CFF"/></symbol>
+<symbol id="G" viewBox="0 0 108 108"><path d="M51,35 C48,30 44,28 40,28 C32,28 25,34 25,43 C25,52 33,61 51,74Z" fill="#fff"/><path d="M33,59 L23,72 L42,65Z" fill="#fff"/><path d="M57,35 C60,30 64,28 68,28 C76,28 83,34 83,43 C83,52 75,61 57,74Z" fill="#FFD6EC"/><path d="M75,59 L85,72 L66,65Z" fill="#FFD6EC"/></symbol>
+<symbol id="GG" viewBox="0 0 108 108"><path d="M30,54 C30,42 44,42 54,54 C64,66 78,66 78,54 C78,42 64,42 54,54 C44,66 30,66 30,54Z" fill="none" stroke="#fff" stroke-width="7.5" stroke-linejoin="round"/><path d="M33,62 L26,74 L40,66Z" fill="#fff"/></symbol>
+<symbol id="D" viewBox="0 0 108 108"><path d="M54,80 C29,63 24,51 24,42 C24,32 32,26 40,26 C46,26 51,29 54,34 C57,29 62,26 68,26 C76,26 84,32 84,42 C84,51 79,63 54,80Z" fill="#fff"/><path clip-path="url(#hc)" d="M54,30 C64,42 44,52 54,62 C59,67 56,74 54,82 L92,82 L92,18 L54,18Z" fill="#FFC2E2"/><circle cx="44" cy="44" r="3.6" fill="#E06BC8"/><circle cx="64" cy="58" r="3.6" fill="#fff"/></symbol>
+<symbol id="V" viewBox="0 0 108 108"><path d="M54,80 C29,63 24,51 24,42 C24,32 32,26 40,26 C46,26 51,29 54,34 C57,29 62,26 68,26 C76,26 84,32 84,42 C84,51 79,63 54,80Z" fill="#fff"/><circle cx="54" cy="47" r="6.5" fill="#7B4FEA"/><path d="M50.5,51 L57.5,51 L59.5,64 L48.5,64Z" fill="#7B4FEA"/></symbol>
+<symbol id="NOW" viewBox="0 0 108 108"><path fill="#fff" fill-opacity="0.55" d="M48,34h26c5.5,0 10,4.5 10,10v14c0,5.5 -4.5,10 -10,10h-2v8l-9,-8h-15c-5.5,0 -10,-4.5 -10,-10v-14c0,-5.5 4.5,-10 10,-10z"/><path fill="#fff" d="M34,28h26c5.5,0 10,4.5 10,10v14c0,5.5 -4.5,10 -10,10h-15l-9,8v-8h-2c-5.5,0 -10,-4.5 -10,-10v-14c0,-5.5 4.5,-10 10,-10z"/><path fill="#8E4DF6" d="M47,52.5l-1.4,-1.3c-5,-4.5 -8.3,-7.5 -8.3,-11.2c0,-3 2.4,-5.4 5.4,-5.4c1.7,0 3.3,0.8 4.3,2c1,-1.2 2.6,-2 4.3,-2c3,0 5.4,2.4 5.4,5.4c0,3.7 -3.3,6.7 -8.3,11.2z"/></symbol>
+</defs></svg>
+<h1>Іконка Dvoie — варіанти</h1><p class="sub">Великий — для порівняння, маленькі — як на робочому столі (кругла і квадратна)</p>
+<div class="grid" id="g"></div>
+<script>
+const items=[["G","Г · Дві половинки","Дві репліки складаються в серце","bg"],["GG","Ґ · Назавжди","Нескінченність-розмова","bg"],["D","Д · Двоє в одному","Серце з двох частин, як інь-ян","bg"],["V","В+ · Тільки ми","Серце-замочок","bg"],["A","А · Двоє","Два кола, спільне зафарбоване","bgo"],["B","Б · Серце-чат","Серце-повідомлення, «друкує…»","bgo"],["NOW","Зараз","Поточна іконка","solid"]];
+const g=document.getElementById('g');
+for(const [id,t,d,bg] of items){
+ const fill=bg==="solid"?"#7C5CFF":`url(#${bg})`;
+ const big=`<svg width="190" height="190" viewBox="0 0 108 108"><circle cx="54" cy="54" r="54" fill="${fill}"/>${bg==="bg"?'<circle cx="54" cy="54" r="54" fill="url(#hl)"/>':''}<use href="#${id}"/></svg>`;
+ const s1=`<svg width="64" height="64" viewBox="0 0 108 108"><circle cx="54" cy="54" r="54" fill="${fill}"/><use href="#${id}"/></svg>`;
+ const s2=`<svg width="64" height="64" viewBox="0 0 108 108"><rect width="108" height="108" rx="32" fill="${fill}"/><use href="#${id}"/></svg>`;
+ g.insertAdjacentHTML('beforeend',`<div class="card">${big}<div class="t">${t}</div><div class="d">${d}</div><div class="small">${s1}${s2}</div></div>`);
+}
+</script></body></html>

@@ -1,0 +1,33 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<script src="https://unpkg.com/lucide@0.452.0/dist/umd/lucide.min.js"></script>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:radial-gradient(circle at 20% 10%,#3b2a8a 0,#0d0b1f 45%),#0d0b1f;font-family:"Segoe UI",Roboto,sans-serif;color:#F2F1FA;width:900px;padding:30px 40px}
+h1{font-size:28px;font-weight:700;margin:0 0 6px}
+.sub{color:#A9A7C2;margin:0 0 26px;font-size:16px}
+.item{display:flex;align-items:center;gap:26px;margin-bottom:26px}
+.lbl{width:220px;color:#BDBAD9;font-size:15px}
+.glass{background:rgba(255,255,255,.08);backdrop-filter:blur(22px);border:1px solid rgba(255,255,255,.14)}
+.strip{width:330px;height:28px;border-radius:14px;display:flex;align-items:center;gap:7px;padding:0 12px 0 6px}
+.av{width:20px;height:20px;border-radius:50%;background:url('https://picsum.photos/id/65/200') center/cover}
+.name{font-size:13px;font-weight:700}
+.st{font-size:11.5px;display:flex;align-items:center;gap:4px}
+.dots span{display:inline-block;width:4px;height:4px;border-radius:50%;background:#5FF3EC;margin:0 1px;opacity:.9}
+.wrap{display:flex;flex-direction:column;align-items:center}
+</style></head><body>
+<h1>Смужка чату — статуси біля імені</h1>
+<p class="sub">Кільце навколо аватарки — «у мережі» · статус одразу після імені · тонка галочка під смужкою</p>
+<div id="list"></div>
+<script>
+const items=[
+ ['У мережі','#3DDC84','<span class="st" style="color:#3DDC84">у мережі</span>'],
+ ['Друкує','#3DDC84','<span class="st" style="color:#5FF3EC">друкує<span class="dots"><span></span><span></span><span></span></span></span>'],
+ ['Записує голосове','#3DDC84','<span class="st" style="color:#5FF3EC"><i data-lucide="mic" style="width:12px;height:12px"></i>записує голосове</span>'],
+ ['Надсилає фото','#3DDC84','<span class="st" style="color:#5FF3EC"><i data-lucide="image" style="width:12px;height:12px"></i>надсилає фото</span>'],
+ ['Не в мережі','transparent','<span class="st" style="color:#A9A7C2">був(ла) о 21:05</span>'],
+ ['Під час гортання','#3DDC84','<span class="st" style="color:#C9C6E6"><i data-lucide="calendar" style="width:11px;height:11px"></i>вчора</span>'],
+];
+document.getElementById('list').innerHTML=items.map(([l,ring,st])=>`<div class="item"><div class="lbl">${l}</div><div class="wrap"><div class="glass strip"><i data-lucide="chevron-left" style="width:16px;height:16px;stroke-width:2"></i><div class="av" style="box-shadow:0 0 0 1.5px ${ring}"></div><span class="name">Оксана</span><span style="opacity:.35;font-size:11px">·</span>${st}</div><i data-lucide="chevron-down" style="width:16px;height:16px;stroke-width:1.6;opacity:.55;margin-top:3px"></i></div></div>`).join('');
+lucide.createIcons();
+</script></body></html>

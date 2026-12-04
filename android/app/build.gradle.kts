@@ -1,0 +1,146 @@
+import java.util.Properties
+import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+
+plugins {
+    id("com.android.application")
+    id("org.jetbrains.kotlin.android")
+    id("org.jetbrains.kotlin.plugin.compose")
+    id("com.google.devtools.ksp")
+    id("com.google.gms.google-services")
+}
+
+val keys = Properties().apply {
+    val f = rootProject.file("keys.properties")
+    if (f.exists()) f.inputStream().use { load(it) }
+}
+val ks = Properties().apply {
+    val f = rootProject.file("keystore.properties")
+    if (f.exists()) f.inputStream().use { load(it) }
+}
+
+android {
+    namespace = "ua.dvoie.chat"
+    compileSdk = 36
+
+    defaultConfig {
+        applicationId = "ua.dvoie.chat"
+        minSdk = 26
+        targetSdk = 36
+        versionCode = 56
+        versionName = "2.12.0"
+        buildConfigField("String", "KLIPY_KEY", "\"${keys.getProperty("KLIPY_KEY", "")}\"")
+        // Плитки карт для Play (geo/Geo.kt). Порожньо — OpenStreetMap, як раніше.
+        buildConfigField("String", "MAPTILER_KEY", "\"${keys.getProperty("MAPTILER_KEY", "")}\"")
+        // Dropbox для резервних копій (docs/GUIDE.md → «Резервні копії»). Ключ застосунку не секретний (PKCE), але живе в keys.properties.
+        // false — сайтова збірка; true — лише в типі збірки «play» (нижче)
+        buildConfigField("boolean", "PLAY", "false")
+        val dropboxKey = keys.getProperty("DROPBOX_KEY", "")
+        buildConfigField("String", "DROPBOX_KEY", "\"$dropboxKey\"")
+        manifestPlaceholders["dropboxScheme"] = "db-" + dropboxKey.ifEmpty { "none" }
+        // Лише 64-бітні телефони: бібліотека Signal нативна й важка (x86_64 — лише в тестовій збірці для емулятора).
+        ndk { abiFilters += listOf("arm64-v8a") }
+    }
+
+    packaging {
+        // Signal-бібліотека везе ще й версії для комп'ютерів і тестові — у телефон вони не потрібні.
+        resources { excludes += listOf("libsignal_jni*.so", "libsignal_jni*.dylib", "signal_jni*.dll", "assets/acknowledgments/libsignal-testing.md") }
+        jniLibs {
+            excludes += listOf("**/libsignal_jni_testing.so")
+            useLegacyPackaging = true // стискати нативні бібліотеки в APK: оновлення важить у рази менше
+        }
+    }
+
+    signingConfigs {
+        create("release") {
+            storeFile = file(ks.getProperty("storeFile"))
+            storePassword = ks.getProperty("storePassword")
+            keyAlias = ks.getProperty("keyAlias")
+            keyPassword = ks.getProperty("keyPassword")
+        }
+    }
+
+    buildTypes {
+        release {
+            isMinifyEnabled = false
+            signingConfig = signingConfigs.getByName("release")
+        }
+        debug {
+            signingConfig = signingConfigs.getByName("release")
+            ndk { abiFilters += listOf("x86_64") }
+        }
+        // Збірка для Google Play: без самооновлення й дозволів, які Play не пропускає (маніфест — src/play).
+        // .\gradlew.bat :app:bundlePlay → app/build/outputs/bundle/play/app-play.aab. Ключ підпису той самий.
+        create("play") {
+            initWith(getByName("release"))
+            buildConfigField("boolean", "PLAY", "true")
+            matchingFallbacks += listOf("release")
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+        isCoreLibraryDesugaringEnabled = true // потрібно бібліотеці Signal
+    }
+    buildFeatures { compose = true; buildConfig = true }
+}
+
+kotlin {
+    compilerOptions { jvmTarget.set(JvmTarget.JVM_17) }
+}
+
+dependencies {
+    implementation(platform("com.google.firebase:firebase-bom:33.16.0"))
+    implementation("com.google.firebase:firebase-auth")
+    implementation("com.google.firebase:firebase-firestore")
+    implementation("com.google.firebase:firebase-storage")
+    implementation("com.google.firebase:firebase-messaging")
+
+    implementation("com.google.android.gms:play-services-auth:21.3.0") // доступ до Google Диска для резервних копій
+    implementation("androidx.credentials:credentials:1.5.0")
+    implementation("androidx.credentials:credentials-play-services-auth:1.5.0")
+    implementation("com.google.android.libraries.identity.googleid:googleid:1.1.1")
+
+    implementation(platform("androidx.compose:compose-bom:2025.06.01"))
+    implementation("androidx.compose.ui:ui")
+    implementation("androidx.compose.material3:material3")
+    implementation("androidx.compose.material:material-icons-extended")
+    implementation("androidx.activity:activity-compose:1.10.1")
+    implementation("androidx.navigation:navigation-compose:2.9.0")
+    implementation("androidx.lifecycle:lifecycle-runtime-compose:2.9.0")
+    implementation("androidx.lifecycle:lifecycle-process:2.9.0")
+    implementation("androidx.core:core-ktx:1.16.0")
+    implementation("androidx.exifinterface:exifinterface:1.4.1")
+    implementation("androidx.work:work-runtime-ktx:2.10.2")
+
+    implementation("androidx.room:room-runtime:2.7.2")
+    implementation("androidx.room:room-ktx:2.7.2")
+    ksp("androidx.room:room-compiler:2.7.2")
+
+    implementation("com.google.crypto.tink:tink-android:1.17.0")
+    implementation("io.coil-kt:coil-compose:2.7.0")
+    implementation("io.coil-kt:coil-video:2.7.0")
+    implementation("io.coil-kt:coil-gif:2.7.0")
+    implementation("androidx.emoji2:emoji2-emojipicker:1.5.0")
+    implementation("com.airbnb.android:lottie-compose:6.6.2")
+    implementation("io.getstream:stream-webrtc-android:1.3.8")
+    implementation("androidx.biometric:biometric:1.1.0")
+    implementation("org.osmdroid:osmdroid-android:6.1.20")
+    implementation("com.google.android.gms:play-services-location:21.3.0")
+    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")
+    implementation("dev.chrisbanes.haze:haze:1.6.10") // справжнє матове скло (розмиття того, що під панеллю)
+    implementation("org.signal:libsignal-android:0.86.5") // протокол Signal (Double Ratchet + PQXDH)
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.signal:libsignal-client:0.86.5")
+    implementation("androidx.media3:media3-transformer:1.5.1")
+    implementation("androidx.media3:media3-effect:1.5.1")
+    implementation("androidx.media3:media3-common:1.5.1")
+    implementation("androidx.camera:camera-core:1.4.2")
+    implementation("androidx.camera:camera-camera2:1.4.2")
+    implementation("androidx.camera:camera-lifecycle:1.4.2")
+    implementation("androidx.camera:camera-video:1.4.2")
+    implementation("androidx.camera:camera-view:1.4.2")
+    implementation("androidx.concurrent:concurrent-futures-ktx:1.2.0")
+    implementation("com.google.guava:guava:33.3.1-android")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.10.2")
+}

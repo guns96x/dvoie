@@ -1,0 +1,4 @@
+{
+"(?i)\\s*(official|офіційний|official channel)$": "ua\\dvoie\\chat\\music\\NowPlaying.kt",
+"(?i)\\s*[(\\[][^)\\]]*(official|video|audio|lyric|clip|кліп|клип|прем'єра|премьера|visuali[sz]er|\\bhd\\b|4k|\\bmv\\b|remaster)[^)\\]]*[)\\]]": "ua\\dvoie\\chat\\music\\NowPlaying.kt"
+}

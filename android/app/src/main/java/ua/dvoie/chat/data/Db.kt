@@ -1,0 +1,314 @@
+package ua.dvoie.chat.data
+
+import androidx.room.ColumnInfo
+import androidx.room.Dao
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
+import androidx.room.Database
+import androidx.room.Embedded
+import androidx.room.Entity
+import androidx.room.Index
+import androidx.room.Insert
+import androidx.room.OnConflictStrategy
+import androidx.room.PrimaryKey
+import androidx.room.Query
+import androidx.room.RoomDatabase
+import androidx.room.Update
+import androidx.room.Upsert
+import kotlinx.coroutines.flow.Flow
+
+/** Повідомлення зберігаються лише тут, на телефоні. */
+@Entity(tableName = "messages", indices = [Index("chatId"), Index("ts")])
+data class Msg(
+    @PrimaryKey val id: String,
+    val chatId: String,
+    val fromMe: Boolean,
+    val type: String,               // text | image | video | voice | file
+    val text: String? = null,
+    val ts: Long,
+    val status: Int = 0,            // -1 помилка, 0 надсилається, 1 надіслано, 3 прочитано
+    val replyTo: String? = null,
+    val localPath: String? = null,
+    val mime: String? = null,
+    val width: Int = 0,
+    val height: Int = 0,
+    val durationMs: Long = 0,
+    val fileName: String? = null,
+    val fileSize: Long = 0,
+    val thumb: String? = null,
+    val remotePath: String? = null,
+    val mediaKey: String? = null,
+    val dl: Int = 0,                // 0 є локально, 1 чекає, 2 завантажується, 3 помилка
+    val reactionMine: String? = null,
+    val reactionPeer: String? = null,
+    val edited: Boolean = false,
+    val deleted: Boolean = false,
+    val seen: Boolean = false,
+    val waveform: String? = null,   // хвиля голосового: 48 значень 0..35
+    @ColumnInfo(defaultValue = "0") val played: Boolean = false,
+    @ColumnInfo(defaultValue = "0") val readAt: Long = 0,   // коли співрозмовник прочитав моє повідомлення
+    val preview: String? = null,   // картка посилання (JSON)
+    @ColumnInfo(defaultValue = "0") val sendAt: Long = 0,   // відкладене: час відправки; -1 = коли співрозмовник буде в мережі
+    @ColumnInfo(defaultValue = "0") val silent: Boolean = false,
+    /** Капсула часу: >0 — запечатана до цього моменту; <0 — уже відкрилась (−час, коли запечатали); 0 — звичайне повідомлення. */
+    @ColumnInfo(defaultValue = "0") val openAt: Long = 0,
+    /** Розшифровка голосового в текст (лише на цьому телефоні, не надсилається). */
+    val transcript: String? = null,
+    /** Переклад від помічника ШІ (лише на цьому телефоні). */
+    val translation: String? = null,
+    /** «Терміново»: у співрозмовника пробиває тихий режим і беззвучний чат. */
+    @ColumnInfo(defaultValue = "0") val urgent: Boolean = false,
+    /** Печатки на повідомленні (хеш картинки в files/seals): моя й співрозмовника. */
+    val sealMine: String? = null,
+    val sealPeer: String? = null,
+)
+
+@Entity(tableName = "chats")
+data class Chat(
+    @PrimaryKey val chatId: String,
+    val peerUid: String,
+    val peerName: String,
+    val peerUsername: String,
+    val peerPhoto: String?,
+    val peerKey: String,
+    val verified: Boolean = false,
+    val keyChanged: Boolean = false,
+    val draft: String? = null,
+)
+
+data class ChatRow(
+    @Embedded val chat: Chat,
+    val lastText: String?,
+    val lastType: String?,
+    val lastTs: Long?,
+    val lastFromMe: Boolean?,
+    val lastStatus: Int?,
+    val lastFile: String?,
+    val lastOpenAt: Long?,
+    val unread: Int,
+)
+
+@Dao
+interface MsgDao {
+    @Query(
+        """
+        SELECT c.*, m.text AS lastText, m.type AS lastType, m.ts AS lastTs, m.fromMe AS lastFromMe,
+               m.status AS lastStatus, m.fileName AS lastFile, m.openAt AS lastOpenAt,
+               (SELECT COUNT(*) FROM messages u WHERE u.chatId = c.chatId AND u.fromMe = 0
+                    AND u.seen = 0 AND u.deleted = 0) AS unread
+        FROM chats c
+        LEFT JOIN messages m ON m.id = (SELECT id FROM messages WHERE chatId = c.chatId AND deleted = 0
+                                        ORDER BY ts DESC LIMIT 1)
+        ORDER BY COALESCE(m.ts, 0) DESC
+        """
+    )
+    fun chatRows(): Flow<List<ChatRow>>
+
+    @Query("SELECT * FROM chats WHERE chatId = :id")
+    fun chatFlow(id: String): Flow<Chat?>
+
+    @Query("SELECT * FROM chats WHERE chatId = :id")
+    suspend fun chat(id: String): Chat?
+
+    @Query("SELECT * FROM chats")
+    suspend fun chats(): List<Chat>
+
+    @Upsert
+    suspend fun upsertChat(c: Chat)
+
+    @Query("SELECT * FROM messages WHERE chatId = :chatId AND deleted = 0 ORDER BY ts DESC")
+    fun messages(chatId: String): Flow<List<Msg>>
+
+    @Query("SELECT * FROM messages WHERE id = :id")
+    suspend fun msg(id: String): Msg?
+
+    @Query("SELECT * FROM messages WHERE id = :id")
+    fun msgFlow(id: String): Flow<Msg?>
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insert(m: Msg): Long
+
+    @Update
+    suspend fun update(m: Msg)
+
+    @Query("UPDATE messages SET status = :s WHERE id = :id")
+    suspend fun setStatus(id: String, s: Int)
+
+    @Query("UPDATE messages SET status = 3, readAt = :at WHERE chatId = :chatId AND fromMe = 1 AND status >= 1 AND status < 3 AND ts <= :upTo")
+    suspend fun markPeerRead(chatId: String, upTo: Long, at: Long)
+
+    @Query("UPDATE messages SET status = 2 WHERE chatId = :chatId AND fromMe = 1 AND status = 1 AND ts <= :upTo")
+    suspend fun markPeerDelivered(chatId: String, upTo: Long)
+
+    /** Найстаріше непрочитане вхідне — щоб відкрити чат саме на ньому. */
+    @Query("SELECT * FROM messages WHERE chatId = :chatId AND fromMe = 0 AND seen = 0 AND deleted = 0 ORDER BY ts ASC LIMIT 1")
+    suspend fun firstUnseen(chatId: String): Msg?
+
+    @Query("UPDATE messages SET seen = 1 WHERE chatId = :chatId AND fromMe = 0 AND seen = 0")
+    suspend fun markSeen(chatId: String)
+
+    @Query("SELECT MAX(ts) FROM messages WHERE chatId = :chatId AND fromMe = 0")
+    suspend fun lastIncomingTs(chatId: String): Long?
+
+    @Query("SELECT MAX(ts) FROM messages WHERE chatId = :chatId AND deleted = 0")
+    suspend fun lastTs(chatId: String): Long?
+
+    /** «Спогади»: повідомлення однієї доби в минулому. */
+    @Query("SELECT * FROM messages WHERE ts >= :from AND ts < :to AND deleted = 0 AND type IN ('image','text','voice','round','video') ORDER BY ts LIMIT 300")
+    suspend fun memories(from: Long, to: Long): List<Msg>
+
+    @Query("SELECT * FROM messages WHERE chatId = :chatId AND fromMe = 0 AND seen = 0 AND deleted = 0 ORDER BY ts DESC LIMIT 7")
+    suspend fun unseen(chatId: String): List<Msg>
+
+    @Query("SELECT * FROM messages WHERE dl IN (1, 2, 3) AND deleted = 0")
+    suspend fun pendingDownloads(): List<Msg>
+
+    @Query("SELECT * FROM messages WHERE fromMe = 1 AND status IN (-1, 0) AND deleted = 0 AND sendAt = 0")
+    suspend fun unsent(): List<Msg>
+
+    /** Відкладені повідомлення, які вже час надіслати. */
+    @Query("SELECT * FROM messages WHERE fromMe = 1 AND status = 0 AND deleted = 0 AND sendAt > 0 AND sendAt <= :now")
+    suspend fun dueScheduled(now: Long): List<Msg>
+
+    /** Повідомлення «надіслати, коли буде в мережі». */
+    @Query("SELECT * FROM messages WHERE chatId = :chatId AND fromMe = 1 AND status = 0 AND deleted = 0 AND sendAt = -1")
+    suspend fun whenOnline(chatId: String): List<Msg>
+
+    /** Журнал дзвінків для вкладки «Дзвінки». */
+    @Query("SELECT * FROM messages WHERE type = 'call' AND deleted = 0 ORDER BY ts DESC LIMIT 300")
+    fun calls(): Flow<List<Msg>>
+
+    @Query("UPDATE messages SET played = 1 WHERE id = :id")
+    suspend fun markPlayed(id: String)
+
+    /** Наступне голосове після вказаного (для автовідтворення). */
+    @Query("SELECT * FROM messages WHERE chatId = :chatId AND type = 'voice' AND deleted = 0 AND ts > :after AND localPath IS NOT NULL AND dl = 0 ORDER BY ts ASC LIMIT 1")
+    suspend fun nextVoice(chatId: String, after: Long): Msg?
+
+    // --- для помічника ШІ (ai/Assistant.kt): пошук лише в межах одного чату ---
+    @Query("SELECT * FROM messages WHERE chatId = :chatId AND deleted = 0 AND (text LIKE :q OR transcript LIKE :q OR fileName LIKE :q) ORDER BY ts DESC LIMIT :limit")
+    suspend fun searchIn(chatId: String, q: String, limit: Int): List<Msg>
+
+    @Query("SELECT * FROM messages WHERE chatId = :chatId AND deleted = 0 AND ts BETWEEN :from AND :to ORDER BY ts ASC LIMIT :limit")
+    suspend fun between(chatId: String, from: Long, to: Long, limit: Int): List<Msg>
+
+    @Query("SELECT * FROM messages WHERE chatId = :chatId AND deleted = 0 AND type = 'image' AND localPath IS NOT NULL AND dl = 0 AND ts BETWEEN :from AND :to ORDER BY ts DESC LIMIT :limit")
+    suspend fun photosBetween(chatId: String, from: Long, to: Long, limit: Int): List<Msg>
+
+    @Query("SELECT * FROM messages WHERE chatId = :chatId AND deleted = 0 ORDER BY ts DESC LIMIT :limit")
+    suspend fun lastIn(chatId: String, limit: Int): List<Msg>
+
+    // --- те саме по всіх чатах (помічник у списку чатів) ---
+    @Query("SELECT * FROM messages WHERE deleted = 0 AND (text LIKE :q OR transcript LIKE :q OR fileName LIKE :q) ORDER BY ts DESC LIMIT :limit")
+    suspend fun searchAll(q: String, limit: Int): List<Msg>
+
+    @Query("SELECT * FROM messages WHERE deleted = 0 AND ts BETWEEN :from AND :to ORDER BY ts ASC LIMIT :limit")
+    suspend fun betweenAll(from: Long, to: Long, limit: Int): List<Msg>
+
+    @Query("SELECT * FROM messages WHERE deleted = 0 AND type = 'image' AND localPath IS NOT NULL AND dl = 0 AND ts BETWEEN :from AND :to ORDER BY ts DESC LIMIT :limit")
+    suspend fun photosAll(from: Long, to: Long, limit: Int): List<Msg>
+
+    /** Наступний кружечок після вказаного (автовідтворення підряд, як голосові). */
+    @Query("SELECT * FROM messages WHERE chatId = :chatId AND type = 'round' AND deleted = 0 AND ts > :after AND localPath IS NOT NULL AND dl = 0 ORDER BY ts ASC LIMIT 1")
+    suspend fun nextRound(chatId: String, after: Long): Msg?
+
+    /** Усі фото й відео чату (для гортання в переглядачі). */
+    @Query("SELECT * FROM messages WHERE chatId = :chatId AND type IN ('image', 'video') AND deleted = 0 AND localPath IS NOT NULL AND dl = 0 ORDER BY ts ASC")
+    suspend fun mediaOf(chatId: String): List<Msg>
+
+    @Query("UPDATE messages SET deleted = 1 WHERE chatId = :chatId")
+    suspend fun clearChat(chatId: String)
+
+    @Query("DELETE FROM messages")
+    suspend fun clearMessages()
+
+    /** Файли повідомлень, що мають зникнути (автовидалення). */
+    @Query("SELECT localPath FROM messages WHERE chatId = :chatId AND ts < :before AND deleted = 0 AND localPath IS NOT NULL")
+    suspend fun expiringPaths(chatId: String, before: Long): List<String>
+
+    /** Автовидалення: вміст стираємо, а «надгробок» з id лишаємо — щоб повторна доставка не повернула повідомлення. */
+    @Query("UPDATE messages SET deleted = 1, text = NULL, localPath = NULL, thumb = NULL, waveform = NULL, preview = NULL, fileName = NULL, remotePath = NULL, mediaKey = NULL WHERE chatId = :chatId AND ts < :before AND deleted = 0")
+    suspend fun expire(chatId: String, before: Long): Int
+
+    /** Для резервної копії: повідомлення сторінками (щоб не тримати всю історію в пам'яті). */
+    @Query("SELECT * FROM messages WHERE deleted = 0 ORDER BY ts ASC LIMIT :limit OFFSET :offset")
+    suspend fun page(limit: Int, offset: Int): List<Msg>
+
+    @Query("SELECT COUNT(*) FROM messages WHERE deleted = 0")
+    suspend fun countAll(): Int
+
+    @Query("UPDATE messages SET transcript = :t WHERE id = :id")
+    suspend fun setTranscript(id: String, t: String?)
+
+    @Query("UPDATE messages SET translation = :t WHERE id = :id")
+    suspend fun setTranslation(id: String, t: String?)
+
+    /** Капсули, час яких настав, але які ще не «доставлені» в кінець чату ([ua.dvoie.chat.ui.Capsules.release]). */
+    @Query("SELECT * FROM messages WHERE openAt > 0 AND openAt <= :now AND deleted = 0")
+    suspend fun dueCapsules(now: Long): List<Msg>
+
+    /** Відкрилась: переносимо в кінець чату (ts = час відкриття), openAt = −(коли запечатали) — для підпису. */
+    @Query("UPDATE messages SET ts = openAt, openAt = -ts, seen = CASE WHEN fromMe = 1 THEN 1 ELSE 0 END WHERE id = :id AND openAt > 0")
+    suspend fun releaseCapsule(id: String)
+
+    @Query("SELECT MIN(openAt) FROM messages WHERE openAt > :now AND deleted = 0")
+    suspend fun nextCapsule(now: Long): Long?
+
+    @Query("UPDATE chats SET draft = NULL")
+    suspend fun clearDrafts()
+
+    @Query("DELETE FROM chats")
+    suspend fun clearChats()
+}
+
+val MIGRATION_1_2 = object : Migration(1, 2) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE messages ADD COLUMN waveform TEXT")
+        db.execSQL("ALTER TABLE messages ADD COLUMN played INTEGER NOT NULL DEFAULT 0")
+    }
+}
+
+val MIGRATION_2_3 = object : Migration(2, 3) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE messages ADD COLUMN readAt INTEGER NOT NULL DEFAULT 0")
+    }
+}
+
+val MIGRATION_3_4 = object : Migration(3, 4) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE messages ADD COLUMN preview TEXT")
+        db.execSQL("ALTER TABLE messages ADD COLUMN sendAt INTEGER NOT NULL DEFAULT 0")
+        db.execSQL("ALTER TABLE messages ADD COLUMN silent INTEGER NOT NULL DEFAULT 0")
+    }
+}
+
+val MIGRATION_4_5 = object : Migration(4, 5) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE messages ADD COLUMN openAt INTEGER NOT NULL DEFAULT 0")
+        db.execSQL("ALTER TABLE messages ADD COLUMN transcript TEXT")
+    }
+}
+
+val MIGRATION_5_6 = object : Migration(5, 6) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE messages ADD COLUMN translation TEXT")
+    }
+}
+
+val MIGRATION_6_7 = object : Migration(6, 7) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE messages ADD COLUMN urgent INTEGER NOT NULL DEFAULT 0")
+    }
+}
+
+val MIGRATION_7_8 = object : Migration(7, 8) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE messages ADD COLUMN sealMine TEXT")
+        db.execSQL("ALTER TABLE messages ADD COLUMN sealPeer TEXT")
+    }
+}
+
+@Database(entities = [Msg::class, Chat::class], version = 8, exportSchema = false)
+abstract class AppDb : RoomDatabase() {
+    abstract fun dao(): MsgDao
+}

@@ -1,0 +1,295 @@
+package ua.dvoie.chat.data
+
+import ua.dvoie.chat.L
+
+import android.app.AlarmManager
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.net.Uri
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
+import com.google.firebase.Firebase
+import com.google.firebase.firestore.DocumentSnapshot
+import com.google.firebase.firestore.FieldValue
+import com.google.firebase.firestore.ListenerRegistration
+import com.google.firebase.firestore.Query
+import com.google.firebase.firestore.firestore
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
+import ua.dvoie.chat.R
+import ua.dvoie.chat.crypto.Crypto
+import java.io.ByteArrayOutputStream
+import java.net.HttpURLConnection
+import java.net.URL
+import kotlin.math.max
+
+/**
+ * Спільний простір пари: нотатки, списки покупок, нагадування, список бажань.
+ * Кожен запис шифрується двічі — копія для автора й копія для партнера; сервер бачить лише шифротекст.
+ */
+object Shared {
+    data class Item(val id: String, val author: String, val kind: String, val ts: Long, val data: JSONObject, val mine: Boolean)
+    data class Wish(val id: String, val owner: String, val ts: Long, val data: JSONObject, val mine: Boolean, val reservedByMe: Boolean)
+
+    private val fs get() = Firebase.firestore
+
+    private fun aad(chatId: String, coll: String, id: String) = "$chatId|$coll|$id".toByteArray()
+
+    private suspend fun sealBoth(chatId: String, coll: String, id: String, json: JSONObject): Map<String, Any> {
+        val chat = Repo.dao.chat(chatId) ?: error(L("Чат не знайдено"))
+        val bytes = json.toString().toByteArray()
+        val p = Crypto.seal(bytes, Crypto.b64d(chat.peerKey), aad(chatId, coll, id))
+        val m = Crypto.seal(bytes, Crypto.publicKey(), aad(chatId, coll, id))
+        return mapOf("p" to mapOf("eph" to p.eph, "iv" to p.iv, "ct" to p.ct), "m" to mapOf("eph" to m.eph, "iv" to m.iv, "ct" to m.ct))
+    }
+
+    private suspend fun openDoc(chatId: String, coll: String, d: DocumentSnapshot, authorField: String = "author"): JSONObject? {
+        val me = Repo.uid ?: return null
+        val author = d.getString(authorField) ?: return null
+        val chat = Repo.dao.chat(chatId) ?: return null
+        val part = (if (author == me) d.get("m") else d.get("p")) as? Map<*, *> ?: return null
+        val senderPub = if (author == me) Crypto.publicKey() else Crypto.b64d(chat.peerKey)
+        return runCatching {
+            JSONObject(String(Crypto.open(part["eph"] as String, part["iv"] as String, part["ct"] as String, senderPub, aad(chatId, coll, d.id))))
+        }.getOrNull()
+    }
+
+    // ---------------- Нотатки, списки, нагадування ----------------
+
+    fun listenNotes(chatId: String, onChange: (List<Item>) -> Unit): ListenerRegistration =
+        fs.collection("chats").document(chatId).collection("notes").orderBy("ts", Query.Direction.DESCENDING)
+            .addSnapshotListener { snap, err ->
+                if (err != null) android.util.Log.w("Shared", "listen", err)
+                snap ?: return@addSnapshotListener
+                Repo.scope.launch {
+                    val me = Repo.uid
+                    val list = snap.documents.mapNotNull { d ->
+                        val j = openDoc(chatId, "notes", d) ?: return@mapNotNull null
+                        Item(d.id, d.getString("author") ?: "", d.getString("kind") ?: "note", d.getLong("ts") ?: 0, j, d.getString("author") == me)
+                    }
+                    list.filter { it.kind == "reminder" || it.kind == "list" }.forEach { Reminders.schedule(Repo.app, it) }
+                    withContext(Dispatchers.Main) { onChange(list) }
+                }
+            }
+
+    suspend fun saveNote(chatId: String, kind: String, data: JSONObject, id: String? = null, ts: Long? = null) {
+        val me = Repo.uid ?: return
+        val ref = if (id != null) fs.collection("chats").document(chatId).collection("notes").document(id)
+        else fs.collection("chats").document(chatId).collection("notes").document()
+        val body = sealBoth(chatId, "notes", ref.id, data) + mapOf(
+            "author" to me, "kind" to kind, "ts" to (ts ?: System.currentTimeMillis()), "upd" to System.currentTimeMillis(),
+        )
+        ref.set(body).await()
+    }
+
+    /**
+     * Позначити пункт списку. Транзакція: читаємо найсвіжішу версію й міняємо лише один пункт,
+     * щоб двоє одночасно в магазині не затирали галочки одне одного.
+     */
+    suspend fun toggleItem(chatId: String, noteId: String, index: Int, text: String, done: Boolean) {
+        val me = Repo.uid ?: return
+        val chat = Repo.dao.chat(chatId) ?: return
+        val peerPub = Crypto.b64d(chat.peerKey)
+        val myPub = Crypto.publicKey()
+        val ad = aad(chatId, "notes", noteId)
+        val ref = fs.collection("chats").document(chatId).collection("notes").document(noteId)
+        fs.runTransaction { tr ->
+            val d = tr.get(ref)
+            val author = d.getString("author") ?: return@runTransaction false
+            val part = (if (author == me) d.get("m") else d.get("p")) as? Map<*, *> ?: return@runTransaction false
+            val j = JSONObject(String(Crypto.open(part["eph"] as String, part["iv"] as String, part["ct"] as String,
+                if (author == me) myPub else peerPub, ad)))
+            val arr = j.optJSONArray("items") ?: return@runTransaction false
+            val i = if (arr.optJSONObject(index)?.optString("t") == text) index
+                else (0 until arr.length()).firstOrNull { arr.optJSONObject(it)?.optString("t") == text } ?: return@runTransaction false
+            arr.getJSONObject(i).put("d", done)
+            val bytes = j.toString().toByteArray()
+            val p = Crypto.seal(bytes, peerPub, ad)
+            val m = Crypto.seal(bytes, myPub, ad)
+            tr.update(ref, mapOf(
+                "p" to mapOf("eph" to p.eph, "iv" to p.iv, "ct" to p.ct),
+                "m" to mapOf("eph" to m.eph, "iv" to m.iv, "ct" to m.ct),
+                "author" to me, "upd" to System.currentTimeMillis(),
+            ))
+            true
+        }.await()
+    }
+
+    suspend fun deleteNote(chatId: String, id: String) {
+        Reminders.cancel(Repo.app, id)
+        fs.collection("chats").document(chatId).collection("notes").document(id).delete().await()
+    }
+
+    /**
+     * Зміна в спільному з пуша: нове, змінене чи видалене.
+     * Будильник нагадування перепланується/скасовується на цьому телефоні; сповіщення — лише про нове.
+     */
+    suspend fun onPushNote(ctx: Context, chatId: String, noteId: String, action: String = "create") {
+        val d = fs.collection("chats").document(chatId).collection("notes").document(noteId).get().await()
+        if (!d.exists()) { Reminders.cancel(ctx, noteId); return }
+        val j = openDoc(chatId, "notes", d) ?: return
+        val kind = d.getString("kind") ?: "note"
+        val item = Item(d.id, d.getString("author") ?: "", kind, d.getLong("ts") ?: 0, j, false)
+        if (kind == "reminder" || kind == "list") Reminders.schedule(ctx, item)
+        if (action != "create") return
+        val name = Repo.dao.chat(chatId)?.peerName ?: "Dvoie"
+        val text = when (kind) {
+            "reminder" -> L("⏰ Нагадування на ") + ua.dvoie.chat.ui.timeOf(j.optLong("at")) + ": " + j.optString("text")
+            "list" -> L("🛒 Список: ") + j.optString("title")
+            else -> "📝 " + j.optString("title").ifBlank { j.optString("text").take(60) }
+        }
+        Reminders.notify(ctx, noteId.hashCode(), L("{0} · спільне", name), text)
+    }
+
+    // ---------------- Список бажань ----------------
+
+    fun listenWishes(chatId: String, onChange: (List<Wish>) -> Unit): ListenerRegistration =
+        fs.collection("chats").document(chatId).collection("wishes").orderBy("ts", Query.Direction.DESCENDING)
+            .addSnapshotListener { snap, err ->
+                if (err != null) android.util.Log.w("Shared", "listen", err)
+                snap ?: return@addSnapshotListener
+                Repo.scope.launch {
+                    val me = Repo.uid ?: return@launch
+                    val list = snap.documents.mapNotNull { d ->
+                        val owner = d.getString("owner") ?: return@mapNotNull null
+                        val j = openDoc(chatId, "wishes", d, "owner") ?: return@mapNotNull null
+                        // Бронь бачить лише той, хто бронював (зашифровано його ж ключем).
+                        val rsv = (d.get("rsv") as? Map<*, *>)?.let { r ->
+                            runCatching {
+                                String(Crypto.open(r["eph"] as String, r["iv"] as String, r["ct"] as String, Crypto.publicKey(), "$chatId|rsv|${d.id}".toByteArray())) == me
+                            }.getOrDefault(false)
+                        } ?: false
+                        Wish(d.id, owner, d.getLong("ts") ?: 0, j, owner == me, rsv)
+                    }
+                    withContext(Dispatchers.Main) { onChange(list) }
+                }
+            }
+
+    suspend fun saveWish(chatId: String, data: JSONObject, id: String? = null) {
+        val me = Repo.uid ?: return
+        val col = fs.collection("chats").document(chatId).collection("wishes")
+        val ref = if (id != null) col.document(id) else col.document()
+        val body = sealBoth(chatId, "wishes", ref.id, data) + mapOf("owner" to me, "ts" to System.currentTimeMillis())
+        if (id != null) ref.update(body).await() else ref.set(body).await()
+    }
+
+    suspend fun deleteWish(chatId: String, id: String) {
+        fs.collection("chats").document(chatId).collection("wishes").document(id).delete().await()
+    }
+
+    /** Таємно забронювати бажання партнера (він цього не побачить). */
+    suspend fun reserve(chatId: String, id: String, on: Boolean) {
+        val me = Repo.uid ?: return
+        val ref = fs.collection("chats").document(chatId).collection("wishes").document(id)
+        if (!on) { ref.update("rsv", FieldValue.delete()).await(); return }
+        val s = Crypto.seal(me.toByteArray(), Crypto.publicKey(), "$chatId|rsv|$id".toByteArray())
+        ref.update("rsv", mapOf("eph" to s.eph, "iv" to s.iv, "ct" to s.ct)).await()
+    }
+}
+
+/** Нагадування: локальний будильник на обох телефонах. */
+object Reminders {
+    const val CH = "reminders"
+
+    fun channel(ctx: Context) {
+        ctx.getSystemService(NotificationManager::class.java).createNotificationChannel(
+            NotificationChannel(CH, L("Нагадування й нотатки"), NotificationManager.IMPORTANCE_HIGH)
+        )
+    }
+
+    // Заплановані нагадування пам'ятаємо локально — Android стирає будильники після перезавантаження.
+    private fun store(ctx: Context) = ctx.getSharedPreferences("reminders", Context.MODE_PRIVATE)
+
+    fun schedule(ctx: Context, item: Shared.Item) {
+        val at = item.data.optLong("at")
+        if (at <= System.currentTimeMillis() || item.data.optBoolean("done")) { cancel(ctx, item.id); return }
+        val text = if (item.kind == "list") {
+            val left = item.data.optJSONArray("items")?.let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it) }.filter { !it.optBoolean("d") }.map { it.optString("t") } }.orEmpty()
+            "🛒 " + item.data.optString("title").ifBlank { L("Час у магазин") } + (if (left.isNotEmpty()) ": " + left.joinToString(", ") else "")
+        } else item.data.optString("text")
+        store(ctx).edit().putString(item.id, JSONObject().put("at", at).put("text", text).toString()).apply()
+        arm(ctx, item.id, at, text)
+    }
+
+    /** «Нагадати про повідомлення»: лише на моєму телефоні; тап по сповіщенню відкриває чат на цьому повідомленні. */
+    fun remindMsg(ctx: Context, chatId: String, msgId: String, at: Long, text: String) {
+        val id = "m_$msgId"
+        store(ctx).edit().putString(id, JSONObject().put("at", at).put("text", text).put("chat", chatId).put("msg", msgId).toString()).apply()
+        arm(ctx, id, at, text, chatId, msgId)
+    }
+
+    /** Коли нагадає про це повідомлення (0 — не ставили). */
+    fun msgAt(ctx: Context, msgId: String): Long =
+        store(ctx).getString("m_$msgId", null)?.let { runCatching { JSONObject(it).optLong("at") }.getOrNull() }?.takeIf { it > System.currentTimeMillis() } ?: 0L
+
+    private fun arm(ctx: Context, id: String, at: Long, text: String, chat: String? = null, msg: String? = null) {
+        val am = ctx.getSystemService(AlarmManager::class.java)
+        val pi = pending(ctx, id, text, chat, msg)
+        if (android.os.Build.VERSION.SDK_INT < 31 || am.canScheduleExactAlarms()) am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi)
+        else am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi)
+    }
+
+    fun cancel(ctx: Context, id: String) {
+        ctx.getSystemService(AlarmManager::class.java).cancel(pending(ctx, id, ""))
+        store(ctx).edit().remove(id).apply()
+    }
+
+    fun fired(ctx: Context, id: String) = store(ctx).edit().remove(id).apply()
+
+    /** Після перезавантаження чи оновлення застосунку — заново ставимо всі майбутні будильники. */
+    fun restore(ctx: Context) {
+        val now = System.currentTimeMillis()
+        val ed = store(ctx).edit()
+        store(ctx).all.forEach { (id, v) ->
+            val j = runCatching { JSONObject(v as String) }.getOrNull()
+            val at = j?.optLong("at") ?: 0L
+            if (at > now) arm(ctx, id, at, j!!.optString("text"), j.optString("chat").ifEmpty { null }, j.optString("msg").ifEmpty { null }) else ed.remove(id)
+        }
+        ed.apply()
+    }
+
+    private fun pending(ctx: Context, id: String, text: String, chat: String? = null, msg: String? = null) = PendingIntent.getBroadcast(
+        ctx, id.hashCode(), Intent(ctx, ReminderReceiver::class.java).putExtra("id", id).putExtra("text", text)
+            .putExtra("chat", chat).putExtra("msg", msg),
+        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+    )
+
+    fun notify(ctx: Context, nid: Int, title: String, text: String, chat: String? = null, msg: String? = null) {
+        val target = Intent(ctx, ua.dvoie.chat.MainActivity::class.java)
+            .apply { if (chat != null) putExtra("chatId", chat).putExtra("jump", msg) else putExtra("notes", true) }
+        val open = PendingIntent.getActivity(ctx, if (chat != null) nid else 77, target
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        val n = NotificationCompat.Builder(ctx, CH).setSmallIcon(R.drawable.ic_notif).setColor(0xFF7C5CFF.toInt())
+            .setContentTitle(title).setContentText(text).setStyle(NotificationCompat.BigTextStyle().bigText(text))
+            .setContentIntent(open).setAutoCancel(true).setPriority(NotificationCompat.PRIORITY_HIGH).build()
+        try { NotificationManagerCompat.from(ctx).notify(nid, n) } catch (_: SecurityException) {}
+    }
+}
+
+class ReminderReceiver : BroadcastReceiver() {
+    override fun onReceive(ctx: Context, intent: Intent) {
+        val id = intent.getStringExtra("id") ?: "r"
+        Reminders.fired(ctx, id)
+        Reminders.notify(ctx, id.hashCode(), L("⏰ Нагадування"), intent.getStringExtra("text") ?: "",
+            intent.getStringExtra("chat"), intent.getStringExtra("msg"))
+    }
+}
+
+/** Перезавантаження телефона / оновлення застосунку → відновити будильники нагадувань. */
+class ReminderBootReceiver : BroadcastReceiver() {
+    override fun onReceive(ctx: Context, intent: Intent) {
+        when (intent.action) {
+            Intent.ACTION_BOOT_COMPLETED, Intent.ACTION_LOCKED_BOOT_COMPLETED, Intent.ACTION_MY_PACKAGE_REPLACED,
+            "android.intent.action.QUICKBOOT_POWERON" -> runCatching { Reminders.restore(ctx) }
+        }
+    }
+}

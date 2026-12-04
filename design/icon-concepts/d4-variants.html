@@ -1,0 +1,45 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><style>
+body{margin:0;background:#1F1E2B;font-family:Segoe UI,Roboto,sans-serif;color:#F2F1FA;width:1000px}
+h1{font-size:30px;font-weight:600;margin:28px 32px 6px}
+p.sub{margin:0 32px 18px;color:#A9A7C2;font-size:18px}
+.grid{display:grid;grid-template-columns:repeat(4,1fr);gap:16px;padding:0 24px 28px}
+.card{background:#2B2A3B;border-radius:22px;padding:18px 10px;text-align:center}
+.t{font-size:21px;font-weight:600;margin:10px 0 2px}.d{font-size:15px;color:#A9A7C2;min-height:38px}
+.small{display:flex;gap:10px;justify-content:center;margin-top:10px}
+</style></head><body>
+<svg width="0" height="0" style="position:absolute"><defs>
+<linearGradient id="night" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#1B1543"/><stop offset="1" stop-color="#3A1C6B"/></linearGradient>
+<linearGradient id="plum" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#16123A"/><stop offset=".6" stop-color="#2E1A5C"/><stop offset="1" stop-color="#4A1D5E"/></linearGradient>
+<radialGradient id="glow" cx=".5" cy=".55" r=".5"><stop offset="0" stop-color="#FF6FB1" stop-opacity=".5"/><stop offset=".6" stop-color="#9D6BFF" stop-opacity=".18"/><stop offset="1" stop-color="#9D6BFF" stop-opacity="0"/></radialGradient>
+<linearGradient id="pk" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#FF8CC6"/><stop offset="1" stop-color="#FF5FA2"/></linearGradient>
+<linearGradient id="vi" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#A68BFF"/><stop offset="1" stop-color="#7650F0"/></linearGradient>
+<linearGradient id="co" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#FF9A8B"/><stop offset="1" stop-color="#FF5E7E"/></linearGradient>
+<linearGradient id="bl" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#7FD8FF"/><stop offset="1" stop-color="#5B6CFF"/></linearGradient>
+<path id="heart" d="M54,80 C29,63 24,51 24,42 C24,32 32,26 40,26 C46,26 51,29 54,34 C57,29 62,26 68,26 C76,26 84,32 84,42 C84,51 79,63 54,80Z"/>
+<clipPath id="hc"><use href="#heart"/></clipPath>
+<path id="rS" d="M54,18 L54,34 C66,43 64,49 54,55 C44,61 45,68 54,82 L96,82 L96,18Z"/>
+<path id="rR" d="M54,18 L54,34 A11.5,11.5 0 0 1 54,57 A11.5,11.5 0 0 0 54,80 L54,84 L96,84 L96,18Z"/>
+<path id="spark" d="M82,24 Q83.2,29.8 89,31 Q83.2,32.2 82,38 Q80.8,32.2 75,31 Q80.8,29.8 82,24Z"/>
+</defs></svg>
+<h1>Д4 — варіації, оптично по центру</h1><p class="sub">Серце зсунуте трохи вниз, щоб на око стояло рівно посередині</p>
+<div class="grid" id="g"></div>
+<script>
+const H=(l,r,split,extra='',scale=1)=>`<g transform="translate(0 3) translate(54 54) scale(${scale}) translate(-54 -54)"><use href="#heart" fill="${l}"/><use href="#${split}" clip-path="url(#hc)" fill="${r}"/>${extra}</g>`;
+const items=[
+["Д4 · основа","Як було, але по центру","url(#night)",H("url(#vi)","url(#pk)","rS")],
+["Д4а · Сяйво","М'яке рожеве світіння за серцем","url(#night)",'<circle cx="54" cy="56" r="40" fill="url(#glow)"/>'+H("url(#vi)","url(#pk)","rS")],
+["Д4б · Округле","Розлом як у інь-ян, з двох дуг","url(#night)",H("url(#vi)","url(#pk)","rR")],
+["Д4в · Сяйво + округле","Поєднання а і б","url(#night)",'<circle cx="54" cy="56" r="40" fill="url(#glow)"/>'+H("url(#vi)","url(#pk)","rR")],
+["Д4г · Більше","Серце крупніше, фон-слива","url(#plum)",H("url(#vi)","url(#pk)","rS","",1.12)],
+["Д4д · Тепліше","Фіолет + кораловий","url(#night)",H("url(#vi)","url(#co)","rS")],
+["Д4е · Холодніше","Блакитний + рожевий","url(#night)",H("url(#bl)","url(#pk)","rS")],
+["Д4є · Іскра","Маленька зірочка — «спалах»","url(#night)",'<circle cx="54" cy="56" r="40" fill="url(#glow)"/>'+H("url(#vi)","url(#pk)","rS")+'<use href="#spark" fill="#fff" opacity=".9"/>']];
+const g=document.getElementById('g');
+for(const [t,d,fill,inner] of items){
+ const big=`<svg width="190" height="190" viewBox="0 0 108 108"><circle cx="54" cy="54" r="54" fill="${fill}"/>${inner}</svg>`;
+ const s1=`<svg width="64" height="64" viewBox="0 0 108 108"><circle cx="54" cy="54" r="54" fill="${fill}"/>${inner}</svg>`;
+ const s2=`<svg width="64" height="64" viewBox="0 0 108 108"><rect width="108" height="108" rx="32" fill="${fill}"/>${inner}</svg>`;
+ g.insertAdjacentHTML('beforeend',`<div class="card">${big}<div class="t">${t}</div><div class="d">${d}</div><div class="small">${s1}${s2}</div></div>`);
+}
+</script></body></html>

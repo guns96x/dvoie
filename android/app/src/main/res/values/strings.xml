@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Рядки, які бачить сама система (маніфест). Решта інтерфейсу — L("…") + assets/i18n (див. ua.dvoie.chat.I18n). -->
+<resources>
+    <string name="quiet_tile">Тихий режим</string>
+    <string name="now_playing_label">Dvoie — зараз грає</string>
+</resources>

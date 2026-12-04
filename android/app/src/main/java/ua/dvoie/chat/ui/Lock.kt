@@ -1,0 +1,409 @@
+package ua.dvoie.chat.ui
+
+import ua.dvoie.chat.L
+
+import android.app.Activity
+import android.content.Context
+import android.os.Build
+import android.view.WindowManager
+import androidx.biometric.BiometricManager
+import androidx.biometric.BiometricPrompt
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.keyframes
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.Backspace
+import androidx.compose.material.icons.filled.Fingerprint
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
+import androidx.fragment.app.FragmentActivity
+import androidx.navigation.NavController
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import ua.dvoie.chat.crypto.Crypto
+import javax.crypto.SecretKeyFactory
+import javax.crypto.spec.PBEKeySpec
+import kotlin.math.roundToInt
+
+/** Код-пароль застосунку: PIN (PBKDF2), відбиток пальця/обличчя, автоблокування, захист від скріншотів. */
+object AppLock {
+    private lateinit var sp: android.content.SharedPreferences
+    val locked = mutableStateOf(false)
+    val enabled = mutableStateOf(false)
+    val biometric = mutableStateOf(true)
+    val timeoutMin = mutableIntStateOf(1)       // 0 — одразу, 1, 5, 60 хв
+    val noScreenshots = mutableStateOf(false)
+    /** Задано PIN під примусом: введений замість справжнього — тихо стирає переписку й відкриває «порожній» застосунок. */
+    val duress = mutableStateOf(false)
+    private var lastBg = 0L
+    private var failed = 0
+    var lockedUntil = mutableLongStateOf(0L)
+
+    fun init(ctx: Context) {
+        sp = ctx.getSharedPreferences("lock", Context.MODE_PRIVATE)
+        enabled.value = sp.getString("hash", null) != null
+        biometric.value = sp.getBoolean("bio", true)
+        timeoutMin.intValue = sp.getInt("timeout", 1)
+        noScreenshots.value = sp.getBoolean("noshot", false)
+        duress.value = sp.getString("dhash", null) != null
+        locked.value = enabled.value
+    }
+
+    private fun hash(pin: String, salt: ByteArray): String {
+        val f = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256")
+        return Crypto.b64e(f.generateSecret(PBEKeySpec(pin.toCharArray(), salt, 40_000, 256)).encoded)
+    }
+
+    fun setPin(pin: String) {
+        val salt = Crypto.random(16)
+        sp.edit().putString("salt", Crypto.b64e(salt)).putString("hash", hash(pin, salt)).apply()
+        enabled.value = true
+    }
+
+    fun setDuress(pin: String) {
+        val salt = Crypto.random(16)
+        sp.edit().putString("dsalt", Crypto.b64e(salt)).putString("dhash", hash(pin, salt)).apply()
+        duress.value = true
+    }
+
+    fun clearDuress() { sp.edit().remove("dhash").remove("dsalt").apply(); duress.value = false }
+
+    /** Чи це той самий код, що й основний (PIN під примусом не може його повторювати). */
+    fun isMainPin(pin: String): Boolean {
+        val salt = Crypto.b64d(sp.getString("salt", null) ?: return false)
+        return hash(pin, salt) == sp.getString("hash", null)
+    }
+
+    private fun isDuress(pin: String): Boolean {
+        val salt = Crypto.b64d(sp.getString("dsalt", null) ?: return false)
+        return hash(pin, salt) == sp.getString("dhash", null)
+    }
+
+    /** Перевірити код. Викликається не з головного потоку (PBKDF2 і стирання займають час). */
+    fun check(pin: String): Boolean {
+        if (System.currentTimeMillis() < lockedUntil.longValue) return false
+        if (isDuress(pin)) {
+            // Тихо: стираємо все й відкриваємо, ніби це звичайний вхід
+            kotlinx.coroutines.runBlocking { runCatching { ua.dvoie.chat.data.Repo.wipeLocal() } }
+            failed = 0; locked.value = false
+            return true
+        }
+        val salt = Crypto.b64d(sp.getString("salt", null) ?: return false)
+        val ok = hash(pin, salt) == sp.getString("hash", null)
+        if (ok) { failed = 0; locked.value = false } else if (++failed >= 5) { failed = 0; lockedUntil.longValue = System.currentTimeMillis() + 30_000 }
+        return ok
+    }
+
+    fun unlock() { failed = 0; locked.value = false }
+
+    fun disable() {
+        sp.edit().remove("hash").remove("salt").remove("dhash").remove("dsalt").apply()
+        duress.value = false
+        enabled.value = false; locked.value = false
+    }
+
+    fun setBio(v: Boolean) { biometric.value = v; sp.edit().putBoolean("bio", v).apply() }
+    fun setTimeout(v: Int) { timeoutMin.intValue = v; sp.edit().putInt("timeout", v).apply() }
+    fun setNoScreenshots(v: Boolean) { noScreenshots.value = v; sp.edit().putBoolean("noshot", v).apply() }
+
+    fun onBackground() { lastBg = System.currentTimeMillis() }
+    fun onForeground() {
+        if (enabled.value && lastBg > 0 && System.currentTimeMillis() - lastBg >= timeoutMin.intValue * 60_000L) locked.value = true
+    }
+
+    fun bioAvailable(ctx: Context) = BiometricManager.from(ctx)
+        .canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_WEAK) == BiometricManager.BIOMETRIC_SUCCESS
+
+    fun promptBio(activity: FragmentActivity, onOk: () -> Unit) {
+        val prompt = BiometricPrompt(activity, ContextCompat.getMainExecutor(activity), object : BiometricPrompt.AuthenticationCallback() {
+            override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) { onOk() }
+        })
+        prompt.authenticate(
+            BiometricPrompt.PromptInfo.Builder().setTitle("Dvoie").setSubtitle(L("Розблокуйте, щоб відкрити чати"))
+                .setNegativeButtonText(L("Ввести код")).setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_WEAK).build()
+        )
+    }
+
+    /** Захист вікна: без скріншотів (за бажанням) і без прев'ю в «Недавніх», якщо стоїть код. */
+    fun applyWindow(activity: Activity) {
+        if (noScreenshots.value) activity.window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        else activity.window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        if (Build.VERSION.SDK_INT >= 33) activity.setRecentsScreenshotEnabled(!enabled.value)
+        else if (enabled.value && !noScreenshots.value) activity.window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+    }
+}
+
+/** Екран блокування: 4 крапки, цифрова клавіатура, відбиток пальця, тремтіння «ні-ні-ні» на помилку. */
+@Composable
+fun LockScreen() {
+    val ctx = LocalContext.current
+    val view = LocalView.current
+    val scope = rememberCoroutineScope()
+    var pin by remember { mutableStateOf("") }
+    val shake = remember { Animatable(0f) }
+    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    val activity = ctx as? FragmentActivity
+    val canBio = AppLock.biometric.value && AppLock.bioAvailable(ctx) && activity != null
+    LaunchedEffect(Unit) { if (canBio) AppLock.promptBio(activity!!) { Haptic.confirm(view); AppLock.unlock() } }
+    LaunchedEffect(Unit) { while (true) { delay(500); now = System.currentTimeMillis() } }
+    val waitSec = ((AppLock.lockedUntil.longValue - now) / 1000).coerceAtLeast(0)
+
+    fun press(d: String) {
+        if (waitSec > 0 || pin.length >= 4) return
+        Haptic.tick(view)
+        pin += d
+        if (pin.length == 4) {
+            val attempt = pin
+            scope.launch {
+                delay(120)
+                if (kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { AppLock.check(attempt) }) { Haptic.confirm(view) }
+                else {
+                    // «Ні-ні-ні»: три різкі відгуки + тремтіння крапок.
+                    scope.launch { repeat(3) { Haptic.reject(view); delay(90) } }
+                    shake.animateTo(0f, keyframes { durationMillis = 420; -24f at 50; 22f at 110; -18f at 170; 14f at 230; -8f at 300; 0f at 420 })
+                    pin = ""
+                }
+            }
+        }
+    }
+
+    Box(
+        Modifier.fillMaxSize().auroraStatic(DarkChat)
+            .clickable(enabled = false) {}.statusBarsPadding().navigationBarsPadding()
+    ) {
+        Column(Modifier.fillMaxSize().padding(top = 70.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Box(Modifier.size(72.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.18f)), contentAlignment = Alignment.Center) {
+                Icon(Lu.Lock, null, tint = Color.White, modifier = Modifier.size(34.dp))
+            }
+            Spacer(Modifier.height(18.dp))
+            Text(if (waitSec > 0) L("Забагато спроб. Зачекайте {0} с", waitSec) else L("Введіть код"), color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+            Spacer(Modifier.height(22.dp))
+            Row(Modifier.offset { IntOffset(shake.value.roundToInt(), 0) }, horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+                repeat(4) { i ->
+                    Box(
+                        Modifier.size(16.dp).clip(CircleShape).background(if (i < pin.length) Color.White else Color.Transparent)
+                            .border(2.dp, Color.White, CircleShape)
+                    )
+                }
+            }
+            Spacer(Modifier.weight(1f))
+            val rows = listOf(listOf("1", "2", "3"), listOf("4", "5", "6"), listOf("7", "8", "9"), listOf("bio", "0", "del"))
+            rows.forEach { row ->
+                Row(Modifier.fillMaxWidth().padding(horizontal = 40.dp, vertical = 8.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                    row.forEach { k ->
+                        Box(
+                            Modifier.size(76.dp).clip(CircleShape)
+                                .background(if (k.length == 1) Color.White.copy(alpha = 0.16f) else Color.Transparent)
+                                .clickable(enabled = k != "bio" || canBio) {
+                                    when (k) {
+                                        "del" -> { if (pin.isNotEmpty()) { Haptic.tick(view); pin = pin.dropLast(1) } }
+                                        "bio" -> AppLock.promptBio(activity!!) { Haptic.confirm(view); AppLock.unlock() }
+                                        else -> press(k)
+                                    }
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            when (k) {
+                                "del" -> Icon(Lu.Delete, L("Стерти"), tint = Color.White)
+                                "bio" -> if (canBio) Icon(Lu.Fingerprint, L("Відбиток"), tint = Color.White, modifier = Modifier.size(34.dp))
+                                else -> Text(k, color = Color.White, fontSize = 30.sp, fontWeight = FontWeight.Light)
+                            }
+                        }
+                    }
+                }
+            }
+            Spacer(Modifier.height(30.dp))
+        }
+    }
+}
+
+/** Налаштування безпеки: код-пароль, відбиток, автоблокування, скріншоти. */
+@Composable
+fun SecurityScreen(nav: NavController) {
+    val ctx = LocalContext.current
+    val c = LocalChat.current
+    val view = LocalView.current
+    var setting by remember { mutableStateOf(false) }
+    var settingDuress by remember { mutableStateOf(false) }
+    var wipeAsk by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    if (setting) {
+        PinSetup(onDone = { setting = false; (ctx as? Activity)?.let { AppLock.applyWindow(it) } }, onCancel = { setting = false })
+        return
+    }
+    if (settingDuress) {
+        PinSetup(
+            title = L("Код під примусом"),
+            onPin = { p ->
+                if (AppLock.isMainPin(p)) { android.widget.Toast.makeText(ctx, L("Має відрізнятися від основного коду"), android.widget.Toast.LENGTH_LONG).show(); false }
+                else { AppLock.setDuress(p); true }
+            },
+            onDone = { settingDuress = false }, onCancel = { settingDuress = false })
+        return
+    }
+    if (wipeAsk) androidx.compose.material3.AlertDialog(
+        onDismissRequest = { wipeAsk = false },
+        title = { Text(L("Стерти всю переписку?")) },
+        text = { Text(L("На цьому телефоні зникнуть усі повідомлення, фото, відео, голосові й чернетки. Відновити не можна. Акаунт і контакти лишаються.")) },
+        confirmButton = {
+            androidx.compose.material3.TextButton({
+                wipeAsk = false
+                scope.launch { ua.dvoie.chat.data.Repo.wipeLocal(); android.widget.Toast.makeText(ctx, L("Переписку стерто"), android.widget.Toast.LENGTH_SHORT).show() }
+            }) { Text(L("Стерти"), color = androidx.compose.material3.MaterialTheme.colorScheme.error) }
+        },
+        dismissButton = { androidx.compose.material3.TextButton({ wipeAsk = false }) { Text(L("Скасувати")) } },
+        containerColor = c.card,
+    )
+    Column(Modifier.fillMaxSize().auroraStatic(c).then(Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState()))) {
+        ScreenHeader(L("Код-пароль і безпека"), { nav.back() })
+        Text(
+            L("Код захищає застосунок, якщо телефон потрапить у чужі руки. Без нього переписку не відкрити й не побачити в «Недавніх»."),
+            color = c.secondary, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp)
+        )
+        SecRow(L("Код-пароль"), if (AppLock.enabled.value) L("Увімкнено") else L("Вимкнено"), AppLock.enabled.value) { on ->
+            if (on) setting = true else { AppLock.disable(); (ctx as? Activity)?.let { AppLock.applyWindow(it) } }
+        }
+        if (AppLock.enabled.value) {
+            if (AppLock.bioAvailable(ctx)) SecRow(L("Розблокування відбитком / обличчям"), L("Швидко, без введення коду"), AppLock.biometric.value) {
+                Haptic.tick(view); AppLock.setBio(it)
+            }
+            Text(L("Автоблокування"), color = c.text, fontSize = 16.sp, modifier = Modifier.padding(start = 20.dp, top = 14.dp))
+            Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+                listOf(0 to L("Одразу"), 1 to L("1 хв"), 5 to L("5 хв"), 60 to L("1 год")).forEach { (v, l) ->
+                    val sel = AppLock.timeoutMin.intValue == v
+                    Text(l, color = if (sel) Color.White else c.text, fontSize = 14.sp,
+                        modifier = Modifier.padding(4.dp).clip(RoundedCornerShape(12.dp))
+                            .background(if (sel) c.brand else androidx.compose.ui.graphics.SolidColor(c.card))
+                            .clickable { Haptic.tick(view); AppLock.setTimeout(v) }.padding(horizontal = 12.dp, vertical = 7.dp))
+                }
+            }
+            Text(L("Змінити код"), color = c.accent, fontSize = 16.sp, modifier = Modifier.clickable { setting = true }.padding(20.dp))
+            SecRow(L("Код під примусом"), if (AppLock.duress.value) L("Задано. Введений замість основного — тихо стирає переписку")
+                else L("Якщо змусять розблокувати: інший код відкриє застосунок уже без переписки"), AppLock.duress.value) { on ->
+                Haptic.tick(view); if (on) settingDuress = true else AppLock.clearDuress()
+            }
+        }
+        SecRow(L("Заборонити скріншоти"), L("Ні ви, ні застосунки не зможуть зняти екран Dvoie"), AppLock.noScreenshots.value) {
+            Haptic.tick(view); AppLock.setNoScreenshots(it); (ctx as? Activity)?.let { a -> AppLock.applyWindow(a) }
+        }
+        Text(L("Екстрене стирання"), color = androidx.compose.material3.MaterialTheme.colorScheme.error, fontSize = 16.sp, fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.fillMaxWidth().clickable { wipeAsk = true }.padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 2.dp))
+        Text(L("Миттєво стерти всю переписку й медіа на цьому телефоні"), color = c.secondary, fontSize = 13.sp,
+            modifier = Modifier.padding(start = 20.dp, end = 20.dp, bottom = 20.dp))
+    }
+}
+
+@Composable
+private fun SecRow(title: String, sub: String, value: Boolean, onChange: (Boolean) -> Unit) {
+    val c = LocalChat.current
+    Row(Modifier.fillMaxWidth().clickable { onChange(!value) }.padding(horizontal = 20.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(title, color = c.text, fontSize = 16.sp)
+            Text(sub, color = c.secondary, fontSize = 13.sp)
+        }
+        Switch(value, onChange, colors = SwitchDefaults.colors(checkedTrackColor = c.accent))
+    }
+}
+
+/** Встановлення коду: ввести двічі. */
+@Composable
+private fun PinSetup(
+    onDone: () -> Unit, onCancel: () -> Unit,
+    title: String = L("Придумайте код з 4 цифр"),
+    /** Зберегти код; false — не приймати (почати знову). */
+    onPin: (String) -> Boolean = { AppLock.setPin(it); true },
+) {
+    val view = LocalView.current
+    var first by remember { mutableStateOf<String?>(null) }
+    var pin by remember { mutableStateOf("") }
+    var err by remember { mutableStateOf(false) }
+    val shake = remember { Animatable(0f) }
+    val scope = rememberCoroutineScope()
+    Box(Modifier.fillMaxSize().auroraStatic(DarkChat).statusBarsPadding().navigationBarsPadding()) {
+        IconButton(onCancel, Modifier.padding(4.dp)) { Icon(Lu.ChevronLeft, L("Назад"), tint = Color.White) }
+        Column(Modifier.fillMaxSize().padding(top = 90.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(if (first == null) title else L("Повторіть код"), color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+            if (err) Text(L("Коди не збігаються, ще раз"), color = Color(0xFFFFD2D2), fontSize = 14.sp, textAlign = TextAlign.Center)
+            Spacer(Modifier.height(22.dp))
+            Row(Modifier.offset { IntOffset(shake.value.roundToInt(), 0) }, horizontalArrangement = Arrangement.spacedBy(18.dp)) {
+                repeat(4) { i -> Box(Modifier.size(16.dp).clip(CircleShape).background(if (i < pin.length) Color.White else Color.Transparent).border(2.dp, Color.White, CircleShape)) }
+            }
+            Spacer(Modifier.weight(1f))
+            listOf(listOf("1", "2", "3"), listOf("4", "5", "6"), listOf("7", "8", "9"), listOf("", "0", "del")).forEach { row ->
+                Row(Modifier.fillMaxWidth().padding(horizontal = 40.dp, vertical = 8.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                    row.forEach { k ->
+                        Box(
+                            Modifier.size(76.dp).clip(CircleShape).background(if (k.length == 1) Color.White.copy(alpha = 0.16f) else Color.Transparent)
+                                .clickable(enabled = k.isNotEmpty()) {
+                                    if (k == "del") { if (pin.isNotEmpty()) pin = pin.dropLast(1); return@clickable }
+                                    if (pin.length >= 4) return@clickable
+                                    Haptic.tick(view); pin += k
+                                    if (pin.length == 4) {
+                                        val f = first
+                                        if (f == null) { first = pin; pin = ""; err = false }
+                                        else if (f == pin) { if (onPin(pin)) { Haptic.confirm(view); onDone() } else { first = null; pin = "" } }
+                                        else {
+                                            err = true; first = null
+                                            scope.launch { repeat(3) { Haptic.reject(view); delay(90) } }
+                                            scope.launch { shake.animateTo(0f, keyframes { durationMillis = 420; -24f at 50; 22f at 110; -18f at 170; 14f at 230; 0f at 420 }); pin = "" }
+                                        }
+                                    }
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            if (k == "del") Icon(Lu.Delete, L("Стерти"), tint = Color.White)
+                            else Text(k, color = Color.White, fontSize = 30.sp, fontWeight = FontWeight.Light)
+                        }
+                    }
+                }
+            }
+            Spacer(Modifier.height(30.dp))
+        }
+    }
+}

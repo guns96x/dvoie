@@ -1,0 +1,167 @@
+package ua.dvoie.chat.ui
+
+import ua.dvoie.chat.L
+
+import androidx.compose.material.icons.rounded.*
+import android.content.Intent
+import android.net.Uri
+import android.widget.Toast
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.launch
+import ua.dvoie.chat.data.Feedback
+
+const val SITE = "https://dvoie-chat-1611.web.app"
+/** Вихідний код Dvoie (AGPL-3.0). Порожньо — репозиторій ще не опубліковано. */
+const val SOURCE_URL = "https://github.com/guns96x/dvoie"
+
+/** Налаштування → «Ідеї та помилки»: людина пише, що покращити, що зламалось або чого бракує. */
+@Composable
+fun FeedbackSettings() {
+    val c = LocalChat.current
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var kind by remember { mutableStateOf(Feedback.Kind.IDEA) }
+    var text by remember { mutableStateOf("") }
+    var tech by remember { mutableStateOf(true) }
+    var busy by remember { mutableStateOf(false) }
+    var sent by remember { mutableStateOf(false) }
+
+    Text(L("Що покращити, чого бракує або що зламалось — пишіть як є. Читаємо все, з цього й складаємо плани."),
+        color = c.secondary, fontSize = 13.sp, lineHeight = 17.sp, modifier = Modifier.padding(start = 30.dp, end = 30.dp, top = 12.dp))
+    SettingsGroup(null) {
+        Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Feedback.Kind.entries.forEach { k ->
+                Text(k.title, color = if (kind == k) Color.White else c.text, fontSize = 14.sp, textAlign = TextAlign.Center,
+                    fontWeight = if (kind == k) FontWeight.SemiBold else FontWeight.Normal,
+                    modifier = Modifier.weight(1f).clip(RoundedCornerShape(12.dp)).background(if (kind == k) c.brand else SolidColor(c.list))
+                        .clickable { kind = k; sent = false }.padding(vertical = 9.dp))
+            }
+        }
+        BasicTextField(text, { text = it; sent = false }, Modifier.fillMaxWidth().heightIn(min = 120.dp).padding(horizontal = 16.dp, vertical = 6.dp),
+            textStyle = TextStyle(color = c.text, fontSize = 16.sp), cursorBrush = SolidColor(c.accent),
+            decorationBox = { inner ->
+                if (text.isEmpty()) Text(when (kind) {
+                    Feedback.Kind.IDEA -> L("Яку функцію додати чи що зробити зручніше?")
+                    Feedback.Kind.BUG -> L("Що сталось, коли й що ви робили перед цим?")
+                    Feedback.Kind.OTHER -> L("Ваша думка")
+                }, color = c.secondary, fontSize = 16.sp)
+                inner()
+            })
+        RowDivider()
+        ToggleItem(androidx.compose.material.icons.Icons.Rounded.Build, L("Додати технічні дані"), L("Модель телефону, версія, остання помилка — без переписки"),
+            tech, Color(0xFF8E8BA6)) { tech = it }
+    }
+    SettingsGroup(null) {
+        Row(Modifier.fillMaxWidth().clickable(enabled = !busy && text.isNotBlank()) {
+            busy = true
+            scope.launch {
+                runCatching { Feedback.send(kind, text, tech) }
+                    .onSuccess { sent = true; text = ""; Toast.makeText(ctx, L("Дякуємо! Отримали"), Toast.LENGTH_SHORT).show() }
+                    .onFailure { Toast.makeText(ctx, it.message ?: L("Не вдалося надіслати"), Toast.LENGTH_LONG).show() }
+                busy = false
+            }
+        }.padding(vertical = 14.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+            if (busy) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+            else Text(if (sent) L("✓ Надіслано — дякуємо!") else L("Надіслати"), color = if (text.isNotBlank() || sent) c.accent else c.secondary,
+                fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+        }
+    }
+}
+
+/** Компоненти з відкритим кодом і їхні ліцензії (вимога Apache 2.0, SIL OFL, ISC, AGPL). */
+private val licenses = listOf(
+    L("libsignal (протокол Signal)") to "AGPL-3.0 · Signal Messenger, LLC",
+    "WebRTC (stream-webrtc-android)" to "BSD-3-Clause / Apache-2.0",
+    "Firebase Android SDK" to "Apache-2.0 · Google",
+    "AndroidX, Jetpack Compose, CameraX, Media3, Room, WorkManager" to "Apache-2.0 · Google",
+    "Google Tink" to "Apache-2.0", "Guava" to "Apache-2.0",
+    "Coil" to "Apache-2.0", "Lottie" to "Apache-2.0 · Airbnb", "Haze" to "Apache-2.0 · Chris Banes",
+    "osmdroid" to L("Apache-2.0 · дані карт © учасники OpenStreetMap (ODbL)"),
+    "Lucide Icons" to "ISC", "Material Symbols" to "Apache-2.0 · Google",
+    L("Шрифти Onest, Lora, Playfair Display, Oswald, Exo 2, IBM Plex Mono") to "SIL Open Font License 1.1",
+    "Emoji2, EmojiPicker" to "Apache-2.0",
+    L("GIF і стікери — KLIPY") to L("за умовами KLIPY API"),
+    L("Помічник ШІ — Google Gemini API") to L("за умовами Google (ключ користувача)"),
+)
+
+@Composable
+fun LicensesSettings() {
+    val c = LocalChat.current
+    val ctx = LocalContext.current
+    SettingsGroup(null) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
+            Text(L("Dvoie — відкритий код (GNU AGPL-3.0)"), color = c.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+            Text(if (SOURCE_URL.isNotEmpty()) SOURCE_URL else L("Посилання на код з'явиться тут після публікації репозиторію"),
+                color = c.secondary, fontSize = 13.sp, modifier = if (SOURCE_URL.isNotEmpty()) Modifier.clickable {
+                    runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(SOURCE_URL))) } } else Modifier)
+        }
+    }
+    SettingsGroup(null) {
+        licenses.forEachIndexed { i, (name, lic) ->
+            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 9.dp)) {
+                Text(name, color = c.text, fontSize = 15.sp)
+                Text(lic, color = c.secondary, fontSize = 13.sp)
+            }
+            if (i < licenses.size - 1) RowDivider()
+        }
+    }
+    SettingsGroup(null) {
+        SettingsItem(androidx.compose.material.icons.Icons.Rounded.OpenInNew, L("Повні тексти ліцензій"), "$SITE/licenses.html", Color(0xFF3A8DFF), divider = false) {
+            runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("$SITE/licenses.html"))) }
+        }
+    }
+    Spacer(Modifier.size(8.dp))
+}
+
+/** Видалення акаунта (вимога Google Play): запит на сервер + стирання на телефоні + вихід. */
+@Composable
+fun DeleteAccountDialog(onDismiss: () -> Unit, onDone: () -> Unit) {
+    val c = LocalChat.current
+    val scope = rememberCoroutineScope()
+    var busy by remember { mutableStateOf(false) }
+    AlertDialog(onDismissRequest = { if (!busy) onDismiss() }, containerColor = c.card,
+        title = { Text(L("Видалити акаунт?")) },
+        text = {
+            Text(L("Переписка на цьому телефоні зітреться одразу. Профіль, нікнейм і службові дані на сервері видалимо протягом 30 днів. ") +
+                L("Співрозмовники збережуть те, що вже отримали. Скасувати буде неможливо."), color = c.secondary)
+        },
+        confirmButton = {
+            TextButton({
+                busy = true
+                scope.launch { runCatching { ua.dvoie.chat.data.Repo.requestAccountDeletion() }; busy = false; onDone() }
+            }, enabled = !busy) { Text(L("Видалити"), color = Color(0xFFE5484D), fontWeight = FontWeight.SemiBold) }
+        },
+        dismissButton = { TextButton(onDismiss, enabled = !busy) { Text(L("Скасувати")) } })
+}

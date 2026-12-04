@@ -1,0 +1,88 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{db}/documents {
+    function signedIn() { return request.auth != null; }
+    function me() { return request.auth.uid; }
+    function chat(chatId) { return get(/databases/$(db)/documents/chats/$(chatId)).data; }
+    function isMember(chatId) { return signedIn() && me() in chat(chatId).members; }
+
+    // Публічний профіль: ім'я, нікнейм, публічний ключ шифрування.
+    match /users/{uid} {
+      allow read: if signedIn();
+      allow create, update: if signedIn() && me() == uid
+        && request.resource.data.usernameLower is string
+        && request.resource.data.usernameLower.matches('^[a-z0-9_]{3,24}$');
+      allow delete: if false;
+
+      // Приватне (FCM-токени) — лише власник.
+      match /private/{doc} {
+        allow read, write: if signedIn() && me() == uid;
+      }
+    }
+
+    // Унікальність нікнеймів.
+    match /usernames/{name} {
+      allow read: if signedIn();
+      allow create: if signedIn() && request.resource.data.uid == me()
+        && name.matches('^[a-z0-9_]{3,24}$');
+      allow delete: if signedIn() && resource.data.uid == me();
+      allow update: if false;
+    }
+
+    // Встановлені пакети стікерів (заповнює лише сервер).
+    match /packs/{name} {
+      allow read: if signedIn();
+      allow write: if false;
+    }
+
+    match /chats/{chatId} {
+      allow read: if signedIn() && me() in resource.data.members;
+      allow create: if signedIn()
+        && request.resource.data.members.size() == 2
+        && me() in request.resource.data.members
+        && chatId == request.resource.data.members[0] + '_' + request.resource.data.members[1]
+        && request.resource.data.members[0] < request.resource.data.members[1];
+      // Учасники оновлюють лише службові поля (прочитано, доставлено, друкує, дзвінок).
+      allow update: if signedIn() && me() in resource.data.members
+        && request.resource.data.members == resource.data.members;
+      allow delete: if false;
+
+      // Повідомлення — лише шифротекст. Отримувач забирає й видаляє.
+      match /messages/{msgId} {
+        allow read: if isMember(chatId);
+        allow create: if isMember(chatId)
+          && request.resource.data.from == me()
+          && request.resource.data.to in chat(chatId).members
+          && request.resource.data.to != me()
+          && request.resource.data.ct is string
+          && request.resource.data.ct.size() < 900000;
+        allow delete: if isMember(chatId)
+          && (resource.data.to == me() || resource.data.from == me());
+        allow update: if false;
+      }
+
+      // Спільні нотатки, списки, чеки, нагадування (зашифровані: копія для автора й для партнера).
+      match /notes/{noteId} {
+        allow read, delete: if isMember(chatId);
+        allow create, update: if isMember(chatId) && request.resource.data.author == me();
+      }
+
+      // Список бажань: власник редагує своє, партнер може лише «забронювати» (поле rsv, зашифроване для нього самого).
+      match /wishes/{wishId} {
+        allow read: if isMember(chatId);
+        allow create: if isMember(chatId) && request.resource.data.owner == me();
+        allow update: if isMember(chatId) && (resource.data.owner == me()
+          || request.resource.data.diff(resource.data).affectedKeys().hasOnly(['rsv']));
+        allow delete: if isMember(chatId) && resource.data.owner == me();
+      }
+
+      // Сигналінг дзвінків
+      match /signals/{sigId} {
+        allow read: if isMember(chatId);
+        allow create: if isMember(chatId) && request.resource.data.from == me();
+        allow delete: if isMember(chatId);
+        allow update: if false;
+      }
+    }
+  }
+}

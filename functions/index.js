@@ -1,0 +1,354 @@
+// Сервер нічого не знає про зміст повідомлень: тут лише шифротекст.
+// Функції лише "будять" телефон отримувача через FCM.
+const { onDocumentCreated, onDocumentWritten } = require("firebase-functions/v2/firestore");
+const { onSchedule } = require("firebase-functions/v2/scheduler");
+const { onRequest } = require("firebase-functions/v2/https");
+const { setGlobalOptions } = require("firebase-functions/v2");
+const admin = require("firebase-admin");
+const zlib = require("zlib");
+const crypto = require("crypto");
+const PACK_VERSION = 2; // 2 = відеостікери конвертуються в анімований WebP
+
+admin.initializeApp();
+setGlobalOptions({ region: "europe-central2", maxInstances: 3 });
+
+const db = admin.firestore();
+
+async function tokensOf(uid) {
+  const snap = await db.doc(`users/${uid}/private/fcm`).get();
+  return (snap.exists && snap.data().tokens) || [];
+}
+
+async function push(uid, data, ttlSeconds) {
+  const tokens = await tokensOf(uid);
+  if (!tokens.length) { console.warn("push: немає FCM-токенів", uid.slice(0, 6), data.type); return; }
+  const res = await admin.messaging().sendEachForMulticast({
+    tokens,
+    data,
+    android: { priority: "high", ttl: ttlSeconds * 1000 },
+  });
+  console.log("push", data.type, "to", uid.slice(0, 6), "tokens", tokens.length, "ok", res.successCount, "fail", res.failureCount,
+    res.responses.filter((r) => r.error).map((r) => r.error.code).join(","));
+  // Прибираємо мертві токени.
+  const dead = [];
+  res.responses.forEach((r, i) => {
+    const code = r.error && r.error.code;
+    if (code === "messaging/registration-token-not-registered" ||
+        code === "messaging/invalid-registration-token") dead.push(tokens[i]);
+  });
+  if (dead.length) {
+    await db.doc(`users/${uid}/private/fcm`).update({
+      tokens: admin.firestore.FieldValue.arrayRemove(...dead),
+    });
+  }
+}
+
+exports.onMessage = onDocumentCreated("chats/{chatId}/messages/{msgId}", async (event) => {
+  const m = event.data && event.data.data();
+  if (!m) return;
+  await push(m.to, { type: "msg", chatId: event.params.chatId, msgId: event.params.msgId, sender: m.from }, 24 * 3600);
+});
+
+exports.onSignal = onDocumentCreated("chats/{chatId}/signals/{sigId}", async (event) => {
+  const s = event.data && event.data.data();
+  if (!s || !s.to) return;
+  // «прийнято», «відхилено», «зайнято» теж штовхаємо — щоб дзвінок не залежав лише від живого прослуховування бази
+  // (дані з'єднання ICE не штовхаємо: їх багато, застосунок сам перепитує базу, поки дзвінок з'єднується)
+  if (!["offer", "hangup", "answer", "decline", "busy"].includes(s.kind)) return;
+  await push(s.to, { type: s.kind === "offer" ? "call" : "hangup", chatId: event.params.chatId, sigId: event.params.sigId, sender: s.from, callId: String(s.callId || ""), video: String(!!s.video) }, 45);
+});
+
+// Оповіщення про нову версію застосунку. Скрипт публікації викликає цю адресу після деплою.
+// Безпечна для повторних викликів: шле пуш лише раз на кожну нову версію з version.json.
+exports.notifyRelease = onRequest({ invoker: "public" }, async (req, res) => {
+  const r = await fetch("https://dvoie-chat-1611.web.app/version.json?t=" + Date.now());
+  const v = await r.json();
+  const ref = db.doc("meta/release");
+  const snap = await ref.get();
+  const notified = (snap.exists && snap.data().notified) || 0;
+  if (!v.versionCode || v.versionCode <= notified) {
+    res.json({ sent: false, versionCode: v.versionCode, notified });
+    return;
+  }
+  const id = await admin.messaging().send({
+    topic: "updates",
+    data: {
+      type: "update",
+      versionCode: String(v.versionCode),
+      versionName: String(v.versionName || ""),
+      notes: String(v.notes || "").slice(0, 900),
+    },
+    android: { priority: "high", ttl: 7 * 24 * 3600 * 1000 },
+  });
+  await ref.set({ notified: v.versionCode, at: Date.now(), messageId: id });
+  console.log("release push", v.versionName, id);
+  res.json({ sent: true, versionCode: v.versionCode });
+});
+
+// Встановлення пакета стікерів Telegram за посиланням t.me/addstickers/NAME.
+// Сервер один раз забирає пакет через Bot API і кладе файли в наше сховище; токен бота не потрапляє в застосунок.
+// Звичайні стікери — webp, анімовані (.tgs) — розпакований Lottie JSON, відео-стікери — статична мініатюра.
+exports.stickerPack = onRequest({ invoker: "public", timeoutSeconds: 540, memory: "2GiB", cpu: 2 }, async (req, res) => {
+  try {
+    await admin.auth().verifyIdToken(String(req.headers.authorization || "").replace("Bearer ", ""));
+  } catch (e) {
+    res.status(401).json({ error: "auth" });
+    return;
+  }
+  let name = String(req.query.name || "").trim();
+  const m = name.match(/addstickers\/([A-Za-z0-9_]+)/);
+  if (m) name = m[1];
+  if (!/^[A-Za-z0-9_]{1,64}$/.test(name)) { res.status(400).json({ error: "name" }); return; }
+
+  const ref = db.doc(`packs/${name}`);
+  const existing = await ref.get();
+  if (existing.exists && existing.data().ready && existing.data().v === PACK_VERSION) { res.json(existing.data()); return; }
+
+  try {
+    const doc = await buildPack(name);
+    res.json(doc);
+  } catch (e) {
+    res.status(e.status || 500).json({ error: e.message });
+  }
+});
+
+/** Завантажує пакет із Telegram у наше сховище й записує packs/{name}. */
+async function buildPack(name) {
+  const ref = db.doc(`packs/${name}`);
+  const token = process.env.TELEGRAM_BOT_TOKEN;
+  if (!token) throw Object.assign(new Error("no-bot-token"), { status: 500 });
+  const api = (method, params) =>
+    fetch(`https://api.telegram.org/bot${token}/${method}?` + new URLSearchParams(params)).then((r) => r.json());
+  const set = await api("getStickerSet", { name });
+  if (!set.ok) throw Object.assign(new Error("notfound"), { status: 404 });
+
+  const bucket = admin.storage().bucket();
+  const stickers = set.result.stickers.slice(0, 150);
+  const out = new Array(stickers.length);
+  let next = 0;
+  const worker = async () => {
+    while (next < stickers.length) {
+      const i = next++;
+      const s = stickers[i];
+      try {
+        const f = await api("getFile", { file_id: s.file_id });
+        if (!f.ok) continue;
+        const buf = Buffer.from(await (await fetch(`https://api.telegram.org/file/bot${token}/${f.result.file_path}`)).arrayBuffer());
+        let data = buf, ext = "webp", ct = "image/webp", kind = "image";
+        if (s.is_animated && !s.is_video) { data = zlib.gunzipSync(buf); ext = "json"; ct = "application/json"; kind = "lottie"; }
+        else if (s.is_video) {
+          // Відеостікер (webm VP9 з прозорістю) → анімований WebP, який Android програє нативно.
+          try { data = await webmToWebp(buf); }
+          catch (e) {
+            console.warn("webm convert failed", name, i, e.message);
+            const th = s.thumbnail && await api("getFile", { file_id: s.thumbnail.file_id });
+            if (!th || !th.ok) continue;
+            data = Buffer.from(await (await fetch(`https://api.telegram.org/file/bot${token}/${th.result.file_path}`)).arrayBuffer());
+          }
+        }
+        const path = `packs/${name}/${s.file_unique_id}.${ext}`;
+        // Зберігаємо старий токен поруч із новим: уже надіслані посилання не ламаються.
+        let oldTok = "";
+        try { const [md] = await bucket.file(path).getMetadata(); oldTok = (md.metadata && md.metadata.firebaseStorageDownloadTokens) || ""; } catch (e) {}
+        const dl = crypto.randomUUID();
+        await bucket.file(path).save(data, {
+          contentType: ct,
+          metadata: { cacheControl: "public,max-age=31536000", metadata: { firebaseStorageDownloadTokens: oldTok ? oldTok + "," + dl : dl } },
+        });
+        out[i] = {
+          id: s.file_unique_id, kind, emoji: s.emoji || "", w: s.width || 512, h: s.height || 512,
+          url: `https://firebasestorage.googleapis.com/v0/b/${bucket.name}/o/${encodeURIComponent(path)}?alt=media&token=${dl}`,
+        };
+      } catch (e) {
+        console.warn("sticker", name, i, e.message);
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: 6 }, worker));
+  const doc = { name, title: set.result.title, stickers: out.filter(Boolean), ready: true, v: PACK_VERSION, at: Date.now() };
+  await ref.set(doc);
+  return doc;
+}
+
+// Перебудова старих пакетів (до підтримки відеостікерів). Захищено ключем із .env.
+exports.rebuildPacks = onRequest({ invoker: "public", timeoutSeconds: 540, memory: "2GiB", cpu: 2 }, async (req, res) => {
+  if (!process.env.REBUILD_KEY || req.query.key !== process.env.REBUILD_KEY) { res.status(403).end(); return; }
+  const snap = await db.collection("packs").get();
+  const done = [];
+  for (const d of snap.docs) {
+    if (d.data().v === PACK_VERSION) continue;
+    try { await buildPack(d.id); done.push(d.id); } catch (e) { done.push(d.id + ": " + e.message); }
+  }
+  res.json({ rebuilt: done });
+});
+
+/** webm (VP9 + альфа) → анімований WebP із прозорістю через ffmpeg. */
+async function webmToWebp(buf) {
+  const ffmpeg = require("ffmpeg-static");
+  const { execFile } = require("child_process");
+  const os = require("os");
+  const fs = require("fs/promises");
+  const path = require("path");
+  const id = crypto.randomUUID();
+  const inp = path.join(os.tmpdir(), id + ".webm");
+  const out = path.join(os.tmpdir(), id + ".webp");
+  await fs.writeFile(inp, buf);
+  try {
+    await new Promise((resolve, reject) => execFile(ffmpeg, [
+      "-hide_banner", "-loglevel", "error",
+      "-c:v", "libvpx-vp9", "-i", inp,         // декодер libvpx зберігає альфа-канал
+      "-vf", "fps=24,scale=512:512:force_original_aspect_ratio=decrease",
+      "-c:v", "libwebp_anim", "-lossless", "0", "-q:v", "60", "-compression_level", "5",
+      "-loop", "0", "-an", "-vsync", "0", "-pix_fmt", "yuva420p", out,
+    ], { timeout: 60000 }, (err, so, se) => (err ? reject(new Error(se || err.message)) : resolve())));
+    return await fs.readFile(out);
+  } finally {
+    fs.unlink(inp).catch(() => {});
+    fs.unlink(out).catch(() => {});
+  }
+}
+
+// Прев'ю пакета для «Магазину стікерів»: назва, кількість і 5 мініатюр. Кешується назавжди.
+exports.packPreview = onRequest({ invoker: "public", memory: "256MiB" }, async (req, res) => {
+  try {
+    await admin.auth().verifyIdToken(String(req.headers.authorization || "").replace("Bearer ", ""));
+  } catch (e) {
+    res.status(401).json({ error: "auth" });
+    return;
+  }
+  const name = String(req.query.name || "").trim();
+  if (!/^[A-Za-z0-9_]{1,64}$/.test(name)) { res.status(400).json({ error: "name" }); return; }
+  const ref = db.doc(`previews/${name}`);
+  const ex = await ref.get();
+  if (ex.exists) { res.json(ex.data()); return; }
+
+  const token = process.env.TELEGRAM_BOT_TOKEN;
+  const api = (method, params) =>
+    fetch(`https://api.telegram.org/bot${token}/${method}?` + new URLSearchParams(params)).then((r) => r.json());
+  const set = await api("getStickerSet", { name });
+  if (!set.ok) { res.status(404).json({ error: "notfound" }); return; }
+  const bucket = admin.storage().bucket();
+  const st = set.result.stickers;
+  const urls = await Promise.all(st.slice(0, 5).map(async (s, i) => {
+    try {
+      const th = s.thumbnail || s.thumb;
+      const fid = (th && th.file_id) || (!s.is_animated && !s.is_video ? s.file_id : null);
+      if (!fid) return null;
+      const f = await api("getFile", { file_id: fid });
+      if (!f.ok) return null;
+      const buf = Buffer.from(await (await fetch(`https://api.telegram.org/file/bot${token}/${f.result.file_path}`)).arrayBuffer());
+      const ext = f.result.file_path.split(".").pop() || "webp";
+      const path = `previews/${name}/${i}.${ext}`;
+      const dl = crypto.randomUUID();
+      await bucket.file(path).save(buf, {
+        contentType: ext === "jpg" ? "image/jpeg" : "image/webp",
+        metadata: { cacheControl: "public,max-age=31536000", metadata: { firebaseStorageDownloadTokens: dl } },
+      });
+      return `https://firebasestorage.googleapis.com/v0/b/${bucket.name}/o/${encodeURIComponent(path)}?alt=media&token=${dl}`;
+    } catch (e) {
+      return null;
+    }
+  }));
+  const doc = {
+    name, title: set.result.title, count: st.length,
+    animated: !!(st[0] && st[0].is_animated), video: !!(st[0] && st[0].is_video),
+    previews: urls.filter(Boolean),
+  };
+  await ref.set(doc);
+  res.json(doc);
+});
+
+// ICE-сервери для дзвінків: STUN Google + (якщо налаштовано) TURN Cloudflare з тимчасовими обліковими даними.
+exports.iceServers = onRequest({ invoker: "public", memory: "256MiB" }, async (req, res) => {
+  try {
+    await admin.auth().verifyIdToken(String(req.headers.authorization || "").replace("Bearer ", ""));
+  } catch (e) {
+    res.status(401).json({ error: "auth" });
+    return;
+  }
+  const servers = [{ urls: ["stun:stun.l.google.com:19302", "stun:stun1.l.google.com:19302"] }];
+  const keyId = process.env.CF_TURN_KEY_ID;
+  const keyToken = process.env.CF_TURN_KEY_TOKEN;
+  if (keyId && keyToken) {
+    try {
+      const r = await fetch(`https://rtc.live.cloudflare.com/v1/turn/keys/${keyId}/credentials/generate-ice-servers`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${keyToken}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ ttl: 86400 }),
+      });
+      const j = await r.json();
+      const list = Array.isArray(j.iceServers) ? j.iceServers : (j.iceServers ? [j.iceServers] : []);
+      for (const s of list) servers.push({ urls: [].concat(s.urls), username: s.username, credential: s.credential });
+    } catch (e) {
+      console.warn("turn", e.message);
+    }
+  }
+  // Запасний (або основний, якщо немає Cloudflare) ретранслятор зі сталими обліковими даними, напр. ExpressTURN / Metered / свій coturn:
+  // TURN_URLS=turn:host:3478,turns:host:443?transport=tcp   TURN_USER=…   TURN_PASS=…
+  const tUrls = (process.env.TURN_URLS || "").split(",").map((x) => x.trim()).filter(Boolean);
+  if (tUrls.length && process.env.TURN_USER && process.env.TURN_PASS) {
+    servers.push({ urls: tUrls, username: process.env.TURN_USER, credential: process.env.TURN_PASS });
+  }
+  if (!servers.some((x) => [].concat(x.urls).some((u) => String(u).startsWith("turn")))) console.warn("turn: немає жодного TURN — задайте CF_TURN_KEY_* або TURN_URLS/TURN_USER/TURN_PASS");
+  res.json({ iceServers: servers, ttl: 43200 });
+});
+
+// Видалення акаунтів за запитом із застосунку (вимога Google Play): users/{uid}/private/delete_request (deleteRequested=true).
+// Раз на добу стираємо профіль, нікнейм, приватні записи (токени, журнали, статистику, пропозиції) і сам акаунт входу.
+// Переписки на сервері немає (лише недоставлені шифровані конверти — їх прибирає cleanup за 30 днів).
+exports.cleanupDeleted = onSchedule("every day 03:30", async () => {
+  const snap = await db.collectionGroup("private").where("deleteRequested", "==", true).limit(100).get();
+  for (const req of snap.docs) {
+    const userRef = req.ref.parent.parent;
+    if (!userRef) continue;
+    const uid = userRef.id;
+    try {
+      const prof = await userRef.get();
+      const uname = prof.exists && prof.data().usernameLower;
+      if (uname) await db.doc(`usernames/${uname}`).delete().catch(() => {});
+      const priv = await userRef.collection("private").get();
+      const batch = db.batch();
+      priv.docs.forEach((d) => batch.delete(d.ref));
+      batch.delete(userRef);
+      await batch.commit();
+      await admin.auth().deleteUser(uid).catch(() => {});
+      console.log("deleted account", uid.slice(0, 6));
+    } catch (e) {
+      console.warn("cleanupDeleted", uid.slice(0, 6), e.message);
+    }
+  }
+});
+
+// Спільне: нове, змінене чи видалене — будимо телефон партнера, щоб він оновив/скасував будильник нагадування.
+// Вміст зашифрований, сервер його не бачить.
+exports.onNote = onDocumentWritten("chats/{chatId}/notes/{noteId}", async (event) => {
+  const before = event.data.before.exists ? event.data.before.data() : null;
+  const after = event.data.after.exists ? event.data.after.data() : null;
+  const members = event.params.chatId.split("_");
+  const action = !before ? "create" : !after ? "delete" : "update";
+  const base = { type: "note", chatId: event.params.chatId, noteId: event.params.noteId, action };
+  if (after) {
+    const peer = members.find((u) => u !== after.author);
+    if (peer) await push(peer, { ...base, kind: String(after.kind || "note") }, 24 * 3600);
+  } else {
+    // Хто видалив — невідомо; обом (на телефоні того, хто видалив, це просто нічого не змінить).
+    await Promise.all(members.map((u) => push(u, base, 24 * 3600)));
+  }
+});
+
+// Прибирання: недоставлене старше 30 днів, сигналінг старше доби, медіа старше 14 днів.
+exports.cleanup = onSchedule("every day 04:00", async () => {
+  const now = Date.now();
+  const old = admin.firestore.Timestamp.fromMillis(now - 30 * 864e5);
+  const oldSig = admin.firestore.Timestamp.fromMillis(now - 864e5);
+  for (const [group, cutoff] of [["messages", old], ["signals", oldSig]]) {
+    const snap = await db.collectionGroup(group).where("ts", "<", cutoff).limit(500).get();
+    const batch = db.batch();
+    snap.docs.forEach((d) => batch.delete(d.ref));
+    if (!snap.empty) await batch.commit();
+  }
+  const [files] = await admin.storage().bucket().getFiles({ prefix: "media/" });
+  await Promise.all(files
+    .filter((f) => now - new Date(f.metadata.timeCreated).getTime() > 14 * 864e5)
+    .map((f) => f.delete().catch(() => {})));
+});

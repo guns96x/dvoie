@@ -1,0 +1,643 @@
+package ua.dvoie.chat.ui
+
+import ua.dvoie.chat.L
+
+import android.content.Context
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.staggeredgrid.LazyVerticalStaggeredGrid
+import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridCells
+import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridItemSpan
+import androidx.compose.foundation.lazy.staggeredgrid.items
+import androidx.compose.foundation.lazy.staggeredgrid.rememberLazyStaggeredGridState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.emoji2.emojipicker.EmojiPickerView
+import coil.compose.AsyncImage
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.tasks.await
+import org.json.JSONArray
+import org.json.JSONObject
+import ua.dvoie.chat.BuildConfig
+import ua.dvoie.chat.data.Repo
+import java.net.HttpURLConnection
+import java.net.URL
+import java.net.URLEncoder
+
+/** Гіфки й стікери KLIPY (заміна Tenor, який Google закрив у 2026). Запити йдуть прямо з телефона. */
+object Klipy {
+    data class Item(val id: String, val preview: String, val url: String, val w: Int, val h: Int, val pack: String? = null)
+
+    val enabled get() = BuildConfig.KLIPY_KEY.isNotBlank()
+
+    /** Кеш першої сторінки на 15 хв — щоб гортання пакетів не з'їдало ліміт запитів. */
+    private val cache = HashMap<String, Pair<Long, Pair<List<Item>, Boolean>>>()
+
+    private fun pick(file: JSONObject?, size: String): Triple<String, Int, Int>? {
+        val s = file?.optJSONObject(size) ?: return null
+        val f = s.optJSONObject("webp") ?: s.optJSONObject("gif") ?: return null
+        val url = f.optString("url").ifEmpty { return null }
+        return Triple(url, f.optInt("width", 1), f.optInt("height", 1))
+    }
+
+    suspend fun load(kind: String, q: String, page: Int): Pair<List<Item>, Boolean> = withContext(Dispatchers.IO) {
+        val ck = "$kind|${q.trim().lowercase()}|$page"
+        cache[ck]?.let { (t, v) -> if (System.currentTimeMillis() - t < 15 * 60_000) return@withContext v }
+        val key = BuildConfig.KLIPY_KEY
+        val enc = { s: String -> URLEncoder.encode(s, "UTF-8") }
+        val customer = (Repo.uid ?: "anon").hashCode().toUInt().toString()
+        val endpoint = if (q.isBlank()) "trending" else "search"
+        val url = "https://api.klipy.com/api/v1/$key/$kind/$endpoint?page=$page&per_page=30" +
+            "&customer_id=$customer&locale=ua&content_filter=medium&format_filter=webp,gif" +
+            (if (q.isBlank()) "" else "&q=" + enc(q))
+        val conn = URL(url).openConnection() as HttpURLConnection
+        conn.connectTimeout = 8000; conn.readTimeout = 10000
+        val body = conn.inputStream.bufferedReader().use { it.readText() }
+        val data = JSONObject(body).getJSONObject("data")
+        val arr = data.getJSONArray("data")
+        val out = (0 until arr.length()).mapNotNull { i ->
+            val o = arr.getJSONObject(i)
+            val file = o.optJSONObject("file")
+            val prev = pick(file, "sm") ?: pick(file, "md") ?: return@mapNotNull null
+            val full = pick(file, "md") ?: prev
+            Item(o.optString("id"), prev.first, full.first, full.second, full.third)
+        }
+        val res = out to data.optBoolean("has_next", false)
+        cache[ck] = System.currentTimeMillis() to res
+        res
+    }
+}
+
+/** Недавні гіфки й стікери та власні пакети — зберігаються лише на телефоні. */
+object StickerStore {
+    private fun sp(ctx: Context) = ctx.getSharedPreferences("stickers", Context.MODE_PRIVATE)
+
+    fun recents(ctx: Context, kind: String): List<Klipy.Item> {
+        val a = runCatching { JSONArray(sp(ctx).getString("recent_$kind", "[]")) }.getOrNull() ?: return emptyList()
+        return (0 until a.length()).map {
+            val o = a.getJSONObject(it)
+            Klipy.Item(o.getString("id"), o.getString("p"), o.getString("u"), o.optInt("w", 1), o.optInt("h", 1), o.optString("pk").ifEmpty { null })
+        }
+    }
+
+    fun addRecent(ctx: Context, kind: String, item: Klipy.Item) {
+        val list = (listOf(item) + recents(ctx, kind).filter { it.id != item.id }).take(40)
+        val a = JSONArray()
+        list.forEach { a.put(JSONObject().put("id", it.id).put("p", it.preview).put("u", it.url).put("w", it.w).put("h", it.h).put("pk", it.pack ?: "")) }
+        sp(ctx).edit().putString("recent_$kind", a.toString()).apply()
+    }
+
+    fun favorites(ctx: Context, kind: String): List<Klipy.Item> = readList(ctx, "fav_$kind")
+    fun isFav(ctx: Context, kind: String, id: String) = favorites(ctx, kind).any { it.id == id }
+
+    /** Додати/прибрати з обраних. Повертає true, якщо тепер в обраних. */
+    fun toggleFav(ctx: Context, kind: String, item: Klipy.Item): Boolean {
+        val cur = favorites(ctx, kind)
+        val now = if (cur.any { it.id == item.id }) cur.filter { it.id != item.id } else listOf(item) + cur
+        writeList(ctx, "fav_$kind", now.take(200))
+        return now.any { it.id == item.id }
+    }
+
+    private fun readList(ctx: Context, key: String): List<Klipy.Item> {
+        val a = runCatching { JSONArray(sp(ctx).getString(key, "[]")) }.getOrNull() ?: return emptyList()
+        return (0 until a.length()).map {
+            val o = a.getJSONObject(it)
+            Klipy.Item(o.getString("id"), o.getString("p"), o.getString("u"), o.optInt("w", 1), o.optInt("h", 1), o.optString("pk").ifEmpty { null })
+        }
+    }
+
+    private fun writeList(ctx: Context, key: String, list: List<Klipy.Item>) {
+        val a = JSONArray()
+        list.forEach { a.put(JSONObject().put("id", it.id).put("p", it.preview).put("u", it.url).put("w", it.w).put("h", it.h).put("pk", it.pack ?: "")) }
+        sp(ctx).edit().putString(key, a.toString()).apply()
+    }
+
+    // ---------- Пакети стікерів Telegram (встановлені на цьому телефоні) ----------
+
+    data class TgSticker(val id: String, val url: String, val kind: String, val emoji: String, val w: Int, val h: Int)
+    data class TgPack(val name: String, val title: String, val stickers: List<TgSticker>, val v: Int = 1)
+    const val PACK_VERSION = 2
+
+    fun packs(ctx: Context): List<TgPack> {
+        val a = runCatching { JSONArray(sp(ctx).getString("tg_packs", "[]")) }.getOrNull() ?: return emptyList()
+        return (0 until a.length()).map { parsePack(a.getJSONObject(it)) }
+    }
+
+    fun isInstalled(ctx: Context, name: String) = packs(ctx).any { it.name.equals(name, true) }
+
+    fun install(ctx: Context, p: TgPack) {
+        StickerCache.prefetch(p.stickers.map { it.url })
+        val cur = packs(ctx)
+        val list = if (cur.any { it.name == p.name }) cur.map { if (it.name == p.name) p else it } else cur + p
+        savePacks(ctx, list)
+    }
+
+    fun uninstall(ctx: Context, name: String) = savePacks(ctx, packs(ctx).filter { it.name != name })
+
+    fun move(ctx: Context, name: String, toFront: Boolean) {
+        val list = packs(ctx).toMutableList()
+        val p = list.firstOrNull { it.name == name } ?: return
+        list.remove(p)
+        if (toFront) list.add(0, p) else list.add(p)
+        savePacks(ctx, list)
+    }
+
+    fun parsePack(o: JSONObject): TgPack {
+        val arr = o.optJSONArray("stickers") ?: JSONArray()
+        return TgPack(
+            o.getString("name"), o.optString("title", o.getString("name")), v = o.optInt("v", 1), stickers =
+            (0 until arr.length()).map {
+                val s = arr.getJSONObject(it)
+                TgSticker(s.getString("id"), s.getString("url"), s.optString("kind", "image"), s.optString("emoji"), s.optInt("w", 512), s.optInt("h", 512))
+            }
+        )
+    }
+
+    private fun savePacks(ctx: Context, list: List<TgPack>) {
+        val a = JSONArray()
+        list.forEach { p ->
+            val st = JSONArray()
+            p.stickers.forEach { s ->
+                st.put(JSONObject().put("id", s.id).put("url", s.url).put("kind", s.kind).put("emoji", s.emoji).put("w", s.w).put("h", s.h))
+            }
+            a.put(JSONObject().put("name", p.name).put("title", p.title).put("stickers", st).put("v", p.v))
+        }
+        sp(ctx).edit().putString("tg_packs", a.toString()).apply()
+    }
+
+    /** Завантажити пакет через наш сервер (той забирає його з Telegram і кладе в наше сховище). */
+    suspend fun fetchPack(linkOrName: String): TgPack = withContext(Dispatchers.IO) {
+        val user = com.google.firebase.auth.FirebaseAuth.getInstance().currentUser ?: error(L("Ви не увійшли"))
+        val token = user.getIdToken(false).await().token
+        val name = Regex("addstickers/([A-Za-z0-9_]+)").find(linkOrName)?.groupValues?.get(1) ?: linkOrName.trim()
+        val c = URL("https://europe-central2-dvoie-chat-1611.cloudfunctions.net/stickerPack?name=" + URLEncoder.encode(name, "UTF-8"))
+            .openConnection() as HttpURLConnection
+        c.connectTimeout = 15000; c.readTimeout = 300000
+        c.setRequestProperty("Authorization", "Bearer $token")
+        val code = c.responseCode
+        if (code == 404) error(L("Пакет «{0}» не знайдено. Перевірте посилання.", name))
+        if (code != 200) error(L("Не вдалося завантажити пакет (код {0})", code))
+        parsePack(JSONObject(c.inputStream.bufferedReader().use { it.readText() }))
+    }
+}
+
+/** Стікер: звичайний (webp) або анімований (Lottie з Telegram .tgs). */
+@Composable
+fun StickerImage(url: String?, modifier: Modifier) {
+    if (url == null) return
+    // Спершу — локальна копія (миттєво й без інтернету); якщо її немає — вантажимо й кладемо в кеш.
+    val local = remember(url) { if (StickerCache.cacheable(url)) StickerCache.fileFor(url) else null }
+    var ready by remember(url) { mutableStateOf(local?.exists() == true) }
+    LaunchedEffect(url) { if (local != null && !ready) ready = StickerCache.ensure(url) != null }
+    val useLocal = ready && local != null
+    if (url.contains(".json")) {
+        val spec = if (useLocal) com.airbnb.lottie.compose.LottieCompositionSpec.File(local!!.path) else com.airbnb.lottie.compose.LottieCompositionSpec.Url(url)
+        val comp by com.airbnb.lottie.compose.rememberLottieComposition(spec)
+        com.airbnb.lottie.compose.LottieAnimation(comp, modifier = modifier, iterations = com.airbnb.lottie.compose.LottieConstants.IterateForever)
+    } else {
+        AsyncImage(if (useLocal) local else url, null, modifier = modifier, contentScale = ContentScale.Fit)
+    }
+}
+
+/** Нижня панель як у Telegram: Смайли · GIF · Стікери. */
+@Composable
+fun MediaPanel(onEmoji: (String) -> Unit, onGif: (Klipy.Item, Boolean) -> Unit) {
+    val c = LocalChat.current
+    val view = LocalView.current
+    val ctx = LocalContext.current
+    // Відкриваємо ту вкладку, якою користувались останньою: смайли, GIF чи стікери.
+    val panelPrefs = androidx.compose.ui.platform.LocalContext.current.getSharedPreferences("ui", android.content.Context.MODE_PRIVATE)
+    var tab by remember { mutableIntStateOf(panelPrefs.getInt("panelTab", 0)) }
+    val pick: (Klipy.Item, Boolean) -> Unit = { item, sticker ->
+        StickerStore.addRecent(ctx, if (sticker) "stickers" else "gifs", item)
+        onGif(item, sticker)
+    }
+    Column(Modifier.fillMaxWidth().height(360.dp).background(c.card)) {
+        // Компактні вкладки зверху: тонка смужка, щоб більше місця лишалось смайлам, GIF і стікерам.
+        Row(Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 4.dp), horizontalArrangement = Arrangement.Center) {
+            Row(Modifier.clip(RoundedCornerShape(12.dp)).background(c.list).padding(2.dp)) {
+                listOf(L("Смайли"), "GIF", L("Стікери")).forEachIndexed { i, t ->
+                    val sel = tab == i
+                    Text(
+                        t, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
+                        color = if (sel) Color.White else c.secondary,
+                        modifier = Modifier.clip(RoundedCornerShape(10.dp))
+                            .background(if (sel) c.brand else SolidColor(Color.Transparent))
+                            .clickable { Haptic.tick(view); tab = i; panelPrefs.edit().putInt("panelTab", i).apply() }
+                            .padding(horizontal = 12.dp, vertical = 3.dp)
+                    )
+                }
+            }
+        }
+        when (tab) {
+            0 -> AndroidView(
+                factory = { vc ->
+                    EmojiPickerView(vc).apply {
+                        emojiGridColumns = 8
+                        setOnEmojiPickedListener { e -> Haptic.tick(this); onEmoji(e.emoji) }
+                    }
+                },
+                modifier = Modifier.fillMaxSize()
+            )
+            1 -> GifTab { pick(it, false) }
+            2 -> StickerTab { pick(it, true) }
+        }
+    }
+}
+
+@Composable
+private fun NoKey() {
+    Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
+        Text(L("Гіфки ще не підключено: потрібен ключ KLIPY."), color = LocalChat.current.secondary, textAlign = TextAlign.Center)
+    }
+}
+
+@Composable
+private fun SearchField(q: String, hint: String, onQ: (String) -> Unit) {
+    val c = LocalChat.current
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 12.dp).clip(RoundedCornerShape(12.dp)).background(c.list)
+            .padding(horizontal = 12.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(Lu.Search, null, tint = c.secondary, modifier = Modifier.size(18.dp))
+        Spacer(Modifier.width(8.dp))
+        BasicTextField(
+            q, onQ, singleLine = true,
+            textStyle = TextStyle(color = c.text, fontSize = 14.sp, fontFamily = Onest),
+            cursorBrush = SolidColor(c.accent), modifier = Modifier.weight(1f),
+            decorationBox = { inner -> if (q.isEmpty()) Text(hint, color = c.secondary, fontSize = 15.sp); inner() }
+        )
+    }
+}
+
+/** GIF: пошук; без запиту — "Недавні" стрічкою зверху і тренди нижче. */
+@Composable
+private fun GifTab(onPick: (Klipy.Item) -> Unit) {
+    if (!Klipy.enabled) { NoKey(); return }
+    val ctx = LocalContext.current
+    var q by remember { mutableStateOf("") }
+    val recents = remember { StickerStore.recents(ctx, "gifs") }
+    val favs = remember { StickerStore.favorites(ctx, "gifs") }
+    Column(Modifier.fillMaxSize()) {
+        SearchField(q, L("Пошук GIF")) { q = it }
+        KlipyGrid("gifs", q, columns = 2, header = if (q.isBlank() && recents.isNotEmpty()) recents else null, favs = if (q.isBlank()) favs else null, onPick = onPick)
+    }
+}
+
+/** Стікери як у Telegram: стрічка внизу — ⭐ обрані, 🕘 недавні, 🔍 пошук, встановлені пакети, ➕ додати пакет. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun StickerTab(onPick: (Klipy.Item) -> Unit) {
+    val ctx = LocalContext.current
+    val c = LocalChat.current
+    val view = LocalView.current
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    var packs by remember { mutableStateOf(StickerStore.packs(ctx)) }
+    val recents = remember { StickerStore.recents(ctx, "stickers") }
+    var favs by remember { mutableStateOf(StickerStore.favorites(ctx, "stickers")) }
+    // -3 обрані, -1 недавні, -2 пошук, >=0 індекс встановленого пакета
+    var sel by remember {
+        mutableIntStateOf(if (favs.isNotEmpty()) -3 else if (recents.isNotEmpty()) -1 else if (packs.isNotEmpty()) 0 else -4)
+    }
+    var q by remember { mutableStateOf("") }
+    var adding by remember { mutableStateOf(false) }
+    var shop by remember { mutableStateOf(sel == -4) }
+    // Пакети, встановлені до підтримки відеостікерів, тихо перезавантажуємо в анімованому вигляді.
+    LaunchedEffect(Unit) {
+        StickerStore.packs(ctx).forEach { p -> StickerCache.prefetch(p.stickers.map { it.url }) }
+        StickerStore.packs(ctx).filter { it.v < StickerStore.PACK_VERSION }.forEach { old ->
+            runCatching { StickerStore.fetchPack(old.name) }.onSuccess { StickerStore.install(ctx, it); packs = StickerStore.packs(ctx) }
+        }
+    }
+    var removing by remember { mutableStateOf<StickerStore.TgPack?>(null) }
+
+    Column(Modifier.fillMaxSize()) {
+        Box(Modifier.weight(1f)) {
+            when {
+                sel == -3 -> if (favs.isEmpty()) Hint(L("Утримуйте палець на стікері, щоб додати його в обрані"))
+                    else LocalGrid(favs, 4, "stickers", onPick) { favs = StickerStore.favorites(ctx, "stickers") }
+                sel == -1 -> if (recents.isEmpty()) Hint(L("Тут з'являться стікери, які ви надсилали"))
+                    else LocalGrid(recents, 4, "stickers", onPick) { favs = StickerStore.favorites(ctx, "stickers") }
+                sel == -2 -> if (!Klipy.enabled) NoKey() else Column {
+                    SearchField(q, L("Пошук стікерів")) { q = it }
+                    KlipyGrid("stickers", q, columns = 4, onPick = onPick)
+                }
+                sel == -4 -> Hint(L("Натисніть ＋ унизу, щоб вибрати пакети стікерів у каталозі"))
+                else -> packs.getOrNull(sel)?.let { p ->
+                    val items = remember(p.name) { p.stickers.map { Klipy.Item(it.id, it.url, it.url, it.w, it.h, p.name) } }
+                    Column {
+                        Text(p.title, fontWeight = FontWeight.SemiBold, color = c.text, fontSize = 14.sp,
+                            modifier = Modifier.padding(start = 14.dp, top = 2.dp, bottom = 2.dp))
+                        LocalGrid(items, 4, "stickers", onPick) { favs = StickerStore.favorites(ctx, "stickers") }
+                    }
+                }
+            }
+        }
+        LazyRow(
+            Modifier.fillMaxWidth().background(c.list).padding(vertical = 6.dp),
+            contentPadding = PaddingValues(horizontal = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            item {
+                PackChip(sel == -3, onClick = { Haptic.tick(view); favs = StickerStore.favorites(ctx, "stickers"); sel = -3 }) {
+                    Icon(Lu.Star, L("Обрані"), tint = Color(0xFFF2B33D), modifier = Modifier.size(22.dp))
+                }
+            }
+            item {
+                PackChip(sel == -1, onClick = { Haptic.tick(view); sel = -1 }) {
+                    Icon(Lu.History, L("Недавні"), tint = if (sel == -1) c.accent else c.secondary)
+                }
+            }
+            item {
+                PackChip(sel == -2, onClick = { Haptic.tick(view); sel = -2 }) {
+                    Icon(Lu.Search, L("Пошук"), tint = if (sel == -2) c.accent else c.secondary)
+                }
+            }
+            items(packs.size) { i ->
+                val p = packs[i]
+                PackChip(sel == i, onClick = { Haptic.tick(view); sel = i }, onLong = { Haptic.long(view); removing = p }) {
+                    StickerImage(p.stickers.firstOrNull()?.url, Modifier.size(32.dp))
+                }
+            }
+            // Імпорт чужих пакетів (каталог Telegram) прибрано: малюнки належать їхнім авторам (docs/LEGAL.md).
+        }
+    }
+
+    if (shop) {
+        StickerShop(
+            onDismiss = { shop = false },
+            onLink = { shop = false; adding = true },
+            onInstalled = { p -> packs = StickerStore.packs(ctx); sel = packs.indexOfFirst { it.name == p.name } }
+        )
+    }
+    if (adding) {
+        var link by remember { mutableStateOf("") }
+        var busy by remember { mutableStateOf(false) }
+        var err by remember { mutableStateOf<String?>(null) }
+        AlertDialog(
+            onDismissRequest = { if (!busy) adding = false },
+            containerColor = c.card,
+            title = { Text(L("Додати пакет стікерів")) },
+            text = {
+                Column {
+                    Text(
+                        L("Вставте посилання на пакет із Telegram, наприклад t.me/addstickers/HotCherry. ") +
+                            L("Посилання можна скопіювати в Telegram: відкрийте пакет → ⋮ → «Копіювати посилання»."),
+                        color = c.secondary, fontSize = 13.sp
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    OutlinedTextField(link, { link = it; err = null }, singleLine = true, enabled = !busy,
+                        placeholder = { Text("t.me/addstickers/…") })
+                    if (busy) {
+                        Spacer(Modifier.height(10.dp))
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = c.accent)
+                            Spacer(Modifier.width(10.dp))
+                            Text(L("Завантажую пакет… перший раз це до хвилини"), color = c.secondary, fontSize = 13.sp)
+                        }
+                    }
+                    err?.let { Spacer(Modifier.height(8.dp)); Text(it, color = androidx.compose.material3.MaterialTheme.colorScheme.error, fontSize = 13.sp) }
+                }
+            },
+            confirmButton = {
+                TextButton(enabled = !busy && link.isNotBlank(), onClick = {
+                    busy = true
+                    scope.launch {
+                        try {
+                            val p = StickerStore.fetchPack(link)
+                            StickerStore.install(ctx, p)
+                            packs = StickerStore.packs(ctx)
+                            sel = packs.indexOfFirst { it.name == p.name }
+                            Haptic.confirm(view)
+                            adding = false
+                        } catch (e: Exception) {
+                            err = e.message ?: L("Помилка")
+                            Haptic.reject(view)
+                        } finally { busy = false }
+                    }
+                }) { Text(L("Додати")) }
+            },
+            dismissButton = { TextButton(enabled = !busy, onClick = { adding = false }) { Text(L("Скасувати")) } }
+        )
+    }
+    removing?.let { p ->
+        AlertDialog(
+            onDismissRequest = { removing = null },
+            containerColor = c.card,
+            title = { Text(L("Пакет «{0}»", p.title)) },
+            text = { Text(L("{0} стікерів", p.stickers.size)) },
+            confirmButton = {
+                TextButton({
+                    StickerStore.uninstall(ctx, p.name); packs = StickerStore.packs(ctx)
+                    sel = if (packs.isEmpty()) -3 else 0; removing = null
+                }) { Text(L("Видалити пакет"), color = androidx.compose.material3.MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = {
+                TextButton({ StickerStore.move(ctx, p.name, true); packs = StickerStore.packs(ctx); sel = 0; removing = null }) {
+                    Text(L("Перемістити на початок"))
+                }
+            }
+        )
+    }
+}
+
+@Composable
+private fun Hint(text: String) {
+    Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
+        Text(text, color = LocalChat.current.secondary, textAlign = TextAlign.Center)
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun PackChip(selected: Boolean, onClick: () -> Unit, onLong: (() -> Unit)? = null, content: @Composable () -> Unit) {
+    val c = LocalChat.current
+    Box(
+        Modifier.size(42.dp).clip(CircleShape)
+            .background(if (selected) c.accent.copy(alpha = 0.18f) else Color.Transparent)
+            .combinedClickable(onClick = onClick, onLongClick = onLong),
+        contentAlignment = Alignment.Center
+    ) { content() }
+}
+
+@Composable
+private fun LocalGrid(items: List<Klipy.Item>, columns: Int, kind: String, onPick: (Klipy.Item) -> Unit, onChanged: () -> Unit = {}) {
+    val view = LocalView.current
+    val ctx = LocalContext.current
+    LazyVerticalStaggeredGrid(
+        columns = StaggeredGridCells.Fixed(columns),
+        contentPadding = PaddingValues(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        verticalItemSpacing = 4.dp,
+        modifier = Modifier.fillMaxSize()
+    ) {
+        items(items, key = { it.id + it.preview }) { g ->
+            StickerImage(
+                g.preview,
+                modifier = Modifier.fillMaxWidth().aspectRatio((g.w.toFloat() / g.h.coerceAtLeast(1)).coerceIn(0.5f, 2.5f))
+                    .clip(RoundedCornerShape(10.dp)).favClick(ctx, kind, g, view, onChanged) { Haptic.confirm(view); onPick(g) }
+            )
+        }
+    }
+}
+
+@Composable
+private fun KlipyGrid(kind: String, q: String, columns: Int, header: List<Klipy.Item>? = null, favs: List<Klipy.Item>? = null, onPick: (Klipy.Item) -> Unit) {
+    val c = LocalChat.current
+    val ctx = LocalContext.current
+    val view = LocalView.current
+    val items = remember(kind) { mutableStateListOf<Klipy.Item>() }
+    var page by remember(kind) { mutableIntStateOf(1) }
+    var hasNext by remember(kind) { mutableStateOf(true) }
+    var loading by remember(kind) { mutableStateOf(false) }
+    var error by remember(kind) { mutableStateOf<String?>(null) }
+    val grid = rememberLazyStaggeredGridState()
+
+    LaunchedEffect(kind, q) {
+        delay(if (q.isBlank()) 0 else 450)
+        items.clear(); page = 1; hasNext = true; error = null
+        loading = true
+        runCatching { Klipy.load(kind, q, 1) }
+            .onSuccess { (l, n) -> items.addAll(l); hasNext = n; page = 2 }
+            .onFailure { error = if (it.message?.contains("429") == true) L("Ліміт запитів KLIPY на годину вичерпано") else L("Не вдалося завантажити. Перевірте інтернет.") }
+        loading = false
+        grid.scrollToItem(0)
+    }
+    val nearEnd by remember { derivedStateOf { (grid.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0) > items.size - 8 } }
+    LaunchedEffect(nearEnd, items.size) {
+        if (nearEnd && hasNext && !loading && items.isNotEmpty()) {
+            loading = true
+            runCatching { Klipy.load(kind, q, page) }.onSuccess { (l, n) -> items.addAll(l); hasNext = n; page++ }
+            loading = false
+        }
+    }
+
+    Column(Modifier.fillMaxSize()) {
+        Box(Modifier.weight(1f)) {
+            LazyVerticalStaggeredGrid(
+                columns = StaggeredGridCells.Fixed(columns), state = grid,
+                contentPadding = PaddingValues(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalItemSpacing = 4.dp,
+                modifier = Modifier.fillMaxSize()
+            ) {
+                if (!favs.isNullOrEmpty()) {
+                    item(span = StaggeredGridItemSpan.FullLine, key = "favs") {
+                        Column {
+                            Text(L("Обрані"), fontWeight = FontWeight.SemiBold, color = c.text, fontSize = 13.sp, modifier = Modifier.padding(4.dp))
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                items(favs, key = { "f" + it.id }) { g ->
+                                    AsyncImage(
+                                        g.preview, null, contentScale = ContentScale.Crop,
+                                        modifier = Modifier.height(90.dp).aspectRatio((g.w.toFloat() / g.h.coerceAtLeast(1)).coerceIn(0.5f, 2.5f))
+                                            .clip(RoundedCornerShape(10.dp)).favClick(ctx, kind, g, view) { Haptic.confirm(view); onPick(g) }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+                if (header != null) {
+                    item(span = StaggeredGridItemSpan.FullLine, key = "recent") {
+                        Column {
+                            Text(L("Недавні"), fontWeight = FontWeight.SemiBold, color = c.text, fontSize = 13.sp, modifier = Modifier.padding(4.dp))
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                items(header, key = { "r" + it.id }) { g ->
+                                    AsyncImage(
+                                        g.preview, null, contentScale = ContentScale.Crop,
+                                        modifier = Modifier.height(90.dp).aspectRatio((g.w.toFloat() / g.h.coerceAtLeast(1)).coerceIn(0.5f, 2.5f))
+                                            .clip(RoundedCornerShape(10.dp)).favClick(ctx, kind, g, view) { Haptic.confirm(view); onPick(g) }
+                                    )
+                                }
+                            }
+                            Text(L("Тренди"), fontWeight = FontWeight.SemiBold, color = c.text, fontSize = 13.sp, modifier = Modifier.padding(start = 4.dp, top = 8.dp, bottom = 2.dp))
+                        }
+                    }
+                }
+                items(items, key = { it.id + it.preview }) { g ->
+                    AsyncImage(
+                        g.preview, null, contentScale = if (kind == "gifs") ContentScale.Crop else ContentScale.Fit,
+                        modifier = Modifier.fillMaxWidth().aspectRatio((g.w.toFloat() / g.h.coerceAtLeast(1)).coerceIn(0.5f, 2.5f))
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(if (kind == "gifs") c.list else Color.Transparent)
+                            .favClick(ctx, kind, g, view) { Haptic.confirm(view); onPick(g) }
+                    )
+                }
+            }
+            if (loading && items.isEmpty()) CircularProgressIndicator(Modifier.align(Alignment.Center), color = c.accent)
+            error?.let { Text(it, color = c.secondary, textAlign = TextAlign.Center, modifier = Modifier.align(Alignment.Center).padding(16.dp)) }
+        }
+        Text("Powered by KLIPY", color = c.secondary, fontSize = 10.sp, modifier = Modifier.align(Alignment.End).padding(end = 12.dp, bottom = 2.dp))
+    }
+}
+
+
+/** Тап — надіслати, довгий тап — додати/прибрати з обраних. */
+@OptIn(ExperimentalFoundationApi::class)
+private fun Modifier.favClick(
+    ctx: Context, kind: String, g: Klipy.Item, view: android.view.View,
+    onChanged: () -> Unit = {}, onClick: () -> Unit,
+): Modifier = combinedClickable(
+    onClick = onClick,
+    onLongClick = {
+        val now = StickerStore.toggleFav(ctx, kind, g)
+        Haptic.long(view)
+        android.widget.Toast.makeText(ctx, if (now) L("Додано в обрані") else L("Прибрано з обраних"), android.widget.Toast.LENGTH_SHORT).show()
+        onChanged()
+    }
+)

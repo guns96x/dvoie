@@ -1,0 +1,573 @@
+package ua.dvoie.chat.ui
+
+import ua.dvoie.chat.L
+
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.ui.draw.blur
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.ui.input.pointer.pointerInput
+import android.annotation.SuppressLint
+import android.app.Activity
+import android.content.Context
+import android.graphics.Matrix
+import android.graphics.SurfaceTexture
+import android.media.MediaPlayer
+import android.view.Surface
+import android.view.TextureView
+import android.view.WindowManager
+import androidx.camera.core.Camera
+import androidx.camera.core.CameraSelector
+import androidx.camera.core.Preview
+import androidx.camera.lifecycle.ProcessCameraProvider
+import androidx.camera.video.ExperimentalPersistentRecording
+import androidx.camera.video.FallbackStrategy
+import androidx.camera.video.FileOutputOptions
+import androidx.camera.core.MirrorMode
+import androidx.concurrent.futures.await
+import androidx.camera.video.Quality
+import androidx.camera.video.QualitySelector
+import androidx.camera.video.Recorder
+import androidx.camera.video.Recording
+import androidx.camera.video.VideoCapture
+import androidx.camera.video.VideoRecordEvent
+import androidx.camera.view.PreviewView
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.filled.Cameraswitch
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.FlashOff
+import androidx.compose.material.icons.filled.FlashOn
+import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.VolumeOff
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.LifecycleOwner
+import kotlinx.coroutines.delay
+import ua.dvoie.chat.media.AudioPlayer
+import ua.dvoie.chat.media.Media
+import java.io.File
+import kotlin.math.max
+
+const val ROUND_MAX_MS = 60_000L
+
+/**
+ * Запис відеокружечка: CameraX, перемикання камер прямо під час запису (persistent recording),
+ * спалах для задньої камери і "спалах екраном" для фронтальної.
+ */
+class VideoNoteController(private val ctx: Context) {
+    var active by mutableStateOf(false)
+    var locked by mutableStateOf(false)
+    var front by mutableStateOf(true)
+    var flash by mutableStateOf(false)
+    var startedAt by mutableLongStateOf(0L)
+    /** Гучність голосу під час запису (0..1) — для сяйва навколо кружечка. */
+    var level by mutableFloatStateOf(0f)
+    var cancelDrag by mutableFloatStateOf(0f)
+    var lockDrag by mutableFloatStateOf(0f)
+    /** Зум 0..1 (від найширшого до найбільшого наближення камери) і поточна кратність для підпису. */
+    var zoom by mutableFloatStateOf(0f)
+        private set
+    var zoomRatio by mutableFloatStateOf(1f)
+        private set
+
+    /** Палець зараз на колі (жест зуму) — поки так, не «виправляємо» зум за камерою. */
+    var zoomTouch = false
+
+    fun zoomTo(z: Float) {
+        zoom = z.coerceIn(0f, 1f)
+        val cam = camera ?: return
+        runCatching { cam.cameraControl.setLinearZoom(zoom) }
+    }
+
+    /**
+     * Деякі фронтальні камери після жесту самі повертають зум на 1× (перезапуск запиту камери).
+     * Стежимо за фактичним зумом: якщо камера «з'їхала» з того, що вибрав користувач, — ставимо назад.
+     */
+    private val zoomWatch = androidx.lifecycle.Observer<androidx.camera.core.ZoomState> { st ->
+        zoomRatio = st.zoomRatio
+        if (!zoomTouch && kotlin.math.abs(st.linearZoom - zoom) > 0.03f) camera?.let { c -> runCatching { c.cameraControl.setLinearZoom(zoom) } }
+    }
+
+    val previewView: PreviewView = PreviewView(ctx).apply {
+        implementationMode = PreviewView.ImplementationMode.COMPATIBLE // TextureView: можна обрізати колом
+        scaleType = PreviewView.ScaleType.FILL_CENTER
+    }
+    private var owner: LifecycleOwner? = null
+    private var provider: ProcessCameraProvider? = null
+    private var camera: Camera? = null
+    private val recorder = Recorder.Builder()
+        .setTargetVideoEncodingBitRate(650_000) // кружечок легкий: ~650 кбіт/с — швидко відправляється
+        .setQualitySelector(QualitySelector.from(Quality.SD, FallbackStrategy.lowerQualityOrHigherThan(Quality.SD)))
+        .build()
+    private val capture = VideoCapture.Builder(recorder).setMirrorMode(MirrorMode.MIRROR_MODE_ON_FRONT_ONLY).build()
+    private var recording: Recording? = null
+    private var file: File? = null
+    private var onFinal: ((File?, Long) -> Unit)? = null
+    private var sendOnFinal = false
+
+    /** Знімок останнього кадру — показуємо, поки нова камера запускається (без чорного кола). */
+    var flipShot by mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null)
+    /** Лічильник перемикань — запускає анімацію перевороту кружечка. */
+    var flipSeq by mutableIntStateOf(0)
+
+    // Одне прев'ю на весь час (не створюємо заново при кожному перемиканні) і невелика роздільність —
+    // для кружечка 720p більш ніж достатньо, а камера з такою стартує помітно швидше.
+    private val preview: Preview by lazy {
+        Preview.Builder()
+            .setResolutionSelector(
+                androidx.camera.core.resolutionselector.ResolutionSelector.Builder()
+                    .setResolutionStrategy(androidx.camera.core.resolutionselector.ResolutionStrategy(
+                        android.util.Size(720, 720),
+                        androidx.camera.core.resolutionselector.ResolutionStrategy.FALLBACK_RULE_CLOSEST_LOWER_THEN_HIGHER))
+                    .build()
+            )
+            .build().also { it.setSurfaceProvider(previewView.surfaceProvider) }
+    }
+
+    // Коли нова камера почала показувати картинку — прибираємо знімок.
+    private val streamObs = androidx.lifecycle.Observer<PreviewView.StreamState> { st ->
+        if (st == PreviewView.StreamState.STREAMING) flipShot = null
+    }
+
+    init { previewView.previewStreamState.observeForever(streamObs) }
+
+    /** «Розігріти» систему камер заздалегідь (саму камеру не вмикає — індикатор не загориться). */
+    fun prewarm() {
+        if (provider != null) return
+        val f = ProcessCameraProvider.getInstance(ctx)
+        f.addListener({ runCatching { provider = f.get() } }, ContextCompat.getMainExecutor(ctx))
+    }
+
+    private fun bind() {
+        val p = provider ?: return
+        val o = owner ?: return
+        camera?.cameraInfo?.zoomState?.removeObserver(zoomWatch)
+        p.unbindAll()
+        // Немає потрібної камери (планшет лише з однією) — беремо ту, що є, а не падаємо
+        val want = if (front) CameraSelector.DEFAULT_FRONT_CAMERA else CameraSelector.DEFAULT_BACK_CAMERA
+        val other = if (front) CameraSelector.DEFAULT_BACK_CAMERA else CameraSelector.DEFAULT_FRONT_CAMERA
+        val sel = when {
+            runCatching { p.hasCamera(want) }.getOrDefault(false) -> want
+            runCatching { p.hasCamera(other) }.getOrDefault(false) -> { front = !front; other }
+            else -> p.availableCameraInfos.firstOrNull()?.cameraSelector ?: want
+        }
+        // інша камера — зум з нуля
+        zoom = 0f; zoomRatio = 1f; zoomTouch = false
+        camera = p.bindToLifecycle(o, sel, preview, capture).also { it.cameraInfo.zoomState.observe(o, zoomWatch) }
+        applyTorch()
+    }
+
+    private fun applyTorch() {
+        camera?.cameraControl?.enableTorch(!front && flash)
+    }
+
+    @SuppressLint("MissingPermission")
+    @OptIn(ExperimentalPersistentRecording::class)
+    suspend fun start(owner: LifecycleOwner, id: String) {
+        this.owner = owner
+        if (provider == null) provider = ProcessCameraProvider.getInstance(ctx).await()
+        // свій запис — чужий кружечок чи голосове, що грає, зупиняємо
+        ua.dvoie.chat.media.MediaFocus.recording()
+        active = true; locked = false; cancelDrag = 0f; lockDrag = 0f
+        // Кожен новий кружечок — з селфі-камери, без спалаху (останню камеру не запам'ятовуємо)
+        front = true; flash = false
+        bind()
+        val f = File(Media.dir(ctx), "$id.mp4")
+        file = f
+        startedAt = System.currentTimeMillis()
+        recording = capture.output.prepareRecording(ctx, FileOutputOptions.Builder(f).build())
+            .withAudioEnabled()
+            .asPersistentRecording()
+            .start(ContextCompat.getMainExecutor(ctx)) { ev ->
+                if (ev is VideoRecordEvent.Status) {
+                    level = runCatching { (ev.recordingStats.audioStats.audioAmplitude * 4.0).toFloat().coerceIn(0f, 1f) }.getOrDefault(0f)
+                }
+                if (ev is VideoRecordEvent.Finalize) {
+                    level = 0f
+                    val dur = ev.recordingStats.recordedDurationNanos / 1_000_000
+                    val ok = !ev.hasError() || ev.error == VideoRecordEvent.Finalize.ERROR_DURATION_LIMIT_REACHED
+                    if (sendOnFinal && ok && dur > 700) onFinal?.invoke(file, dur) else { file?.delete(); onFinal?.invoke(null, 0) }
+                    onFinal = null
+                    camera?.cameraInfo?.zoomState?.removeObserver(zoomWatch)
+                    provider?.unbindAll()
+                    camera = null
+                }
+            }
+    }
+
+    fun flip() {
+        // Спершу миттєвий відгук (знімок + переворот), а камеру перезапускаємо вже наступним кадром —
+        // інакше важке перепідключення затримує й саму анімацію.
+        flipShot = runCatching { previewView.bitmap?.asImageBitmap() }.getOrNull()
+        flipSeq++
+        front = !front
+        previewView.post { runCatching { bind() } }
+    }
+    fun toggleFlash() { flash = !flash; applyTorch() }
+
+    /** Завершити запис. send=false — скасувати і видалити файл. */
+    fun finish(send: Boolean, done: (File?, Long) -> Unit) {
+        ua.dvoie.chat.media.MediaFocus.release("rec")
+        val r = recording ?: run { active = false; done(null, 0); return }
+        recording = null
+        sendOnFinal = send
+        onFinal = done
+        active = false; locked = false
+        camera?.cameraControl?.enableTorch(false)
+        r.stop()
+    }
+
+    fun release() {
+        recording?.let { sendOnFinal = false; it.stop() }
+        recording = null
+        provider?.unbindAll()
+        previewView.previewStreamState.removeObserver(streamObs)
+    }
+}
+
+/** Повноекранний оверлей під час запису кружечка. */
+@Composable
+fun VideoNoteOverlay(vc: VideoNoteController, onSend: () -> Unit) {
+    if (!vc.active) return
+    val c = LocalChat.current
+    val ctx = LocalContext.current
+    val view = LocalView.current
+    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            now = System.currentTimeMillis()
+            if (now - vc.startedAt >= ROUND_MAX_MS) { onSend(); break }
+            delay(50)
+        }
+    }
+    val screenFlash = vc.front && vc.flash
+    // Спалах екраном: максимальна яскравість дисплея, поки увімкнено.
+    DisposableEffect(screenFlash) {
+        val w = (ctx as? Activity)?.window
+        val old = w?.attributes?.screenBrightness ?: WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+        if (screenFlash) w?.let { it.attributes = it.attributes.apply { screenBrightness = 1f } }
+        onDispose { w?.let { it.attributes = it.attributes.apply { screenBrightness = old } } }
+    }
+    val elapsed = (now - vc.startedAt).coerceAtLeast(0)
+    val progress = (elapsed / ROUND_MAX_MS.toFloat()).coerceIn(0f, 1f)
+    val bg by animateFloatAsState(if (screenFlash) 1f else 0f, label = "flash")
+    val size = 290.dp
+
+    Box(
+        Modifier.fillMaxSize()
+            .background(if (screenFlash) Color(0xFFFFF4E0) else Color(0xE6000000).copy(alpha = 0.9f - bg * 0.9f))
+            .clickable(enabled = false) {},
+        contentAlignment = Alignment.Center
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Box(contentAlignment = Alignment.Center) {
+                // Перемикання камери: кружечок перевертається (як монетка), а поки нова камера
+                // запускається — розмитий останній кадр; щойно пішла картинка, він плавно зникає.
+                val turn = remember { androidx.compose.animation.core.Animatable(0f) }
+                LaunchedEffect(vc.flipSeq) {
+                    if (vc.flipSeq > 0) {
+                        turn.snapTo(0f)
+                        turn.animateTo(180f, androidx.compose.animation.core.tween(460, easing = androidx.compose.animation.core.FastOutSlowInEasing))
+                        turn.snapTo(0f)
+                    }
+                }
+                val dens = androidx.compose.ui.platform.LocalDensity.current.density
+                Box(Modifier.size(size).pointerInput(Unit) {
+                    awaitEachGesture {
+                        awaitFirstDown(requireUnconsumed = false)
+                        vc.zoomTouch = true
+                        var prevSpan = 0f
+                        var lastY = Float.NaN
+                        do {
+                            val ev = awaitPointerEvent()
+                            val pts = ev.changes.filter { it.pressed }
+                            if (pts.size >= 2) {
+                                // щипок: розвели пальці — ближче
+                                val span = (pts[0].position - pts[1].position).getDistance()
+                                if (prevSpan > 0f) vc.zoomTo(vc.zoom + (span - prevSpan) / (this.size.width * 1.2f))
+                                prevSpan = span; lastY = Float.NaN
+                                pts.forEach { it.consume() }
+                            } else if (pts.size == 1) {
+                                // один палець: угору — ближче, вниз — далі
+                                val y = pts[0].position.y
+                                if (!lastY.isNaN()) vc.zoomTo(vc.zoom + (lastY - y) / (this.size.height * 1.4f))
+                                lastY = y; prevSpan = 0f
+                                pts[0].consume()
+                            }
+                        } while (ev.changes.any { it.pressed })
+                        // відпустили — фіксуємо вибраний зум (ще раз надсилаємо камері)
+                        vc.zoomTouch = false
+                        vc.zoomTo(vc.zoom)
+                    }
+                }.graphicsLayer {
+                    val t = turn.value
+                    rotationY = if (t <= 90f) t else t - 180f
+                    cameraDistance = 16f * dens
+                    val k = 1f - 0.06f * kotlin.math.sin(Math.toRadians(t.toDouble())).toFloat()
+                    scaleX = k; scaleY = k
+                }) {
+                    AndroidView({ vc.previewView }, Modifier.size(size).clip(CircleShape))
+                    androidx.compose.animation.AnimatedVisibility(vc.flipShot != null,
+                        enter = androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(0)),
+                        exit = androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(260))) {
+                        vc.flipShot?.let { shot ->
+                            androidx.compose.foundation.Image(shot, null, contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                                modifier = Modifier.size(size).clip(CircleShape)
+                                    .blur(18.dp)
+                                    .graphicsLayer { alpha = 0.95f })
+                        }
+                    }
+                }
+                Canvas(Modifier.size(size + 14.dp)) {
+                    // доріжка й прогрес до межі тривалості
+                    drawCircle(Color.White.copy(alpha = 0.16f), radius = this.size.minDimension / 2 - 2.5.dp.toPx(), style = Stroke(width = 3.dp.toPx()))
+                    drawArc(
+                        brush = Brush.sweepGradient(listOf(c.accent, c.accent2, c.accent)),
+                        startAngle = -90f, sweepAngle = 360f * progress, useCenter = false,
+                        style = Stroke(width = 5.dp.toPx(), cap = StrokeCap.Round),
+                        topLeft = Offset(2.5.dp.toPx(), 2.5.dp.toPx()),
+                        size = Size(this.size.width - 5.dp.toPx(), this.size.height - 5.dp.toPx())
+                    )
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+            Text(
+                if (vc.zoom > 0.01f) "%.1f×".format(vc.zoomRatio) else L("Зум: розведіть пальці або проведіть угору по колу"),
+                color = Color.White.copy(alpha = if (vc.zoom > 0.01f) 1f else 0.6f),
+                fontSize = if (vc.zoom > 0.01f) 15.sp else 12.sp, fontWeight = if (vc.zoom > 0.01f) FontWeight.SemiBold else FontWeight.Normal,
+            )
+            Spacer(Modifier.height(14.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(18.dp), verticalAlignment = Alignment.CenterVertically) {
+                RoundBtn(Lu.SwitchCamera, L("Камера")) { Haptic.tick(view); vc.flip() }
+                RoundBtn(if (vc.flash) Lu.Zap else Lu.ZapOff, L("Спалах"), active = vc.flash) {
+                    Haptic.tick(view); vc.toggleFlash()
+                }
+            }
+            // місце під стрічку запису внизу
+            Spacer(Modifier.height(90.dp))
+        }
+    }
+}
+
+@Composable
+private fun RoundBtn(icon: ImageVector, desc: String, active: Boolean = false, big: Boolean = false, tint: Color = Color.White, onClick: () -> Unit) {
+    val c = LocalChat.current
+    val s: Dp = if (big) 64.dp else 52.dp
+    Box(
+        Modifier.size(s).clip(CircleShape)
+            .background(if (big) c.brand else Brush.linearGradient(listOf(if (active) Color(0xCCFFC94D) else Color(0x55FFFFFF), if (active) Color(0xCCFFB020) else Color(0x55FFFFFF))))
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) { Icon(icon, desc, tint = if (active) Color(0xFF3A2A00) else tint, modifier = Modifier.size(if (big) 30.dp else 24.dp)) }
+}
+
+/**
+ * Кружечок у чаті: без звуку крутиться по колу; тап — відтворення зі звуком від початку
+ * з кільцем прогресу; ще тап — пауза. Відтворення зі звуком веде [ua.dvoie.chat.media.RoundPlayer]:
+ * гортаєш чат — звук іде далі, а вгорі смужка з хрестиком.
+ */
+@Composable
+fun RoundVideo(
+    id: String, chatId: String?, title: String,
+    path: String?, sizeDp: Dp, accent: Color, thumb: androidx.compose.ui.graphics.ImageBitmap?,
+    pending: (@Composable () -> Unit)? = null,   // що показати, поки файла ще немає (прогрес або «повторити»)
+    onPlay: () -> Unit = {},
+) {
+    val rs by ua.dvoie.chat.media.RoundPlayer.state.collectAsState()
+    val active = rs.id == id
+
+    // Під час швидкого гортання не створюємо плеєр для кожного кружечка, що пролітає повз.
+    var settled by remember(path) { mutableStateOf(false) }
+    LaunchedEffect(path) { delay(400); settled = true }
+    // Заготовка — чіткий перший кадр (з кешу, витягується один раз у фоні), а не розмита мініатюра:
+    // поки запускається відео, видно вже саме відео, без «мила» і чорного блимання
+    var frame by remember(id) { mutableStateOf(RoundFrames.peek(id)) }
+    LaunchedEffect(id, path) { if (path != null && frame == null) frame = RoundFrames.load(id, path) }
+    val still = frame ?: thumb
+    Box(Modifier.size(sizeDp), contentAlignment = Alignment.Center) {
+        if (path == null || !settled) {
+            if (still != null) androidx.compose.foundation.Image(still, null, Modifier.size(sizeDp).clip(CircleShape),
+                contentScale = androidx.compose.ui.layout.ContentScale.Crop)
+            else Box(Modifier.size(sizeDp).clip(CircleShape).background(Color(0x33000000)))
+            if (path == null) { if (pending != null) pending() else androidx.compose.material3.CircularProgressIndicator(color = Color.White) }
+        } else {
+            // Окрема поверхня для «живого» відтворення і для беззвучного прев'ю — перемикаємо цілим вікном
+            androidx.compose.runtime.key(active) {
+                val preview = remember { arrayOfNulls<MediaPlayer>(1) }
+                val surf = remember { arrayOfNulls<Surface>(1) }
+                var shown by remember { mutableStateOf(false) }   // перший кадр відео вже на екрані
+                DisposableEffect(Unit) {
+                    onDispose {
+                        preview[0]?.release(); preview[0] = null
+                        if (active) ua.dvoie.chat.media.RoundPlayer.detach(id)
+                    }
+                }
+                AndroidView(
+                    factory = { ctx ->
+                        TextureView(ctx).apply {
+                            surfaceTextureListener = object : TextureView.SurfaceTextureListener {
+                                override fun onSurfaceTextureAvailable(st: SurfaceTexture, w: Int, h: Int) {
+                                    val sf = Surface(st); surf[0] = sf
+                                    if (active) {
+                                        ua.dvoie.chat.media.RoundPlayer.attach(id, sf)
+                                        ua.dvoie.chat.media.RoundPlayer.videoSize().let { (vw, vh) -> post { centerCrop(this@apply, vw, vh) } }
+                                        return
+                                    }
+                                    val mp = MediaPlayer()
+                                    runCatching {
+                                        mp.setDataSource(path)
+                                        mp.setSurface(sf)
+                                        mp.isLooping = true
+                                        mp.setVolume(0f, 0f)
+                                        mp.setOnVideoSizeChangedListener { _, vw, vh -> centerCrop(this@apply, vw, vh) }
+                                        mp.setOnPreparedListener { it.start() }
+                                        mp.prepareAsync()
+                                        preview[0] = mp
+                                    }
+                                }
+                                override fun onSurfaceTextureSizeChanged(st: SurfaceTexture, w: Int, h: Int) {}
+                                override fun onSurfaceTextureDestroyed(st: SurfaceTexture): Boolean {
+                                    preview[0]?.release(); preview[0] = null
+                                    if (active) ua.dvoie.chat.media.RoundPlayer.detach(id)
+                                    return true
+                                }
+                                override fun onSurfaceTextureUpdated(st: SurfaceTexture) { if (!shown) post { shown = true } }
+                            }
+                        }
+                    },
+                    modifier = Modifier.size(sizeDp).clip(CircleShape)
+                        // Як у Telegram: поки грає зі звуком — ведіть пальцем по колу, щоб перемотати.
+                        .pointerInput(active) {
+                            if (!active) return@pointerInput
+                            detectDragGestures { change, _ ->
+                                change.consume()
+                                val dx = change.position.x - size.width / 2f
+                                val dy = change.position.y - size.height / 2f
+                                val a = kotlin.math.atan2(dx.toDouble(), (-dy).toDouble())
+                                ua.dvoie.chat.media.RoundPlayer.seek((((a / (2 * Math.PI)) + 1.0) % 1.0).toFloat())
+                            }
+                        }
+                        .clickable {
+                            if (active) ua.dvoie.chat.media.RoundPlayer.toggle()
+                            else {
+                                preview[0]?.release(); preview[0] = null
+                                ua.dvoie.chat.media.RoundPlayer.play(id, path, chatId, title, null, onPlay)  // картинку підхопить нове вікно (attach)
+                            }
+                        }
+                )
+                if (!shown && still != null) androidx.compose.foundation.Image(still, null, Modifier.size(sizeDp).clip(CircleShape),
+                    contentScale = androidx.compose.ui.layout.ContentScale.Crop)
+            }
+            if (active) {
+                Canvas(Modifier.size(sizeDp)) {
+                    drawArc(
+                        color = Color.White.copy(alpha = 0.9f), startAngle = -90f, sweepAngle = 360f * rs.progress, useCenter = false,
+                        style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round),
+                        topLeft = Offset(4.dp.toPx(), 4.dp.toPx()),
+                        size = Size(this.size.width - 8.dp.toPx(), this.size.height - 8.dp.toPx())
+                    )
+                }
+                if (!rs.playing) Box(Modifier.clip(CircleShape).background(LocalChat.current.scrim).padding(10.dp)) {
+                    Icon(Lu.PlayFill, null, tint = Color.White, modifier = Modifier.size(26.dp))
+                }
+            } else {
+                Box(
+                    Modifier.align(Alignment.BottomCenter).padding(bottom = 14.dp).clip(CircleShape).background(LocalChat.current.scrim).padding(5.dp)
+                ) { Icon(Lu.VolumeX, null, tint = Color.White, modifier = Modifier.size(14.dp)) }
+            }
+        }
+    }
+}
+
+private fun centerCrop(tv: TextureView, vw: Int, vh: Int) {
+    if (vw == 0 || vh == 0 || tv.width == 0) return
+    val viewW = tv.width.toFloat()
+    val viewH = tv.height.toFloat()
+    val scale = max(viewW / vw, viewH / vh)
+    val sx = vw * scale / viewW
+    val sy = vh * scale / viewH
+    val m = Matrix()
+    m.setScale(sx, sy, viewW / 2, viewH / 2)
+    tv.setTransform(m)
+}
+
+
+/**
+ * Перші кадри кружечків: пам'ять (LRU) + файл у кеші. Витягуємо один раз у фоні (MediaMetadataRetriever),
+ * далі показуємо миттєво — і під час гортання, і поки стартує відео.
+ */
+object RoundFrames {
+    private val mem = android.util.LruCache<String, androidx.compose.ui.graphics.ImageBitmap>(40)
+    fun peek(id: String) = mem.get(id)
+
+    suspend fun load(id: String, path: String): androidx.compose.ui.graphics.ImageBitmap? = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        mem.get(id)?.let { return@withContext it }
+        val dir = java.io.File(ua.dvoie.chat.data.Repo.app.cacheDir, "rframes").apply { mkdirs() }
+        val f = java.io.File(dir, "$id.jpg")
+        val bmp = if (f.isFile) android.graphics.BitmapFactory.decodeFile(f.path) else runCatching {
+            val r = android.media.MediaMetadataRetriever()
+            try {
+                r.setDataSource(path)
+                val raw = r.getFrameAtTime(0, android.media.MediaMetadataRetriever.OPTION_CLOSEST_SYNC) ?: return@runCatching null
+                val side = minOf(raw.width, raw.height)
+                // квадрат по центру, 360 px — для кола 230 dp більш ніж досить
+                val sq = android.graphics.Bitmap.createBitmap(raw, (raw.width - side) / 2, (raw.height - side) / 2, side, side)
+                val out = android.graphics.Bitmap.createScaledBitmap(sq, 360, 360, true)
+                f.outputStream().use { out.compress(android.graphics.Bitmap.CompressFormat.JPEG, 82, it) }
+                out
+            } finally { runCatching { r.release() } }
+        }.getOrNull()
+        bmp?.asImageBitmap()?.also { mem.put(id, it) }
+    }
+}

@@ -1,0 +1,22 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+    // Зашифровані медіа-файли. chatId = "<uidA>_<uidB>", тож учасників видно з самого шляху.
+    // Хмара лише передає файл, отримувач видаляє його після завантаження.
+    match /media/{chatId}/{fileId} {
+      function isMember() {
+        return request.auth != null && request.auth.uid in chatId.split('_');
+      }
+      allow read, delete: if isMember();
+      allow create: if isMember() && request.resource.size < 200 * 1024 * 1024;
+      allow update: if false;
+    }
+    // Аватарки: бачать усі, хто увійшов; змінює лише власник.
+    match /avatars/{file} {
+      allow read: if request.auth != null;
+      allow write: if request.auth != null && (file == request.auth.uid + '.jpg' || file.matches(request.auth.uid + '_[0-9]+[.]jpg'))
+        && (request.resource == null || (request.resource.size < 2 * 1024 * 1024 && request.resource.contentType.matches('image/.*')));
+    }
+    match /{all=**} { allow read, write: if false; }
+  }
+}

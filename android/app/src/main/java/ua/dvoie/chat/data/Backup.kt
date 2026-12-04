@@ -1,0 +1,439 @@
+package ua.dvoie.chat.data
+
+import ua.dvoie.chat.L
+
+import android.content.Context
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import androidx.work.Constraints
+import androidx.work.CoroutineWorker
+import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.NetworkType
+import androidx.work.PeriodicWorkRequestBuilder
+import androidx.work.WorkManager
+import androidx.work.WorkerParameters
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+import ua.dvoie.chat.crypto.Crypto
+import ua.dvoie.chat.media.Media
+import java.io.DataInputStream
+import java.io.DataOutputStream
+import java.io.File
+import java.io.FilterOutputStream
+import java.io.InputStream
+import java.io.OutputStream
+import java.nio.ByteBuffer
+import java.security.KeyStore
+import java.security.SecureRandom
+import java.util.Calendar
+import java.util.concurrent.TimeUnit
+import java.util.zip.ZipEntry
+import java.util.zip.ZipInputStream
+import java.util.zip.ZipOutputStream
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.SecretKeyFactory
+import javax.crypto.spec.GCMParameterSpec
+import javax.crypto.spec.PBEKeySpec
+import javax.crypto.spec.SecretKeySpec
+
+/**
+ * Зашифрована резервна копія переписки (чати, повідомлення, за бажанням — медіафайли).
+ *
+ * Куди: [BackupDest] — папка (телефон або будь-який хмарний застосунок через системний вибір папки),
+ * Google Диск (власний акаунт користувача, доступ лише до файлів, створених Dvoie) або Dropbox (папка застосунку).
+ * Кожен користувач підключає СВОЄ сховище — сервер Dvoie копій не бачить.
+ *
+ * Шифрування: пароль копії → PBKDF2-SHA256 (310 000 ітерацій, сіль у заголовку файлу) → AES-256-GCM
+ * шматками по 1 МБ (у кожного шматка свій nonce, номер і позначка «останній» — у AAD, тож обрізаний
+ * чи переставлений файл не відкриється). Щоб копії за розкладом робились без пароля, виведений ключ
+ * зберігається обгорнутим ключем з Android Keystore (не виходить за межі телефона).
+ *
+ * Формат файлу .dvb: "DVOIEBK1" | сіль 16 | ітерації int | шматки [last 1][len 4][nonce 12][шифротекст].
+ * Усередині — ZIP: meta.json, chats.json, messages.jsonl (по одному повідомленню в рядку), media/<файл>.
+ *
+ * Розклад — [BackupWorker] через WorkManager (щодня/щотижня, о вибраній годині, за бажанням лише Wi-Fi).
+ */
+object Backup {
+    private const val MAGIC = "DVOIEBK1"
+    private const val ITER = 310_000
+    private const val CHUNK = 1 shl 20
+    private const val KS_ALIAS = "dvoie_backup_wrap"
+
+    enum class Dest(val id: String, val title: String) {
+        NONE("", L("Не вибрано")), FOLDER("folder", L("Папка")), GDRIVE("gdrive", L("Google Диск")), DROPBOX("dropbox", "Dropbox");
+        companion object { fun of(id: String?) = entries.firstOrNull { it.id == id && it != NONE } ?: NONE }
+    }
+
+    sealed interface State {
+        data object Idle : State
+        data class Working(val step: String, val progress: Float? = null) : State
+        data class Done(val message: String) : State
+        data class Failed(val message: String) : State
+    }
+
+    private val _state = MutableStateFlow<State>(State.Idle)
+    val state = _state.asStateFlow()
+
+    private var prefs: android.content.SharedPreferences? = null
+    private fun sp(ctx: Context): android.content.SharedPreferences =
+        prefs ?: ctx.applicationContext.getSharedPreferences("backup", Context.MODE_PRIVATE).also { prefs = it }
+
+    // ---------- налаштування ----------
+    val prefsVersion = androidx.compose.runtime.mutableIntStateOf(0)   // щоб екран перемальовувався після змін
+    private fun bump() { prefsVersion.intValue++ }
+
+    fun dest(ctx: Context) = Dest.of(sp(ctx).getString("dest", null))
+    fun setDest(ctx: Context, d: Dest) { sp(ctx).edit().putString("dest", d.id).apply(); bump(); reschedule(ctx) }
+    fun folderUri(ctx: Context) = sp(ctx).getString("folder", null)
+    fun setFolder(ctx: Context, uri: String?, label: String?) { sp(ctx).edit().putString("folder", uri).putString("folderLabel", label).apply(); bump() }
+    fun folderLabel(ctx: Context) = sp(ctx).getString("folderLabel", null)
+    /** 0 — лише вручну, 1 — щодня, 2 — щотижня. */
+    fun schedule(ctx: Context) = sp(ctx).getInt("schedule", 0)
+    fun hour(ctx: Context) = sp(ctx).getInt("hour", 3)
+    fun wifiOnly(ctx: Context) = sp(ctx).getBoolean("wifi", true)
+    fun withMedia(ctx: Context) = sp(ctx).getBoolean("media", false)
+    fun keep(ctx: Context) = sp(ctx).getInt("keep", 5)
+    fun setOptions(ctx: Context, schedule: Int = schedule(ctx), hour: Int = hour(ctx), wifi: Boolean = wifiOnly(ctx),
+                   media: Boolean = withMedia(ctx), keep: Int = keep(ctx)) {
+        sp(ctx).edit().putInt("schedule", schedule).putInt("hour", hour).putBoolean("wifi", wifi)
+            .putBoolean("media", media).putInt("keep", keep).apply()
+        bump(); reschedule(ctx)
+    }
+    fun lastOk(ctx: Context) = sp(ctx).getLong("last", 0L)
+    fun lastSize(ctx: Context) = sp(ctx).getLong("lastSize", 0L)
+    fun lastError(ctx: Context) = sp(ctx).getString("lastErr", null)
+
+    /** Підпис у головних налаштуваннях. */
+    fun summary(): String {
+        val ctx = Repo.app
+        val d = dest(ctx)
+        if (d == Dest.NONE) return L("Вимкнено")
+        val sched = when (schedule(ctx)) { 1 -> L("щодня"); 2 -> L("щотижня"); else -> L("вручну") }
+        val last = lastOk(ctx).takeIf { it > 0 }?.let { L(" · остання {0}", ua.dvoie.chat.ui.dayLabel(it).lowercase()) } ?: ""
+        return "${d.title} · $sched$last"
+    }
+
+    // ---------- ключ ----------
+    fun hasPassword(ctx: Context) = sp(ctx).getString("key", null) != null
+
+    /** Задати (змінити) пароль копій. Нові копії шифруються ним; старі відкриваються своїм старим паролем. */
+    suspend fun setPassword(ctx: Context, pw: String) = withContext(Dispatchers.Default) {
+        val salt = ByteArray(16).also { SecureRandom().nextBytes(it) }
+        val k = derive(pw, salt, ITER)
+        sp(ctx).edit().putString("salt", Crypto.b64e(salt)).putString("key", Crypto.b64e(wrap(k.encoded))).apply()
+        bump()
+    }
+
+    private fun derive(pw: String, salt: ByteArray, iter: Int): SecretKey {
+        val f = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256")
+        val raw = f.generateSecret(PBEKeySpec(pw.toCharArray(), salt, iter, 256)).encoded
+        return SecretKeySpec(raw, "AES")
+    }
+
+    private fun storedKey(ctx: Context): Pair<SecretKey, ByteArray>? {
+        val k = sp(ctx).getString("key", null) ?: return null
+        val salt = sp(ctx).getString("salt", null) ?: return null
+        return runCatching { SecretKeySpec(unwrap(Crypto.b64d(k)), "AES") to Crypto.b64d(salt) }.getOrNull()
+    }
+
+    private fun wrapKey(): SecretKey {
+        val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        (ks.getKey(KS_ALIAS, null) as? SecretKey)?.let { return it }
+        val gen = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
+        gen.init(KeyGenParameterSpec.Builder(KS_ALIAS, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
+            .setBlockModes(KeyProperties.BLOCK_MODE_GCM).setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE).setKeySize(256).build())
+        return gen.generateKey()
+    }
+
+    /** Обгортка ключем Keystore — і для ключа копій, і для токенів хмар ([BackupDest]). */
+    fun wrap(plain: ByteArray): ByteArray {
+        val c = Cipher.getInstance("AES/GCM/NoPadding"); c.init(Cipher.ENCRYPT_MODE, wrapKey())
+        return c.iv + c.doFinal(plain)
+    }
+    fun unwrap(b: ByteArray): ByteArray {
+        val c = Cipher.getInstance("AES/GCM/NoPadding"); c.init(Cipher.DECRYPT_MODE, wrapKey(), GCMParameterSpec(128, b, 0, 12))
+        return c.doFinal(b, 12, b.size - 12)
+    }
+
+    // ---------- створення ----------
+    /** Створити копію зараз і покласти в підключене сховище. Повертає текст помилки або null. */
+    suspend fun runNow(ctx: Context): String? = withContext(Dispatchers.IO) {
+        if (_state.value is State.Working) return@withContext L("Копія вже створюється")
+        val err = runCatching {
+            val dest = BackupDest.of(ctx) ?: error(L("Не вибрано, куди зберігати копію"))
+            val (key, salt) = storedKey(ctx) ?: error(L("Спершу задайте пароль копії"))
+            _state.value = State.Working(L("Збираю переписку…"), 0f)
+            val name = "dvoie-" + java.text.SimpleDateFormat("yyyy-MM-dd-HHmm", java.util.Locale.US).format(java.util.Date()) + ".dvb"
+            val tmp = File(ctx.cacheDir, "backup").apply { mkdirs() }.resolve(name)
+            try {
+                build(ctx, tmp, key, salt, withMedia(ctx))
+                _state.value = State.Working(L("Надсилаю в {0}…", dest(ctx).title), null)
+                dest.upload(tmp, name) { p -> _state.value = State.Working(L("Надсилаю в {0}…", dest(ctx).title), p) }
+                // лишаємо N найновіших
+                runCatching {
+                    dest.list().filter { it.name.startsWith("dvoie-") && it.name.endsWith(".dvb") }
+                        .sortedByDescending { it.name }.drop(keep(ctx).coerceAtLeast(1)).forEach { dest.delete(it) }
+                }
+                sp(ctx).edit().putLong("last", System.currentTimeMillis()).putLong("lastSize", tmp.length()).remove("lastErr").apply()
+            } finally { tmp.delete() }
+        }.exceptionOrNull()
+        if (err != null) {
+            val msg = err.message ?: err.javaClass.simpleName
+            sp(ctx).edit().putString("lastErr", msg).apply()
+            _state.value = State.Failed(msg)
+            Repo.logError("backup", err)
+        } else _state.value = State.Done(L("Копію збережено · {0}", human(lastSize(ctx))))
+        bump()
+        err?.message
+    }
+
+    /** Для перевірки (debug-збірка): копія одразу у файл, без сховища. */
+    internal suspend fun exportFile(ctx: Context, out: File, pw: String, media: Boolean) = withContext(Dispatchers.IO) {
+        val salt = ByteArray(16).also { SecureRandom().nextBytes(it) }
+        build(ctx, out, derive(pw, salt, ITER), salt, media)
+    }
+
+    private suspend fun build(ctx: Context, out: File, key: SecretKey, salt: ByteArray, media: Boolean) {
+        val dao = Repo.dao
+        val total = dao.countAll().coerceAtLeast(1)
+        out.outputStream().buffered().use { raw ->
+            val header = MAGIC.toByteArray() + salt + ByteBuffer.allocate(4).putInt(ITER).array()
+            raw.write(header)
+            ZipOutputStream(ChunkOut(raw, key, header)).use { zip ->
+                val chats = dao.chats()
+                zip.putNextEntry(ZipEntry("meta.json"))
+                zip.write(JSONObject().put("format", 1).put("created", System.currentTimeMillis())
+                    .put("app", Updater.currentName).put("uid", com.google.firebase.auth.FirebaseAuth.getInstance().currentUser?.uid ?: "")
+                    .put("chats", chats.size).put("messages", total).put("media", media).toString().toByteArray())
+                zip.putNextEntry(ZipEntry("chats.json"))
+                zip.write(JSONArray(chats.map { chatJson(it) }).toString().toByteArray())
+                zip.putNextEntry(ZipEntry("messages.jsonl"))
+                val files = ArrayList<File>()
+                var off = 0
+                while (true) {
+                    val page = dao.page(1000, off)
+                    if (page.isEmpty()) break
+                    page.forEach { m ->
+                        zip.write(msgJson(m).toString().toByteArray()); zip.write('\n'.code)
+                        if (media) m.localPath?.let { File(it) }?.takeIf { it.isFile }?.let { files += it }
+                    }
+                    off += page.size
+                    _state.value = State.Working(L("Збираю переписку…"), off.toFloat() / total * (if (media) 0.3f else 1f))
+                }
+                files.distinctBy { it.name }.forEachIndexed { i, f ->
+                    zip.putNextEntry(ZipEntry("media/" + f.name).apply { method = ZipEntry.STORED; size = f.length(); compressedSize = f.length(); crc = crcOf(f) })
+                    f.inputStream().use { it.copyTo(zip) }
+                    _state.value = State.Working(L("Додаю фото й відео… {0}/{1}", i + 1, files.size), 0.3f + 0.7f * (i + 1) / files.size)
+                }
+            }
+        }
+    }
+
+    private fun crcOf(f: File): Long = java.util.zip.CRC32().also { c -> f.inputStream().use { s -> val b = ByteArray(1 shl 16); while (true) { val n = s.read(b); if (n < 0) break; c.update(b, 0, n) } } }.value
+
+    // ---------- відновлення ----------
+    /**
+     * Відновити з копії: додаємо чати й повідомлення, яких на телефоні ще немає (наявне не чіпаємо).
+     * Повертає підсумок для користувача.
+     */
+    suspend fun restore(ctx: Context, input: InputStream, pw: String): String = withContext(Dispatchers.IO) {
+        _state.value = State.Working(L("Розшифровую…"), null)
+        try {
+            val din = DataInputStream(input.buffered())
+            val magic = ByteArray(8).also { din.readFully(it) }
+            require(String(magic) == MAGIC) { L("Це не файл резервної копії Dvoie") }
+            val salt = ByteArray(16).also { din.readFully(it) }
+            val iter = din.readInt()
+            val header = magic + salt + ByteBuffer.allocate(4).putInt(iter).array()
+            val key = derive(pw, salt, iter)
+            val dao = Repo.dao
+            var chats = 0; var msgs = 0; var files = 0
+            val byFile = HashMap<String, MutableList<String>>()   // ім'я медіафайлу -> id повідомлень
+            val plain = ChunkIn(din, key, header)
+            ZipInputStream(plain).use { zip ->
+                while (true) {
+                    val e = zip.nextEntry ?: break
+                    when {
+                        e.name == "chats.json" -> {
+                            val arr = JSONArray(zip.readBytes().decodeToString())
+                            for (i in 0 until arr.length()) {
+                                val c = chatFrom(arr.getJSONObject(i))
+                                if (dao.chat(c.chatId) == null) { dao.upsertChat(c); chats++ }
+                            }
+                        }
+                        e.name == "messages.jsonl" -> {
+                            // читаємо рядками; ZipInputStream сам зупиняється на кінці запису
+                            val r = java.io.BufferedReader(java.io.InputStreamReader(zip, Charsets.UTF_8))
+                            while (true) {
+                                val line = r.readLine() ?: break
+                                if (line.isBlank()) continue
+                                var m = msgFrom(JSONObject(line))
+                                val fname = m.localPath?.let { File(it).name }
+                                m = m.copy(
+                                    localPath = null,
+                                    // файл буде в копії — підставимо нижче; немає — спробуємо завантажити заново, якщо є звідки
+                                    dl = if (fname == null) m.dl else if (m.remotePath != null) 1 else 3,
+                                    status = if (m.fromMe && m.status <= 0) 1 else m.status, sendAt = 0,
+                                )
+                                if (dao.insert(m) != -1L) { msgs++; if (fname != null) byFile.getOrPut(fname) { mutableListOf() } += m.id }
+                                if (msgs % 500 == 0) _state.value = State.Working(L("Відновлюю повідомлення… {0}", msgs), null)
+                            }
+                        }
+                        e.name.startsWith("media/") -> {
+                            val name = e.name.removePrefix("media/").substringAfterLast('/')
+                            val ids = byFile[name]
+                            if (!ids.isNullOrEmpty() && name.isNotBlank() && !name.contains("..")) {
+                                val f = File(Media.dir(ctx), name)
+                                if (!f.exists()) f.outputStream().use { zip.copyTo(it) }
+                                ids.forEach { id -> dao.msg(id)?.let { dao.update(it.copy(localPath = f.path, dl = 0)) } }
+                                files++
+                                _state.value = State.Working(L("Відновлюю файли… {0}", files), null)
+                            }
+                        }
+                    }
+                }
+            }
+            // ZIP закінчується раніше за файл — дочитуємо до позначки «останній шматок», щоб помітити обрізаний файл
+            if (!plain.finished) error(L("Файл копії обрізаний або пошкоджений (частину даних відновлено)"))
+            val msg = L("Відновлено: {0}", plural(msgs, L("повідомлення"), L("повідомлення"), L("повідомлень"))) +
+                (if (chats > 0) ", ${plural(chats, "чат", "чати", "чатів")}" else "") + (if (files > 0) L(", файлів: {0}", files) else "")
+            _state.value = State.Done(msg)
+            msg
+        } catch (e: javax.crypto.AEADBadTagException) {
+            _state.value = State.Failed(L("Неправильний пароль або пошкоджений файл")); throw IllegalStateException(L("Неправильний пароль або пошкоджений файл"))
+        } catch (e: Exception) {
+            _state.value = State.Failed(e.message ?: L("Не вдалося відновити")); throw e
+        }
+    }
+
+    fun clearState() { if (_state.value !is State.Working) _state.value = State.Idle }
+
+    // ---------- розклад ----------
+    fun reschedule(ctx: Context) {
+        val wm = WorkManager.getInstance(ctx)
+        val s = schedule(ctx)
+        if (s == 0 || dest(ctx) == Dest.NONE) { wm.cancelUniqueWork("backup"); return }
+        val now = Calendar.getInstance()
+        val at = (now.clone() as Calendar).apply { set(Calendar.HOUR_OF_DAY, hour(ctx)); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0) }
+        if (!at.after(now)) at.add(Calendar.DAY_OF_YEAR, 1)
+        val req = PeriodicWorkRequestBuilder<BackupWorker>(if (s == 2) 7L else 1L, TimeUnit.DAYS)
+            .setInitialDelay(at.timeInMillis - now.timeInMillis, TimeUnit.MILLISECONDS)
+            .setConstraints(Constraints.Builder()
+                .setRequiredNetworkType(if (wifiOnly(ctx)) NetworkType.UNMETERED else NetworkType.CONNECTED)
+                .setRequiresBatteryNotLow(true).build())
+            .build()
+        wm.enqueueUniquePeriodicWork("backup", ExistingPeriodicWorkPolicy.UPDATE, req)
+    }
+
+    // ---------- JSON ----------
+    private fun chatJson(c: Chat) = JSONObject().put("chatId", c.chatId).put("peerUid", c.peerUid).put("peerName", c.peerName)
+        .put("peerUsername", c.peerUsername).put("peerPhoto", c.peerPhoto ?: JSONObject.NULL).put("peerKey", c.peerKey)
+        .put("verified", c.verified)
+
+    private fun chatFrom(j: JSONObject) = Chat(j.getString("chatId"), j.getString("peerUid"), j.optString("peerName"),
+        j.optString("peerUsername"), j.optString("peerPhoto").takeIf { it.isNotEmpty() && it != "null" }, j.optString("peerKey"),
+        verified = j.optBoolean("verified"))
+
+    private fun msgJson(m: Msg): JSONObject = JSONObject().apply {
+        put("id", m.id); put("chatId", m.chatId); put("fromMe", m.fromMe); put("type", m.type); put("ts", m.ts); put("status", m.status)
+        m.text?.let { put("text", it) }; m.replyTo?.let { put("replyTo", it) }; m.localPath?.let { put("localPath", it) }
+        m.mime?.let { put("mime", it) }; put("width", m.width); put("height", m.height); put("durationMs", m.durationMs)
+        m.fileName?.let { put("fileName", it) }; put("fileSize", m.fileSize); m.thumb?.let { put("thumb", it) }
+        m.remotePath?.let { put("remotePath", it) }; m.mediaKey?.let { put("mediaKey", it) }
+        m.reactionMine?.let { put("reactionMine", it) }; m.reactionPeer?.let { put("reactionPeer", it) }
+        put("edited", m.edited); put("seen", m.seen); m.waveform?.let { put("waveform", it) }; put("played", m.played)
+        put("readAt", m.readAt); m.preview?.let { put("preview", it) }; put("silent", m.silent); put("openAt", m.openAt); if (m.urgent) put("urgent", true)
+        m.transcript?.let { put("transcript", it) }; m.translation?.let { put("translation", it) }
+        m.sealMine?.let { put("sealMine", it) }; m.sealPeer?.let { put("sealPeer", it) }
+    }
+
+    private fun JSONObject.s(k: String) = optString(k).takeIf { has(k) && !isNull(k) }
+    private fun msgFrom(j: JSONObject) = Msg(
+        id = j.getString("id"), chatId = j.getString("chatId"), fromMe = j.optBoolean("fromMe"), type = j.optString("type", "text"),
+        text = j.s("text"), ts = j.optLong("ts"), status = j.optInt("status", 1), replyTo = j.s("replyTo"), localPath = j.s("localPath"),
+        mime = j.s("mime"), width = j.optInt("width"), height = j.optInt("height"), durationMs = j.optLong("durationMs"),
+        fileName = j.s("fileName"), fileSize = j.optLong("fileSize"), thumb = j.s("thumb"), remotePath = j.s("remotePath"),
+        mediaKey = j.s("mediaKey"), reactionMine = j.s("reactionMine"), reactionPeer = j.s("reactionPeer"), edited = j.optBoolean("edited"),
+        seen = j.optBoolean("seen", true), waveform = j.s("waveform"), played = j.optBoolean("played"), readAt = j.optLong("readAt"),
+        preview = j.s("preview"), silent = j.optBoolean("silent"), urgent = j.optBoolean("urgent"), openAt = j.optLong("openAt"), transcript = j.s("transcript"), translation = j.s("translation"),
+        sealMine = j.s("sealMine"), sealPeer = j.s("sealPeer"),
+    )
+
+    fun human(b: Long): String = when {
+        b >= 1L shl 30 -> L("%.1f ГБ").format(b / (1L shl 30).toDouble())
+        b >= 1L shl 20 -> L("%.1f МБ").format(b / (1L shl 20).toDouble())
+        else -> L("{0} КБ", (b / 1024).coerceAtLeast(1))
+    }
+
+    private fun plural(n: Int, one: String, few: String, many: String): String {
+        val m10 = n % 10; val m100 = n % 100
+        return "$n " + when { m10 == 1 && m100 != 11 -> one; m10 in 2..4 && m100 !in 12..14 -> few; else -> many }
+    }
+
+    // ---------- шифровані потоки ----------
+    /** Шифрує все, що пишуть, шматками по 1 МБ (AES-GCM, свій nonce у кожного). */
+    private class ChunkOut(private val out: OutputStream, private val key: SecretKey, private val header: ByteArray) : FilterOutputStream(out) {
+        private val buf = ByteArray(CHUNK); private var n = 0; private var index = 0L; private val rnd = SecureRandom()
+        private val data = DataOutputStream(out)
+        override fun write(b: Int) { if (n == CHUNK) flushChunk(false); buf[n++] = b.toByte() }
+        override fun write(b: ByteArray, off: Int, len: Int) {
+            var o = off; var l = len
+            while (l > 0) { if (n == CHUNK) flushChunk(false); val k = minOf(l, CHUNK - n); System.arraycopy(b, o, buf, n, k); n += k; o += k; l -= k }
+        }
+        private fun flushChunk(last: Boolean) {
+            val nonce = ByteArray(12).also { rnd.nextBytes(it) }
+            val c = Cipher.getInstance("AES/GCM/NoPadding"); c.init(Cipher.ENCRYPT_MODE, key, GCMParameterSpec(128, nonce))
+            c.updateAAD(aad(header, index, last))
+            val ct = c.doFinal(buf, 0, n)
+            data.writeByte(if (last) 1 else 0); data.writeInt(ct.size); data.write(nonce); data.write(ct)
+            n = 0; index++
+        }
+        override fun flush() { data.flush() }
+        override fun close() { flushChunk(true); data.flush(); out.close() }
+    }
+
+    /** Розшифровує потік [ChunkOut]. Обрізаний файл (без останнього шматка) — помилка, а не «тиха» неповна копія. */
+    private class ChunkIn(private val din: DataInputStream, private val key: SecretKey, private val header: ByteArray) : InputStream() {
+        private var buf = ByteArray(0); private var pos = 0; private var index = 0L; private var done = false
+        /** Дочитати й перевірити решту шматків; true — файл цілий до останнього шматка. */
+        val finished: Boolean get() = runCatching { while (next()) {}; done }.getOrDefault(false)
+        private fun next(): Boolean {
+            if (done) return false
+            val last: Boolean; val nonce: ByteArray; val ct: ByteArray
+            try {
+                last = din.readByte().toInt() == 1
+                val len = din.readInt()
+                require(len in 16..(CHUNK + 16)) { L("Пошкоджений файл копії") }
+                nonce = ByteArray(12).also { din.readFully(it) }
+                ct = ByteArray(len).also { din.readFully(it) }
+            } catch (e: java.io.EOFException) { throw java.io.IOException(L("Файл копії обрізаний або пошкоджений")) }
+            val c = Cipher.getInstance("AES/GCM/NoPadding"); c.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(128, nonce))
+            c.updateAAD(aad(header, index, last))
+            buf = c.doFinal(ct); pos = 0; index++; done = last
+            return true
+        }
+        override fun read(): Int { while (pos >= buf.size) if (!next()) return -1; return buf[pos++].toInt() and 0xFF }
+        override fun read(b: ByteArray, off: Int, len: Int): Int {
+            while (pos >= buf.size) if (!next()) return -1
+            val k = minOf(len, buf.size - pos); System.arraycopy(buf, pos, b, off, k); pos += k; return k
+        }
+    }
+
+    private fun aad(header: ByteArray, index: Long, last: Boolean) =
+        header + ByteBuffer.allocate(9).putLong(index).put(if (last) 1 else 0).array()
+}
+
+/** Копія за розкладом. */
+class BackupWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, params) {
+    override suspend fun doWork(): Result {
+        val err = Backup.runNow(applicationContext)
+        // мережа зникла посеред вивантаження — спробуємо ще; інші помилки покаже екран налаштувань
+        return if (err != null && runAttemptCount < 2 && err.contains("timeout", true)) Result.retry() else Result.success()
+    }
+}

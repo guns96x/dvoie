@@ -1,0 +1,180 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<script src="https://unpkg.com/lucide@0.452.0/dist/umd/lucide.min.js"></script>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#0b0a16;font-family:"Segoe UI",Roboto,sans-serif;color:#F2F1FA;width:1360px;padding:28px 24px}
+h1{font-size:30px;font-weight:700;margin:0 8px 4px}
+h2{font-size:22px;font-weight:700;margin:30px 8px 14px}
+.sub{color:#A9A7C2;margin:0 8px 22px;font-size:17px}
+.row{display:flex;gap:26px;justify-content:center}
+.phone{width:400px;height:860px;border-radius:44px;position:relative;overflow:hidden;border:2px solid #2a2840;box-shadow:0 30px 80px #000a}
+.lbl{text-align:center;color:#A9A7C2;margin-top:12px;font-size:16px}
+.aur{position:absolute;inset:0;background:#0d0b1f}
+.blob{position:absolute;border-radius:50%;filter:blur(60px);opacity:.75}
+.glass{background:rgba(255,255,255,.07);backdrop-filter:blur(22px);border:1px solid rgba(255,255,255,.13)}
+.status{position:absolute;top:14px;left:28px;right:28px;display:flex;justify-content:space-between;font-size:14px;opacity:.9}
+.cap{position:absolute;left:16px;right:16px}
+.grad{background:linear-gradient(135deg,#7B5CFF,#D561D9)}
+.av{border-radius:50%;background:center/cover}
+.small{font-size:13px;color:#BDBAD9}
+.bub{position:absolute;max-width:255px;padding:9px 13px;border-radius:20px;font-size:15px;line-height:1.35}
+.in{left:16px;background:rgba(255,255,255,.09);backdrop-filter:blur(18px);border:1px solid rgba(255,255,255,.11);border-bottom-left-radius:6px}
+.out{right:16px;background:linear-gradient(135deg,#7258F5,#B05BE6);border-bottom-right-radius:6px}
+.meta{font-size:11px;opacity:.72;margin-left:6px;display:inline-flex;align-items:center;gap:2px;vertical-align:middle}
+.ic{width:20px;height:20px;stroke-width:1.8}
+.ib{width:40px;height:40px;border-radius:50%;display:flex;align-items:center;justify-content:center}
+.set{display:flex;align-items:center;gap:14px;padding:13px 16px;font-size:16px}
+.tile{width:34px;height:34px;border-radius:11px;display:flex;align-items:center;justify-content:center}
+.dock{position:absolute;bottom:20px;left:22px;right:22px;display:flex;justify-content:space-around;padding:8px;border-radius:28px}
+.dk{display:flex;flex-direction:column;align-items:center;gap:3px;font-size:11px;color:#B7B4D6;width:70px;padding:6px 0;border-radius:18px}
+.dk.on{color:#fff;background:rgba(123,92,255,.28)}
+.card{background:#16142a;border:1px solid #2a2840;border-radius:24px;padding:20px}
+.bar{height:58px;border-radius:29px;display:flex;align-items:center;gap:8px;padding:0 7px}
+.lbl2{color:#A9A7C2;font-size:14px;margin-top:10px}
+</style></head><body>
+<h1>Dvoie · «Аврора» — шапка чату, що розгортається</h1>
+<p class="sub">Єдиний набір лінійних іконок (без емодзі) · скляні круглі кнопки · нове поле вводу</p>
+<div class="row">
+
+<!-- ЧАТИ -->
+<div><div class="phone">
+ <div class="aur"><div class="blob" style="width:340px;height:340px;background:#5B3FE0;left:-90px;top:-60px"></div><div class="blob" style="width:300px;height:300px;background:#C45FE6;right:-120px;top:300px;opacity:.45"></div><div class="blob" style="width:280px;height:280px;background:#2F80ED;left:-60px;bottom:-40px;opacity:.4"></div></div>
+ <div class="status"><span>21:30</span><span>87%</span></div>
+ <div style="position:absolute;top:48px;left:22px;right:18px;display:flex;justify-content:space-between;align-items:center">
+  <div style="font-size:28px;font-weight:800">Чати</div>
+  <div class="ib glass"><i data-lucide="square-pen" class="ic"></i></div>
+ </div>
+ <div class="cap glass" style="top:104px;height:46px;display:flex;align-items:center;gap:10px;padding:0 16px;border-radius:23px;color:#A9A7C2"><i data-lucide="search" class="ic" style="width:18px"></i>Пошук</div>
+ <div style="position:absolute;top:166px;left:16px;right:0;display:flex;gap:14px">
+  ZZFAV
+ </div>
+ <!-- Список і навігація — одна скляна панель до самого низу -->
+ <div class="glass" style="position:absolute;top:258px;left:12px;right:12px;bottom:12px;border-radius:30px;overflow:hidden;display:flex;flex-direction:column">
+  <div style="flex:1;overflow:hidden;position:relative">ZZLIST<div style="position:absolute;left:0;right:0;bottom:0;height:70px;background:linear-gradient(180deg,rgba(26,20,58,0),rgba(26,20,58,.92))"></div></div>
+  <div style="height:1px;background:linear-gradient(90deg,transparent,#ffffff22,transparent);margin:0 18px"></div>
+  <div style="display:flex;justify-content:space-around;padding:8px 6px 10px">
+  <div class="dk on"><i data-lucide="message-circle" class="ic"></i>Чати</div>
+  <div class="dk"><i data-lucide="phone" class="ic"></i>Дзвінки</div>
+  <div class="dk"><i data-lucide="notebook-pen" class="ic"></i>Нотатки</div>
+  <div class="dk"><i data-lucide="settings" class="ic"></i>Налашт.</div>
+  </div>
+ </div>
+</div><div class="lbl">Чати</div></div>
+
+<!-- ЧАТ -->
+<div><div class="phone">
+ <div class="aur"><div class="blob" style="width:320px;height:320px;background:#5B3FE0;right:-120px;top:40px;opacity:.55"></div><div class="blob" style="width:300px;height:300px;background:#C45FE6;left:-140px;top:440px;opacity:.4"></div></div>
+ <div class="status"><span>21:30</span><span>87%</span></div>
+ <div style="position:absolute;top:44px;left:50%;transform:translateX(-50%);display:flex;flex-direction:column;align-items:center">
+  <div class="glass" style="height:34px;border-radius:17px;display:flex;align-items:center;gap:8px;padding:0 14px 0 4px">
+   <div class="av" style="width:26px;height:26px;background-image:url('https://picsum.photos/id/65/200');box-shadow:0 0 0 2px #3DDC84"></div>
+   <span style="font-size:14px;font-weight:700">Оксана</span><span style="font-size:12px;color:#5FF3EC">друкує…</span></div>
+  <div class="glass" style="margin-top:-1px;width:44px;height:16px;border-radius:0 0 12px 12px;border-top:none;display:flex;align-items:center;justify-content:center"><i data-lucide="chevron-down" style="width:14px;height:14px;stroke-width:2.4"></i></div>
+ </div>
+ <div style="display:none">
+  <div class="ib" style="width:34px"><i data-lucide="chevron-left" class="ic"></i></div>
+  <div class="av" style="width:40px;height:40px;background-image:url('https://picsum.photos/id/65/200');box-shadow:0 0 0 2px #0d0b1f,0 0 0 4px #3DDC84"></div>
+  <div style="flex:1"><div style="font-weight:700">Оксана</div><div style="font-size:12px;color:#5FF3EC">друкує…</div></div>
+  <div class="ib glass" style="width:38px;height:38px"><i data-lucide="phone" class="ic" style="width:18px"></i></div>
+  <div class="ib glass" style="width:38px;height:38px"><i data-lucide="video" class="ic" style="width:18px"></i></div>
+ </div></div>
+ <div class="glass" style="position:absolute;top:124px;left:50%;transform:translateX(-50%);padding:5px 12px;border-radius:12px;font-size:12px">Сьогодні</div>
+ <div class="bub in" style="top:168px">Привіт! Як день?<span class="meta">21:02</span></div>
+ <div class="bub out" style="top:222px">Нормально, на роботі завал<span class="meta">21:03 <i data-lucide="check-check" style="width:14px;height:14px;color:#5FF3EC"></i></span></div>
+ <div class="bub in" style="top:276px">Купиш хліба по дорозі?<span class="meta">21:05</span></div>
+ <div class="bub out" style="top:330px">Так, і молока візьму<span class="meta">21:06 <i data-lucide="check-check" style="width:14px;height:14px;color:#5FF3EC"></i></span></div>
+ <div class="bub in" style="top:394px;padding:5px;border-radius:22px"><div style="width:220px;height:150px;border-radius:17px;background:url('https://picsum.photos/id/1080/440/300') center/cover"></div></div>
+ <div class="bub out" style="top:566px;display:flex;align-items:center;gap:10px;padding:8px 12px 8px 8px">
+  <span class="ib" style="width:34px;height:34px;background:#ffffff2a"><i data-lucide="play" style="width:16px;height:16px;fill:#fff"></i></span>
+  <svg width="120" height="24">ZZWAVE</svg><span class="meta">0:12</span></div>
+ <div class="bub in" style="top:630px">До вечора!<span class="meta">21:12</span></div>
+ <!-- поле вводу, варіант A -->
+ <div style="position:absolute;bottom:20px;left:12px;right:12px;display:flex;align-items:center;gap:8px">
+  <div class="ib glass" style="width:48px;height:48px"><i data-lucide="plus" class="ic"></i></div>
+  <div class="glass" style="flex:1;height:48px;border-radius:24px;display:flex;align-items:center;padding:0 14px;gap:10px;color:#A9A7C2">
+   <span style="flex:1">Повідомлення</span><i data-lucide="smile" class="ic" style="width:20px"></i></div>
+  <div class="ib grad" style="width:48px;height:48px;box-shadow:0 6px 22px #9a5cff66"><i data-lucide="mic" class="ic"></i></div>
+ </div>
+</div><div class="lbl">Чат: згорнута смужка зверху</div></div>
+
+<!-- ЧАТ -->
+<div><div class="phone">
+ <div class="aur"><div class="blob" style="width:320px;height:320px;background:#5B3FE0;right:-120px;top:40px;opacity:.55"></div><div class="blob" style="width:300px;height:300px;background:#C45FE6;left:-140px;top:440px;opacity:.4"></div></div>
+ <div class="status"><span>21:30</span><span>87%</span></div>
+ <div style="position:absolute;inset:0;background:rgba(8,6,20,.35)"></div>
+ <div class="cap glass" style="top:40px;border-radius:30px;padding:16px 16px 10px;background:rgba(40,30,80,.55);box-shadow:0 20px 50px #0008">
+  <div style="display:flex;align-items:center;gap:14px">
+   <div class="av" style="width:64px;height:64px;background-image:url('https://picsum.photos/id/65/200');box-shadow:0 0 0 2px #1a1440,0 0 0 4px #3DDC84"></div>
+   <div style="flex:1"><div style="font-size:21px;font-weight:800">Оксана</div><div style="font-size:13px;color:#5FF3EC">друкує…</div>
+   <div class="small" style="display:flex;align-items:center;gap:5px;margin-top:3px"><i data-lucide="music-2" style="width:14px;height:14px"></i>слухає · Океан Ельзи — Обійми</div></div>
+  </div>
+  <div style="display:flex;justify-content:space-between;margin-top:16px">
+   <div style="text-align:center;width:60px;font-size:11px;color:#D9D6F2"><div class="ib glass" style="width:48px;height:48px;margin:0 auto 5px;background:linear-gradient(135deg,#7B5CFF,#D561D9);border:none"><i data-lucide="phone" class="ic"></i></div>Дзвінок</div><div style="text-align:center;width:60px;font-size:11px;color:#D9D6F2"><div class="ib glass" style="width:48px;height:48px;margin:0 auto 5px;"><i data-lucide="video" class="ic"></i></div>Відео</div><div style="text-align:center;width:60px;font-size:11px;color:#D9D6F2"><div class="ib glass" style="width:48px;height:48px;margin:0 auto 5px;"><i data-lucide="search" class="ic"></i></div>Пошук</div><div style="text-align:center;width:60px;font-size:11px;color:#D9D6F2"><div class="ib glass" style="width:48px;height:48px;margin:0 auto 5px;"><i data-lucide="bell-off" class="ic"></i></div>Тихо</div><div style="text-align:center;width:60px;font-size:11px;color:#D9D6F2"><div class="ib glass" style="width:48px;height:48px;margin:0 auto 5px;"><i data-lucide="ellipsis" class="ic"></i></div>Ще</div>
+  </div>
+  <div style="display:flex;justify-content:center;margin-top:8px"><i data-lucide="chevron-up" style="width:16px;height:16px;opacity:.7"></i></div>
+ </div>
+ <div style="display:none">
+  <div class="ib" style="width:34px"><i data-lucide="chevron-left" class="ic"></i></div>
+  <div class="av" style="width:40px;height:40px;background-image:url('https://picsum.photos/id/65/200');box-shadow:0 0 0 2px #0d0b1f,0 0 0 4px #3DDC84"></div>
+  <div style="flex:1"><div style="font-weight:700">Оксана</div><div style="font-size:12px;color:#5FF3EC">друкує…</div></div>
+  <div class="ib glass" style="width:38px;height:38px"><i data-lucide="phone" class="ic" style="width:18px"></i></div>
+  <div class="ib glass" style="width:38px;height:38px"><i data-lucide="video" class="ic" style="width:18px"></i></div>
+ </div></div>
+ <div class="glass" style="position:absolute;top:124px;left:50%;transform:translateX(-50%);padding:5px 12px;border-radius:12px;font-size:12px">Сьогодні</div>
+ <div class="bub in" style="top:168px">Привіт! Як день?<span class="meta">21:02</span></div>
+ <div class="bub out" style="top:222px">Нормально, на роботі завал<span class="meta">21:03 <i data-lucide="check-check" style="width:14px;height:14px;color:#5FF3EC"></i></span></div>
+ <div class="bub in" style="top:276px">Купиш хліба по дорозі?<span class="meta">21:05</span></div>
+ <div class="bub out" style="top:330px">Так, і молока візьму<span class="meta">21:06 <i data-lucide="check-check" style="width:14px;height:14px;color:#5FF3EC"></i></span></div>
+ <div class="bub in" style="top:394px;padding:5px;border-radius:22px"><div style="width:220px;height:150px;border-radius:17px;background:url('https://picsum.photos/id/1080/440/300') center/cover"></div></div>
+ <div class="bub out" style="top:566px;display:flex;align-items:center;gap:10px;padding:8px 12px 8px 8px">
+  <span class="ib" style="width:34px;height:34px;background:#ffffff2a"><i data-lucide="play" style="width:16px;height:16px;fill:#fff"></i></span>
+  <svg width="120" height="24">ZZWAVE</svg><span class="meta">0:12</span></div>
+ <div class="bub in" style="top:630px">До вечора!<span class="meta">21:12</span></div>
+ <!-- поле вводу, варіант A -->
+ <div style="position:absolute;bottom:20px;left:12px;right:12px;display:flex;align-items:center;gap:8px">
+  <div class="ib glass" style="width:48px;height:48px"><i data-lucide="plus" class="ic"></i></div>
+  <div class="glass" style="flex:1;height:48px;border-radius:24px;display:flex;align-items:center;padding:0 14px;gap:10px;color:#A9A7C2">
+   <span style="flex:1">Повідомлення</span><i data-lucide="smile" class="ic" style="width:20px"></i></div>
+  <div class="ib grad" style="width:48px;height:48px;box-shadow:0 6px 22px #9a5cff66"><i data-lucide="mic" class="ic"></i></div>
+ </div>
+</div><div class="lbl">Тап по смужці — панель плавно випадає</div></div>
+
+</div>
+
+<h2>Поле вводу — варіанти</h2>
+<div class="row" style="gap:18px">
+ <div class="card" style="width:420px"><div class="bar glass" style="padding:0 6px">
+  <div class="ib" style="width:44px;height:44px;background:#ffffff12"><i data-lucide="plus" class="ic"></i></div>
+  <span style="flex:1;color:#A9A7C2;padding-left:6px">Повідомлення</span>
+  <div class="ib" style="width:40px;height:40px"><i data-lucide="smile" class="ic"></i></div>
+  <div class="ib grad" style="width:46px;height:46px;box-shadow:0 6px 22px #9a5cff66"><i data-lucide="mic" class="ic"></i></div></div>
+  <div class="lbl2"><b style="color:#fff">A · Одна капсула.</b> Плюс-вкладення зліва, смайли й мікрофон справа</div></div>
+ <div class="card" style="width:420px"><div style="display:flex;align-items:center;gap:8px">
+  <div class="bar glass" style="flex:1;padding:0 6px 0 16px"><i data-lucide="smile" class="ic"></i><span style="flex:1;color:#A9A7C2;padding-left:8px">Повідомлення</span>
+   <div class="ib" style="width:38px;height:38px"><i data-lucide="paperclip" class="ic"></i></div><div class="ib" style="width:38px;height:38px"><i data-lucide="camera" class="ic"></i></div></div>
+  <div class="ib grad" style="width:56px;height:56px;box-shadow:0 0 0 6px #7b5cff22,0 8px 26px #9a5cff66"><i data-lucide="mic" style="width:24px;height:24px;stroke-width:1.8"></i></div></div>
+  <div class="lbl2"><b style="color:#fff">B · Капсула + велика кнопка.</b> Як у Telegram, але скляне й з ореолом</div></div>
+ <div class="card" style="width:420px"><div class="bar" style="background:#ffffff0d;border:1px solid #ffffff1a;padding:0 6px 0 16px">
+  <span style="flex:1;color:#A9A7C2">Повідомлення</span>
+  <div style="display:flex;gap:2px;background:#ffffff10;border-radius:22px;padding:3px">
+   <div class="ib" style="width:40px;height:40px"><i data-lucide="smile" class="ic"></i></div>
+   <div class="ib" style="width:40px;height:40px"><i data-lucide="paperclip" class="ic"></i></div>
+   <div class="ib grad" style="width:40px;height:40px"><i data-lucide="mic" class="ic"></i></div></div></div>
+  <div class="lbl2"><b style="color:#fff">C · Мінімал.</b> Інструменти зібрані в одну «таблетку» справа</div></div>
+</div>
+
+<h2>Набір іконок</h2>
+<div class="card" style="display:flex;flex-wrap:wrap;gap:22px;justify-content:center;margin:0 8px">ZZICONS</div>
+<script>
+const fav=[[65,'#3DDC84','Оксана'],[91,'#7B5CFF','Мама'],[177,'transparent','Андрій'],[338,'#3DDC84','Ірина'],[1027,'transparent','Робота']];
+document.body.innerHTML=document.body.innerHTML
+ .replace('ZZFAV',fav.map(([i,c,n])=>`<div style="text-align:center;width:62px"><div class="av" style="width:58px;height:58px;background-image:url('https://picsum.photos/id/${i}/200');box-shadow:0 0 0 2px #0d0b1f,0 0 0 4px ${c}"></div><div style="font-size:12px;margin-top:6px;color:#D9D6F2">${n}</div></div>`).join(''))
+ .replace('ZZLIST',[[65,'Оксана','21:12','друкує…','2',1,''],[91,'Мама','20:40','Ви: Зателефоную завтра','',0,'check-check'],[177,'Андрій','18:05','Фото','',0,'image'],[1027,'Робота · команда','17:22','Ірина: Зустріч о 10:00','5',0,''],[338,'Ірина','вчора','Голосове · 0:24','',1,'mic'],[1011,'Сашко','пн','Документ.pdf','',0,'file'],[1005,'Дім · родина','пн','Мама: Фото з відпочинку','',0,'image']].map(([i,n,t,m,u,on,ic],k)=>`<div style="display:flex;align-items:center;gap:12px;padding:12px 14px;${k?'border-top:1px solid #ffffff10':''}"><div class="av" style="width:52px;height:52px;background-image:url('https://picsum.photos/id/${i}/200');${on?'box-shadow:0 0 0 2px #0d0b1f,0 0 0 4px #3DDC84':''}"></div><div style="flex:1;min-width:0"><div style="display:flex;justify-content:space-between"><b>${n}</b><span class="small" style="${u?'color:#C98BFF':''}">${t}</span></div><div style="display:flex;justify-content:space-between;align-items:center;margin-top:3px"><span class="small" style="display:flex;align-items:center;gap:5px;${m=='друкує…'?'color:#5FF3EC':''}">${ic?`<i data-lucide="${ic}" style="width:15px;height:15px;stroke-width:1.8"></i>`:''}${m}</span>${u?`<span class="grad" style="min-width:22px;height:22px;border-radius:11px;font-size:12px;display:flex;align-items:center;justify-content:center;padding:0 7px">${u}</span>`:''}</div></div></div>`).join(''))
+ .replace('ZZWAVE',Array.from({length:30},(_,i)=>{const h=4+Math.round(16*Math.abs(Math.sin(i*1.7)));return `<rect x="${i*4}" y="${12-h/2}" width="2.4" height="${h}" rx="1.2" fill="#fff" opacity="${i<11?1:.55}"/>`}).join(''))
+ .replace('ZZSET1',[['user','#7C5CFF','Акаунт'],['bell','#F2B33D','Сповіщення і звуки'],['palette','#5B6CFF','Теми й кольори'],['shield-check','#2BB673','Конфіденційність і безпека']].map(([ic,c,t],k)=>`<div class="set" style="${k?'border-top:1px solid #ffffff10':''}"><div class="tile" style="background:${c}"><i data-lucide="${ic}" style="width:18px;height:18px;stroke-width:2"></i></div>${t}<i data-lucide="chevron-right" style="margin-left:auto;width:18px;opacity:.5"></i></div>`).join(''))
+ .replace('ZZSET2',[['music-2','#E5508C','Зараз грає'],['sparkles','#14B8A6','Застосунок']].map(([ic,c,t],k)=>`<div class="set" style="${k?'border-top:1px solid #ffffff10':''}"><div class="tile" style="background:${c}"><i data-lucide="${ic}" style="width:18px;height:18px;stroke-width:2"></i></div>${t}<i data-lucide="chevron-right" style="margin-left:auto;width:18px;opacity:.5"></i></div>`).join(''))
+ .replace('ZZICONS',['phone','video','mic','camera','paperclip','smile','send-horizontal','image','file','map-pin','music-2','bell','search','square-pen','pin','reply','forward','copy','trash-2','lock','shield-check','check-check','settings','notebook-pen'].map(n=>`<div style="text-align:center;width:72px;color:#D9D6F2;font-size:11px"><div class="ib glass" style="width:52px;height:52px;margin:0 auto 6px"><i data-lucide="${n}" style="width:24px;height:24px;stroke-width:1.8"></i></div>${n}</div>`).join(''));
+lucide.createIcons();
+</script>
+</body></html>
