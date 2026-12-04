@@ -19,7 +19,9 @@ hosting/Dvoie.apk
 *.apk
 android/.kotlin/
 android/app/release/
-.claude/
+# налаштування Claude Code: локальне — не в git, спільні хуки (settings.json) — у git
+.claude/*
+!.claude/settings.json
 # сирі скриншоти емулятора й згенеровані картинки/відео (render.ps1, video.ps1); у Play ідуть копії з android/app/src/main/play
 design/play/raw/
 design/play/out/
