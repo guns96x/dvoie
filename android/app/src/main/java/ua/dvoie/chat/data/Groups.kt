@@ -105,6 +105,7 @@ object Groups {
         @Suppress("UNCHECKED_CAST") val admins = d.get("admins") as? List<String> ?: emptyList()
         val sv = Server(members, admins, d.getString("owner") ?: "", d.getBoolean("addAll") ?: true)
         server[gid] = sv
+        if (Repo.inDecoy && Repo.dao.chat(gid) == null) return   // «порожній» застосунок (код під примусом)
         val c = ensureLocal(gid, null) ?: return
         if (me in members && c.role == "removed") Repo.dao.upsertChat(c.copy(role = "member"))
         val known = members(c).map { it.uid }.toSet()

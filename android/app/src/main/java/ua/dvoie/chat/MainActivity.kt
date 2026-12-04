@@ -9,6 +9,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.mutableStateOf
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.NavHost
@@ -91,6 +92,9 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
                     composable("wishes") { ua.dvoie.chat.ui.WishesScreen(nav) }
                     composable("map/{id}") { ua.dvoie.chat.geo.MapScreen(nav, it.arguments!!.getString("id")!!) }
                 }
+                // Код під примусом / основний код перемкнули базу — заново відкриваємо список, щоб усе перечиталось з неї
+                val gen by Repo.dbGen.collectAsState()
+                androidx.compose.runtime.LaunchedEffect(gen) { if (gen > 0) runCatching { nav.navigate("chats") { popUpTo(0) } } }
                 // Відкрити чат зі сповіщення / ярлика — тут, а не в списку чатів: інакше, якщо чат уже був відкритий,
                 // перехід спрацьовував пізніше, коли людина натискала «Назад», і чат відкривався знову.
                 val pc = pendingChat.value

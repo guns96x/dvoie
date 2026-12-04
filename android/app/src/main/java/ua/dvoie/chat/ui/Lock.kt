@@ -81,6 +81,8 @@ object AppLock {
     val noScreenshots = mutableStateOf(false)
     /** Задано PIN під примусом: введений замість справжнього — тихо стирає переписку й відкриває «порожній» застосунок. */
     val duress = mutableStateOf(false)
+    /** Код під примусом стирає переписку назавжди (інакше — лише ховає до введення основного коду). */
+    val duressWipe = mutableStateOf(false)
     private var lastBg = 0L
     private var failed = 0
     var lockedUntil = mutableLongStateOf(0L)
@@ -92,6 +94,7 @@ object AppLock {
         timeoutMin.intValue = sp.getInt("timeout", 1)
         noScreenshots.value = sp.getBoolean("noshot", false)
         duress.value = sp.getString("dhash", null) != null
+        duressWipe.value = sp.getBoolean("dwipe", false)
         locked.value = enabled.value
     }
 
@@ -113,6 +116,13 @@ object AppLock {
     }
 
     fun clearDuress() { sp.edit().remove("dhash").remove("dsalt").apply(); duress.value = false }
+    fun setDuressWipe(v: Boolean) { duressWipe.value = v; sp.edit().putBoolean("dwipe", v).apply() }
+
+    /** Основний код на момент входу в «порожній» режим: лише він повертає переписку (новий код, заданий там, — ні). */
+    private fun isRestorePin(pin: String): Boolean {
+        val salt = Crypto.b64d(sp.getString("rsalt", null) ?: sp.getString("salt", null) ?: return false)
+        return hash(pin, salt) == (sp.getString("rhash", null) ?: sp.getString("hash", null))
+    }
 
     /** Чи це той самий код, що й основний (PIN під примусом не може його повторювати). */
     fun isMainPin(pin: String): Boolean {
@@ -129,8 +139,19 @@ object AppLock {
     fun check(pin: String): Boolean {
         if (System.currentTimeMillis() < lockedUntil.longValue) return false
         if (isDuress(pin)) {
-            // Тихо: стираємо все й відкриваємо, ніби це звичайний вхід
-            kotlinx.coroutines.runBlocking { runCatching { ua.dvoie.chat.data.Repo.wipeLocal() } }
+            // Тихо відкриваємо «порожній» застосунок; основний код потім усе поверне (або стираємо назавжди, якщо так задано)
+            if (duressWipe.value) kotlinx.coroutines.runBlocking { runCatching { ua.dvoie.chat.data.Repo.wipeLocal() } }
+            else {
+                if (!ua.dvoie.chat.data.Repo.inDecoy)
+                    sp.edit().putString("rsalt", sp.getString("salt", null)).putString("rhash", sp.getString("hash", null)).commit()
+                runCatching { ua.dvoie.chat.data.Repo.enterDecoy() }
+            }
+            failed = 0; locked.value = false
+            return true
+        }
+        if (ua.dvoie.chat.data.Repo.inDecoy && isRestorePin(pin)) {
+            runCatching { ua.dvoie.chat.data.Repo.leaveDecoy() }
+            sp.edit().remove("rsalt").remove("rhash").apply()
             failed = 0; locked.value = false
             return true
         }
@@ -191,6 +212,7 @@ fun LockScreen() {
     val activity = ctx as? FragmentActivity
     val canBio = AppLock.biometric.value && AppLock.bioAvailable(ctx) && activity != null
     LaunchedEffect(Unit) { if (canBio) AppLock.promptBio(activity!!) { Haptic.confirm(view); AppLock.unlock() } }
+    // (у «порожньому» режимі відбиток лише відмикає — переписку повертає тільки основний код)
     LaunchedEffect(Unit) { while (true) { delay(500); now = System.currentTimeMillis() } }
     val waitSec = ((AppLock.lockedUntil.longValue - now) / 1000).coerceAtLeast(0)
 
@@ -324,9 +346,13 @@ fun SecurityScreen(nav: NavController) {
                 }
             }
             Text(L("Змінити код"), color = c.accent, fontSize = 16.sp, modifier = Modifier.clickable { setting = true }.padding(20.dp))
-            SecRow(L("Код під примусом"), if (AppLock.duress.value) L("Задано. Введений замість основного — тихо стирає переписку")
+            SecRow(L("Код під примусом"), if (AppLock.duress.value) L("Задано. Введений замість основного — відкриває застосунок без переписки; основний код усе повертає")
                 else L("Якщо змусять розблокувати: інший код відкриє застосунок уже без переписки"), AppLock.duress.value) { on ->
                 Haptic.tick(view); if (on) settingDuress = true else AppLock.clearDuress()
+            }
+            if (AppLock.duress.value) SecRow(L("Стирати назавжди"), if (AppLock.duressWipe.value) L("Код під примусом стирає переписку без можливості повернути")
+                else L("Вимкнено: переписка лише ховається, поки не введете основний код"), AppLock.duressWipe.value) { on ->
+                Haptic.tick(view); AppLock.setDuressWipe(on)
             }
         }
         SecRow(L("Заборонити скріншоти"), L("Ні ви, ні застосунки не зможуть зняти екран Dvoie"), AppLock.noScreenshots.value) {

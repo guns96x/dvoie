@@ -98,7 +98,7 @@ object Repo {
 
     fun init(a: Application) {
         app = a
-        db = Room.databaseBuilder(a, AppDb::class.java, "dvoie.db").addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9).build()
+        db = buildDb(if (inDecoy) DECOY_DB else MAIN_DB)
         ProcessLifecycleOwner.get().lifecycle.addObserver(LifecycleEventObserver { _, e ->
             when (e) {
                 Lifecycle.Event.ON_START -> {
@@ -116,6 +116,71 @@ object Repo {
         ua.dvoie.chat.ui.ChatSafety.init(a)
         // Автовидалення: перевіряємо щохвилини, поки процес живий (і одразу після запуску)
         scope.launch { while (true) { runCatching { purgeExpired() }; delay(60_000) } }
+    }
+
+    // ---------------- Код під примусом: «порожній» застосунок ----------------
+    // Код під примусом перемикає застосунок на окрему порожню базу (dvoie_decoy.db): переписки не видно ніде —
+    // ні в списку, ні в пошуку, ні в помічнику, ні в сповіщеннях. Справжня база лишається на місці; основний код
+    // повертає її і переносить туди те, що прийшло за цей час. (Раніше код під примусом стирав усе назавжди —
+    // тепер це окремий перемикач «Стирати назавжди», AppLock.duressWipe.)
+    private const val MAIN_DB = "dvoie.db"
+    private const val DECOY_DB = "dvoie_decoy.db"
+    private fun buildDb(name: String) = Room.databaseBuilder(app, AppDb::class.java, name).addMigrations(MIGRATION_1_2, MIGRATION_2_3,
+        MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9).build()
+    private var mainDb: AppDb? = null
+    /** Номер бази: змінюється при вході/виході з режиму під примусом — інтерфейс перепідписується. */
+    private val _dbGen = MutableStateFlow(0)
+    val dbGen = _dbGen.asStateFlow()
+    val inDecoy: Boolean get() = prefs.getBoolean("decoy", false)
+
+    @Synchronized
+    fun enterDecoy() {
+        if (inDecoy) return
+        mainDb = db
+        app.deleteDatabase(DECOY_DB)
+        db = buildDb(DECOY_DB)
+        prefs.edit().putBoolean("decoy", true).commit()
+        if (chatsListener != null) { stopSync(); startSync() }
+        hideTraces()
+        _dbGen.value++
+        Metrics.count("decoy_on")
+    }
+
+    @Synchronized
+    fun leaveDecoy() {
+        if (!inDecoy) return
+        val decoy = db
+        val main = mainDb ?: buildDb(MAIN_DB)
+        kotlinx.coroutines.runBlocking {
+            // що прийшло, поки був «порожній» застосунок, — у справжню базу
+            runCatching {
+                decoy.dao().chats().forEach { c -> if (main.dao().chat(c.chatId) == null) main.dao().upsertChat(c) }
+                var off = 0
+                while (true) {
+                    val page = decoy.dao().page(500, off)
+                    if (page.isEmpty()) break
+                    page.forEach { main.dao().insert(it) }
+                    off += page.size
+                }
+            }.onFailure { logError("decoy-merge", it) }
+        }
+        db = main; mainDb = null
+        prefs.edit().putBoolean("decoy", false).commit()
+        _dbGen.value++
+        // заново підписуємось: слухачі віддадуть усе, що чекало на сервері
+        if (chatsListener != null) { stopSync(); startSync() }
+        scope.launch { delay(3_000); runCatching { decoy.close() }; app.deleteDatabase(DECOY_DB) }
+        Metrics.count("decoy_off")
+    }
+
+    /** Прибрати з екрана те, що лишилось від справжньої переписки: сповіщення, кеш картинок у пам'яті, плеєр. */
+    private fun hideTraces() {
+        runCatching { ua.dvoie.chat.media.AudioPlayer.pause() }
+        ua.dvoie.chat.ui.MediaPrefetch.clear()
+        android.os.Handler(android.os.Looper.getMainLooper()).post {
+            runCatching { coil.Coil.imageLoader(app).memoryCache?.clear() }
+            runCatching { androidx.core.app.NotificationManagerCompat.from(app).cancelAll() }
+        }
     }
 
     /** Стерти повідомлення, у яких минув час автовидалення (у кожному чаті — свій). */
@@ -541,11 +606,17 @@ object Repo {
                     val members = d.get("members") as? List<String> ?: continue
                     val peer = members.firstOrNull { it != me } ?: continue
                     val chatId = d.id
-                    scope.launch { onChatDoc(chatId, peer, d) }
-                    synchronized(msgListeners) {
-                        if (chatId !in msgListeners) { msgListeners[chatId] = listenMessages(chatId, me); ua.dvoie.chat.call.CallManager.listen(chatId) }
-                        if (peer !in peerListeners) peerListeners[peer] = listenPeer(chatId, peer)
+                    val listen = {
+                        synchronized(msgListeners) {
+                            if (chatId !in msgListeners) { msgListeners[chatId] = listenMessages(chatId, me); ua.dvoie.chat.call.CallManager.listen(chatId) }
+                            if (peer !in peerListeners) peerListeners[peer] = listenPeer(chatId, peer)
+                        }
                     }
+                    // «Порожній» режим (код під примусом): справжні чати не слухаємо — ні повідомлень, ні дзвінків;
+                    // конверти чекають на сервері, поки не введуть основний код
+                    if (inDecoy) { scope.launch { if (dao.chat(chatId) != null) { onChatDoc(chatId, peer, d); listen() } }; continue }
+                    scope.launch { onChatDoc(chatId, peer, d) }
+                    listen()
                 }
             }
         // Групи — окрема колекція (старі версії застосунку їх не бачать), docs/GROUPS.md
@@ -559,8 +630,11 @@ object Repo {
                         if (!ch.document.metadata.hasPendingWrites()) scope.launch { Groups.onGone(gid) }
                         continue
                     }
-                    scope.launch { Groups.onDoc(ch.document) }
-                    synchronized(msgListeners) { if (gid !in msgListeners) msgListeners[gid] = listenMessages(gid, me) }
+                    scope.launch {
+                        Groups.onDoc(ch.document)
+                        if (inDecoy && dao.chat(gid) == null) return@launch
+                        synchronized(msgListeners) { if (gid !in msgListeners) msgListeners[gid] = listenMessages(gid, me) }
+                    }
                 }
             }
     }
@@ -577,6 +651,7 @@ object Repo {
     }
 
     private suspend fun onChatDoc(chatId: String, peer: String, d: DocumentSnapshot) {
+        if (inDecoy && dao.chat(chatId) == null) return
         ensureChat(chatId, peer) ?: return
         val read = (d.get("read") as? Map<*, *>)?.get(peer) as? Number
         val readAt = ((d.get("readAt") as? Map<*, *>)?.get(peer) as? Number)?.toLong() ?: System.currentTimeMillis()
@@ -637,6 +712,7 @@ object Repo {
         val group = Groups.isGroupId(chatId)
         // у групі конверт на кожного учасника: id документа = «<id повідомлення>.<uid отримувача>»
         val msgId = if (group) d.id.substringBefore('.') else d.id
+        if (inDecoy && dao.chat(chatId) == null) return false   // справжній чат під час коду під примусом — лишаємо на сервері
         if (!processing.add(d.id)) return false
         try {
             if (dao.msg(msgId) != null) { runCatching { d.reference.delete() }; return false }

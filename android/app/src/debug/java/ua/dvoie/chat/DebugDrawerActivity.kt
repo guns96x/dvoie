@@ -4,6 +4,8 @@ import android.os.Bundle
 import androidx.navigation.compose.composable
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -131,6 +133,13 @@ class DebugDrawerActivity : ComponentActivity() {
         if (intent.getBooleanExtra("pintest", false)) {
             ua.dvoie.chat.ui.Prefs.setPin("a_b", null)
             listOf("m1", "m3", "v1").forEach { ua.dvoie.chat.ui.Prefs.setPinned("a_b", it, true) }
+        }
+        // Код під примусом: основний 1111, під примусом 2222, застосунок заблоковано (перевірка: 2222 → порожньо, 1111 → усе повертається)
+        if (intent.getBooleanExtra("duresstest", false)) {
+            ua.dvoie.chat.ui.AppLock.setPin("1111")
+            ua.dvoie.chat.ui.AppLock.setDuress("2222")
+            ua.dvoie.chat.ui.AppLock.setDuressWipe(false)
+            ua.dvoie.chat.ui.AppLock.locked.value = true
         }
         ua.dvoie.chat.ui.Aurora.noHaze = intent.getBooleanExtra("nohaze", false)
         ua.dvoie.chat.ui.Aurora.noShadow = intent.getBooleanExtra("noshadow", false)
@@ -305,6 +314,9 @@ class DebugDrawerActivity : ComponentActivity() {
                         composable("seal") { ua.dvoie.chat.ui.SealScreen(nav) }
                         composable("security") { ua.dvoie.chat.ui.SecurityScreen(nav) }
                     }
+                    val gen by ua.dvoie.chat.data.Repo.dbGen.collectAsState()
+                    LaunchedEffect(gen) { if (gen > 0) runCatching { nav.navigate("chats") { popUpTo(0) } } }
+                    if (ua.dvoie.chat.ui.AppLock.locked.value) ua.dvoie.chat.ui.LockScreen()
                     return@DvoieTheme
                 }
                 val drawer = rememberDrawerState(DrawerValue.Closed)

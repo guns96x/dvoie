@@ -56,6 +56,7 @@ class PushService : FirebaseMessagingService() {
             "call", "hangup" -> runBlocking {
                 val chatId = d["chatId"] ?: return@runBlocking
                 val sigId = d["sigId"] ?: return@runBlocking
+                if (Repo.inDecoy && Repo.dao.chat(chatId) == null) return@runBlocking   // код під примусом — справжні дзвінки не показуємо
                 withTimeoutOrNull(9_000) { runCatching { ua.dvoie.chat.call.CallManager.fetchAndHandle(chatId, sigId) } }
             }
             "update" -> runBlocking {
@@ -64,6 +65,7 @@ class PushService : FirebaseMessagingService() {
             "note" -> runBlocking {
                 val chatId = d["chatId"] ?: return@runBlocking
                 val noteId = d["noteId"] ?: return@runBlocking
+                if (Repo.inDecoy) return@runBlocking
                 withTimeoutOrNull(9_000) { runCatching { ua.dvoie.chat.data.Shared.onPushNote(this@PushService, chatId, noteId, d["action"] ?: "create") } }
             }
             "msg", "gmsg" -> {

@@ -1342,5 +1342,9 @@
  "Ви вийшли з цієї групи": "You left this group",
  "Ви більше не учасник цієї групи": "You're no longer a member of this group",
  "Прочитали {0} з {1}": "Read by {0} of {1}",
- "Родина, друзі — до {0} людей": "Family, friends — up to {0} people"
+ "Родина, друзі — до {0} людей": "Family, friends — up to {0} people",
+ "Задано. Введений замість основного — відкриває застосунок без переписки; основний код усе повертає": "Set. Entered instead of the main code, it opens the app without your chats; the main code brings everything back",
+ "Стирати назавжди": "Erase permanently",
+ "Код під примусом стирає переписку без можливості повернути": "The duress code erases your chats with no way to restore them",
+ "Вимкнено: переписка лише ховається, поки не введете основний код": "Off: chats are only hidden until you enter the main code"
 }
