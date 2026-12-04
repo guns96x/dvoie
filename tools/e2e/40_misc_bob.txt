@@ -1,0 +1,17 @@
+# Решта функцій особистого чату, сторона bob
+expect alice Сигнал1 @R
+sleep 5
+send alice Під примусом @R
+expect alice Сигнал2 @R
+send alice Заблоковано @R
+expect alice Сигнал3 @R
+send alice Розблоковано @R
+typing alice
+expectttl alice 3600
+expect alice Сигнал4 @R
+send alice TTL ок @R
+expectttl alice 0
+expectnot alice Відкладене @R
+expect alice Відкладене @R
+send alice Відкладене дійшло @R
+expectempty alice

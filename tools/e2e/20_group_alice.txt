@@ -1,0 +1,18 @@
+# Група на трьох, сторона alice (власниця). Разом із 20_group_bob.txt і 20_group_cat.txt
+group Родина-@R bob,cat
+expectgroup Родина-@R 3
+send g:Родина-@R Всім привіт @R
+expect g:Родина-@R Привіт від Боба @R
+expect g:Родина-@R Мяу від Кота @R
+status g:Родина-@R 3 Всім привіт @R
+expectreact g:Родина-@R 😍 Всім привіт @R
+glabel Родина-@R Мама
+gadmin Родина-@R bob
+expect g:Родина-@R Бачу мітку @R
+gremove Родина-@R cat
+expectmember Родина-@R cat none
+send g:Родина-@R Після вилучення @R
+expect g:Родина-@R Отримав після @R
+gleave Родина-@R
+expectrole Родина-@R left
+dump g:Родина-@R

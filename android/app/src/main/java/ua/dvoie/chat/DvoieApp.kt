@@ -2,6 +2,9 @@ package ua.dvoie.chat
 
 import android.app.Application
 import coil.ImageLoader
+import com.google.firebase.auth.auth
+import com.google.firebase.firestore.firestore
+import com.google.firebase.storage.storage
 import kotlinx.coroutines.launch
 import coil.ImageLoaderFactory
 import coil.decode.VideoFrameDecoder
@@ -10,8 +13,22 @@ import ua.dvoie.chat.data.Repo
 import ua.dvoie.chat.push.Notifier
 
 class DvoieApp : Application(), ImageLoaderFactory {
+    companion object {
+        /** Застосунок працює з локальним сервером (лише debug). */
+        var emu = false; private set
+    }
+
     override fun onCreate() {
         super.onCreate()
+        // Debug-збірка з файлом files/emu — працює з локальним сервером (Firebase Emulator Suite), а не з продакшном.
+        // Увімкнути: adb shell run-as ua.dvoie.chat touch files/emu (див. docs/TESTING.md)
+        if (BuildConfig.DEBUG && java.io.File(filesDir, "emu").exists()) runCatching {
+            val host = "10.0.2.2"
+            com.google.firebase.Firebase.auth.useEmulator(host, 9099)
+            com.google.firebase.Firebase.firestore.useEmulator(host, 8080)
+            com.google.firebase.Firebase.storage.useEmulator(host, 9199)
+            emu = true
+        }
         I18n.init(this)   // першим: решта ініціалізації вже може брати рядки мовою людини
         ua.dvoie.chat.data.CrashLog.install(this)
         ua.dvoie.chat.ui.Prefs.init(this)

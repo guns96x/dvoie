@@ -1,0 +1,17 @@
+# Друга група, сторона bob (звичайний учасник)
+expectgroup Друзі-@R 2
+expect g:Друзі-@R Перше @R
+expectimage g:Друзі-@R
+!gadd Друзі-@R cat
+!gremove Друзі-@R alice
+send g:Друзі-@R Додай кота @R
+expectgroup Друзі-@R 3
+expectsys g:Друзяки-@R Друзяки-@R
+expectedit g:Друзяки-@R Назва змінена @R
+expect g:Друзяки-@R Зникне @R
+expectgone g:Друзяки-@R Зникне @R
+expect g:Друзяки-@R Привіт, коте @R
+expectghost Друзяки-@R 1
+send g:Друзяки-@R Бачу привида @R
+expectrole Друзяки-@R removed
+dump g:Друзяки-@R

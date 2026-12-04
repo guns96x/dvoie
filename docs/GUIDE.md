@@ -81,7 +81,7 @@ adb shell am start -n ua.dvoie.chat/.DebugDrawerActivity --ez fake true --ez rea
 ```
 Корисні прапорці `DebugDrawerActivity`: `skin <id>`, `theme`, `start <маршрут>` (`settings`, `settings/backup`, `chat/a_b`…),
 `savetest` (фото/голосове/документ), `roundtest` (тестові кружечки), `long` (довга історія), `ttlmin`, `disguise`,
-`backuptest` (копія туди-назад з перевірками, результат у `files/backuptest.txt`), `capsuletest` (капсули часу), `pintest` (3 закріплені), `duresstest` (основний код 1111, під примусом 2222, заблоковано), `grouptest` (група «Родина»), `memtest` (спогад + «знову на зв'язку»),
+`backuptest` (копія туди-назад з перевірками, результат у `files/backuptest.txt`), `capsuletest` (капсули часу), `emuuser <ім'я>` (вхід на локальний сервер, docs/TESTING.md), `e2e` (сценарій з `files/e2e.txt`), `pintest` (3 закріплені), `duresstest` (основний код 1111, під примусом 2222, заблоковано), `grouptest` (група «Родина»), `memtest` (спогад + «знову на зв'язку»),
 `failtest` (ненадіслані «!»: текст і кружечок без файлу, вхідне з номером і поштою, порожній чат `chat/c_empty`). На емуляторі
 немає входу в акаунт, тож «Повторити» чесно падає назад у «!» (`not signed in`) — це очікувано.
 

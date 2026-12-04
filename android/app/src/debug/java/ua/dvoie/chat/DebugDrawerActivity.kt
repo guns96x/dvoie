@@ -19,6 +19,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.tasks.await
+import com.google.firebase.auth.auth
 import ua.dvoie.chat.ui.AppDrawer
 import ua.dvoie.chat.ui.DvoieTheme
 import ua.dvoie.chat.ui.LocalChat
@@ -28,6 +30,38 @@ class DebugDrawerActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+        // Локальний сервер (docs/TESTING.md): вхід тестовим акаунтом <ім'я>@dvoie.test, профіль @<ім'я>, далі звичайний застосунок
+        intent.getStringExtra("emuuser")?.let { n ->
+            if (!DvoieApp.emu) { android.util.Log.e("EMU", "немає files/emu — застосунок дивиться в продакшн, вхід скасовано"); finish(); return }
+            // не на головному потоці: колбеки Firebase приходять саме туди
+            Thread {
+                val err = kotlinx.coroutines.runBlocking {
+                    runCatching {
+                        val a = com.google.firebase.Firebase.auth
+                        val email = "$n@dvoie.test"; val pw = "local-$n-pass"
+                        runCatching { a.signInWithEmailAndPassword(email, pw).await() }
+                            .recoverCatching { a.createUserWithEmailAndPassword(email, pw).await() }.getOrThrow()
+                        ua.dvoie.chat.data.Repo.saveProfile(n.replaceFirstChar { it.uppercase() }, n)
+                    }.fold({ it }, { it.toString() })
+                }
+                android.util.Log.i("EMU", "emuuser $n: ${err ?: "OK"}")
+                runOnUiThread {
+                    ua.dvoie.chat.ui.Agreement.accept(this)
+                    startActivity(android.content.Intent(this, MainActivity::class.java))
+                    finish()
+                }
+            }.start()
+            return
+        }
+        // Наскрізний сценарій з files/e2e.txt (docs/TESTING.md); результат — files/e2e.out
+        if (intent.getBooleanExtra("e2e", false)) {
+            setContent { DvoieTheme { Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text("E2E…") } } }
+            Thread {
+                kotlinx.coroutines.runBlocking { runCatching { E2E.run(this@DebugDrawerActivity) }.onFailure { android.util.Log.e("E2E", "збій", it) } }
+                runOnUiThread { finish() }
+            }.start()
+            return
+        }
         if (intent.getBooleanExtra("sigtest", false)) {
             // Самоперевірка Signal на справжньому Android: нативна бібліотека, сховище, листування двох «телефонів».
             val log = StringBuilder()

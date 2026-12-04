@@ -1,0 +1,30 @@
+# Решта функцій особистого чату, сторона alice. Разом із 40_misc_bob.txt
+# --- код під примусом: поки «порожній» режим, повідомлення не з'являються, після основного коду — на місці
+send bob Сигнал1 @R
+decoy on
+expectnochat bob
+sleep 15
+expectnochat bob
+decoy off
+expect bob Під примусом @R
+# --- блокування: від заблокованого нічого не приходить
+block bob on
+send bob Сигнал2 @R
+sleep 12
+expectnot bob Заблоковано @R
+block bob off
+send bob Сигнал3 @R
+expect bob Розблоковано @R
+# --- «друкує…»
+expecttyping bob
+# --- автовидалення для обох
+ttl bob 3600
+send bob Сигнал4 @R
+expect bob TTL ок @R
+ttl bob 0
+# --- відкладене повідомлення
+sendat bob 25 Відкладене @R
+expect bob Відкладене дійшло @R
+# --- очистити історію для обох
+clear bob
+expectempty bob

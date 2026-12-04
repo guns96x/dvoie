@@ -1,0 +1,19 @@
+# Особистий чат, сторона alice (запускати разом із 10_dm_bob.txt)
+send bob Привіт, Бобе @R
+send bob Друге @R
+expect bob Привіт, Алісо @R
+status bob 3 Друге @R
+react bob ❤️ Привіт, Алісо @R
+send bob Стара @R
+sleep 4
+edit bob Стара @R=>Нова @R
+send bob Видали @R
+sleep 6
+del bob Видали @R
+reply bob Привіт, Алісо @R=>Відповідь @R
+image bob
+location bob
+expectreact bob 👍 Привіт, Бобе @R
+expectpin bob Друге @R
+expect bob Все отримав @R
+dump bob

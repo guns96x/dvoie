@@ -1346,5 +1346,9 @@
  "Задано. Введений замість основного — відкриває застосунок без переписки; основний код усе повертає": "Set. Entered instead of the main code, it opens the app without your chats; the main code brings everything back",
  "Стирати назавжди": "Erase permanently",
  "Код під примусом стирає переписку без можливості повернути": "The duress code erases your chats with no way to restore them",
- "Вимкнено: переписка лише ховається, поки не введете основний код": "Off: chats are only hidden until you enter the main code"
+ "Вимкнено: переписка лише ховається, поки не введете основний код": "Off: chats are only hidden until you enter the main code",
+ "Ви тепер адмін": "You're now an admin",
+ "Ви тепер власник групи": "You're now the group owner",
+ "Ви більше не адмін": "You're no longer an admin",
+ "Усе, що ви напишете, бачать лише учасники групи.": "Everything you write is seen only by the group members."
 }

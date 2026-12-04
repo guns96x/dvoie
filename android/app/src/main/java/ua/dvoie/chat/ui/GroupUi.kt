@@ -301,7 +301,7 @@ fun GroupInfoScreen(nav: NavController, chatId: String) {
     if (renameDlg) TextAskDialog(L("Назва групи"), ch.peerName, 60, onDismiss = { renameDlg = false }) { t -> renameDlg = false; act { Groups.rename(chatId, t) } }
     if (labelDlg) TextAskDialog(L("Моя мітка в групі"), mine?.label ?: "", 30, hint = L("Інші бачитимуть її біля вашого імені"),
         onDismiss = { labelDlg = false }) { t -> labelDlg = false; act { Groups.setLabel(chatId, t) } }
-    if (leaveAsk) ConfirmDialog(L("Вийти з групи?"), L("Переписка лишиться на телефоні, але нові повідомлення не приходитимуть."), L("Вийти"),
+    if (leaveAsk) ConfirmDialog(L("Вийти з групи?"), L("Переписка лишиться на телефоні, але нові повідомлення не приходитимуть."), L("Вийти з групи"),
         onDismiss = { leaveAsk = false }) { leaveAsk = false; act { Groups.leave(chatId) } }
     if (deleteAsk) ConfirmDialog(L("Видалити групу для всіх?"), L("Групу буде закрито для всіх учасників. Переписка лишиться в них на телефонах."), L("Видалити"),
         onDismiss = { deleteAsk = false }) { deleteAsk = false; act { Groups.deleteForAll(chatId) } }
@@ -370,7 +370,7 @@ fun GroupBanners(nav: NavController, ch: Chat) {
                 TextButton({ scope.launch { Groups.leave(ch.chatId); ch.addedBy?.let { ua.dvoie.chat.data.Blocks.set(it, true) } } }) {
                     Text(L("Вийти й заблокувати"), color = MaterialTheme.colorScheme.error)
                 }
-                TextButton({ scope.launch { Groups.leave(ch.chatId) } }) { Text(L("Вийти")) }
+                TextButton({ scope.launch { Groups.leave(ch.chatId) } }) { Text(L("Вийти з групи")) }
                 Button({ scope.launch { Groups.accept(ch.chatId) } }) { Text(L("Залишитися")) }
             }
         }

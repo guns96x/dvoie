@@ -1,0 +1,8 @@
+# Друга група, сторона cat (додали пізніше — старої переписки не бачить)
+expectgroup Друзі-@R 3
+send g:Друзі-@R Кіт тут @R
+expectnot g:Друзі-@R Перше @R
+expect g:Друзяки-@R Привіт, коте @R
+expectsys g:Друзяки-@R Друзяки-@R
+expectrole Друзяки-@R removed
+dump g:Друзяки-@R

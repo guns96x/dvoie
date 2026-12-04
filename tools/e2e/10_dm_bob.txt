@@ -1,0 +1,16 @@
+# Особистий чат, сторона bob
+expect alice Привіт, Бобе @R
+send alice Привіт, Алісо @R
+react alice 👍 Привіт, Бобе @R
+expect alice Друге @R
+read alice
+pin alice Друге @R
+expectreact alice ❤️ Привіт, Алісо @R
+expectedit alice Нова @R
+expect alice Видали @R
+expectgone alice Видали @R
+expect alice Відповідь @R
+expectimage alice
+expecttype alice location
+send alice Все отримав @R
+dump alice

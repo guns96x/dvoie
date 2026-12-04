@@ -318,7 +318,9 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
     val ctx = LocalContext.current
     val c = LocalChat.current
     val chat by Repo.dao.chatFlow(chatId).collectAsState(initial = null)
-    val rawMsgs by Repo.dao.messages(chatId).collectAsState(initial = emptyList())
+    // null — ще вантажиться (інакше на мить видно картку «Привітайтесь першими» у чаті з перепискою)
+    val rawMsgsOrNull by Repo.dao.messages(chatId).collectAsState(initial = null)
+    val rawMsgs = rawMsgsOrNull.orEmpty()
     // Капсули часу: поки не настала дата, вхідна капсула — без вмісту; щойно відкрилась — перерахунок
     var capTick by remember { mutableLongStateOf(System.currentTimeMillis()) }
     val msgs = remember(rawMsgs, capTick) { rawMsgs.map { Capsules.sealedView(it, capTick) } }
@@ -733,7 +735,7 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
                 }
             }
             // Плаваюча дата
-            if (msgs.isEmpty() && ch != null) {
+            if (rawMsgsOrNull != null && msgs.isEmpty() && ch != null) {
                 Column(
                     Modifier.align(Alignment.Center).padding(32.dp).glass(RoundedCornerShape(26.dp), strong = true, depth = 16.dp).padding(24.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
@@ -745,7 +747,7 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
                     // без імені: «із Марта» — неправильний відмінок, а ім'я й так у шапці
                     Text(L("Привітайтесь першими"), fontWeight = FontWeight.SemiBold, fontSize = 16.sp, color = c.text)
                     Spacer(Modifier.height(4.dp))
-                    Text(L("Усе, що ви напишете, бачите лише ви двоє."), color = c.secondary, fontSize = 13.sp)
+                    Text(if (isGroup) L("Усе, що ви напишете, бачать лише учасники групи.") else L("Усе, що ви напишете, бачите лише ви двоє."), color = c.secondary, fontSize = 13.sp)
                     // Перше слово найважче — один дотик, і розмова почалась
                     val wv = LocalView.current
                     Spacer(Modifier.height(14.dp))

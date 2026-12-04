@@ -43,6 +43,7 @@ Claude Code підхоплює цей файл через `CLAUDE.md`; Codex, Ge
 **Збірка й перевірка**
 - JDK 21: `$env:JAVA_HOME = "C:\Program Files\Microsoft\jdk-21.0.13.21-hotspot"` (системна Java 25 Gradle ламає).
 - Перевірка: `cd android; .\gradlew.bat :app:compileDebugKotlin`, далі емулятор `pixel36` + `DebugDrawerActivity` (прапорці — у GUIDE).
+- Наскрізно (листування, групи, правила сервера) — локальний сервер і `tools/e2e/all.sh`, див. **docs/TESTING.md**. Наприкінці все зупинити.
 - Версія для Google Play — тип збірки `play` (`:app:bundlePlay`), див. docs/PLAY.md.
 
 **Нічого не губити (правило бази знань)**
@@ -68,6 +69,7 @@ Claude Code підхоплює цей файл через `CLAUDE.md`; Codex, Ge
 | [docs/LEGAL.md](docs/LEGAL.md) | Правова частина: ліцензії (AGPL), політика, вимоги Play |
 | [docs/PRODUCT.md](docs/PRODUCT.md) | Продуктове дослідження й план |
 | [docs/MICROFEATURES.md](docs/MICROFEATURES.md) | Перелік дрібниць (мікрофіч) для впровадження |
+| [docs/TESTING.md](docs/TESTING.md) | Локальний сервер (Firebase Emulator Suite) і наскрізні сценарії: 3 користувачі на одному емуляторі, `tools/e2e/all.sh`, як усе зупинити |
 | [docs/GROUPS.md](docs/GROUPS.md) | Групові чати: продукт, UX, шифрування (fan-out), дані, правила, етапи — проєкт до наступного оновлення |
 
 ## 3. Карта папок

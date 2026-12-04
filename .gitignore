@@ -31,3 +31,8 @@ design/play/out/
 
 # ключ сервісного акаунта Google Play API (публікація)
 android/play-api.json
+firestore-debug.log
+storage-debug.log
+ui-debug.log
+database-debug.log
+pubsub-debug.log

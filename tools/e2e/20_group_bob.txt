@@ -1,0 +1,15 @@
+# Група, сторона bob (стане адміном, потім власником)
+expectgroup Родина-@R 3
+expect g:Родина-@R Всім привіт @R
+read g:Родина-@R
+react g:Родина-@R 😍 Всім привіт @R
+send g:Родина-@R Привіт від Боба @R
+expectmember Родина-@R alice label=Мама
+expectrole Родина-@R admin
+send g:Родина-@R Бачу мітку @R
+expectmember Родина-@R cat none
+expect g:Родина-@R Після вилучення @R
+send g:Родина-@R Отримав після @R
+expectrole Родина-@R owner
+expectmember Родина-@R alice none
+dump g:Родина-@R

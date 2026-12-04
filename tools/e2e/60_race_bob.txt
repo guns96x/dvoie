@@ -1,0 +1,4 @@
+expect g:Гонка-@R Перше @R
+expectmember Гонка-@R alice label=Мама
+expectrole Гонка-@R admin
+expectfirst g:Гонка-@R Alice

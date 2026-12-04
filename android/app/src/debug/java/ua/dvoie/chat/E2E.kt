@@ -1,0 +1,256 @@
+package ua.dvoie.chat
+
+import android.content.Context
+import android.net.Uri
+import android.util.Log
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withTimeoutOrNull
+import ua.dvoie.chat.data.Groups
+import ua.dvoie.chat.data.Msg
+import ua.dvoie.chat.data.Repo
+import java.io.File
+
+/**
+ * Наскрізні сценарії для локального сервера (docs/TESTING.md). Лише debug.
+ * Сценарій — files/e2e.txt (рядок = команда), результат — files/e2e.out і logcat «E2E».
+ * Ціль: ім'я користувача (особистий чат) або g:<назва групи>.
+ */
+object E2E {
+    private val out = StringBuilder()
+    private var fails = 0
+
+    private var outFile: File? = null
+    private fun log(s: String) { Log.i("E2E", s); out.append(s).append('\n'); outFile?.writeText(out.toString()) }
+    private fun ok(cond: Boolean, what: String) { if (!cond) fails++; log((if (cond) "OK   " else "FAIL ") + what) }
+
+    suspend fun run(ctx: Context) {
+        out.clear(); fails = 0
+        outFile = File(ctx.filesDir, "e2e.out")
+        val f = File(ctx.filesDir, "e2e.txt")
+        val lines = f.readLines().map { it.trim() }.filter { it.isNotEmpty() && !it.startsWith("#") }
+        Repo.refreshMe()
+        log("== @${Repo.me.value?.username ?: Repo.uid} : ${lines.size} команд")
+        for (l in lines) {
+            // «!команда» — має не вдатися (правила сервера мають відмовити)
+            if (l.startsWith("!")) {
+                val r = runCatching { step(ctx, l.drop(1)) }
+                ok(r.isFailure, "відмовлено: ${l.drop(1)}" + (r.exceptionOrNull()?.let { " (${it.javaClass.simpleName})" } ?: " — а мало б!"))
+                continue
+            }
+            val r = runCatching { step(ctx, l) }
+            r.exceptionOrNull()?.let { fails++; log("FAIL $l → $it") }
+        }
+        log("== кінець, помилок: $fails")
+        File(ctx.filesDir, "e2e.out").writeText(out.toString())
+    }
+
+    private suspend fun chatOf(t: String): String {
+        if (t.startsWith("g:")) {
+            val title = t.removePrefix("g:")
+            var id: String? = null
+            waitFor { id = Repo.dao.chats().firstOrNull { it.isGroup && it.peerName == title }?.chatId; id != null }
+            return id ?: error("немає групи $title")
+        }
+        val p = Repo.search(t).firstOrNull { it.username.equals(t, true) } ?: error("немає користувача $t")
+        return Repo.openChatWith(p)
+    }
+
+    private suspend fun profile(u: String) = Repo.search(u).firstOrNull { it.username.equals(u, true) } ?: error("немає користувача $u")
+
+    private suspend fun find(chatId: String, text: String, mine: Boolean? = null): Msg? =
+        Repo.dao.lastIn(chatId, 200).firstOrNull { it.text == text && (mine == null || it.fromMe == mine) }
+
+    /** Чекати, поки умова стане true (за замовчуванням до 60 с). */
+    private suspend fun waitFor(sec: Int = 60, f: suspend () -> Boolean): Boolean =
+        withTimeoutOrNull(sec * 1000L) { while (!f()) delay(500); true } ?: false
+
+    private fun msgLine(m: Msg) = buildString {
+        append(if (m.fromMe) "  → " else "  ← ")
+        append("[${m.type}] ").append(m.text ?: "")
+        append(" st=").append(m.status)
+        m.sender?.let { append(" from=").append(it.take(6)) }
+        if (m.edited) append(" (ред.)")
+        if (m.deleted) append(" (вид.)")
+        m.reactionMine?.let { append(" мояР=").append(it) }
+        m.reactionPeer?.let { append(" їхР=").append(it) }
+        m.rx?.let { append(" rx=").append(it) }
+        m.replyTo?.let { append(" reply=").append(it.take(6)) }
+        if (m.localPath != null) append(" файл=").append(File(m.localPath!!).let { if (it.exists()) it.length() else -1 })
+    }
+
+    private suspend fun step(ctx: Context, l: String) {
+        val a = l.split(' ')
+        val rest = { i: Int -> a.drop(i).joinToString(" ") }
+        when (a[0]) {
+            "sleep" -> delay(a[1].toLong() * 1000)
+            "send" -> { val c = chatOf(a[1]); Repo.sendText(c, rest(2), null).join(); log("     send ${a[1]}: ${rest(2)}") }
+            "reply" -> {   // reply <ціль> <на текст>=><текст>
+                val c = chatOf(a[1]); val (to, t) = rest(2).split("=>")
+                val m = find(c, to) ?: error("немає «$to»")
+                Repo.sendText(c, t, m.id).join(); log("     reply ${a[1]}: $t")
+            }
+            "expect" -> {   // expect <ціль> <текст> — вхідне з'явилось
+                val c = chatOf(a[1]); val t = rest(2)
+                ok(waitFor { find(c, t, false) != null }, "отримано в ${a[1]}: $t")
+            }
+            "expectnot" -> {
+                val c = runCatching { chatOf(a[1]) }.getOrNull(); val t = rest(2)
+                delay(6000)
+                ok(c == null || find(c, t, false) == null, "не отримано в ${a[1]}: $t")
+            }
+            "status" -> {   // status <ціль> <мін. статус> <текст> — моє повідомлення дійшло (1) / прочитане (3)
+                val c = chatOf(a[1]); val s = a[2].toInt(); val t = rest(3)
+                ok(waitFor { (find(c, t, true)?.status ?: -9) >= s }, "статус ≥$s у ${a[1]}: $t (є ${find(c, t, true)?.status})")
+            }
+            "read" -> { Repo.markRead(chatOf(a[1])).join(); log("     read ${a[1]}") }
+            "react" -> {   // react <ціль> <емодзі> <текст>
+                val c = chatOf(a[1]); val m = find(c, rest(3)) ?: error("немає «${rest(3)}»")
+                Repo.react(m, a[2]).join(); log("     react ${a[2]} → ${rest(3)}")
+            }
+            "expectreact" -> {   // expectreact <ціль> <емодзі> <текст> — чужа реакція на моє
+                val c = chatOf(a[1]); val e = a[2]; val t = rest(3)
+                ok(waitFor { find(c, t)?.let { it.reactionPeer == e || Groups.reactions(it.rx).values.contains(e) } == true }, "реакція $e на «$t» у ${a[1]}")
+            }
+            "edit" -> {   // edit <ціль> <старий>=><новий>
+                val c = chatOf(a[1]); val (o, n) = rest(2).split("=>")
+                Repo.edit(find(c, o, true) ?: error("немає «$o»"), n).join(); log("     edit → $n")
+            }
+            "expectedit" -> {
+                val c = chatOf(a[1]); val t = rest(2)
+                ok(waitFor { find(c, t, false)?.edited == true }, "змінене в ${a[1]}: $t")
+            }
+            "del" -> {   // del <ціль> <текст> — для обох
+                val c = chatOf(a[1]); Repo.delete(find(c, rest(2), true) ?: error("немає «${rest(2)}»"), true).join(); log("     del ${rest(2)}")
+            }
+            "expectgone" -> {
+                val c = chatOf(a[1]); val t = rest(2)
+                ok(waitFor { Repo.dao.lastIn(c, 200).none { it.text == t && !it.fromMe } }, "видалене зникло в ${a[1]}: $t")
+            }
+            "pin" -> { val c = chatOf(a[1]); Repo.pin(c, (find(c, rest(2)) ?: error("немає")).id, true).join(); log("     pin ${rest(2)}") }
+            "expectpin" -> {
+                val c = chatOf(a[1]); val t = rest(2)
+                ok(waitFor { val m = find(c, t); m != null && ua.dvoie.chat.ui.Prefs.pinList(c).contains(m.id) }, "закріплено в ${a[1]}: $t")
+            }
+            "image" -> {   // image <ціль> — згенероване фото
+                val c = chatOf(a[1])
+                val f = File(ctx.cacheDir, "e2e_${System.currentTimeMillis()}.jpg")
+                val bmp = android.graphics.Bitmap.createBitmap(640, 480, android.graphics.Bitmap.Config.ARGB_8888)
+                android.graphics.Canvas(bmp).apply { drawColor(0xFF6A3DE8.toInt()); drawCircle(320f, 240f, 150f, android.graphics.Paint().apply { color = 0xFFFFC107.toInt() }) }
+                f.outputStream().use { bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, 90, it) }
+                Repo.sendMedia(c, Uri.fromFile(f), "image", null).join(); log("     image ${a[1]}")
+            }
+            "expectimage" -> {
+                val c = chatOf(a[1])
+                ok(waitFor(60) { Repo.downloadPending(); Repo.dao.lastIn(c, 50).any { !it.fromMe && it.type == "image" && it.localPath?.let { p -> File(p).length() > 1000 } == true } }, "фото завантажено в ${a[1]}")
+            }
+            "location" -> { val c = chatOf(a[1]); Repo.sendLocation(c, 50.4501, 30.5234, 10f).join(); log("     location ${a[1]}") }
+            "expecttype" -> {   // expecttype <ціль> <тип>
+                val c = chatOf(a[1])
+                ok(waitFor { Repo.dao.lastIn(c, 50).any { !it.fromMe && it.type == a[2] } }, "отримано тип ${a[2]} у ${a[1]}")
+            }
+            "group" -> {   // group <назва> <u1,u2>
+                val ps = a[2].split(',').map { profile(it) }
+                val gid = Groups.create(a[1], ps); log("     group ${a[1]} = $gid")
+            }
+            "expectgroup" -> {   // expectgroup <назва> <к-сть учасників>
+                ok(waitFor { Repo.dao.chats().firstOrNull { it.isGroup && it.peerName == a[1] }?.let { Groups.members(it).size == a[2].toInt() } == true },
+                    "група ${a[1]} з ${a[2]} учасниками (є ${Repo.dao.chats().firstOrNull { it.isGroup && it.peerName == a[1] }?.let { Groups.members(it).size }})")
+            }
+            "gadd" -> { Groups.add(chatOf("g:" + a[1]), listOf(profile(a[2]))); log("     gadd ${a[2]}") }
+            "gremove" -> { Groups.remove(chatOf("g:" + a[1]), profile(a[2]).uid); log("     gremove ${a[2]}") }
+            "gadmin" -> { Groups.setAdmin(chatOf("g:" + a[1]), profile(a[2]).uid, true); log("     gadmin ${a[2]}") }
+            "grename" -> { Groups.rename(chatOf("g:" + a[1]), a[2]); log("     grename → ${a[2]}") }
+            "glabel" -> { Groups.setLabel(chatOf("g:" + a[1]), rest(2)); log("     glabel ${rest(2)}") }
+            "gaddall" -> { Groups.setAddAll(chatOf("g:" + a[1]), a[2] == "on"); log("     gaddall ${a[2]}") }
+            "gleave" -> { Groups.leave(chatOf("g:" + a[1])); log("     gleave") }
+            "gdelete" -> { Groups.deleteForAll(chatOf("g:" + a[1])); log("     gdelete") }
+            "decoy" -> { if (a[1] == "on") Repo.enterDecoy() else Repo.leaveDecoy(); log("     decoy ${a[1]}") }
+            "expectnochat" -> {   // expectnochat <user> — у списку немає чату з ним (не створює чат, на відміну від інших команд)
+                val u = profile(a[1]).uid
+                ok(Repo.dao.chats().none { it.peerUid == u }, "немає чату з ${a[1]}")
+            }
+            "block" -> {
+                val u = profile(a[1]).uid
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) { ua.dvoie.chat.data.Blocks.set(u, a[2] == "on") }
+                log("     block ${a[1]} ${a[2]}")
+            }
+            "ttl" -> { val c = chatOf(a[1]); Repo.setChatTtl(c, a[2].toLong() * 1000).join(); log("     ttl ${a[2]} с") }
+            "expectttl" -> {
+                val c = chatOf(a[1]); val ms = a[2].toLong() * 1000
+                ok(waitFor { (ua.dvoie.chat.ui.ChatSafety.ttl[c] ?: 0L) == ms }, "автовидалення в ${a[1]} = ${a[2]} с (є ${ua.dvoie.chat.ui.ChatSafety.ttl[c]})")
+            }
+            "clear" -> { Repo.clearHistory(chatOf(a[1]), true).join(); log("     clear ${a[1]}") }
+            "expectempty" -> {
+                val c = chatOf(a[1])
+                ok(waitFor { Repo.dao.lastIn(c, 20).none { it.type != "sys" } }, "історія порожня в ${a[1]}")
+            }
+            "typing" -> { Repo.typing(chatOf(a[1])); log("     typing ${a[1]}") }
+            "expecttyping" -> {
+                val c = chatOf(a[1])
+                ok(waitFor(20) { System.currentTimeMillis() - (Repo.typing.value[c] ?: 0L) < 15_000 }, "друкує в ${a[1]}")
+            }
+            "sendat" -> {   // sendat <ціль> <через с> <текст>
+                val c = chatOf(a[1])
+                Repo.sendText(c, rest(3), null, sendAt = System.currentTimeMillis() + a[2].toLong() * 1000).join(); log("     sendat +${a[2]}с ${rest(3)}")
+            }
+            "ghostadd" -> {   // ghostadd <назва> <uid> — додати на сервері в обхід зашифрованого складу (як зламаний клієнт)
+                Repo.chatRef(chatOf("g:" + a[1])).update("members", com.google.firebase.firestore.FieldValue.arrayUnion(a[2])).await()
+                log("     ghostadd ${a[2]}")
+            }
+            "expectghost" -> {   // expectghost <назва> <к-сть>
+                val g = chatOf("g:" + a[1])
+                ok(waitFor { (Groups.ghosts.value[g]?.size ?: 0) == a[2].toInt() }, "привидів у ${a[1]}: ${a[2]} (є ${Groups.ghosts.value[g]?.size ?: 0})")
+            }
+            "expectrole" -> {   // expectrole <назва> <роль>
+                ok(waitFor { Repo.dao.chats().firstOrNull { it.isGroup && it.peerName == a[1] }?.role == a[2] },
+                    "моя роль у ${a[1]} = ${a[2]} (є ${Repo.dao.chats().firstOrNull { it.isGroup && it.peerName == a[1] }?.role})")
+            }
+            "expectmember" -> {   // expectmember <назва> <user> <роль|label=…|none>
+                val u = profile(a[2]).uid
+                ok(waitFor {
+                    val ms = Repo.dao.chats().firstOrNull { it.isGroup && it.peerName == a[1] }?.let { Groups.members(it) } ?: return@waitFor false
+                    val m = ms.firstOrNull { it.uid == u }
+                    when {
+                        a[3] == "none" -> m == null
+                        a[3].startsWith("label=") -> m?.label == a[3].removePrefix("label=")
+                        else -> m?.role == a[3]
+                    }
+                }, "учасник ${a[2]} у ${a[1]}: ${a[3]}")
+            }
+            "expectsys" -> {   // expectsys <ціль> <підрядок> — системний рядок у групі
+                val c = chatOf(a[1]); val t = rest(2)
+                ok(waitFor { Repo.dao.lastIn(c, 100).any { it.type == "sys" && it.text?.contains(t) == true } }, "системне в ${a[1]}: …$t…")
+            }
+            "expectfirst" -> {   // expectfirst <ціль> <підрядок> — найперший рядок у чаті
+                val c = chatOf(a[1]); val t = rest(2)
+                val first = Repo.dao.lastIn(c, 500).minByOrNull { it.ts }
+                ok(first?.text?.contains(t) == true, "першим у ${a[1]}: …$t… (є «${first?.text}»)")
+            }
+            "dump" -> {
+                val cs = Repo.dao.chats().filter { a.size < 2 || it.chatId == chatOf(a[1]) }
+                for (c in cs) {
+                    log("  чат ${c.chatId.take(12)} «${c.peerName}» kind=${c.kind} role=${c.role} addedBy=${c.addedBy?.take(6)} members=${Groups.members(c).joinToString { it.name + ":" + it.role + (it.label?.let { l -> "/$l" } ?: "") }}")
+                    Repo.dao.lastIn(c.chatId, 12).reversed().forEach { log(msgLine(it)) }
+                }
+            }
+            else -> error("невідома команда")
+        }
+    }
+}
+
+/** Запуск сценарію для будь-якого користувача Android (і фонового): adb shell am start-foreground-service --user N -n ua.dvoie.chat/.E2EService */
+class E2EService : android.app.Service() {
+    override fun onBind(i: android.content.Intent?) = null
+    override fun onStartCommand(i: android.content.Intent?, flags: Int, id: Int): Int {
+        val nm = getSystemService(android.app.NotificationManager::class.java)
+        nm.createNotificationChannel(android.app.NotificationChannel("e2e", "E2E", android.app.NotificationManager.IMPORTANCE_LOW))
+        val n = android.app.Notification.Builder(this, "e2e").setContentTitle("E2E").setSmallIcon(android.R.drawable.ic_popup_sync).build()
+        startForeground(77, n, android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
+        Thread {
+            kotlinx.coroutines.runBlocking { runCatching { E2E.run(this@E2EService) }.onFailure { Log.e("E2E", "збій", it) } }
+            stopForeground(STOP_FOREGROUND_REMOVE); stopSelf()
+        }.start()
+        return START_NOT_STICKY
+    }
+}

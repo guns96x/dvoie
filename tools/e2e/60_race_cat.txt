@@ -1,0 +1,5 @@
+expect g:Гонка-@R Перше @R
+expectmember Гонка-@R alice label=Мама
+expectmember Гонка-@R bob admin
+expectfirst g:Гонка-@R Alice
+send g:Гонка-@R Ок @R

@@ -1,0 +1,22 @@
+# Друга група: права, фото, назва, редагування, привид, видалення для всіх. Сторона alice (власниця)
+group Друзі-@R bob
+expectgroup Друзі-@R 2
+gaddall Друзі-@R off
+send g:Друзі-@R Перше @R
+image g:Друзі-@R
+expect g:Друзі-@R Додай кота @R
+gadd Друзі-@R cat
+expectgroup Друзі-@R 3
+expect g:Друзі-@R Кіт тут @R
+grename Друзі-@R Друзяки-@R
+send g:Друзяки-@R Нова назва @R
+edit g:Друзяки-@R Нова назва @R=>Назва змінена @R
+send g:Друзяки-@R Зникне @R
+sleep 6
+del g:Друзяки-@R Зникне @R
+reply g:Друзяки-@R Кіт тут @R=>Привіт, коте @R
+ghostadd Друзяки-@R ghostUid000000000000000000001
+expect g:Друзяки-@R Бачу привида @R
+gdelete Друзяки-@R
+expectrole Друзяки-@R left
+dump g:Друзяки-@R

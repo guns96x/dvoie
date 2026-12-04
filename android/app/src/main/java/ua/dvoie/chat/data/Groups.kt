@@ -200,7 +200,7 @@ object Groups {
         Repo.dao.insert(Msg(Repo.uuid(), gid, false, "sys", text, System.currentTimeMillis(), 1, seen = true))
     }
 
-    private suspend fun stateJson(c: Chat) = JSONObject().put("k", "gstate").put("title", c.peerName)
+    private suspend fun stateJson(c: Chat) = JSONObject().put("k", "gstate").put("title", c.peerName).put("ts", System.currentTimeMillis())
         .put("addAll", server[c.chatId]?.addAll ?: true)
         .put("m", JSONArray().apply { members(c).forEach { put(JSONObject().put("u", it.uid).put("r", it.role).apply { it.label?.let { l -> put("l", l) } }) } })
 
@@ -302,9 +302,11 @@ object Groups {
             }
         }
         runCatching { fanout(gid, Repo.uuid(), JSONObject().put("k", "gop").put("op", "leave")) }
-        if (rest.isEmpty()) runCatching { Repo.chatRef(gid).delete().await() }
-        else Repo.chatRef(gid).update(mapOf("members" to FieldValue.arrayRemove(me), "admins" to FieldValue.arrayRemove(me))).await()
+        // роль — до зміни на сервері: інакше слухач побачить, що нас немає, і напише «Вас вилучили»
         Repo.dao.upsertChat(c.copy(role = "left", addedBy = null))
+        if (rest.isEmpty()) runCatching { Repo.chatRef(gid).delete().await() }
+        else try { Repo.chatRef(gid).update(mapOf("members" to FieldValue.arrayRemove(me), "admins" to FieldValue.arrayRemove(me))).await() }
+        catch (e: Exception) { Repo.dao.upsertChat(c); throw e }
         sys(gid, L("Ви вийшли з групи"))
     }
 
@@ -312,8 +314,8 @@ object Groups {
     suspend fun deleteForAll(gid: String) {
         val c = Repo.dao.chat(gid) ?: return
         runCatching { fanout(gid, Repo.uuid(), JSONObject().put("k", "gop").put("op", "delete")) }
-        Repo.chatRef(gid).delete().await()
         Repo.dao.upsertChat(c.copy(role = "left"))
+        try { Repo.chatRef(gid).delete().await() } catch (e: Exception) { Repo.dao.upsertChat(c); throw e }
         sys(gid, L("Групу видалено"))
     }
 
@@ -322,6 +324,8 @@ object Groups {
 
     // ---------------- Службові повідомлення від інших ----------------
 
+    private val pending = java.util.concurrent.ConcurrentHashMap<String, MutableList<Triple<String, String, JSONObject>>>()
+
     suspend fun onControl(gid: String, from: String, k: String, j: JSONObject) {
         val me = Repo.uid ?: return
         val c = Repo.dao.chat(gid) ?: ensureLocal(gid, from) ?: return
@@ -329,6 +333,8 @@ object Groups {
         val sender = cur.firstOrNull { it.uid == from }
         val byAdmin = sender?.isAdmin == true
         fun nameOf(u: String) = cur.firstOrNull { it.uid == u }?.name?.ifEmpty { null } ?: L("Учасник")
+        // Службове обігнало повний стан (мітка, адмін…) — відкладаємо до стану, інакше воно загубиться
+        if (k != "gstate" && cur.isEmpty()) { pending.getOrPut(gid) { mutableListOf() }.add(Triple(from, k, j)); return }
         when (k) {
             "gstate" -> {
                 // Повний стан приймаємо від адміна, а якщо ми щойно в групі (стану ще немає) — від того, хто додав
@@ -353,9 +359,14 @@ object Groups {
                 if (bootstrap) {
                     val by = list.firstOrNull { it.uid == from }?.name ?: L("Учасник")
                     // звичайне повідомлення (не seen), щоб з'явилось сповіщення й непрочитане в списку
-                    Repo.dao.insert(Msg(Repo.uuid(), gid, false, "sys", L("{0} додав(-ла) вас до групи", by), System.currentTimeMillis(), 1, seen = stranger))
+                    // рядок — на початку переписки, навіть якщо перше повідомлення обігнало службове
+                    val first = Repo.dao.lastIn(gid, 500).minOfOrNull { it.ts }
+                    val sent = j.optLong("ts", 0L).takeIf { it > 0 } ?: System.currentTimeMillis()
+                    val ts = minOf(System.currentTimeMillis(), sent, (first ?: Long.MAX_VALUE) - 1)
+                    Repo.dao.insert(Msg(Repo.uuid(), gid, false, "sys", L("{0} додав(-ла) вас до групи", by), ts, 1, seen = stranger))
                     if (!stranger) ua.dvoie.chat.push.Notifier.showChat(Repo.app, gid)
                 }
+                pending.remove(gid)?.forEach { (f, kk, jj) -> runCatching { onControl(gid, f, kk, jj) } }
             }
             "gmeta" -> {
                 if (sender == null) return
@@ -405,11 +416,14 @@ object Groups {
                         val mine = next.firstOrNull { it.uid == me }?.role
                         Repo.dao.upsertChat(c.copy(members = toJson(next), role = if (c.role in setOf("left", "removed")) c.role else mine ?: c.role))
                         uids.forEach { u ->
-                            val who = if (u == me) L("Ви") else nameOf(u)
-                            sys(gid, when (op) {
-                                "admin" -> L("{0} тепер адмін", who)
-                                "owner" -> L("{0} тепер власник групи", who)
-                                else -> L("{0} більше не адмін", who)
+                            sys(gid, if (u == me) when (op) {
+                                "admin" -> L("Ви тепер адмін")
+                                "owner" -> L("Ви тепер власник групи")
+                                else -> L("Ви більше не адмін")
+                            } else when (op) {
+                                "admin" -> L("{0} тепер адмін", nameOf(u))
+                                "owner" -> L("{0} тепер власник групи", nameOf(u))
+                                else -> L("{0} більше не адмін", nameOf(u))
                             })
                         }
                     }
