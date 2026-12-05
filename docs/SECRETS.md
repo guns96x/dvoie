@@ -25,6 +25,6 @@
 |---|---|---|
 | Firebase / Google Cloud | Проєкт `dvoie-chat-1611`; вхід `firebase login` (у профілі Windows) | Хостинг, Firestore, функції, сповіщення |
 | Google Play Console | Особистий акаунт розробника власника | Агент працює через `play-api.json`; Play App Signing — наявний ключ |
-| Play Developer Reporting API | Google Cloud, проєкт 472187455787 | Вимкнено; потрібен, щоб агент читав Vitals |
+| Play Developer Reporting API | Google Cloud, проєкт `project-3c5a2214-6f22-4642-ab3` (номер 472187455787) | Увімкнено 05.12.2026; агент читає Vitals (збої, ANR) через `play-api.json` |
 | GitHub | Репозиторій `guns96x/dvoie`, вхід через `gh` | Публічний |
 | Google Group тестувальників | `dvoie-testers@googlegroups.com` | Підключена до закритого тесту Play |

@@ -183,7 +183,7 @@ object Assistant {
         return from to to
     }
 
-    private fun Msg.sealed() = !fromMe && openAt > System.currentTimeMillis()
+    private fun Msg.sealed() = once || (!fromMe && openAt > System.currentTimeMillis())
 
     /** Що НЕ можна віддавати ШІ: запечатані капсули, захищені чати, повідомлення людей, що заборонили ШІ. */
     private fun Msg.allowed() = !sealed() && ua.dvoie.chat.ui.ChatSafety.aiBlocked(chatId, !fromMe) == null

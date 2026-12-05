@@ -1,0 +1,17 @@
+# Одноразові повідомлення: текст, фото й голосове (вбудовані в повідомлення), файл через сховище, геопозиція.
+# Сторона alice: надсилає в одноразовому режимі, чекає, поки bob перегляне, — і в неї теж стерто
+send bob Старт @R
+expect bob Готовий @R
+once bob on
+send bob Таємниця @R
+image bob
+voice bob
+bigfile bob 600
+location bob
+once bob off
+send bob Звичайне @R
+expectonceviewed bob Таємниця @R
+expectonceviewedtype bob image
+expectonceviewedtype bob voice
+expectonceviewedtype bob file
+expectonceviewedtype bob location

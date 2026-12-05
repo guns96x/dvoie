@@ -353,6 +353,7 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
     fun takeArmed(): Long = armedAt.also { if (it != 0L) { armedAt = 0L; laterToast(it) } }
     var menuFor by remember { mutableStateOf<Msg?>(null) }
     var deleteFor by remember { mutableStateOf<Msg?>(null) }
+    var onceView by remember { mutableStateOf<Msg?>(null) }
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     val byId = remember(msgs) { msgs.associateBy { it.id } }
 
@@ -528,6 +529,7 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
     var ttlDlg by remember { mutableStateOf(false) }
     // Заборона скріншотів саме в цьому чаті (поки він відкритий)
     val secureChat = ChatSafety.isSecure(chatId)
+    val onceMode = Repo.onceOn.collectAsState().value.contains(chatId)
     androidx.compose.runtime.DisposableEffect(secureChat) {
         val act = ctx as? android.app.Activity
         if (secureChat) act?.window?.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
@@ -666,7 +668,8 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
     LaunchedEffect(msgs.firstOrNull()?.id) {
         val top = msgs.firstOrNull() ?: return@LaunchedEffect
         if (!playedFx.add(top.id)) return@LaunchedEffect
-        if (top.type == "text" && System.currentTimeMillis() - top.ts < 15_000) {
+        // одноразове не видає себе навіть ефектом («з днем народження» → конфеті)
+        if (top.type == "text" && !top.once && System.currentTimeMillis() - top.ts < 15_000) {
             Effects.kindFor(top.text)?.let { effect = Effects.Effect(System.nanoTime(), it, top.text!!.trim()) }
         }
     }
@@ -717,14 +720,15 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
                                 older.sender != m.sender || older.type == "sys",
                             onLong = { menuFor = m },
                             onOpen = {
-                                val k = if (it.type == "text") Effects.kindFor(it.text) else null
-                                if (k != null) effect = Effects.Effect(System.nanoTime(), k, it.text!!.trim())
+                                val k = if (it.type == "text" && !it.once) Effects.kindFor(it.text) else null
+                                if (it.once) onceView = it
+                                else if (k != null) effect = Effects.Effect(System.nanoTime(), k, it.text!!.trim())
                                 else if (it.type == "sticker" && it.fileName != null) packSheet = it.fileName
                                 else if (it.type == "location" || it.type == "live") nav.navigate("map/${it.id}")
                                 else openMedia(ctx, nav, it)
                             },
                             onRetry = { Repo.retry(it) },
-                            onSwipeReply = { endEdit(); replyTo = it },
+                            onSwipeReply = { if (!it.once) { endEdit(); replyTo = it } },
                             onReplyClick = { r -> jumpTo(r) },
                             highlight = highlightId == m.id,
                             selecting = selecting,
@@ -803,7 +807,7 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
                 IconButton({ selected.clear() }) { Icon(Lu.X, L("Скасувати"), tint = c.onHeader) }
                 Text("${selected.size}", color = c.onHeader, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
                 IconButton({
-                    val picked = msgs.reversed().filter { it.id in selected && !it.text.isNullOrEmpty() && it.type == "text" }
+                    val picked = msgs.reversed().filter { it.id in selected && !it.text.isNullOrEmpty() && it.type == "text" && !it.once }
                     // Обидві сторони розмови — підписуємо, хто й коли, інакше вставлене не розібрати
                     val both = picked.any { it.fromMe } && picked.any { !it.fromMe }
                     val text = picked.joinToString("\n\n") { pm ->
@@ -1114,6 +1118,24 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
             }
         }
 
+        // ---- Одноразовий режим: усе, що надсилаю, відкривається один раз і стирається в обох ----
+        androidx.compose.animation.AnimatedVisibility(onceMode && !selecting,
+            enter = androidx.compose.animation.expandVertically() + androidx.compose.animation.fadeIn(),
+            exit = androidx.compose.animation.shrinkVertically() + androidx.compose.animation.fadeOut()) {
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp).glass(RoundedCornerShape(18.dp), strong = true, depth = 8.dp)
+                    .padding(start = 14.dp, top = 6.dp, bottom = 6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(Lu.Flame, null, tint = Color(0xFFFF8A4C), modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(10.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(L("Одноразовий режим"), color = c.text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                    Text(L("Усе, що надішлете, відкриється один раз і зітреться в обох"), color = c.secondary, fontSize = 12.sp, maxLines = 2)
+                }
+                IconButton({ Repo.setOnce(chatId, false) }) { Icon(Lu.X, L("Вимкнути одноразові"), tint = c.secondary) }
+            }
+        }
         // ---- «Пізніше» взведено: видно, коли піде наступне, і можна передумати ----
         androidx.compose.animation.AnimatedVisibility(armedAt != 0L && !selecting,
             enter = androidx.compose.animation.expandVertically() + androidx.compose.animation.fadeIn(),
@@ -1159,7 +1181,7 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
         fun askSummary() = aiGuard(AiUse.SUMMARY, true) {
             summary = "…"
             scope.launch {
-                runCatching { ua.dvoie.chat.ai.Gemini.summarize(ctx, msgs.take(unreadCount.coerceAtLeast(20)).filter { it.openAt <= System.currentTimeMillis() }, ch?.peerName ?: "") }
+                runCatching { ua.dvoie.chat.ai.Gemini.summarize(ctx, msgs.take(unreadCount.coerceAtLeast(20)).filter { !it.once && it.openAt <= System.currentTimeMillis() }, ch?.peerName ?: "") }
                     .onSuccess { summary = it }.onFailure { summary = null; aiErr(it) }
             }
         }
@@ -1265,6 +1287,9 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
                             Box {
                                 HeaderAction(Lu.Ellipsis, L("Ще")) { chatMenu = true }
                         DropdownMenu(chatMenu, { chatMenu = false }, containerColor = c.card) {
+                            DropdownMenuItem(text = { Text(if (onceMode) L("Вимкнути одноразові") else L("Одноразові повідомлення")) },
+                                leadingIcon = { Icon(Lu.Flame, null, tint = c.accent) },
+                                onClick = { chatMenu = false; expanded = false; Repo.setOnce(chatId, !onceMode) })
                             if (!isGroup) DropdownMenuItem(text = { Text(L("Автовидалення") + ChatSafety.ttlOf(chatId).let { if (it > 0) ": " + ChatSafety.label(it) else "" }) },
                                 leadingIcon = { Icon(Lu.Timer, null, tint = c.accent) },
                                 onClick = { chatMenu = false; expanded = false; ttlDlg = true })
@@ -1441,6 +1466,13 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
                 Spacer(Modifier.height(28.dp))
                 return@ModalBottomSheet
             }
+            // Одноразове: ні копіювати, ні пересилати, ні зберігати — лише відкрити (дотиком) або видалити
+            if (m.once) {
+                if (m.fromMe && m.status == -1) MenuItem(Lu.RefreshCw, L("Надіслати ще раз")) { Repo.retry(m); menuFor = null }
+                MenuItem(Lu.TrashTwo, L("Видалити"), danger = true) { deleteFor = m; menuFor = null }
+                Spacer(Modifier.height(28.dp))
+                return@ModalBottomSheet
+            }
             // Не надіслалось («!»): тап по кружечку/відео керує плеєром, тож повтор має бути й тут
             if (m.fromMe && m.status == -1) MenuItem(Lu.RefreshCw, L("Надіслати ще раз")) { Repo.retry(m); menuFor = null }
             MenuItem(Lu.Reply, L("Відповісти")) { endEdit(); replyTo = m; menuFor = null }
@@ -1499,6 +1531,11 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
         }
     }
 
+    onceView?.let { m ->
+        val why = Once.blocked(m)
+        if (why != null) { LaunchedEffect(m.id) { Toast.makeText(ctx, why, Toast.LENGTH_SHORT).show(); onceView = null } }
+        else OnceViewer(m) { onceView = null }
+    }
     deleteFor?.let { m ->
         var both by remember { mutableStateOf(true) }
         AlertDialog(

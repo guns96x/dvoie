@@ -219,7 +219,8 @@ object Backup {
                 while (true) {
                     val page = dao.page(1000, off)
                     if (page.isEmpty()) break
-                    page.forEach { m ->
+                    // одноразові в копію не йдуть: їх мають побачити один раз, а не відновити з архіву
+                    page.filter { !it.once }.forEach { m ->
                         zip.write(msgJson(m).toString().toByteArray()); zip.write('\n'.code)
                         if (media) m.localPath?.let { File(it) }?.takeIf { it.isFile }?.let { files += it }
                     }

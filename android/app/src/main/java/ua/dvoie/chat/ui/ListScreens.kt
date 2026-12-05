@@ -457,6 +457,7 @@ private fun ChatRowItem(r: ChatRow, typing: Boolean, online: Boolean, onClick: (
         (r.lastOpenAt ?: 0L) > System.currentTimeMillis() -> L("📦 Капсула часу")
         draft != null -> draft
         r.lastType == null -> if (r.chat.draft != null) L("Чернетка: {0}", r.chat.draft) else L("Немає повідомлень")
+        r.lastType == "once" -> L("🔥 Одноразове повідомлення")
         r.lastType == "image" -> L("Фото")
         r.lastType == "video" -> L("Відео")
         r.lastType == "voice" -> L("Голосове")

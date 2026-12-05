@@ -126,7 +126,7 @@ object Repo {
     private const val MAIN_DB = "dvoie.db"
     private const val DECOY_DB = "dvoie_decoy.db"
     private fun buildDb(name: String) = Room.databaseBuilder(app, AppDb::class.java, name).addMigrations(MIGRATION_1_2, MIGRATION_2_3,
-        MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9).build()
+        MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10).build()
     private var mainDb: AppDb? = null
     /** Номер бази: змінюється при вході/виході з режиму під примусом — інтерфейс перепідписується. */
     private val _dbGen = MutableStateFlow(0)
@@ -345,7 +345,7 @@ object Repo {
 
     /** Разова геопозиція: звичайне зашифроване повідомлення. */
     fun sendLocation(chatId: String, lat: Double, lng: Double, acc: Float) = scope.launch {
-        val m = Msg(uuid(), chatId, true, "location", "$lat,$lng,$acc", System.currentTimeMillis(), 0)
+        val m = Msg(uuid(), chatId, true, "location", "$lat,$lng,$acc", System.currentTimeMillis(), 0, once = onceFor(chatId))
         dao.insert(m)
         deliver(m)
     }
@@ -753,6 +753,7 @@ object Repo {
         val msgId = if (group) d.id.substringBefore('.') else d.id
         if (inDecoy && dao.chat(chatId) == null) return false   // справжній чат під час коду під примусом — лишаємо на сервері
         if (!processing.add(d.id)) return false
+        var decrypting = false
         try {
             if (dao.msg(msgId) != null) { runCatching { d.reference.delete() }; return false }
             val from = d.getString("from") ?: return false
@@ -760,12 +761,16 @@ object Repo {
             // заблокований — конверт прибираємо, нічого не показуємо
             if (Blocks.isBlocked(from)) { runCatching { d.reference.delete().await() }; return false }
             var chat = (if (group) Groups.ensureLocal(chatId, from) else ensureChat(chatId, from)) ?: return false
+            // Від розшифрування до запису в базу — без переривань: Signal уже зрушив ключі, і перерване посередині
+            // (тайм-аут пуша — 9 с) повідомлення вдруге не розшифрувалось би й пропало б.
+            decrypting = true
+            val isNew = withContext(NonCancellable) {
             val plain = if ((d.getLong("v") ?: 0L) == 2L) {
                 val before = ua.dvoie.chat.signal.Sig.peerIdentity(from)
                 val out = try {
                     ua.dvoie.chat.signal.Sig.decrypt(from, (d.getLong("st") ?: 2L).toInt(), Crypto.b64d(d.getString("ct")!!))
                 } catch (e: org.signal.libsignal.protocol.DuplicateMessageException) {
-                    runCatching { d.reference.delete().await() }; return false
+                    runCatching { d.reference.delete().await() }; return@withContext false
                 } catch (e: Exception) {
                     // Сесія розійшлась (перевстановлення, втрачене повідомлення) — скидаємо й будуємо нову:
                     // наше наступне повідомлення піде з новими ключами, і співрозмовник прийме його.
@@ -796,14 +801,23 @@ object Repo {
             // група: конверт прив'язаний до групи — сервер не перекладе його в іншу
             if (group && pj.optString("_g") != chatId) error("group mismatch")
             if (!group && pj.has("_g")) error("group mismatch")
-            val isNew = apply(chatId, msgId, pj, from)
+            val fresh = apply(chatId, msgId, pj, from)
             runCatching { d.reference.delete().await() }
+            fresh
+            }
             if (isNew) {
                 if (!(foreground && activeChat == chatId) && Groups.shouldNotify(chatId)) Notifier.showChat(app, chatId)
                 else { if (viewing == chatId) markRead(chatId); ua.dvoie.chat.ui.SoundFx.receive() }
             }
             return isNew
+        } catch (e: CancellationException) {
+            // Перервали до розшифрування (тайм-аут пуша, вихід) — конверт лишається на сервері, його візьме слухач чату.
+            // Раніше це вважалось помилкою: замість повідомлення — «Не вдалося розшифрувати», а конверт видалявся.
+            throw e
         } catch (e: Exception) {
+            // До розшифрування (немає мережі, профіль не завантажився) — це не зіпсоване повідомлення:
+            // конверт лишаємо, наступна спроба (слухач, пуш) його візьме
+            if (!decrypting) { logError("processIncoming_pre", e); return false }
             logError("processIncoming", e)
             dao.insert(Msg(msgId, chatId, false, "text", L("🔒 Не вдалося розшифрувати повідомлення"),
                 d.getTimestamp("ts")?.toDate()?.time ?: System.currentTimeMillis(), 1,
@@ -825,7 +839,8 @@ object Repo {
         val k = j.optString("k", "msg")
         // у групі — лише те, що має сенс для кількох людей; службове про склад — у Groups
         if (group && k in Groups.CONTROL) { Groups.onControl(chatId, from, k, j); return false }
-        if (group && k in setOf("clear", "buzz", "npreq", "ttl", "secure", "noai", "back")) return false
+        // «oview» у групі не стирає копію автора: її ще не бачили інші учасники
+        if (group && k in setOf("clear", "buzz", "npreq", "ttl", "secure", "noai", "back", "oview")) return false
         when (k) {
             "msg" -> {
                 val media = j.optJSONObject("m")
@@ -847,11 +862,12 @@ object Repo {
                     mediaKey = media?.optString("k")?.ifEmpty { null },
                     dl = if (media != null && j.optString("t") !in setOf("gif", "sticker")) 1 else 0,
                     waveform = j.optString("wf").ifEmpty { null },
-                    preview = j.optJSONObject("lp")?.toString(),
+                    preview = if (j.optBoolean("o", false)) null else j.optJSONObject("lp")?.toString(),
                     silent = j.optBoolean("s", false),
                     urgent = j.optBoolean("u", false),
                     openAt = j.optLong("oa", 0L),
                     sender = if (group) from else null,
+                    once = j.optBoolean("o", false),
                 )
                 // Дрібний файл прийшов прямо в повідомленні — одразу на диск, без окремого завантаження.
                 media?.optString("inl")?.takeIf { it.isNotEmpty() }?.let { b64 ->
@@ -896,6 +912,8 @@ object Repo {
                 else ua.dvoie.chat.ui.Prefs.setPin(chatId, t)
             }
             "played" -> dao.msg(j.optString("target"))?.let { if (it.fromMe) dao.markPlayed(it.id) }
+            // співрозмовник відкрив моє одноразове — стираю й свою копію
+            "oview" -> dao.msg(j.optString("target"))?.takeIf { it.fromMe && it.once && it.chatId == chatId }?.let { wipeOnce(it) }
             "ttl" -> {
                 val ms = j.optLong("ms", 0L)
                 withContext(Dispatchers.Main) { ua.dvoie.chat.ui.ChatSafety.applyTtl(chatId, ms) }
@@ -930,6 +948,7 @@ object Repo {
         if (silent) j.put("s", true)
         if (urgent) j.put("u", true)
         if (openAt > 0) j.put("oa", openAt)
+        if (once) j.put("o", true)
         if (remotePath != null) {
             j.put("m", JSONObject()
                 .put("p", remotePath).put("k", mediaKey).put("mime", mime)
@@ -1148,7 +1167,8 @@ object Repo {
     ) = scope.launch {
         Metrics.count(if (urgent) "send_urgent" else if (openAt > 0) "send_capsule" else if (sendAt != 0L) "send_scheduled" else "send_text")
         val m = Msg(uuid(), chatId, true, "text", text.trim(), System.currentTimeMillis(), 0, replyTo,
-            preview = if (openAt > 0) null else preview, silent = silent, sendAt = sendAt, openAt = openAt, urgent = urgent && !silent)
+            preview = if (openAt > 0 || onceFor(chatId)) null else preview, silent = silent, sendAt = sendAt, openAt = openAt, urgent = urgent && !silent,
+            once = onceFor(chatId))
         dao.insert(m)
         saveDraft(chatId, "")
         ua.dvoie.chat.ui.Shortcuts.used(app, chatId)
@@ -1186,7 +1206,7 @@ object Repo {
                 "lowData" to ua.dvoie.chat.ui.Prefs.lowData.value))
             var m = Msg(id, chatId, true, type, null, System.currentTimeMillis(), 0, replyTo,
                 localPath = i.path, mime = i.mime, width = i.w, height = i.h, durationMs = i.dur,
-                fileName = i.name, fileSize = i.size, thumb = i.thumb, sendAt = sendAt)
+                fileName = i.name, fileSize = i.size, thumb = i.thumb, sendAt = sendAt, once = onceFor(chatId))
             dao.insert(m)
             sendOrHold(m)
         } catch (e: Exception) {
@@ -1199,7 +1219,7 @@ object Repo {
         ua.dvoie.chat.ui.Shortcuts.used(app, chatId)
         val m = Msg(id, chatId, true, "voice", null, System.currentTimeMillis(), 0, replyTo,
             localPath = file.path, mime = if (file.extension == "ogg") "audio/ogg" else "audio/mp4", durationMs = durationMs, fileSize = file.length(), waveform = waveform, played = false,
-            sendAt = sendAt)
+            sendAt = sendAt, once = onceFor(chatId))
         dao.insert(m)
         sendOrHold(m)
     }
@@ -1207,7 +1227,7 @@ object Repo {
     /** GIF або стікер KLIPY: у зашифрованому повідомленні лише посилання (так вимагають умови KLIPY). */
     fun sendGif(chatId: String, url: String, w: Int, h: Int, sticker: Boolean, replyTo: String?, pack: String? = null, sendAt: Long = 0) = scope.launch {
         val m = Msg(uuid(), chatId, true, if (sticker) "sticker" else "gif", null, System.currentTimeMillis(), 0, replyTo,
-            remotePath = url, width = w, height = h, mime = "image/webp", fileName = pack, sendAt = sendAt)
+            remotePath = url, width = w, height = h, mime = "image/webp", fileName = pack, sendAt = sendAt, once = onceFor(chatId))
         dao.insert(m)
         sendOrHold(m)
     }
@@ -1219,7 +1239,7 @@ object Repo {
         val i = runCatching { Media.videoMeta(file) }.getOrNull()
         val m = Msg(id, chatId, true, "round", null, System.currentTimeMillis(), 0, replyTo,
             localPath = file.path, mime = "video/mp4", width = i?.w ?: 1, height = i?.h ?: 1,
-            durationMs = durationMs, fileSize = file.length(), thumb = i?.thumb, played = false, sendAt = sendAt)
+            durationMs = durationMs, fileSize = file.length(), thumb = i?.thumb, played = false, sendAt = sendAt, once = onceFor(chatId))
         dao.insert(m)
         sendOrHold(m)
     }
@@ -1230,6 +1250,30 @@ object Repo {
             System.currentTimeMillis(), 0, durationMs = durationMs)
         dao.insert(m)
         deliver(m)
+    }
+
+    // ---------------- Одноразові ----------------
+
+    /** Чати, де ввімкнено «одноразовий режим»: усе, що надсилаю звідти, — одноразове. Лише до виходу із застосунку. */
+    private val _onceOn = MutableStateFlow<Set<String>>(emptySet())
+    val onceOn = _onceOn.asStateFlow()
+    fun setOnce(chatId: String, on: Boolean) { _onceOn.value = if (on) _onceOn.value + chatId else _onceOn.value - chatId }
+    private fun onceFor(chatId: String) = chatId in _onceOn.value
+
+    /** Вміст одноразового: файл, текст, мініатюра — геть; лишається «переглянуто» (played). */
+    private suspend fun wipeOnce(m: Msg) {
+        m.localPath?.let { runCatching { File(it).delete() } }
+        val cur = dao.msg(m.id) ?: m
+        dao.update(cur.copy(text = null, localPath = null, thumb = null, preview = null, waveform = null, transcript = null,
+            translation = null, mediaKey = null, remotePath = null, fileName = null, played = true, dl = 0))
+    }
+
+    /** Я закрив вхідне одноразове: стираю його й кажу відправникові (у нього теж зітреться). */
+    fun closedOnce(id: String) = scope.launch {
+        val m = dao.msg(id) ?: return@launch
+        if (m.fromMe || !m.once || m.played) return@launch
+        wipeOnce(m)
+        runCatching { sendControl(m.chatId, JSONObject().put("k", "oview").put("target", id)) }
     }
 
     /** Я прослухав / переглянув вхідне голосове чи кружечок: позначаємо й повідомляємо відправника. */
@@ -1428,6 +1472,7 @@ object Repo {
                 .addOnProgressListener { s -> if (s.totalByteCount > 0) setProgress(m.id, s.bytesTransferred / s.totalByteCount.toFloat()) }
             try { task.await() } catch (e: CancellationException) { task.cancel(); throw e }
             setProgress(m.id, null)
+            part.parentFile?.mkdirs()   // теку медіа могли стерти, поки файл качався
             Crypto.decryptFile(enc.inputStream(), part.outputStream(), Crypto.b64d(key))
             if (!part.renameTo(out)) throw java.io.IOException("rename failed")
             val fresh = dao.msg(m.id)

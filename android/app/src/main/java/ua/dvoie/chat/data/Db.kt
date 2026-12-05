@@ -65,6 +65,11 @@ data class Msg(
     val sender: String? = null,
     /** Група: реакції інших учасників, JSON {uid: емодзі}. */
     val rx: String? = null,
+    /**
+     * Одноразове: вміст закритий, відкривається один раз; після перегляду стирається в обох
+     * (у вхідного played = переглянуто, у вихідного played = співрозмовник переглянув).
+     */
+    @ColumnInfo(defaultValue = "0") val once: Boolean = false,
 )
 
 @Entity(tableName = "chats")
@@ -107,8 +112,9 @@ data class ChatRow(
 interface MsgDao {
     @Query(
         """
-        SELECT c.*, m.text AS lastText, m.type AS lastType, m.ts AS lastTs, m.fromMe AS lastFromMe,
-               m.status AS lastStatus, m.fileName AS lastFile, m.openAt AS lastOpenAt, m.sender AS lastSender,
+        SELECT c.*, CASE WHEN m.once = 1 THEN NULL ELSE m.text END AS lastText,
+               CASE WHEN m.once = 1 THEN 'once' ELSE m.type END AS lastType, m.ts AS lastTs, m.fromMe AS lastFromMe,
+               m.status AS lastStatus, CASE WHEN m.once = 1 THEN NULL ELSE m.fileName END AS lastFile, m.openAt AS lastOpenAt, m.sender AS lastSender,
                (SELECT COUNT(*) FROM messages u WHERE u.chatId = c.chatId AND u.fromMe = 0
                     AND u.seen = 0 AND u.deleted = 0) AS unread
         FROM chats c
@@ -201,7 +207,7 @@ interface MsgDao {
     suspend fun nextVoice(chatId: String, after: Long): Msg?
 
     // --- для помічника ШІ (ai/Assistant.kt): пошук лише в межах одного чату ---
-    @Query("SELECT * FROM messages WHERE chatId = :chatId AND deleted = 0 AND (text LIKE :q OR transcript LIKE :q OR fileName LIKE :q) ORDER BY ts DESC LIMIT :limit")
+    @Query("SELECT * FROM messages WHERE chatId = :chatId AND deleted = 0 AND once = 0 AND (text LIKE :q OR transcript LIKE :q OR fileName LIKE :q) ORDER BY ts DESC LIMIT :limit")
     suspend fun searchIn(chatId: String, q: String, limit: Int): List<Msg>
 
     @Query("SELECT * FROM messages WHERE chatId = :chatId AND deleted = 0 AND ts BETWEEN :from AND :to ORDER BY ts ASC LIMIT :limit")
@@ -214,7 +220,7 @@ interface MsgDao {
     suspend fun lastIn(chatId: String, limit: Int): List<Msg>
 
     // --- те саме по всіх чатах (помічник у списку чатів) ---
-    @Query("SELECT * FROM messages WHERE deleted = 0 AND (text LIKE :q OR transcript LIKE :q OR fileName LIKE :q) ORDER BY ts DESC LIMIT :limit")
+    @Query("SELECT * FROM messages WHERE deleted = 0 AND once = 0 AND (text LIKE :q OR transcript LIKE :q OR fileName LIKE :q) ORDER BY ts DESC LIMIT :limit")
     suspend fun searchAll(q: String, limit: Int): List<Msg>
 
     @Query("SELECT * FROM messages WHERE deleted = 0 AND ts BETWEEN :from AND :to ORDER BY ts ASC LIMIT :limit")
@@ -337,7 +343,13 @@ val MIGRATION_8_9 = object : Migration(8, 9) {
     }
 }
 
-@Database(entities = [Msg::class, Chat::class], version = 9, exportSchema = false)
+val MIGRATION_9_10 = object : Migration(9, 10) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE messages ADD COLUMN once INTEGER NOT NULL DEFAULT 0")
+    }
+}
+
+@Database(entities = [Msg::class, Chat::class], version = 10, exportSchema = false)
 abstract class AppDb : RoomDatabase() {
     abstract fun dao(): MsgDao
 }

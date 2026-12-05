@@ -33,7 +33,7 @@ import java.util.Locale
  */
 object SaveToPhone {
     /** Що з повідомлення можна зберегти (файл уже на телефоні). */
-    fun canSave(m: Msg) = m.localPath != null && m.dl == 0 && !m.deleted &&
+    fun canSave(m: Msg) = m.localPath != null && m.dl == 0 && !m.deleted && !m.once &&
         m.type in setOf("image", "video", "round", "voice", "file") && File(m.localPath).exists()
 
     private enum class Kind(val dir: String) {

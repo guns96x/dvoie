@@ -279,8 +279,8 @@ fun Bubble(
     val limit = with(density) { 72.dp.toPx() }
     val trigger = with(density) { 56.dp.toPx() }
     val meta = if (out) c.metaOut else c.metaIn
-    val isMedia = m.type == "image" || m.type == "video" || m.type == "gif"
-    val bigEmoji = m.type == "text" && reply == null && isEmojiOnly(m.text)
+    val isMedia = !m.once && (m.type == "image" || m.type == "video" || m.type == "gif")
+    val bigEmoji = !m.once && m.type == "text" && reply == null && isEmojiOnly(m.text)
     val group = LocalGroup.current
     // у групі реакції інших — мапа uid → емодзі (rx); у особистому — одна від співрозмовника
     val reactions = listOfNotNull(m.reactionPeer, m.reactionMine) + (if (group != null) ua.dvoie.chat.data.Groups.reactions(m.rx).values else emptyList())
@@ -375,7 +375,7 @@ fun Bubble(
             )
             // Хвиля голосового й розшифровка самі ловлять дотик — їм передаємо те саме довге натискання, щоб меню відкривалось звідусіль
             val longPress: () -> Unit = if (selecting) ({ Haptic.tick(view); onToggleSelect() }) else ({ Haptic.long(view); onLong() })
-            if (bigEmoji || m.type == "sticker" || m.type == "round") {
+            if (!m.once && (bigEmoji || m.type == "sticker" || m.type == "round")) {
                 Column(click.padding(horizontal = 8.dp), horizontalAlignment = Alignment.End) {
                     // Файл кружечка зник із телефона (почистили пам'ять, збій запису) — замість порожнього чи чорного кола
                     val roundGone = remember(m.localPath, m.dl) {
@@ -429,6 +429,8 @@ fun Bubble(
                     .padding(start = if (out) 0.dp else TAIL, end = if (out) TAIL else 0.dp)
             ) {
                 Column(Modifier.padding(if (isMedia && m.text == null && reply == null) 2.dp else 0.dp)) {
+                    // одноразове — лише обкладинка; вміст відкривається у вікні без скріншотів (OnceViewer)
+                    if (m.once) OnceContent(m, out, accent, if (out) c.textOut else c.text, meta) else Column {
                     if (reply != null) {
                         Row(
                             Modifier.padding(start = 6.dp, end = 6.dp, top = 6.dp).clip(RoundedCornerShape(6.dp))
@@ -469,6 +471,7 @@ fun Bubble(
                         // голосове без підпису: час і галочки вже в рядку з тривалістю
                         m.type == "voice" -> Spacer(Modifier.height(5.dp))
                         !isMedia -> Box(Modifier.align(Alignment.End).padding(end = 9.dp, bottom = 5.dp)) { MetaRow(m, meta) }
+                    }
                     }
                 }
                 if (isMedia && m.text == null) {

@@ -83,7 +83,7 @@ object Memories {
         for ((y, mo, label) in tries) {
             val (from, to) = day(now, y, mo)
             val list = Repo.dao.memories(from, to).filter {
-                it.openAt <= now && ChatSafety.secure[it.chatId] != true && (ChatSafety.ttl[it.chatId] ?: 0L) == 0L
+                !it.once && it.openAt <= now && ChatSafety.secure[it.chatId] != true && (ChatSafety.ttl[it.chatId] ?: 0L) == 0L
             }
             if (list.isEmpty()) continue
             // «пів року тому» — не частіше ніж раз на тиждень, щоб не стало щоденною розсилкою

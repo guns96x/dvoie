@@ -55,7 +55,7 @@ import ua.dvoie.chat.ai.Gemini
 import ua.dvoie.chat.media.Transcribe
 
 /** Чи можна розшифрувати це повідомлення: голосове, кружечок чи відео, вже на телефоні, ще без тексту. */
-fun canTranscribe(m: Msg) = m.type in setOf("voice", "round", "video") && m.localPath != null && m.dl == 0 && m.transcript == null &&
+fun canTranscribe(m: Msg) = !m.once && m.type in setOf("voice", "round", "video") && m.localPath != null && m.dl == 0 && m.transcript == null &&
     !(m.fromMe && m.status == 0)
 
 /** Кругла кнопка «в текст». Немає ключа — спершу вікно підключення [GeminiKeyDialog]. Логіка — media/Transcribe.kt. */

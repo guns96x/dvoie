@@ -4,12 +4,14 @@ import android.content.Context
 import android.net.Uri
 import android.util.Log
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withTimeoutOrNull
 import ua.dvoie.chat.data.Groups
 import ua.dvoie.chat.data.Msg
 import ua.dvoie.chat.data.Repo
 import java.io.File
+import ua.dvoie.chat.L
 
 /**
  * Наскрізні сценарії для локального сервера (docs/TESTING.md). Лише debug.
@@ -56,6 +58,8 @@ object E2E {
         return Repo.openChatWith(p)
     }
 
+    private val sentOnce = HashMap<String, String>()
+
     private suspend fun profile(u: String) = Repo.search(u).firstOrNull { it.username.equals(u, true) } ?: error("немає користувача $u")
 
     private suspend fun find(chatId: String, text: String, mine: Boolean? = null): Msg? =
@@ -84,7 +88,52 @@ object E2E {
         val rest = { i: Int -> a.drop(i).joinToString(" ") }
         when (a[0]) {
             "sleep" -> delay(a[1].toLong() * 1000)
-            "send" -> { val c = chatOf(a[1]); Repo.sendText(c, rest(2), null).join(); log("     send ${a[1]}: ${rest(2)}") }
+            "send" -> {
+                val c = chatOf(a[1]); Repo.sendText(c, rest(2), null).join(); log("     send ${a[1]}: ${rest(2)}")
+                find(c, rest(2), true)?.takeIf { it.once }?.let { sentOnce[rest(2)] = it.id }
+            }
+            // ---- одноразові ----
+            "once" -> { Repo.setOnce(chatOf(a[1]), a[2] == "on"); log("     once ${a[2]}") }
+            "expectonce" -> {   // expectonce <ціль> <текст> — вхідне одноразове: прийшло, у списку чатів і сповіщенні вмісту не видно, у пошуку немає
+                val c = chatOf(a[1]); val t = rest(2)
+                ok(waitFor { find(c, t, false)?.once == true }, "одноразове отримано в ${a[1]}: $t")
+                val m = find(c, t, false)
+                ok(m != null && ua.dvoie.chat.push.Notifier.preview(m) == L("🔥 Одноразове повідомлення") && m.preview == null, "сповіщення без вмісту: $t")
+                val row = Repo.dao.chatRows().first().firstOrNull { it.chat.chatId == c }
+                ok(row?.lastType == "once" && row.lastText == null, "у списку чатів без вмісту (${row?.lastType}/${row?.lastText})")
+                ok(Repo.dao.searchAll("%$t%", 10).isEmpty(), "у пошуку немає: $t")
+            }
+            "openonce" -> {   // openonce <ціль> <текст> — переглянути й закрити: у мене стерто
+                val c = chatOf(a[1]); val m = find(c, rest(2), false) ?: error("немає одноразового «${rest(2)}»")
+                Repo.closedOnce(m.id).join()
+                val w = Repo.dao.msg(m.id)
+                ok(w != null && w.played && w.text == null && w.localPath == null, "одноразове стерто після перегляду: ${rest(2)}")
+            }
+            "expectonceviewed" -> {   // expectonceviewed <ціль> <текст> — моє одноразове переглянули: у мене теж стерто
+                val id = sentOnce[rest(2)] ?: error("не надсилали одноразове «${rest(2)}»")
+                ok(waitFor { Repo.dao.msg(id)?.let { it.played && it.text == null } == true }, "моє одноразове переглянуто й стерто: ${rest(2)}")
+            }
+            "expectoncetype" -> {   // expectoncetype <ціль> <тип> — вхідне одноразове медіа завантажилось
+                val c = chatOf(a[1])
+                ok(waitFor(90) { Repo.downloadPending(); Repo.dao.lastIn(c, 50).any { !it.fromMe && it.once && it.type == a[2] && (it.type == "location" || it.dl == 0 && it.localPath?.let { p -> File(p).exists() } == true) } },
+                    "одноразове ${a[2]} завантажено в ${a[1]}")
+            }
+            "openoncetype" -> {   // openoncetype <ціль> <тип> — переглянути медіа: файл стерто
+                val c = chatOf(a[1])
+                val m = Repo.dao.lastIn(c, 50).firstOrNull { !it.fromMe && it.once && it.type == a[2] && !it.played } ?: error("немає одноразового ${a[2]}")
+                val f = m.localPath
+                Repo.closedOnce(m.id).join()
+                val w = Repo.dao.msg(m.id)
+                ok(w?.played == true && w.text == null && (m.type == "location" || f != null && !File(f).exists()), "одноразове ${a[2]} стерто")
+            }
+            "expectonceviewedtype" -> {   // expectonceviewedtype <ціль> <тип> — моє одноразове медіа переглянули: файл стерто й у мене
+                val c = chatOf(a[1])
+                ok(waitFor { Repo.dao.lastIn(c, 50).any { it.fromMe && it.once && it.type == a[2] && it.played && it.localPath == null } }, "моє одноразове ${a[2]} стерто після перегляду")
+            }
+            "expectnotonce" -> {   // expectnotonce <ціль> <текст> — звичайне (режим вимкнено)
+                val c = chatOf(a[1]); val t = rest(2)
+                ok(waitFor { find(c, t, false)?.let { !it.once } == true }, "звичайне (не одноразове): $t")
+            }
             "reply" -> {   // reply <ціль> <на текст>=><текст>
                 val c = chatOf(a[1]); val (to, t) = rest(2).split("=>")
                 val m = find(c, to) ?: error("немає «$to»")
@@ -143,6 +192,16 @@ object E2E {
             "expectimage" -> {
                 val c = chatOf(a[1])
                 ok(waitFor(60) { Repo.downloadPending(); Repo.dao.lastIn(c, 50).any { !it.fromMe && it.type == "image" && it.localPath?.let { p -> File(p).length() > 1000 } == true } }, "фото завантажено в ${a[1]}")
+            }
+            "voice" -> {   // voice <ціль> — коротке «голосове» (випадкові байти; вбудовується прямо в повідомлення)
+                val c = chatOf(a[1]); val id = java.util.UUID.randomUUID().toString().replace("-", "")
+                val f = File(ua.dvoie.chat.media.Media.dir(ctx), "$id.m4a").apply { writeBytes(kotlin.random.Random.nextBytes(20_000)) }
+                Repo.sendVoice(c, id, f, 3000, null, null).join(); log("     voice ${a[1]}")
+            }
+            "bigfile" -> {   // bigfile <ціль> <КБ> — файл через хмарне сховище (більший за вбудовування)
+                val c = chatOf(a[1])
+                val f = File(ctx.cacheDir, "e2e_${System.currentTimeMillis()}.bin").apply { writeBytes(kotlin.random.Random.nextBytes(a[2].toInt() * 1024)) }
+                Repo.sendMedia(c, Uri.fromFile(f), "file", null).join(); log("     bigfile ${a[1]} ${a[2]} КБ")
             }
             "location" -> { val c = chatOf(a[1]); Repo.sendLocation(c, 50.4501, 30.5234, 10f).join(); log("     location ${a[1]}") }
             "expecttype" -> {   // expecttype <ціль> <тип>

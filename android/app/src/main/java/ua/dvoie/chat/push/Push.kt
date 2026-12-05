@@ -162,7 +162,7 @@ object Notifier {
         )
     }
 
-    fun preview(m: Msg): String = if (m.openAt > System.currentTimeMillis()) L("📦 Капсула часу · відкриється {0}", ua.dvoie.chat.ui.Capsules.dateLabel(m.openAt)) else when (m.type) {
+    fun preview(m: Msg): String = if (m.once) L("🔥 Одноразове повідомлення") else if (m.openAt > System.currentTimeMillis()) L("📦 Капсула часу · відкриється {0}", ua.dvoie.chat.ui.Capsules.dateLabel(m.openAt)) else when (m.type) {
         "image" -> L("📷 Фото")
         "video" -> L("🎬 Відео")
         "voice" -> L("🎤 Голосове повідомлення")

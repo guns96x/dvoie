@@ -1,0 +1,13 @@
+# Сторона bob: одноразові приходять закритими (ні в списку чатів, ні в сповіщенні, ні в пошуку), після перегляду стираються
+expect alice Старт @R
+send alice Готовий @R
+expectonce alice Таємниця @R
+expectoncetype alice image
+expectoncetype alice voice
+expectoncetype alice file
+expectnotonce alice Звичайне @R
+openonce alice Таємниця @R
+openoncetype alice image
+openoncetype alice voice
+openoncetype alice file
+openoncetype alice location
