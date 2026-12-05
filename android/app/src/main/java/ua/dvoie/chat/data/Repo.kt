@@ -1176,7 +1176,7 @@ object Repo {
                 Metrics.timing("compress_video", System.currentTimeMillis() - tc, mapOf("ok" to ok, "in" to m.fileSize, "out" to out.length(),
                     "dur" to m.durationMs, "w" to m.width, "h" to m.height, "inKbps" to bitrate / 1000))
                 if (ok && out.length() in 1 until m.fileSize) {
-                    File(m.localPath!!).delete()
+                    // Оригінал лишаємо до кінця: він може знадобитися для другого проходу (fitVideo)
                     val meta = runCatching { Media.videoMeta(out) }.getOrNull()
                     m = m.copy(localPath = out.path, mime = "video/mp4", fileSize = out.length(),
                         width = meta?.w ?: m.width, height = meta?.h ?: m.height)
@@ -1191,7 +1191,47 @@ object Repo {
                     dao.update(m)
                 } else out.delete()
             }
+            m = fitVideo(m, m0.localPath!!)
+            // Оригінал більше не потрібен, якщо замість нього є стиснений файл
+            if (m.localPath != m0.localPath) File(m0.localPath!!).delete()
         }
+        return m
+    }
+
+    /**
+     * Другий прохід: відео все ще ≥ MAX_UPLOAD (довге чи 4K/HDR, а перше стиснення не вдалося або замало) —
+     * стискаємо з бітрейтом, розрахованим під ~190 МБ. Джерело — оригінал, якщо він ще є.
+     * Не вийшло вкластися — лишаємо як є, deliverOnce покаже «Файл завеликий».
+     */
+    private suspend fun fitVideo(m0: Msg, origPath: String): Msg {
+        var m = m0
+        val cur = File(m.localPath ?: return m)
+        val orig = File(origPath)
+        if (m.fileSize < MAX_UPLOAD && cur.length() < MAX_UPLOAD) return m
+        val durS = m.durationMs / 1000.0
+        if (durS <= 0) return m
+        // 190 МіБ (запас ~5% на накладні контейнера/шифрування й похибку кодека) мінус звук ~128 кбіт/с
+        val kbps = (190.0 * 1024 * 1024 * 8 / durS / 1000 - 128).toLong()
+        if (kbps < 250) return m // надто довге: навіть мінімальна якість не вкладається
+        val side = if (kbps < 500) 360 else 480
+        val src = if (orig.exists()) orig else cur
+        val out = File(Media.dir(app), "${m.id}_f_c.mp4")
+        setProgress(m.id, 0.5f)
+        val t = System.currentTimeMillis()
+        val ok = runCatching {
+            Media.compressVideo(app, src, out, m.width, m.height, { p -> setProgress(m.id, 0.5f + p * 0.5f) }, side, (kbps * 1000).toInt())
+        }.getOrDefault(false)
+        val fits = ok && out.length() in 1 until MAX_UPLOAD
+        Metrics.timing("compress_video_fit", System.currentTimeMillis() - t, mapOf("ok" to fits, "in" to src.length(), "out" to out.length(),
+            "dur" to m.durationMs, "kbps" to kbps, "side" to side))
+        if (fits) {
+            if (cur != orig) cur.delete() // проміжний _c.mp4 першого проходу
+            val meta = runCatching { Media.videoMeta(out) }.getOrNull()
+            m = m.copy(localPath = out.path, mime = "video/mp4", fileSize = out.length(),
+                width = meta?.w ?: m.width, height = meta?.h ?: m.height)
+            dao.update(m)
+        } else out.delete()
+        setProgress(m.id, null)
         return m
     }
 
