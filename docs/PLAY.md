@@ -126,13 +126,10 @@ No ads. We don't sell or analyse your data.
 - **Рейтинг вмісту (IARC):** категорія «Соцмережі / спілкування»; користувачі спілкуються й обмінюються вмістом — **так**;
   обмін геопозицією з іншими — **так**; насильство, азартні ігри, покупки — **ні**.
 - **Новини, держзастосунок, фінанси, здоров'я, COVID:** ні.
-- **Доступ для перевірки** (англійською — для рецензента):
-```
-Sign in with any Google account on the first screen. To test messaging, open a second account on another device
-(or ask us for a test partner account: guns96x@gmail.com), add each other by username (Settings → Profile shows it),
-and start a chat. Calls, round video notes and live location work between two accounts. The AI assistant is optional
-and needs the user's own Gemini key (Settings → AI); it is not required to review the app.
-```
+- **Дані для входу** (колишній «Доступ до додатка»): «Так, є обмежений доступ» → набір «Google Sign-In test account» — тестовий
+  Google-акаунт (логін і пароль — лише в Play Console, див. docs/SECRETS.md) і вказівка англійською: увійти через «Sign in with Google»,
+  у акаунта вже є профіль і чат із партнером — можна писати, надсилати голосові й кружечки, дзвонити; ШІ — необов'язковий.
+  Тримати акаунт живим: профіль і хоч один чат мають існувати, пароль — актуальний.
 
 ### Безпека даних (Data safety)
 
