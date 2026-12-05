@@ -1076,6 +1076,14 @@ object Repo {
                     val t0 = System.currentTimeMillis()
                     Crypto.encryptFile(File(m.localPath!!).inputStream(), enc.outputStream(), key)
                     val tEnc = System.currentTimeMillis() - t0
+                    // Сховище приймає до 200 МБ і відмовляє лише НАПРИКІНЦІ передачі (403 «terminated the upload session»):
+                    // так телефон годинами ганяв сотні МБ по колу (diag 05.12; найімовірніше — нестиснуте 4K-відео). Не починаємо.
+                    if (enc.length() >= MAX_UPLOAD) {
+                        if (foreground) withContext(Dispatchers.Main) {
+                            android.widget.Toast.makeText(app, L("Файл завеликий: можна до 200 МБ"), android.widget.Toast.LENGTH_LONG).show()
+                        }
+                        throw PermanentSendError("too large: ${enc.length() / 1_048_576} МБ")
+                    }
                     val task = st.reference.child(path).putFile(Uri.fromFile(enc))
                         .addOnProgressListener { s -> if (s.totalByteCount > 0) setProgress(m.id, s.bytesTransferred / s.totalByteCount.toFloat()) }
                     val snap = try { task.await() } catch (e: CancellationException) { task.cancel(); throw e }
@@ -1107,7 +1115,8 @@ object Repo {
             throw e
         } catch (e: Exception) {
             // тип і група — щоб у звіті розробника було видно, що саме не йде (без вмісту й адрес)
-            logError("deliver:${m0.type}" + (if (Groups.isGroupId(m0.chatId)) "/g" else ""), e)
+            val mb = m0.localPath?.let { File(it).length() / 1_048_576 }?.takeIf { m0.type in MEDIA_TYPES }
+            logError("deliver:${m0.type}" + (if (Groups.isGroupId(m0.chatId)) "/g" else "") + (mb?.let { ":${it}МБ" } ?: ""), e)
             setProgress(m0.id, null)
             // безнадійні випадки одразу позначаємо «не надіслано» (людина побачить і зможе повторити),
             // замість 15 повторів у фоні
