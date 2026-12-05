@@ -52,7 +52,7 @@ var P = new URLSearchParams(location.search);
 var lang = P.get('lang') || 'uk';
 var T = {
   uk: [
-    { img: '1_chats', h: 'Тільки <em>ви двоє</em>', s: 'Наскрізне шифрування Signal. Переписка живе лише на ваших телефонах.', chip: ['🔒', 'Сервер не бачить нічого'], hue: 0 },
+    { img: '1_chats', h: 'Тільки <em>між вами</em>', s: 'Наскрізне шифрування Signal. Переписка живе лише на ваших телефонах.', chip: ['🔒', 'Сервер не бачить нічого'], hue: 0 },
     { img: '2_chat', h: 'Поруч, навіть <em>коли далеко</em>', s: 'Голосові, кружечки, дзвінки й відео — легко навіть на слабкому інтернеті.', chip: ['🎙️', 'Голосові з хвилею'], hue: 1 },
     { img: '5_seal', h: 'Ваша <em>печатка</em>', s: 'Свій знак на повідомленні — одним дотиком. Намалюйте, візьміть фото чи згенеруйте.', sticker: true, hue: 2 },
     { img: '7_capsule', h: 'Капсула <em>часу</em>', s: 'Лист, що відкриється в обраний день — на річницю, день народження чи через рік.', chip: ['🎁', 'Відкриється 14 лютого'], hue: 3 },
@@ -61,7 +61,7 @@ var T = {
     { img: '6_security', h: 'Захист від <em>чужих очей</em>', s: 'Код-пароль, заборона скриншотів, екстрене стирання.', chip: ['🔐', 'Пароль під примусом'], hue: 6 }
   ],
   en: [
-    { img: '1_chats', h: 'Just <em>the two of you</em>', s: 'Signal end-to-end encryption. Your chats live only on your phones.', chip: ['🔒', 'The server sees nothing'], hue: 0 },
+    { img: '1_chats', h: 'Just <em>between you</em>', s: 'Signal end-to-end encryption. Your chats live only on your phones.', chip: ['🔒', 'The server sees nothing'], hue: 0 },
     { img: '2_chat', h: 'Close, even <em>when apart</em>', s: 'Voice notes, video notes, calls and video — smooth even on weak internet.', chip: ['🎙️', 'Voice notes with waveform'], hue: 1 },
     { img: '5_seal', h: 'Your personal <em>seal</em>', s: 'Stamp your mark on a message with one tap. Draw it, use a photo or generate one.', sticker: true, hue: 2 },
     { img: '7_capsule', h: 'Time <em>capsule</em>', s: 'A message that opens on the day you choose — an anniversary, a birthday, or a year from now.', chip: ['🎁', 'Opens on February 14'], hue: 3 },
@@ -70,7 +70,7 @@ var T = {
     { img: '6_security', h: 'Safe from <em>prying eyes</em>', s: 'Passcode lock, screenshot blocking, emergency wipe.', chip: ['🔐', 'Duress password'], hue: 6 }
   ]
 };
-var tag = { uk: 'Месенджер для двох', en: 'Messenger for two' };
+var tag = { uk: 'Месенджер для близьких', en: 'Messenger for loved ones' };
 // Палітри фону: у кожного слайда свій відтінок, але одна родина кольорів
 var PAL = [
   ['#1B1543', '#3A1C6B', '#6A47F5', '#E0559F', '#3D7BE0'],
