@@ -856,7 +856,8 @@ internal fun SettingsGroup(title: String?, content: @Composable ColumnScope.() -
     if (title != null) Text(title.uppercase(), color = c.secondary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.6.sp,
         modifier = Modifier.padding(start = 30.dp, top = 12.dp, bottom = 5.dp))
     else Spacer(Modifier.height(8.dp))
-    Column(Modifier.padding(horizontal = 14.dp).fillMaxWidth().glass(RoundedCornerShape(20.dp), strong = true, depth = 12.dp), content = content)
+    Column(Modifier.padding(horizontal = 14.dp).fillMaxWidth().glass(RoundedCornerShape(20.dp), strong = true, depth = 12.dp)
+        .then(if (c.neon) Modifier.border(1.dp, Brush.linearGradient(c.outGradient.map { it.copy(alpha = 0.32f) }), RoundedCornerShape(20.dp)) else Modifier), content = content)
 }
 
 /** Порожній екран: лінійний значок у м'якому колі кольору теми, заголовок і пояснення — охайно й однаково в усіх темах. */

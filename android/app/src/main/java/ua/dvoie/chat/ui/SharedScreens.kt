@@ -11,6 +11,7 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -211,7 +212,9 @@ private fun NoteCard(it: Shared.Item, peerName: String, onEdit: () -> Unit, onTo
     val d = it.data
     // свій колір для кожного типу (як у меню «＋»): нотатка — бурштин, покупки — зелений, нагадування — блакитний
     val tint = when (it.kind) { "list" -> Color(0xFF2BB673); "reminder" -> Color(0xFF3A8DFF); else -> Color(0xFFFF9F43) }
-    Column(Modifier.fillMaxWidth().glass(RoundedCornerShape(20.dp), strong = true, depth = 10.dp).dvClickable(pressed = 0.985f) { onEdit() }
+    Column(Modifier.fillMaxWidth().glass(RoundedCornerShape(20.dp), strong = true, depth = 10.dp)
+        .then(if (c.neon) Modifier.border(1.dp, Brush.linearGradient(listOf(tint.copy(alpha = 0.55f), c.accent2.copy(alpha = 0.25f))), RoundedCornerShape(20.dp)) else Modifier)
+        .dvClickable(pressed = 0.985f) { onEdit() }
         .padding(start = 14.dp, end = 6.dp, top = 12.dp, bottom = 12.dp).animateContentSize()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconTile(when (it.kind) { "list" -> Lu.ShoppingCart; "reminder" -> Lu.AlarmClock; else -> Lu.StickyNote }, tint)
