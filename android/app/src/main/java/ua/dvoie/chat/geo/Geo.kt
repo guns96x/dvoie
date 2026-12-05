@@ -160,7 +160,8 @@ class LiveLocationService : Service() {
         }
         cb = c
         client.requestLocationUpdates(
-            LocationRequest.Builder(Priority.PRIORITY_HIGH_ACCURACY, 10_000).setMinUpdateIntervalMillis(5_000).setMinUpdateDistanceMeters(5f).build(),
+            // кожне оновлення — запис у документ чату (і читання в обох): раз на 15–20 с і лише якщо зсув 15+ м
+            LocationRequest.Builder(Priority.PRIORITY_HIGH_ACCURACY, 20_000).setMinUpdateIntervalMillis(15_000).setMinUpdateDistanceMeters(15f).build(),
             c, Looper.getMainLooper()
         )
         return START_NOT_STICKY

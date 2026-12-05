@@ -185,7 +185,7 @@ object Repo {
                     val me = uid ?: return@withTimeoutOrNull
                     val token = FirebaseMessaging.getInstance().token.await()
                     fs.collection("users").document(me).collection("private").document("fcm")
-                        .update("tokens", FieldValue.arrayRemove(token)).await()
+                        .update("tokens", FieldValue.arrayRemove(token)).await(); prefs.edit().remove("fcm_sent").apply()
                 }
             }
         }
@@ -318,6 +318,11 @@ object Repo {
     /** Діагностика доставки (users/{uid}/private/diag), щоб бачити, чи доходять пуші. */
     fun diag(field: String, extra: Map<String, Any?> = emptyMap()) {
         val me = uid ?: return
+        // те саме (напр. «lastPush» на кожен пуш, «health» на кожен старт процесу) — не частіше разу на годину
+        val sig = extra.toString().hashCode()
+        val now = System.currentTimeMillis()
+        if (prefs.getInt("diag_h_$field", 0) == sig && now - prefs.getLong("diag_t_$field", 0L) < 3_600_000) return
+        prefs.edit().putInt("diag_h_$field", sig).putLong("diag_t_$field", now).apply()
         runCatching {
             fs.collection("users").document(me).collection("private").document("diag").set(
                 mapOf(field to (extra + mapOf("ts" to System.currentTimeMillis(),
@@ -1523,29 +1528,42 @@ object Repo {
     // ---------------- Статуси ----------------
 
     /** «Доставлено» (✓✓): повідомлення вже на цьому телефоні — тихо підтверджуємо відправнику. */
+    // Економія записів (кожен запис у документ чату — ще й читання в обох): пачка повідомлень, що прийшла разом
+    // (після офлайну), підтверджується одним записом через 1,5 с; якщо чат відкритий — «прочитано» несе й «доставлено».
     private val acked = java.util.concurrent.ConcurrentHashMap<String, Long>()
+    private val ackJobs = java.util.concurrent.ConcurrentHashMap<String, Job>()
     private fun ackDelivered(chatId: String, ts: Long) {
         val me = uid ?: return
         if ((acked[chatId] ?: 0L) >= ts) return
-        acked[chatId] = ts
-        scope.launch { runCatching { chatRef(chatId).update("dlv.$me", ts).await() } }
+        if (foreground && viewing == chatId) return   // markRead одразу запише і dlv
+        ackJobs[chatId]?.cancel()
+        ackJobs[chatId] = scope.launch {
+            delay(1500)
+            val up = dao.lastIncomingTs(chatId)?.coerceAtLeast(ts) ?: ts
+            if ((acked[chatId] ?: 0L) >= up) return@launch
+            acked[chatId] = up
+            runCatching { chatRef(chatId).update("dlv.$me", up).await() }
+        }
     }
 
+    private val readSent = java.util.concurrent.ConcurrentHashMap<String, Long>()
     fun markRead(chatId: String) = scope.launch {
         val me = uid ?: return@launch
         dao.markSeen(chatId)
         Notifier.cancel(app, chatId)
         val ts = dao.lastIncomingTs(chatId) ?: return@launch
-        runCatching {
-            chatRef(chatId).update(mapOf("read.$me" to ts, "readAt.$me" to System.currentTimeMillis())).await()
-        }
+        if ((readSent[chatId] ?: 0L) >= ts) return@launch   // уже повідомили — не пишемо повторно на кожне відкриття
+        readSent[chatId] = ts
+        val upd = mutableMapOf<String, Any>("read.$me" to ts, "readAt.$me" to System.currentTimeMillis())
+        if ((acked[chatId] ?: 0L) < ts) { upd["dlv.$me"] = ts; acked[chatId] = ts }
+        runCatching { chatRef(chatId).update(upd).await() }.onFailure { readSent.remove(chatId) }
     }
 
     private var lastTypingSent = 0L
     fun typing(chatId: String) {
         val me = uid ?: return
         val now = System.currentTimeMillis()
-        if (now - lastTypingSent < 3000) return
+        if (now - lastTypingSent < 4000) return   // показ у співрозмовника — 6 с після позначки
         lastTypingSent = now
         chatRef(chatId).update("typing.$me", now)
     }
@@ -1555,7 +1573,7 @@ object Repo {
     fun activity(chatId: String, kind: String) {
         val me = uid ?: return
         val now = System.currentTimeMillis()
-        if (now - lastActSent < 3000) return
+        if (now - lastActSent < 4000) return
         lastActSent = now
         chatRef(chatId).update("act.$me", mapOf("k" to kind, "t" to now))
     }
@@ -1573,7 +1591,8 @@ object Repo {
             while (isActive) {
                 setPresence(true)
                 BackOnline.onLink(app)
-                delay(60_000)
+                // «онлайн» вважається свіжим 150 с (і в старих версіях) — 2 хв удвічі менше записів, ніж щохвилини
+                delay(120_000)
             }
         }
     }
@@ -1601,9 +1620,13 @@ object Repo {
     suspend fun registerToken() {
         val me = uid ?: return
         val token = FirebaseMessaging.getInstance().token.await()
+        // токен записуємо лише коли він новий (раніше — на кожен старт процесу, а процес будить кожен пуш)
+        val sent = "$me|$token|${System.currentTimeMillis() / 604_800_000}".hashCode()   // + раз на тиждень про всяк випадок
+        if (prefs.getInt("fcm_sent", 0) == sent) return
         runCatching { FirebaseMessaging.getInstance().subscribeToTopic("updates").await() }
         fs.collection("users").document(me).collection("private").document("fcm")
             .set(mapOf("tokens" to FieldValue.arrayUnion(token)), SetOptions.merge()).await()
+        prefs.edit().putInt("fcm_sent", sent).apply()
     }
 
     /**
@@ -1620,7 +1643,7 @@ object Repo {
                 val prof = fs.collection("users").document(me).get().await()
                 prof.getString("usernameLower")?.let { fs.collection("usernames").document(it).delete().await() }
             }
-            runCatching { fs.collection("users").document(me).collection("private").document("fcm").delete().await() }
+            runCatching { fs.collection("users").document(me).collection("private").document("fcm").delete().await() }; prefs.edit().remove("fcm_sent").apply()
         }
         runCatching { wipeLocal() }
         signOut()
@@ -1634,7 +1657,7 @@ object Repo {
             if (me != null) {
                 setPresence(false)
                 fs.collection("users").document(me).collection("private").document("fcm")
-                    .update("tokens", FieldValue.arrayRemove(token)).await()
+                    .update("tokens", FieldValue.arrayRemove(token)).await(); prefs.edit().remove("fcm_sent").apply()
             }
         }
         stopSync()

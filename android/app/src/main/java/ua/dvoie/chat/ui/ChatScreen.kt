@@ -678,7 +678,7 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
     // Розігріваємо камери заздалегідь — кружечок стартує без затримки
     LaunchedEffect(Unit) { runCatching { vc.prewarm() } }
     DisposableEffect(Unit) { onDispose { vc.release() } }
-    LaunchedEffect(vc.active) { while (vc.active) { Repo.activity(chatId, "round"); delay(3000) } }
+    LaunchedEffect(vc.active) { while (vc.active) { Repo.activity(chatId, "round"); delay(4000) } }
     // Розгорнута панель шапки: відкривається тапом/свайпом униз по смужці, закривається тапом поза нею
     var expanded by remember(chatId) { mutableStateOf(false) }
     AuroraBackground(Modifier.fillMaxSize(), variant = 1) {
