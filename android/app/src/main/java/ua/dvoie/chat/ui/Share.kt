@@ -157,7 +157,8 @@ fun ShareDialog(nav: NavController) {
     val s = MainActivity.pendingShare.value ?: return
     val ctx = LocalContext.current
     val c = LocalChat.current
-    val rows by Repo.dao.chatRows().collectAsState(initial = emptyList())
+    val all by Repo.dao.chatRows().collectAsState(initial = emptyList())
+    val rows = all.filter { ua.dvoie.chat.data.Groups.canSendTo(it.chat) }
     fun go(chatId: String) {
         MainActivity.pendingShare.value = null
         Shortcuts.send(ctx, chatId, s)

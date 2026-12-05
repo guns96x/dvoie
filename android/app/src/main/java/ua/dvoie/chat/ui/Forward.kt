@@ -35,7 +35,7 @@ import ua.dvoie.chat.L
 import ua.dvoie.chat.data.Repo
 
 /**
- * «Переслати в…»: вибір чату. Групи, з яких я вийшов чи яких мене позбавили, не показуємо — туди не надіслати.
+ * «Переслати в…»: вибір чату. Групи, з яких я вийшов, або де писати можуть лише адміни (а я ні), не показуємо — туди не надіслати.
  * [onPick] — chatId вибраного чату.
  */
 @Composable
@@ -44,7 +44,7 @@ fun ForwardDialog(fromChatId: String, count: Int, onDismiss: () -> Unit, onPick:
     val rows by Repo.dao.chatRows().collectAsState(initial = emptyList())
     var q by remember { mutableStateOf("") }
     val list = rows.filter { r ->
-        r.chat.role != "left" && r.chat.role != "removed" &&
+        ua.dvoie.chat.data.Groups.canSendTo(r.chat) &&
             (q.isBlank() || r.chat.peerName.contains(q.trim(), true) || r.chat.peerUsername.contains(q.trim().removePrefix("@"), true))
     }
     AlertDialog(

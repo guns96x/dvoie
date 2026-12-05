@@ -1388,5 +1388,16 @@
  "Переслати в…": "Forward to…",
  "Переслати {0} повідомл. в…": "Forward {0} messages to…",
  " (цей чат)": " (this chat)",
- "Файл завеликий: можна до 200 МБ": "File too large: up to 200 MB"
+ "Файл завеликий: можна до 200 МБ": "File too large: up to 200 MB",
+ "Ви дозволили писати лише адмінам": "You allowed only admins to write",
+ "Ви дозволили писати всім": "You allowed everyone to write",
+ "Ви увімкнули автовидалення: {0}": "You turned on auto-delete: {0}",
+ "{0} увімкнув(-ла) автовидалення: {1}": "{0} turned on auto-delete: {1}",
+ "Ви вимкнули автовидалення": "You turned off auto-delete",
+ "{0} вимкнув(-ла) автовидалення": "{0} turned off auto-delete",
+ "{0} дозволив(-ла) писати лише адмінам": "{0} allowed only admins to write",
+ "{0} дозволив(-ла) писати всім": "{0} allowed everyone to write",
+ "Писати можуть лише адміни": "Only admins can write",
+ "Решта учасників лише читають": "Other members can only read",
+ "Повідомлення зникатимуть у всіх учасників через вибраний час після надсилання.": "Messages will disappear for all members after the chosen time since sending."
 }

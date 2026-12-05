@@ -290,6 +290,13 @@ object E2E {
             "grename" -> { Groups.rename(chatOf("g:" + a[1]), a[2]); log("     grename → ${a[2]}") }
             "glabel" -> { Groups.setLabel(chatOf("g:" + a[1]), rest(2)); log("     glabel ${rest(2)}") }
             "gaddall" -> { Groups.setAddAll(chatOf("g:" + a[1]), a[2] == "on"); log("     gaddall ${a[2]}") }
+            "gadminsonly" -> { Groups.setAdminsOnly(chatOf("g:" + a[1]), a[2] == "on"); log("     gadminsonly ${a[2]}") }   // gadminsonly <група> on|off
+            "expectadminsonly" -> {   // expectadminsonly <група> on|off — правило дійшло
+                val on = a[2] == "on"
+                ok(waitFor { Repo.dao.chat(chatOf("g:" + a[1]))?.adminsOnly == on }, "лише адміни в ${a[1]} = ${a[2]}")
+            }
+            "gttl" -> { Groups.setTtl(chatOf("g:" + a[1]), a[2].toLong() * 1000); log("     gttl ${a[2]} с") }   // gttl <група> <секунд>
+            "purge" -> { Repo.purgeExpired(); log("     purge") }   // стерти прострочене зараз (інакше — раз на хвилину)
             "gleave" -> { Groups.leave(chatOf("g:" + a[1])); log("     gleave") }
             "gdelete" -> { Groups.deleteForAll(chatOf("g:" + a[1])); log("     gdelete") }
             "decoy" -> { if (a[1] == "on") Repo.enterDecoy() else Repo.leaveDecoy(); log("     decoy ${a[1]}") }

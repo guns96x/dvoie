@@ -197,6 +197,7 @@ fun GroupInfoScreen(nav: NavController, chatId: String) {
     var blockAsk by remember { mutableStateOf<Groups.Member?>(null) }
     var removeAsk by remember { mutableStateOf<Groups.Member?>(null) }
     var addAll by remember(chatId) { mutableStateOf(Groups.addAll(chatId)) }
+    var ttlDlg by remember { mutableStateOf(false) }
     var photoMenu by remember { mutableStateOf(false) }
     fun act(block: suspend () -> Unit) = scope.launch {
         try { block() } catch (e: Exception) {
@@ -252,9 +253,17 @@ fun GroupInfoScreen(nav: NavController, chatId: String) {
                         RowDivider()
                         SettingsItem(Lu.Tag, L("Моя мітка в групі"), mine?.label ?: L("Наприклад, «Мама» чи «Тато Ані»"), c.accent) { labelDlg = true }
                     }
+                    val ttlNow = ChatSafety.ttlOf(chatId)
+                    if (ttlNow > 0 || admin) {
+                        RowDivider()
+                        SettingsItem(Lu.Timer, L("Автовидалення"), if (ttlNow > 0) ChatSafety.label(ttlNow) else L("Вимкнено"), c.accent) { if (admin) ttlDlg = true }
+                    }
                     if (admin) {
                         ToggleItem(Lu.UserPlus, L("Учасники можуть додавати"), L("Інакше — лише адміни"), addAll, c.accent) { on ->
                             addAll = on; act { Groups.setAddAll(chatId, on) }
+                        }
+                        ToggleItem(Lu.Lock, L("Писати можуть лише адміни"), L("Решта учасників лише читають"), ch.adminsOnly, c.accent) { on ->
+                            act { Groups.setAdminsOnly(chatId, on) }
                         }
                     }
                 }
@@ -328,6 +337,26 @@ fun GroupInfoScreen(nav: NavController, chatId: String) {
         }
     }
 
+    if (ttlDlg) androidx.compose.material3.AlertDialog(
+        onDismissRequest = { ttlDlg = false },
+        title = { Text(L("Автовидалення")) },
+        text = {
+            Column {
+                Text(L("Повідомлення зникатимуть у всіх учасників через вибраний час після надсилання."), color = c.secondary, fontSize = 14.sp)
+                Spacer(Modifier.height(8.dp))
+                ChatSafety.ttlOptions.forEach { (ms, label) ->
+                    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable {
+                        ttlDlg = false; act { Groups.setTtl(chatId, ms) }
+                    }.padding(vertical = 10.dp, horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        androidx.compose.material3.RadioButton(ChatSafety.ttlOf(chatId) == ms, null)
+                        Text(label, color = c.text, fontSize = 16.sp, modifier = Modifier.padding(start = 10.dp))
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton({ ttlDlg = false }) { Text(L("Закрити")) } },
+        containerColor = c.card,
+    )
     if (renameDlg) TextAskDialog(L("Назва групи"), ch.peerName, 60, onDismiss = { renameDlg = false }) { t -> renameDlg = false; act { Groups.rename(chatId, t) } }
     if (labelDlg) TextAskDialog(L("Моя мітка в групі"), mine?.label ?: "", 30, hint = L("Інші бачитимуть її біля вашого імені"),
         onDismiss = { labelDlg = false }) { t -> labelDlg = false; act { Groups.setLabel(chatId, t) } }
@@ -433,6 +462,15 @@ fun GroupClosedBar(ch: Chat) {
     val c = LocalChat.current
     Box(Modifier.fillMaxWidth().navigationBarsPadding().padding(16.dp).glass(RoundedCornerShape(22.dp)).padding(16.dp), contentAlignment = Alignment.Center) {
         Text(if (ch.role == "left") L("Ви вийшли з цієї групи") else L("Ви більше не учасник цієї групи"), color = c.secondary, fontSize = 14.sp)
+    }
+}
+
+/** Замість поля вводу, коли в групі писати можуть лише адміни, а я не адмін. */
+@Composable
+fun GroupReadOnlyBar() {
+    val c = LocalChat.current
+    Box(Modifier.fillMaxWidth().navigationBarsPadding().padding(16.dp).glass(RoundedCornerShape(22.dp)).padding(16.dp), contentAlignment = Alignment.Center) {
+        Text(L("Писати можуть лише адміни"), color = c.secondary, fontSize = 14.sp)
     }
 }
 

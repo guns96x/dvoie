@@ -68,7 +68,11 @@ object Groups {
     fun members(c: Chat?): List<Member> = parse(c?.members)
     suspend fun membersOf(chatId: String): List<Member> = members(Repo.dao.chat(chatId))
     suspend fun isAdmin(chatId: String, uid: String) = membersOf(chatId).any { it.uid == uid && it.isAdmin }
+    /** Чи може [uid] писати в групі: усім — коли немає правила «лише адміни», інакше лише адміни. */
+    fun canWrite(c: Chat?, uid: String?) = c == null || !c.adminsOnly || members(c).any { it.uid == uid && it.isAdmin }
     fun active(c: Chat?) = c != null && c.isGroup && c.role != "left" && c.role != "removed"
+    /** Чи можна мені сюди надіслати (переслати, поділитися): особистий чат — так; група — якщо я в ній і маю право писати. */
+    fun canSendTo(c: Chat) = !c.isGroup || (active(c) && canWrite(c, Repo.uid))
 
     /** Реакції в групі: JSON {uid: емодзі}; null — зняти. */
     fun withReaction(rx: String?, uid: String, e: String?): String? {
@@ -226,6 +230,7 @@ object Groups {
 
     private suspend fun stateJson(c: Chat) = JSONObject().put("k", "gstate").put("title", c.peerName).put("ts", System.currentTimeMillis())
         .put("addAll", server[c.chatId]?.addAll ?: true)
+        .put("ao", c.adminsOnly).put("ttl", ua.dvoie.chat.ui.ChatSafety.ttlOf(c.chatId))
         .apply { photoB64(c)?.let { put("photo", it) } }
         .put("m", JSONArray().apply { members(c).forEach { put(JSONObject().put("u", it.uid).put("r", it.role).apply { it.label?.let { l -> put("l", l) } }) } })
 
@@ -341,6 +346,30 @@ object Groups {
         fanout(gid, Repo.uuid(), JSONObject().put("k", "gmeta").put("photo",
             bytes?.let { android.util.Base64.encodeToString(it, android.util.Base64.NO_WRAP) } ?: ""))
     }
+
+    /** «Писати можуть лише адміни» — ставить адмін; усі телефони самі не показують чужі повідомлення від не-адмінів.
+     *  Сервер правило не бачить (конверти не мають типу — реакції й службове теж ішли б через ту саму колекцію), тож лише клієнти. */
+    suspend fun setAdminsOnly(gid: String, on: Boolean) {
+        val c = Repo.dao.chat(gid) ?: return
+        if (!active(c) || !isAdmin(gid, Repo.uid ?: return) || c.adminsOnly == on) return
+        Repo.dao.upsertChat(c.copy(adminsOnly = on))
+        sys(gid, if (on) L("Ви дозволили писати лише адмінам") else L("Ви дозволили писати всім"))
+        fanout(gid, Repo.uuid(), JSONObject().put("k", "gmeta").put("ao", on))
+    }
+
+    /** Автовидалення в групі (ті самі варіанти, що й в особистому чаті): повідомлення зникають у всіх через [ms] після надсилання. */
+    suspend fun setTtl(gid: String, ms: Long) {
+        val c = Repo.dao.chat(gid) ?: return
+        if (!active(c) || !isAdmin(gid, Repo.uid ?: return) || ua.dvoie.chat.ui.ChatSafety.ttlOf(gid) == ms) return
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) { ua.dvoie.chat.ui.ChatSafety.applyTtl(gid, ms) }
+        runCatching { Repo.purgeExpired() }
+        sys(gid, ttlLine("", ms, true))
+        fanout(gid, Repo.uuid(), JSONObject().put("k", "gmeta").put("ttl", ms))
+    }
+
+    private fun ttlLine(who: String, ms: Long, me: Boolean = false) =
+        if (ms > 0) (if (me) L("Ви увімкнули автовидалення: {0}", ua.dvoie.chat.ui.ChatSafety.label(ms)) else L("{0} увімкнув(-ла) автовидалення: {1}", who, ua.dvoie.chat.ui.ChatSafety.label(ms)))
+        else if (me) L("Ви вимкнули автовидалення") else L("{0} вимкнув(-ла) автовидалення", who)
 
     private fun decodePhoto(b64: String): ByteArray? = runCatching { android.util.Base64.decode(b64, android.util.Base64.NO_WRAP) }
         .getOrNull()?.takeIf { it.size in 100..300_000 && android.graphics.BitmapFactory.decodeByteArray(it, 0, it.size) != null }
@@ -462,7 +491,15 @@ object Groups {
                 val stranger = bootstrap && Repo.dao.chat(Repo.chatIdWith(from)) == null
                 val photo = j.optString("photo").takeIf { it.isNotEmpty() }?.let { decodePhoto(it) }?.let { savePhoto(gid, it) }
                 Repo.dao.upsertChat(c.copy(peerName = j.optString("title").ifEmpty { c.peerName }.take(60), members = toJson(list),
-                    role = myRole, addedBy = if (stranger) from else c.addedBy, peerPhoto = photo ?: c.peerPhoto))
+                    role = myRole, addedBy = if (stranger) from else c.addedBy, peerPhoto = photo ?: c.peerPhoto,
+                    adminsOnly = if (j.has("ao")) j.optBoolean("ao") else c.adminsOnly))
+                if (j.has("ttl")) {
+                    val ms = j.optLong("ttl", 0L)
+                    if (ua.dvoie.chat.ui.ChatSafety.ttlOf(gid) != ms) {
+                        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) { ua.dvoie.chat.ui.ChatSafety.applyTtl(gid, ms) }
+                        runCatching { Repo.purgeExpired() }
+                    }
+                }
                 if (bootstrap) {
                     val by = list.firstOrNull { it.uid == from }?.name ?: L("Учасник")
                     // звичайне повідомлення (не seen), щоб з'явилось сповіщення й непрочитане в списку
@@ -488,6 +525,22 @@ object Groups {
                     val path = savePhoto(gid, bytes)
                     Repo.dao.upsertChat((Repo.dao.chat(gid) ?: c).copy(peerPhoto = path))
                     sys(gid, if (bytes == null) L("{0} прибрав(-ла) фото групи", nameOf(from)) else L("{0} змінив(-ла) фото групи", nameOf(from)))
+                }
+                if (j.has("ao") && byAdmin) {
+                    val on = j.optBoolean("ao")
+                    val cc = Repo.dao.chat(gid) ?: c
+                    if (cc.adminsOnly != on) {
+                        Repo.dao.upsertChat(cc.copy(adminsOnly = on))
+                        sys(gid, if (on) L("{0} дозволив(-ла) писати лише адмінам", nameOf(from)) else L("{0} дозволив(-ла) писати всім", nameOf(from)))
+                    }
+                }
+                if (j.has("ttl") && byAdmin) {
+                    val ms = j.optLong("ttl", 0L).coerceAtLeast(0L)
+                    if (ua.dvoie.chat.ui.ChatSafety.ttlOf(gid) != ms) {
+                        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) { ua.dvoie.chat.ui.ChatSafety.applyTtl(gid, ms) }
+                        runCatching { Repo.purgeExpired() }
+                        sys(gid, ttlLine(nameOf(from), ms))
+                    }
                 }
             }
             "gop" -> {

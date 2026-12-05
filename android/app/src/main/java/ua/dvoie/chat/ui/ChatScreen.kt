@@ -1202,6 +1202,7 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
             }
         }
         if (isGroup && ch != null && !ua.dvoie.chat.data.Groups.active(ch)) GroupClosedBar(ch) else
+        if (isGroup && ch != null && !ua.dvoie.chat.data.Groups.canWrite(ch, Repo.uid)) GroupReadOnlyBar() else
         InputBar(
             chatId = chatId,
             aiRecent = { msgs.take(20) },

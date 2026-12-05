@@ -1,0 +1,18 @@
+# Правила групи, сторона cat (звичайний учасник)
+expectgroup Правила-@R 3
+expect g:Правила-@R Старт @R
+send g:Правила-@R Від Кота вільно @R
+expect g:Правила-@R Правило ввімкнено @R
+expectadminsonly Правила-@R on
+send g:Правила-@R Кіт мовчить @R
+expect g:Правила-@R Адмін Боб пише @R
+expect g:Правила-@R Правило вимкнено @R
+expectadminsonly Правила-@R off
+send g:Правила-@R Кіт знову @R
+expectttl g:Правила-@R 20
+expect g:Правила-@R Зникне @R
+sleep 22
+purge
+expectgoneall g:Правила-@R Зникне @R
+expectttl g:Правила-@R 0
+dump g:Правила-@R

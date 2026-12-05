@@ -1,0 +1,27 @@
+# Правила групи: «писати можуть лише адміни» і таймер самознищення. Сторона alice (власниця). Разом із 65_grules_bob/cat
+group Правила-@R bob,cat
+expectgroup Правила-@R 3
+gadmin Правила-@R bob
+send g:Правила-@R Старт @R
+expect g:Правила-@R Від Боба вільно @R
+expect g:Правила-@R Від Кота вільно @R
+gadminsonly Правила-@R on
+expectadminsonly Правила-@R on
+send g:Правила-@R Правило ввімкнено @R
+expect g:Правила-@R Адмін Боб пише @R
+sleep 4
+expectnot g:Правила-@R Кіт мовчить @R
+gadminsonly Правила-@R off
+send g:Правила-@R Правило вимкнено @R
+expect g:Правила-@R Кіт знову @R
+sleep 5
+gttl Правила-@R 20
+expectttl g:Правила-@R 20
+send g:Правила-@R Зникне @R
+sleep 22
+purge
+expectgoneall g:Правила-@R Зникне @R
+sleep 8
+gttl Правила-@R 0
+expectttl g:Правила-@R 0
+dump g:Правила-@R

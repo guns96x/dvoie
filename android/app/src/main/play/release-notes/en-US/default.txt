@@ -1,3 +1,2 @@
-Forward messages: one or several selected, to another chat or group, marked "Forwarded".
-The "No network" bar no longer shows up when you're online.
-Files no longer get stuck on "sending": if it fails, you'll see "!" and can retry.
+Group rules: "only admins can write" and an auto-delete timer.
+Long videos are now compressed to fit into 200 MB.

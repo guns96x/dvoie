@@ -93,6 +93,8 @@ data class Chat(
     val role: String? = null,
     /** Група: хто мене додав (uid). Якщо з ним немає особистого чату — показуємо «Вас додали до групи» з вибором. */
     val addedBy: String? = null,
+    /** Група: «писати можуть лише адміни» — правило від адмінів (gmeta/gstate, поле ao). */
+    @ColumnInfo(defaultValue = "0") val adminsOnly: Boolean = false,
 ) {
     val isGroup get() = kind == 1
 }
@@ -357,7 +359,13 @@ val MIGRATION_10_11 = object : Migration(10, 11) {
     }
 }
 
-@Database(entities = [Msg::class, Chat::class], version = 11, exportSchema = false)
+val MIGRATION_11_12 = object : Migration(11, 12) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE chats ADD COLUMN adminsOnly INTEGER NOT NULL DEFAULT 0")
+    }
+}
+
+@Database(entities = [Msg::class, Chat::class], version = 12, exportSchema = false)
 abstract class AppDb : RoomDatabase() {
     abstract fun dao(): MsgDao
 }
