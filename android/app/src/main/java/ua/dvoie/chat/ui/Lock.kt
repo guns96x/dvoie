@@ -81,7 +81,7 @@ object AppLock {
     val noScreenshots = mutableStateOf(false)
     /** Задано PIN під примусом: введений замість справжнього — тихо стирає переписку й відкриває «порожній» застосунок. */
     val duress = mutableStateOf(false)
-    /** Задано код стирання: введений замість основного — тихо стирає всю переписку й відкриває застосунок. */
+    /** Задано код стирання: введений замість основного — стирає з телефона все, застосунок як щойно встановлений. */
     val wipe = mutableStateOf(false)
     private var lastBg = 0L
     private var failed = 0
@@ -157,16 +157,8 @@ object AppLock {
     fun check(pin: String): Boolean {
         if (System.currentTimeMillis() < lockedUntil.longValue) return false
         if (isWipe(pin)) {
-            // Код стирання: справжня переписка зникає назавжди (і та, що була схована кодом під примусом), застосунок тихо відкривається порожнім
-            val r = ua.dvoie.chat.data.Repo
-            runCatching { if (r.inDecoy) r.leaveDecoy() }
-            kotlinx.coroutines.runBlocking { runCatching { r.wipeLocal() } }
-            // і далі вигляд, як після коду під примусом: порожньо, навіть без списку контактів (основний код поверне лише контакти)
-            sp.edit().putString("rsalt", sp.getString("salt", null)).putString("rhash", sp.getString("hash", null)).commit()
-            runCatching { r.enterDecoy() }
-            ua.dvoie.chat.data.Metrics.count("wipe_code")
-            failed = 0; locked.value = false
-            return true
+            // Код стирання: стерти на телефоні все (переписку, контакти, ключі, вхід) — застосунок перезапускається як щойно встановлений
+            ua.dvoie.chat.data.Repo.factoryReset()
         }
         if (isDuress(pin)) {
             // Тихо відкриваємо «порожній» застосунок; основний код потім усе поверне
@@ -388,7 +380,7 @@ fun SecurityScreen(nav: NavController) {
                 else L("Якщо змусять розблокувати: інший код відкриє застосунок уже без переписки"), AppLock.duress.value) { on ->
                 Haptic.tick(view); if (on) settingDuress = true else AppLock.clearDuress()
             }
-            SecRow(L("Код стирання"), if (AppLock.wipe.value) L("Задано. Введений замість основного — назавжди стирає всю переписку й медіа на телефоні")
+            SecRow(L("Код стирання"), if (AppLock.wipe.value) L("Задано. Введений замість основного — стирає з телефона все: переписку, контакти, вхід. Застосунок стане як щойно встановлений")
                 else L("Третій код: тихо стерти все без можливості повернути"), AppLock.wipe.value) { on ->
                 Haptic.tick(view); if (on) settingWipe = true else AppLock.clearWipe()
             }

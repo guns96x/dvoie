@@ -173,6 +173,45 @@ object Repo {
         Metrics.count("decoy_off")
     }
 
+    /**
+     * Код стирання: застосунок як щойно встановлений — без переписки, контактів, ключів, налаштувань і входу.
+     * Стирає всі дані застосунку на телефоні й перезапускає його на екран входу. Не повертається.
+     */
+    fun factoryReset(): Nothing {
+        // пуш-токен — з акаунта, щоб сповіщення більше не приходили сюди (не довше 1,5 с)
+        runCatching {
+            kotlinx.coroutines.runBlocking {
+                kotlinx.coroutines.withTimeoutOrNull(1_500) {
+                    val me = uid ?: return@withTimeoutOrNull
+                    val token = FirebaseMessaging.getInstance().token.await()
+                    fs.collection("users").document(me).collection("private").document("fcm")
+                        .update("tokens", FieldValue.arrayRemove(token)).await()
+                }
+            }
+        }
+        runCatching { stopSync() }
+        runCatching { auth.signOut() }
+        runCatching { ua.dvoie.chat.media.AudioPlayer.pause() }
+        runCatching { androidx.core.app.NotificationManagerCompat.from(app).cancelAll() }
+        runCatching { androidx.work.WorkManager.getInstance(app).cancelAllWork() }
+        runCatching { db.close() }; runCatching { mainDb?.close() }
+        runCatching {
+            val ks = java.security.KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+            ks.aliases().toList().forEach { runCatching { ks.deleteEntry(it) } }
+        }
+        val keep = setOf("lib", "code_cache")
+        app.dataDir.listFiles()?.filter { it.name !in keep }?.forEach { runCatching { it.deleteRecursively() } }
+        runCatching { app.getExternalFilesDir(null)?.parentFile?.deleteRecursively() }
+        runCatching {
+            app.packageManager.getLaunchIntentForPackage(app.packageName)?.let {
+                it.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_ACTIVITY_CLEAR_TASK)
+                app.startActivity(it)
+            }
+        }
+        Runtime.getRuntime().exit(0)
+        throw IllegalStateException()
+    }
+
     /** Прибрати з екрана те, що лишилось від справжньої переписки: сповіщення, кеш картинок у пам'яті, плеєр. */
     private fun hideTraces() {
         runCatching { ua.dvoie.chat.media.AudioPlayer.pause() }

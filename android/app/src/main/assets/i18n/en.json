@@ -1350,6 +1350,6 @@
  "Усе, що ви напишете, бачать лише учасники групи.": "Everything you write is seen only by the group members.",
  "Код стирання": "Wipe code",
  "Має відрізнятися від інших кодів": "Must differ from your other codes",
- "Задано. Введений замість основного — назавжди стирає всю переписку й медіа на телефоні": "Set. Entered instead of the main code, it permanently erases all chats and media on this phone",
+ "Задано. Введений замість основного — стирає з телефона все: переписку, контакти, вхід. Застосунок стане як щойно встановлений": "Set. Entered instead of the main code, it erases everything from this phone: chats, contacts, sign-in. The app becomes freshly installed",
  "Третій код: тихо стерти все без можливості повернути": "A third code: silently erase everything, with no way back"
 }
