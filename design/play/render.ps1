@@ -1,5 +1,5 @@
 # Картинки для сторінки Dvoie в Google Play і на сайті (design/play), рендер через Edge headless:
-#   icon-512.png — значок (src/art.html?icon)
+#   icon-512.png — значок: тепер із tools/genai/icon.py (щит, згенерований у Vertex), тут не малюється
 #   out/<мова>/feature.png — банер 1024×500; out/<мова>/N.png — рекламні скриншоти 1080×1920 (src/shots.html)
 #   out/<мова>/wide-N.png — кадри 1920×1080 для промовідео (video.ps1)
 # Знімки екрана — raw/<мова>/*.png (емулятор, DebugDrawerActivity: fake + real + en + sealhash; див. docs/PLAY.md).
@@ -13,7 +13,7 @@ function Shot([string]$page, [string]$query, [int]$w, [int]$h, [string]$out) {
     & $edge --headless=new --disable-gpu --hide-scrollbars --allow-file-access-from-files --virtual-time-budget=3000 `
         --user-data-dir=$tmp --window-size="$w,$h" --screenshot="$out" $url 2>$null | Out-Null
 }
-Shot "art.html" "icon" 512 512 (Join-Path $dir "icon-512.png")
+# (значок — tools/genai/icon.py)
 foreach ($l in $Langs) {
     $o = Join-Path $dir "out\$l"; New-Item -ItemType Directory -Force $o | Out-Null
     Shot "shots.html" "lang=$l&feature" 1024 500 (Join-Path $o "feature.png")
