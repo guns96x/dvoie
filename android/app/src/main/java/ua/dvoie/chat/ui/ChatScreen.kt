@@ -912,9 +912,17 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
             LaunchedEffect(got) { if (got != null) repeat(6) { hearts++; delay(140) } }
             val online = pr?.online == true
             val fd = floatingDay
+            // «Сяйво»: окрема кругла «назад» зліва, по центру — компактна капсула: аватар у неоновому кільці, ім'я, статус під ним
+            val auraHead = c.look?.aura == true
             Column(Modifier.fillMaxWidth().statusBarsPadding().padding(top = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Box(Modifier.fillMaxWidth().padding(horizontal = if (auraHead) 12.dp else 0.dp), contentAlignment = Alignment.Center) {
+                if (auraHead) Box(Modifier.align(Alignment.CenterStart).size(42.dp).glass(CircleShape, depth = 10.dp).clip(CircleShape).dvClickable(pressed = 0.9f) { nav.back() },
+                    contentAlignment = Alignment.Center) {
+                    Icon(Lu.ChevronLeft, L("Назад"), tint = c.text, modifier = Modifier.size(21.dp))
+                }
                 Row(
-                    Modifier.fillMaxWidth(0.9f).height(42.dp).glass(RoundedCornerShape(21.dp), depth = 14.dp)
+                    (if (auraHead) Modifier.widthIn(max = 260.dp).height(50.dp).glass(RoundedCornerShape(25.dp), depth = 14.dp)
+                    else Modifier.fillMaxWidth(0.9f).height(42.dp).glass(RoundedCornerShape(21.dp), depth = 14.dp))
                         .pointerInput(Unit) {
                             var acc = 0f
                             detectVerticalDragGestures(onDragStart = { acc = 0f }) { ch, dy ->
@@ -925,26 +933,50 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
                         },
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Box(Modifier.size(42.dp).clip(CircleShape).clickable { nav.back() }, contentAlignment = Alignment.Center) {
+                    if (!auraHead) Box(Modifier.size(42.dp).clip(CircleShape).clickable { nav.back() }, contentAlignment = Alignment.Center) {
                         Icon(Lu.ChevronLeft, L("Назад"), tint = c.text, modifier = Modifier.size(21.dp))
                     }
                     Row(
-                        Modifier.weight(1f).fillMaxHeight()
+                        (if (auraHead) Modifier.padding(start = 7.dp, end = 18.dp) else Modifier.weight(1f)).fillMaxHeight()
                             .pointerInput(chatId) { detectTapGestures(onTap = {
                                 if (isGroup) { Haptic.tick(hv); expanded = !expanded } else bscope.launch { tapper.tap() }
                             }) },
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Box {
-                            Box(Modifier.size(32.dp).clip(CircleShape)
+                            val av = if (auraHead) 36.dp else 32.dp
+                            Box(Modifier.size(av).clip(CircleShape)
                                 .then(if (c.neon) Modifier.border(1.8.dp, Brush.sweepGradient(c.outGradient + c.outGradient.first()), CircleShape)
                                     else Modifier.border(2.dp, if (online) c.online else Color.Transparent, CircleShape)).padding(2.5.dp)) {
-                                Avatar(ch?.peerName ?: "", ch?.peerPhoto, if (isGroup) chatId else ch?.peerUid ?: "", 27.dp)
+                                Avatar(ch?.peerName ?: "", ch?.peerPhoto, if (isGroup) chatId else ch?.peerUid ?: "", av - 5.dp)
                             }
                             BuzzHearts(hearts)
                         }
                         Spacer(Modifier.width(9.dp))
-                        Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                        @Composable fun Status(k: String) {
+                            when {
+                                k.startsWith("d:") -> Text(k.drop(2).lowercase(), color = c.text.copy(alpha = 0.8f), fontSize = if (auraHead) 11.5.sp else 13.sp, maxLines = 1)
+                                k.startsWith("b:") -> TypingDots(if (auraHead) c.online else if (c.look == null && c.dark) Color(0xFF5FF3EC) else c.accent,
+                                    (if (isGroup) memberName(gMembers.firstOrNull { it.uid == typingWho[chatId] }) + " " else "") + activityLabel(k.drop(2)), if (auraHead) 11.5.sp else 13.sp)
+                                k == "g" -> Text(L("учасників: {0}", gMembers.size), color = c.secondary, fontSize = if (auraHead) 11.5.sp else 13.sp, maxLines = 1)
+                                pr != null -> Text(lastSeenText(online, pr.lastSeen),
+                                    color = if (online) c.online else c.secondary, fontSize = if (auraHead) 11.5.sp else 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                else -> Spacer(Modifier.width(1.dp))
+                            }
+                        }
+                        val stKey = when { showFloat && fd != null -> "d:" + fd; peerBusy != null -> "b:" + peerBusy; isGroup -> "g"; pr != null -> "s"; else -> "" }
+                        if (auraHead) Column(Modifier.widthIn(max = 170.dp), verticalArrangement = Arrangement.Center) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(ch?.peerName ?: "", color = c.text, fontWeight = FontWeight.Bold, fontSize = 14.5.sp,
+                                    maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                                val ttlMs = ChatSafety.ttlOf(chatId)
+                                if (ttlMs > 0) Icon(Lu.Timer, L("Автовидалення"), tint = c.accent, modifier = Modifier.padding(start = 5.dp).size(12.dp))
+                                if (ChatSafety.isSecure(chatId)) Icon(Lu.EyeOff, L("Скріншоти заборонено"), tint = c.accent, modifier = Modifier.padding(start = 5.dp).size(12.dp))
+                                if (Prefs.isMuted(chatId)) Icon(Lu.BellOff, L("Без звуку"), tint = c.secondary, modifier = Modifier.padding(start = 5.dp).size(12.dp))
+                            }
+                            if (stKey.isNotEmpty()) androidx.compose.animation.AnimatedContent(stKey,
+                                transitionSpec = { fadeIn(tween(160)) togetherWith fadeOut(tween(120)) }, label = "st") { Status(it) }
+                        } else Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
                         Text(ch?.peerName ?: "", color = c.text, fontWeight = FontWeight.SemiBold, fontSize = 15.sp,
                             maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                         // значки безпеки чату: автовидалення й заборона скріншотів
@@ -955,31 +987,23 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
                         }
                         if (ChatSafety.isSecure(chatId)) Icon(Lu.EyeOff, L("Скріншоти заборонено"), tint = c.accent,
                             modifier = Modifier.padding(start = 6.dp).size(13.dp))
-                        val stKey = when { showFloat && fd != null -> "d:" + fd; peerBusy != null -> "b:" + peerBusy; isGroup -> "g"; pr != null -> "s"; else -> "" }
                         if (stKey.isNotEmpty()) Text("  ·  ", color = c.secondary.copy(alpha = 0.6f), fontSize = 12.sp)
                         androidx.compose.animation.AnimatedContent(
                             stKey,
                             transitionSpec = { fadeIn(tween(160)) togetherWith fadeOut(tween(120)) }, label = "st",
                             modifier = Modifier.widthIn(max = 170.dp)
-                        ) { k ->
-                            when {
-                                k.startsWith("d:") -> Text(k.drop(2).lowercase(), color = c.text.copy(alpha = 0.8f), fontSize = 13.sp, maxLines = 1)
-                                k.startsWith("b:") -> TypingDots(if (c.look == null && c.dark) Color(0xFF5FF3EC) else c.accent,
-                                    (if (isGroup) memberName(gMembers.firstOrNull { it.uid == typingWho[chatId] }) + " " else "") + activityLabel(k.drop(2)), 13.sp)
-                                k == "g" -> Text(L("учасників: {0}", gMembers.size), color = c.secondary, fontSize = 13.sp, maxLines = 1)
-                                pr != null -> Text(lastSeenText(online, pr.lastSeen),
-                                    color = if (online) c.online else c.secondary, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                else -> Spacer(Modifier.width(1.dp))
-                            }
-                        }
+                        ) { k -> Status(k) }
                         if (Prefs.isMuted(chatId)) Icon(Lu.BellOff, L("Без звуку"), tint = c.secondary, modifier = Modifier.padding(start = 6.dp).size(14.dp))
                         }
-                        Spacer(Modifier.width(8.dp))
                         // тонкий індикатор «розгорнути» — всередині смужки, щоб не зіштовхувався зі стрічкою
+                        if (!auraHead) {
+                        Spacer(Modifier.width(8.dp))
                         val rot by animateFloatAsState(if (expanded) 180f else 0f, spring(dampingRatio = 0.7f, stiffness = 300f), label = "chev")
                         Icon(Lu.ChevronDown, if (expanded) L("Згорнути") else L("Розгорнути"), tint = c.text.copy(alpha = 0.45f),
                             modifier = Modifier.padding(end = 14.dp).size(16.dp).rotate(rot))
+                        }
                     }
+                }
                 }
                 Spacer(Modifier.height(8.dp))
             }
@@ -1983,9 +2007,13 @@ private fun InputBar(
             val recLevel = if (videoRec) vc.level else amp
             androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth()) {
                 val fullW = maxWidth
+                // «Сяйво»: одна капсула — «＋» зліва, поле, кнопка надсилання/мікрофона всередині капсули праворуч
+                val auraIn = c.look?.aura == true
+                val btn = if (auraIn) 44.dp else 56.dp
+                val inset = if (auraIn) 4.dp else 0.dp
                 // Пігулка з полем вводу: під час запису згасає, поки кнопка розтягується поверх неї
                 Column(
-                    Modifier.align(Alignment.BottomStart).padding(end = 66.dp).fillMaxWidth()
+                    Modifier.align(Alignment.BottomStart).padding(end = if (auraIn) 0.dp else 66.dp).fillMaxWidth()
                         .graphicsLayer { alpha = (1f - recOpen * 2.2f).coerceIn(0f, 1f) }
                         .aiGlow(aiMode || aiBusy != null, when { aiRec -> AiPhase.LISTEN; aiBusy != null -> AiPhase.THINK; else -> AiPhase.IDLE }, aiLevel)
                         .glass(RoundedCornerShape(26.dp), strong = !c.dark, depth = 12.dp)
@@ -2005,7 +2033,7 @@ private fun InputBar(
                             IconButton(onCloseContext, Modifier.size(36.dp)) { Icon(Lu.X, L("Скасувати"), tint = c.secondary) }
                         }
                     }
-                    Row(Modifier.heightIn(min = 52.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.heightIn(min = 52.dp).padding(end = if (auraIn) btn + inset * 2 else 0.dp), verticalAlignment = Alignment.CenterVertically) {
                         val pv = preview
                         if (pv != null && !recording.value) {
                             val pst by AudioPlayer.state.collectAsState()
@@ -2026,6 +2054,10 @@ private fun InputBar(
                             Spacer(Modifier.width(14.dp))
                         } else {
                             if (aiMode || aiBusy != null) IconButton({ Haptic.tick(view); if (aiBusy == null) aiExit() }) { AiSpark(Modifier.size(22.dp)) }
+                            else if (auraIn) Box(Modifier.padding(start = 6.dp).size(40.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.07f))
+                                .dvClickable(pressed = 0.9f) { attachSheet = true }, contentAlignment = Alignment.Center) {
+                                Icon(Lu.Plus, L("Прикріпити"), tint = c.text.copy(alpha = 0.8f), modifier = Modifier.size(20.dp))
+                            }
                             else IconButton({
                                 Haptic.tick(view)
                                 if (emojiOpen) { emojiOpen = false; focus.requestFocus(); keyboard?.show() }
@@ -2067,8 +2099,15 @@ private fun InputBar(
                                 aiUndo?.let { (before, _) ->
                                     IconButton({ Haptic.tick(view); onText(before); aiUndo = null }, Modifier.size(40.dp)) { Icon(Lu.UndoTwo, L("Повернути як було"), tint = c.accent, modifier = Modifier.size(20.dp)) }
                                 }
+                                if (auraIn) IconButton({
+                                    Haptic.tick(view)
+                                    if (emojiOpen) { emojiOpen = false; focus.requestFocus(); keyboard?.show() }
+                                    else { keyboard?.hide(); emojiOpen = true }
+                                }, Modifier.size(40.dp)) { Icon(if (emojiOpen) Lu.Keyboard else Lu.Smile, L("Смайли"), tint = if (emojiOpen) c.accent else c.secondary, modifier = Modifier.size(21.dp)) }
+                                else {
                                 IconButton({ attachSheet = true }, Modifier.size(40.dp)) { Icon(Lu.Paperclip, L("Прикріпити"), tint = c.secondary, modifier = Modifier.size(21.dp)) }
                                 if (!hasText) IconButton({ shootPhoto() }, Modifier.size(40.dp)) { Icon(Lu.Camera, L("Камера"), tint = c.secondary, modifier = Modifier.size(21.dp)) }
+                                }
                                 // ✨ помічник: поле стає командою (як голосове чи кружечок — окремий режим)
                                 if (!editing) IconButton({ Haptic.tick(view); aiEnter(); focus.requestFocus(); keyboard?.show() }, Modifier.size(40.dp)) { AiSpark(Modifier.size(22.dp)) }
                             }
@@ -2090,7 +2129,7 @@ private fun InputBar(
                     val neonLvl = animateFloatAsState(if ((recording.value && !recPaused) || videoRec) kotlin.math.sqrt(recLevel) else 0f, spring(dampingRatio = 0.8f, stiffness = 200f), label = "neon")
                     val inner = ((o - 0.45f) * 2.2f).coerceIn(0f, 1f)
                     Box(
-                        Modifier.align(Alignment.BottomEnd).width(56.dp + (fullW - 56.dp) * o).height(56.dp)
+                        Modifier.align(Alignment.BottomEnd).padding(inset).width(btn + (fullW - btn - inset * 2) * o).height(btn)
                             // Неон навколо смужки: кольорове сяйво, що обертається й дихає в такт голосу
                             .drawWithCache {
                                 val r = size.height / 2
@@ -2115,8 +2154,8 @@ private fun InputBar(
                                     }
                                 }
                             }
-                            .softShadow(RoundedCornerShape(28.dp), 10.dp, c.accent.copy(alpha = 0.45f))
-                            .brandFill(RoundedCornerShape(28.dp), c)
+                            .softShadow(RoundedCornerShape(btn / 2), 10.dp, c.accent.copy(alpha = 0.45f))
+                            .brandFill(RoundedCornerShape(btn / 2), c)
                             .clickable(interactionSource = null, indication = null) {}
                     ) {
                         // кнопка «темніє» зсередини, щоб сяйво було видно
@@ -2160,7 +2199,7 @@ private fun InputBar(
                     }
                 }
                 // Кругла кнопка: надіслати / мікрофон (лишається на правому краю розтягнутої капсули)
-                Box(Modifier.align(Alignment.BottomEnd), contentAlignment = Alignment.Center) {
+                Box(Modifier.align(Alignment.BottomEnd).padding(inset), contentAlignment = Alignment.Center) {
                     if ((recording.value && !locked.value) || (videoRec && !vc.locked)) {
                         Column(
                             Modifier.offset(y = (-96).dp).glass(RoundedCornerShape(20.dp), strong = true, depth = 8.dp).padding(vertical = 8.dp, horizontal = 10.dp),
@@ -2171,10 +2210,12 @@ private fun InputBar(
                         }
                     }
                     Box(
-                        Modifier.size(56.dp).scale(btnScale)
-                            .drawBehind { if (recOpen < 0.05f) drawCircle(c.accent.copy(alpha = 0.16f), radius = size.minDimension / 2 + 6.dp.toPx()) }
-                            .softShadow(CircleShape, 14.dp, c.accent.copy(alpha = 0.55f))
-                            .brandFill(CircleShape, c)
+                        Modifier.size(btn).scale(btnScale)
+                            .drawBehind { if (recOpen < 0.05f && !auraIn) drawCircle(c.accent.copy(alpha = 0.16f), radius = size.minDimension / 2 + 6.dp.toPx()) }
+                            // «Сяйво»: головна дія — єдине залите градієнтом місце з рожевим світінням (як у концепті)
+                            .then(if (auraIn) Modifier.softShadow(CircleShape, 14.dp, c.accent2.copy(alpha = 0.6f)).clip(CircleShape)
+                                .background(Brush.linearGradient(listOf(c.outGradient.first(), c.outGradient.last())))
+                            else Modifier.softShadow(CircleShape, 14.dp, c.accent.copy(alpha = 0.55f)).brandFill(CircleShape, c))
                             .then(
                                 if (aiMode) Modifier.pointerInput(aiMode, text) {
                                     detectTapGestures(onPress = {

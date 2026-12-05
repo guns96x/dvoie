@@ -4,6 +4,7 @@ import ua.dvoie.chat.L
 
 
 import androidx.compose.ui.zIndex
+import androidx.compose.ui.layout.layout
 import android.graphics.BitmapFactory
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -235,7 +236,7 @@ fun TextWithMeta(text: AnnotatedString, color: Color, spoilers: List<IntRange> =
 }
 
 @Composable
-fun MetaRow(m: Msg, color: Color) {
+fun MetaRow(m: Msg, color: Color, readColor: Color? = null) {
     val netOn by ua.dvoie.chat.data.Net.online.collectAsState()
     Row(verticalAlignment = Alignment.CenterVertically) {
         if (m.fromMe && m.status == 0 && m.sendAt != 0L) {
@@ -256,7 +257,7 @@ fun MetaRow(m: Msg, color: Color) {
         if (m.fromMe) {
             Spacer(Modifier.width(3.dp))
             // ✓ — надіслано, ✓✓ — доставлено на телефон, ✓✓ бірюзові — прочитано.
-            Ticks(m.status, if (m.status == 3) (if (LocalChat.current.look != null) color.copy(alpha = 1f) else Color(0xFF5FF3EC)) else color.copy(alpha = color.alpha * 0.85f), 17)
+            Ticks(m.status, if (m.status == 3) (readColor ?: if (LocalChat.current.look != null) color.copy(alpha = 1f) else Color(0xFF5FF3EC)) else color.copy(alpha = color.alpha * 0.85f), 17)
         }
     }
 }
@@ -364,6 +365,8 @@ fun Bubble(
         ) {
             if (group != null && !out && groupTop) SenderName(m.sender)
             val shape = BubbleShape(out, tail, groupTop, c.bubbleCorner)
+            // «Сяйво»: у текстових час і галочки не в кожній бульбашці, а під останньою в групі (і там, де є що сказати)
+            val timeBelow = c.look?.aura == true && m.type == "text" && !m.once && !bigEmoji && m.openAt <= System.currentTimeMillis()
             val neon = c.neonOut
             var bubbleW by remember(m.id) { androidx.compose.runtime.mutableIntStateOf(0) }   // для місця печатки
             val view = LocalView.current
@@ -458,7 +461,7 @@ fun Bubble(
                                 // ✨ є переклад — показуємо його на місці тексту (перемикач «оригінал» — нижче)
                                 val shown = if (m.translation != null && ua.dvoie.chat.ai.Gemini.showOriginal[m.id] != true) m.translation else m.text
                                 val rich = remember(shown, out) { RichText.render(shown, accent, (if (out) c.textOut else c.accent).copy(alpha = 0.14f)) }
-                                TextWithMeta(rich.text, if (out) c.textOut else c.text, rich.spoilers) { MetaRow(m, meta) }
+                                TextWithMeta(rich.text, if (out) c.textOut else c.text, rich.spoilers) { if (timeBelow) Spacer(Modifier.size(0.dp)) else MetaRow(m, meta) }
                                 AiTranslateRow(m, out, meta)
                                 ua.dvoie.chat.data.LinkPreview.parse(m.preview)?.let { LinkCard(it, out) }
                             }
@@ -517,21 +520,34 @@ fun Bubble(
             }
             burst?.let { (e, k) -> Box(Modifier.height(0.dp)) { ReactionBurst(e, k, Modifier.offset(y = (-60).dp)) } }
             if (reactions.isNotEmpty()) {
-                Row(Modifier.padding(top = 2.dp, start = 8.dp, end = 8.dp)) {
+                // «Сяйво»: реакції — маленька світна пігулка на куточку бульбашки (до центру екрана), а не рядок під нею
+                val auraR = c.look?.aura == true && bubbleW > 0
+                Row((if (auraR) Modifier.layout { mm, cs ->
+                    val p = mm.measure(cs)
+                    val up = 11.dp.roundToPx(); val edge = 8.dp.roundToPx()
+                    val shift = (bubbleW - p.width + edge).coerceAtLeast(0)
+                    layout(p.width, (p.height - up).coerceAtLeast(0)) { p.place(if (out) -shift else shift, -up) }
+                }.zIndex(2f) else Modifier).padding(top = 2.dp, start = 8.dp, end = 8.dp)) {
                     reactions.distinct().forEach { e ->
                         val count = reactions.count { it == e }
                         val mine = m.reactionMine == e
                         Text(
-                            if (count > 1) "$e $count" else e, fontSize = 15.sp,
-                            color = if (mine) Color.White else c.text,
-                            modifier = Modifier.padding(end = 4.dp).clip(RoundedCornerShape(14.dp))
-                                .background(if (mine) c.accent else c.card)
+                            if (count > 1) "$e $count" else e, fontSize = if (auraR) 13.sp else 15.sp,
+                            color = if (mine && !auraR) Color.White else c.text,
+                            modifier = Modifier.padding(end = 4.dp)
+                                .then(if (auraR) Modifier.softShadow(RoundedCornerShape(14.dp), 8.dp, c.accent2.copy(alpha = 0.55f))
+                                    .clip(RoundedCornerShape(14.dp)).background(Color(0xFF1A1724))
+                                    .border(1.dp, c.accent2.copy(alpha = if (mine) 0.8f else 0.45f), RoundedCornerShape(14.dp))
+                                else Modifier.clip(RoundedCornerShape(14.dp)).background(if (mine) c.accent else c.card))
                                 .clickable { Haptic.tick(swipeView); Repo.react(m, e) }
-                                .padding(horizontal = 9.dp, vertical = 3.dp)
+                                .padding(horizontal = if (auraR) 7.dp else 9.dp, vertical = if (auraR) 1.dp else 3.dp)
                         )
                     }
                 }
             }
+            // після реакцій: пігулка реакції лягає на куточок бульбашки, а час — нижче; ненадіслане вже має рядок «Не надіслано»
+            if (timeBelow && m.status != -1 && (tail || (m.fromMe && m.status == 0) || m.edited || m.urgent || (m.silent && m.fromMe)))
+                Box(Modifier.padding(start = 12.dp, end = 12.dp, top = 3.dp)) { MetaRow(m, c.metaIn, readColor = c.accent) }
         }
     }
 }
@@ -579,12 +595,14 @@ private fun VoiceContent(m: Msg, out: Boolean, title: String = "", onLong: () ->
     val c = LocalChat.current
     val st by AudioPlayer.state.collectAsState()
     val mine = st.id == m.id
-    val accent = if (out) c.textOut else c.accent
+    // «Сяйво»: біла кнопка зі світінням, прослухана частина хвилі — блакитна
+    val aura = c.look?.aura == true
+    val accent = if (aura) Color.White else if (out) c.textOut else c.accent
     val ready = m.localPath != null && m.dl == 0
-    val onAcc = if (out) c.accent else Color.White
+    val onAcc = if (aura) c.bg else if (out) c.accent else Color.White
     Row(Modifier.padding(start = 6.dp, end = 12.dp, top = 5.dp, bottom = 0.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(
-            Modifier.size(38.dp).clip(CircleShape).background(accent)
+            Modifier.size(38.dp).then(if (aura) Modifier.softShadow(CircleShape, 10.dp, c.accent.copy(alpha = 0.7f)) else Modifier).clip(CircleShape).background(accent)
                 .clickable(enabled = ready || m.dl == 3) {
                     if (ready) AudioPlayer.toggle(m.id, m.localPath!!, title, m.chatId) else Repo.retryDownloads()
                 },
@@ -602,7 +620,7 @@ private fun VoiceContent(m: Msg, out: Boolean, title: String = "", onLong: () ->
         Column(Modifier.width(androidx.compose.foundation.layout.IntrinsicSize.Max)) {
             val view = LocalView.current
             Waveform(
-                m.waveform, m.id, if (mine) st.progress else 0f, accent, accent.copy(alpha = 0.35f), m.durationMs,
+                m.waveform, m.id, if (mine) st.progress else 0f, if (aura) c.accent else accent, if (aura) Color.White.copy(alpha = 0.28f) else accent.copy(alpha = 0.35f), m.durationMs,
                 onSeek = { f -> if (ready) AudioPlayer.seek(m.id, m.localPath!!, f, title, m.chatId) },
                 onLong = onLong,
             )
