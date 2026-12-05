@@ -159,6 +159,8 @@ and needs the user's own Gemini key (Settings → AI); it is not required to rev
 
 Щонайменше **12 тестувальників**, підписаних **14 днів поспіль** без перерви; після цього — заявка на повний випуск.
 Тестувальникам — посилання з Play Console (Закрите тестування → Тестувальники → «Приєднатися з вебу»).
+Групи тестувальників треку alpha: `dvoie-testers@googlegroups.com` (свої, сторінка `/test/`) і `testers-community@googlegroups.com`
+(біржа взаємного тестування, додано 05.12.2026). Змінювати — Play Console або API `edits.testers` (сервісний акаунт).
 
 Повідомлення для тестувальників:
 ```
