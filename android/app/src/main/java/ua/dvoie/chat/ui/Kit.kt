@@ -333,9 +333,12 @@ fun DvSheet(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val c = LocalChat.current
+    val sheetShape = RoundedCornerShape(topStart = 30.dp, topEnd = 30.dp)
     ModalBottomSheet(
         onDismissRequest, sheetState = sheetState,
-        shape = RoundedCornerShape(topStart = 30.dp, topEnd = 30.dp),
+        // «Сяйво»: тонкий неоновий обідок по верхньому краю, що тане донизу
+        modifier = if (c.neon) Modifier.border(1.dp, Brush.verticalGradient(0f to c.accent.copy(alpha = 0.85f), 1f to Color.Transparent, startY = 0f, endY = 220f), sheetShape) else Modifier,
+        shape = sheetShape,
         containerColor = Aurora.glassStrong(c).copy(alpha = 1f),
         scrimColor = Color.Black.copy(alpha = 0.42f),
         dragHandle = {
