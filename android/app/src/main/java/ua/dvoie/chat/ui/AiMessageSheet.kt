@@ -163,7 +163,7 @@ fun AiMessageSheet(m: Msg, peerName: String, onReply: (String) -> Unit, onDismis
                     keyboardActions = KeyboardActions(onSend = { if (ask.isNotBlank()) run(ask.trim()) }),
                     decorationBox = { inner -> if (ask.isEmpty()) Text(L("Скажіть або напишіть, що зробити"), color = c.secondary, fontSize = 16.sp); inner() })
                 if (ask.isBlank()) AiMicButton(c.accent) { wav -> run("", wav) }
-                else Box(Modifier.size(42.dp).clip(CircleShape).background(c.brand).clickable(enabled = busy == null) { Haptic.tick(view); run(ask.trim()) },
+                else Box(Modifier.size(42.dp).brandFill(CircleShape, c).clickable(enabled = busy == null) { Haptic.tick(view); run(ask.trim()) },
                     contentAlignment = Alignment.Center) { Icon(Lu.SendHorizontal, L("Виконати"), tint = Color.White, modifier = Modifier.size(19.dp)) }
             }
 

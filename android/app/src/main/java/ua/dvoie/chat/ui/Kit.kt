@@ -185,6 +185,14 @@ fun dvSwitchColors(): androidx.compose.material3.SwitchColors {
         uncheckedBorderColor = if (c.neon) Color.White.copy(alpha = 0.22f) else Color.Transparent)
 }
 
+/** Заливка кольором бренду (кнопки, вибрані вкладки, значки); у «Сяйві» — неонова поверхня з обідком замість суцільного кольору. */
+fun Modifier.brandFill(shape: Shape, c: ChatColors, glow: Dp = 0.dp): Modifier =
+    if (c.neon) neonSurface(shape, c.outGradient, glow, 1.4.dp, inner = 0.24f) else clip(shape).background(c.brand)
+
+/** Вибраний — [brandFill], інакше — [off]. */
+fun Modifier.selFill(sel: Boolean, shape: Shape, c: ChatColors, off: Brush): Modifier =
+    if (sel) brandFill(shape, c) else clip(shape).background(off)
+
 /** Розмиття вікна під діалогом (Android 12+) і м'якше затемнення. */
 @Composable
 private fun DialogBlur() {

@@ -364,7 +364,7 @@ private fun DockItem(icon: androidx.compose.ui.graphics.vector.ImageVector, labe
             if (badge > 0) Box(
                 Modifier.align(Alignment.TopEnd).offset(x = 13.dp, y = (-7).dp)
                     .border(1.5.dp, Aurora.base(c), CircleShape).padding(1.5.dp)
-                    .clip(CircleShape).background(c.brand).defaultMinSize(minWidth = 15.dp, minHeight = 15.dp)
+                    .brandFill(CircleShape, c).defaultMinSize(minWidth = 15.dp, minHeight = 15.dp)
                     .padding(horizontal = 4.dp), contentAlignment = Alignment.Center
             ) { Text(if (badge > 99) "99+" else badge.toString(), color = Color.White, fontSize = 9.5.sp, lineHeight = 11.sp, fontWeight = FontWeight.SemiBold) }
         }
@@ -563,7 +563,7 @@ fun SearchScreen(nav: NavController) {
             Modifier.fillMaxWidth().clickable { nav.navigate("newgroup") }.padding(horizontal = 12.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Box(Modifier.size(48.dp).clip(CircleShape).background(c.brand), contentAlignment = Alignment.Center) {
+            Box(Modifier.size(48.dp).brandFill(CircleShape, c), contentAlignment = Alignment.Center) {
                 Icon(Lu.Users, null, tint = Color.White, modifier = Modifier.size(24.dp))
             }
             Spacer(Modifier.width(12.dp))
@@ -1023,7 +1023,7 @@ fun PeerScreen(nav: NavController, chatId: String) {
             Row(Modifier.padding(horizontal = 14.dp).fillMaxWidth().glass(RoundedCornerShape(14.dp), strong = true, depth = 8.dp).padding(3.dp)) {
                 tabs.forEachIndexed { i, (l, n) ->
                     val sel = tab == i
-                    Column(Modifier.weight(1f).clip(RoundedCornerShape(11.dp)).background(if (sel) c.brand else SolidColor(Color.Transparent))
+                    Column(Modifier.weight(1f).selFill(sel, RoundedCornerShape(11.dp), c, SolidColor(Color.Transparent))
                         .clickable { tab = i }.padding(vertical = 7.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(l, color = if (sel) Color.White else c.text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
                         Text("$n", color = if (sel) Color.White.copy(alpha = 0.8f) else c.secondary, fontSize = 11.sp)

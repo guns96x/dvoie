@@ -202,7 +202,7 @@ fun AppearanceScreen(nav: NavController) {
                     val sel = Prefs.theme.intValue == i
                     Text(l, color = if (sel) Color.White else c.text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
                         textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                        modifier = Modifier.weight(1f).clip(RoundedCornerShape(11.dp)).background(if (sel) c.brand else SolidColor(Color.Transparent))
+                        modifier = Modifier.weight(1f).selFill(sel, RoundedCornerShape(11.dp), c, SolidColor(Color.Transparent))
                             .clickable { Haptic.tick(view); Prefs.setTheme(i) }.padding(vertical = 9.dp))
                 }
             }
@@ -242,7 +242,7 @@ fun AppearanceScreen(nav: NavController) {
                                 Box(Modifier.fillMaxWidth().aspectRatio(0.8f).clip(RoundedCornerShape(16.dp)).background(Brush.verticalGradient(cols))
                                     .then(if (sel) Modifier.border(3.dp, c.accent, RoundedCornerShape(16.dp)) else Modifier).padding(8.dp)) {
                                     Box(Modifier.align(Alignment.TopStart).width(46.dp).height(14.dp).clip(RoundedCornerShape(7.dp)).background(c.bubbleIn))
-                                    Box(Modifier.align(Alignment.CenterEnd).width(52.dp).height(14.dp).clip(RoundedCornerShape(7.dp)).background(c.outBrush))
+                                    Box(Modifier.align(Alignment.CenterEnd).width(52.dp).height(14.dp).then(if (c.neon) Modifier.neonSurface(RoundedCornerShape(7.dp), c.outGradient, 0.dp, 1.2.dp) else Modifier.clip(RoundedCornerShape(7.dp)).background(c.outBrush)))
                                     Box(Modifier.align(Alignment.BottomStart).width(36.dp).height(14.dp).clip(RoundedCornerShape(7.dp)).background(c.bubbleIn))
                                 }
                                 Text(w.name, color = if (sel) c.accent else c.secondary, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
@@ -343,7 +343,7 @@ private fun Section(t: String) {
 private fun PreviewBubble(t: String, out: Boolean) {
     val c = LocalChat.current
     Box(Modifier.fillMaxWidth(), contentAlignment = if (out) Alignment.CenterEnd else Alignment.CenterStart) {
-        Row(Modifier.widthIn(max = 260.dp).clip(RoundedCornerShape(18.dp)).background(if (out) c.outBrush else SolidColor(c.bubbleIn))
+        Row(Modifier.widthIn(max = 260.dp).then(if (out && c.neon) Modifier.neonSurface(RoundedCornerShape(18.dp), c.outGradient, 8.dp, 1.6.dp) else Modifier.clip(RoundedCornerShape(18.dp)).background(if (out) c.outBrush else SolidColor(c.bubbleIn)))
             .padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.Bottom) {
             Text(t, color = if (out) c.textOut else c.text, fontSize = 15.sp, modifier = Modifier.weight(1f, fill = false))
             Spacer(Modifier.width(6.dp))

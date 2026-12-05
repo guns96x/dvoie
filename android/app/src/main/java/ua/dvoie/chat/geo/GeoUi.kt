@@ -1,4 +1,5 @@
 package ua.dvoie.chat.geo
+import ua.dvoie.chat.ui.brandFill
 
 import ua.dvoie.chat.ui.DvSheet
 
@@ -115,7 +116,7 @@ fun LocationSheet(chatId: String, onDismiss: () -> Unit) {
             Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf(15 to L("15 хв"), 60 to L("1 год"), 480 to L("8 год")).forEach { (min, label) ->
                     Text(label, color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 15.sp,
-                        modifier = Modifier.weight(1f).clip(RoundedCornerShape(14.dp)).background(c.brand).clickable(enabled = granted) {
+                        modifier = Modifier.weight(1f).brandFill(RoundedCornerShape(14.dp), c).clickable(enabled = granted) {
                             Haptic.confirm(view); Repo.startLive(chatId, min); onDismiss()
                             Toast.makeText(ctx, L("Маячок увімкнено на {0}", label), Toast.LENGTH_SHORT).show()
                         }.padding(vertical = 12.dp), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
@@ -137,7 +138,7 @@ fun LocationSheet(chatId: String, onDismiss: () -> Unit) {
 private fun LocOption(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, sub: String, enabled: Boolean, onClick: () -> Unit) {
     val c = LocalChat.current
     Row(Modifier.fillMaxWidth().clickable(enabled = enabled, onClick = onClick).padding(horizontal = 20.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(42.dp).clip(CircleShape).background(c.brand), contentAlignment = Alignment.Center) { Icon(icon, null, tint = Color.White) }
+        Box(Modifier.size(42.dp).brandFill(CircleShape, c), contentAlignment = Alignment.Center) { Icon(icon, null, tint = Color.White) }
         Spacer(Modifier.width(14.dp))
         Column {
             Text(title, color = c.text, fontSize = 16.sp)
@@ -225,7 +226,7 @@ fun MapScreen(nav: NavController, msgId: String) {
             }
         }
         if (target != null) Row(
-            Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(20.dp).clip(RoundedCornerShape(18.dp)).background(c.brand)
+            Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(20.dp).brandFill(RoundedCornerShape(18.dp), c)
                 .clickable { Geo.route(ctx, target.first, target.second) }.padding(horizontal = 22.dp, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {

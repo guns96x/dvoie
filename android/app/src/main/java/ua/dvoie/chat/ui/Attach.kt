@@ -194,7 +194,7 @@ fun AttachSheet(onDismiss: () -> Unit, onMedia: (List<Uri>) -> Unit, onFile: () 
                         Spacer(Modifier.height(12.dp))
                         Text(
                             L("Дозволити доступ до фото"), color = Color.White, fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier.clip(RoundedCornerShape(14.dp)).background(c.brand).clickable { perm.launch(Gallery.permissions()) }
+                            modifier = Modifier.brandFill(RoundedCornerShape(14.dp), c).clickable { perm.launch(Gallery.permissions()) }
                                 .padding(horizontal = 18.dp, vertical = 10.dp)
                         )
                     }
@@ -256,7 +256,7 @@ fun AttachSheet(onDismiss: () -> Unit, onMedia: (List<Uri>) -> Unit, onFile: () 
                     ) { Icon(Lu.Clock, L("Надіслати пізніше"), tint = c.accent, modifier = Modifier.size(22.dp)) }
                     Row(
                         Modifier.weight(1f).height(52.dp).softShadow(RoundedCornerShape(26.dp), 10.dp, c.accent.copy(alpha = 0.4f))
-                            .clip(RoundedCornerShape(26.dp)).background(c.brand)
+                            .brandFill(RoundedCornerShape(26.dp), c)
                             .clickable { Haptic.confirm(view); onMedia(picked.toList()); onDismiss() },
                         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center
                     ) {

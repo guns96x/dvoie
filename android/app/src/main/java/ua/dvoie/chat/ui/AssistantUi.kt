@@ -104,7 +104,7 @@ fun AssistantSheet(chatId: String?, peerName: String, onJump: (String) -> Unit, 
                     keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Search),
                     keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = { if (input.isNotBlank()) ask(input.trim(), null) }))
                 Spacer(Modifier.width(6.dp))
-                if (input.isNotBlank()) Box(Modifier.size(48.dp).clip(CircleShape).background(c.brand).clickable { Haptic.tick(view); ask(input.trim(), null) },
+                if (input.isNotBlank()) Box(Modifier.size(48.dp).brandFill(CircleShape, c).clickable { Haptic.tick(view); ask(input.trim(), null) },
                     contentAlignment = Alignment.Center) { Icon(Lu.Search, L("Шукати"), tint = Color.White, modifier = Modifier.size(22.dp)) }
                 else AiMicButton(c.accent) { wav -> ask(null, wav) }
             }

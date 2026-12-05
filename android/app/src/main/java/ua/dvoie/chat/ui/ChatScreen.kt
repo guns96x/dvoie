@@ -285,7 +285,7 @@ private fun HeaderAction(icon: androidx.compose.ui.graphics.vector.ImageVector, 
     Column(Modifier.width(58.dp).clickable(src, null, onClick = onClick), horizontalAlignment = Alignment.CenterHorizontally) {
         Box(
             Modifier.size(48.dp).graphicsLayer { scaleX = press; scaleY = press }
-                .then(if (primary) Modifier.softShadow(CircleShape, 12.dp, c.accent.copy(alpha = 0.5f)).clip(CircleShape).background(c.brand) else Modifier.glass(CircleShape, depth = 6.dp))
+                .then(if (primary) Modifier.softShadow(CircleShape, 12.dp, c.accent.copy(alpha = 0.5f)).brandFill(CircleShape, c) else Modifier.glass(CircleShape, depth = 6.dp))
                 .clip(CircleShape).indication(src, androidx.compose.material3.ripple()),
             contentAlignment = Alignment.Center
         ) { Icon(icon, label, tint = if (primary) Color.White else c.text, modifier = Modifier.size(20.dp)) }
@@ -753,7 +753,7 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
                     Modifier.align(Alignment.Center).padding(32.dp).glass(RoundedCornerShape(26.dp), strong = true, depth = 16.dp).padding(24.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    Box(Modifier.size(64.dp).clip(CircleShape).background(c.brand), contentAlignment = Alignment.Center) {
+                    Box(Modifier.size(64.dp).brandFill(CircleShape, c), contentAlignment = Alignment.Center) {
                         Icon(Lu.MessageCircle, null, tint = Color.White, modifier = Modifier.size(30.dp))
                     }
                     Spacer(Modifier.height(8.dp))
@@ -791,7 +791,7 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
                         Text(
                             if (newWhileAway > 99) "99+" else newWhileAway.toString(),
                             color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier.align(Alignment.TopCenter).clip(RoundedCornerShape(10.dp)).background(c.brand)
+                            modifier = Modifier.align(Alignment.TopCenter).brandFill(RoundedCornerShape(10.dp), c)
                                 .padding(horizontal = 7.dp, vertical = 1.dp)
                         )
                     }
@@ -2084,7 +2084,7 @@ private fun InputBar(
                                 }
                             }
                             .softShadow(RoundedCornerShape(28.dp), 10.dp, c.accent.copy(alpha = 0.45f))
-                            .clip(RoundedCornerShape(28.dp)).background(c.brand)
+                            .brandFill(RoundedCornerShape(28.dp), c)
                             .clickable(interactionSource = null, indication = null) {}
                     ) {
                         // кнопка «темніє» зсередини, щоб сяйво було видно
@@ -2142,7 +2142,7 @@ private fun InputBar(
                         Modifier.size(56.dp).scale(btnScale)
                             .drawBehind { if (recOpen < 0.05f) drawCircle(c.accent.copy(alpha = 0.16f), radius = size.minDimension / 2 + 6.dp.toPx()) }
                             .softShadow(CircleShape, 14.dp, c.accent.copy(alpha = 0.55f))
-                            .clip(CircleShape).background(c.brand)
+                            .brandFill(CircleShape, c)
                             .then(
                                 if (aiMode) Modifier.pointerInput(aiMode, text) {
                                     detectTapGestures(onPress = {

@@ -139,7 +139,7 @@ fun NotesScreen(nav: NavController) {
                         items(kinds.size) { i ->
                             val sel = filter == i
                             Text(kinds[i].second, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = if (sel) Color.White else c.text,
-                                modifier = Modifier.clip(RoundedCornerShape(14.dp)).background(if (sel) c.brand else SolidColor(c.card))
+                                modifier = Modifier.selFill(sel, RoundedCornerShape(14.dp), c, SolidColor(c.card))
                                     .dvClickable(pressed = 0.94f) { filter = i }.padding(horizontal = 14.dp, vertical = 8.dp))
                         }
                     }
@@ -167,8 +167,9 @@ fun NotesScreen(nav: NavController) {
         // ＋
         Box(
             Modifier.align(Alignment.BottomEnd).navigationBarsPadding().padding(end = 22.dp, bottom = 96.dp).size(58.dp)
-                .softShadow(RoundedCornerShape(20.dp), 14.dp, c.accent.copy(alpha = 0.45f)).clip(RoundedCornerShape(20.dp))
-                .background(c.brand).background(Brush.verticalGradient(0f to Color.White.copy(alpha = 0.18f), 0.5f to Color.Transparent))
+                .then(if (c.neon) Modifier.brandFill(RoundedCornerShape(20.dp), c, 14.dp)
+                else Modifier.softShadow(RoundedCornerShape(20.dp), 14.dp, c.accent.copy(alpha = 0.45f)).clip(RoundedCornerShape(20.dp))
+                .background(c.brand).background(Brush.verticalGradient(0f to Color.White.copy(alpha = 0.18f), 0.5f to Color.Transparent)))
                 .dvClickable(pressed = 0.9f) { addMenu = true },
             contentAlignment = Alignment.Center
         ) {
@@ -432,7 +433,7 @@ fun WishesScreen(nav: NavController) {
                 listOf(L("Мої бажання"), L("Бажання {0}", pair.second)).forEachIndexed { i, l ->
                     val sel = tab == i
                     Text(l, color = if (sel) Color.White else c.secondary, fontWeight = FontWeight.SemiBold, fontSize = 14.sp,
-                        modifier = Modifier.weight(1f).clip(RoundedCornerShape(13.dp)).background(if (sel) c.brand else SolidColor(Color.Transparent))
+                        modifier = Modifier.weight(1f).selFill(sel, RoundedCornerShape(13.dp), c, SolidColor(Color.Transparent))
                             .clickable { Haptic.tick(view); tab = i }.padding(vertical = 9.dp), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                 }
             }
@@ -470,7 +471,7 @@ fun WishesScreen(nav: NavController) {
             }
         }
         if (tab == 0 && chatId != null) Box(
-            Modifier.align(Alignment.BottomEnd).navigationBarsPadding().padding(22.dp).size(60.dp).clip(RoundedCornerShape(20.dp)).background(c.brand)
+            Modifier.align(Alignment.BottomEnd).navigationBarsPadding().padding(22.dp).size(60.dp).brandFill(RoundedCornerShape(20.dp), c)
                 .clickable { edit = true to null }, contentAlignment = Alignment.Center
         ) { Icon(Lu.Plus, L("Додати бажання"), tint = Color.White) }
     }

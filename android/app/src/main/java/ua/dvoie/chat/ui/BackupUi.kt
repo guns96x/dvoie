@@ -295,7 +295,7 @@ private fun Pill(label: String, sel: Boolean, modifier: Modifier = Modifier, onC
     val c = LocalChat.current
     Text(label, color = if (sel) Color.White else c.text, fontSize = 14.sp, textAlign = TextAlign.Center,
         fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal,
-        modifier = modifier.clip(RoundedCornerShape(12.dp)).background(if (sel) c.brand else SolidColor(c.list)).clickable(onClick = onClick).padding(vertical = 9.dp))
+        modifier = modifier.selFill(sel, RoundedCornerShape(12.dp), c, SolidColor(c.list)).clickable(onClick = onClick).padding(vertical = 9.dp))
 }
 
 @Composable

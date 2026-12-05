@@ -286,7 +286,7 @@ private fun PackCard(h: FStik.Hit, installed: Boolean, busy: Boolean, onAdd: () 
                 busy -> CircularProgressIndicator(Modifier.size(22.dp), color = c.accent, strokeWidth = 2.dp)
                 else -> Text(
                     L("Додати"), color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 14.sp,
-                    modifier = Modifier.clip(RoundedCornerShape(12.dp)).background(c.brand).clickable(onClick = onAdd)
+                    modifier = Modifier.brandFill(RoundedCornerShape(12.dp), c).clickable(onClick = onAdd)
                         .padding(horizontal = 16.dp, vertical = 8.dp)
                 )
             }
@@ -352,7 +352,7 @@ fun PackSheet(name: String, onDismiss: () -> Unit, onSend: (Klipy.Item) -> Unit)
                     }.padding(horizontal = 20.dp, vertical = 12.dp))
                 else Text(if (busy) L("Додаю…") else L("Додати {0} стікерів", p.stickers.size), color = Color.White, fontWeight = FontWeight.SemiBold,
                     textAlign = TextAlign.Center,
-                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(c.brand).clickable(enabled = !busy) {
+                    modifier = Modifier.fillMaxWidth().brandFill(RoundedCornerShape(16.dp), c).clickable(enabled = !busy) {
                         busy = true
                         scope.launch {
                             runCatching { if (p.v < StickerStore.PACK_VERSION) StickerStore.fetchPack(p.name) else p }

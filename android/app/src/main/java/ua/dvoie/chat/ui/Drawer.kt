@@ -67,7 +67,7 @@ fun AppDrawer(onClose: () -> Unit = {}, onNavigate: (String) -> Unit) {
             ) {
                 Row(Modifier.weight(1f).clip(RoundedCornerShape(14.dp)).clickable { onNavigate("settings") }.padding(4.dp),
                     verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.clip(CircleShape).background(c.brand).padding(2.dp).clip(CircleShape).background(Aurora.base(c)).padding(2.dp)) {
+                    Box(Modifier.brandFill(CircleShape, c).padding(2.dp).clip(CircleShape).background(Aurora.base(c)).padding(2.dp)) {
                         Avatar(meP?.name ?: me?.displayName ?: "", meP?.photo, me?.uid ?: "", 48.dp)
                     }
                     Spacer(Modifier.width(12.dp))
