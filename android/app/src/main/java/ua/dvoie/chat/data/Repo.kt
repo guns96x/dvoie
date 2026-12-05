@@ -300,6 +300,9 @@ object Repo {
         val prev = lastLogged[key]
         if (prev != null && now - prev < 10 * 60_000L) return
         lastLogged[key] = now
+        // розробнику — анонімно (Diag); падіння — окремим видом
+        if (where == "crash") Diag.send("crash", where, e.toString(), e.stackTraceToString())
+        else Diag.send("err", where, e.toString(), e.stackTraceToString())
         val me = uid ?: return
         runCatching {
             fs.collection("users").document(me).collection("private").document("err_" + System.currentTimeMillis())

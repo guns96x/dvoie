@@ -27,6 +27,8 @@ object Feedback {
         }
         FirebaseFirestore.getInstance().collection("users").document(me).collection("private")
             .document("fb_" + System.currentTimeMillis()).set(doc).await()
+        // копія розробнику (журнал діагностики) — людина сама пише це розробникам
+        Diag.send("fb", kind.id, stack = if (withTech) doc["lastCrash"] as? String ?: "" else "", text = t)
         Metrics.count("feedback_" + kind.id)
     }
 }

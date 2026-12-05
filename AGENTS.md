@@ -15,6 +15,7 @@ Claude Code підхоплює цей файл через `CLAUDE.md`; Codex, Ge
 3. **docs/DECISIONS.md** — що власник уже вирішив; не перепитуйте вирішене.
 4. Задача про код → розділ у **docs/GUIDE.md**; про Play → **docs/PLAY.md**; потрібен ключ → **docs/SECRETS.md** (де лежить).
 5. Перед збіркою — JDK 21 (розділ 1); перед викладанням сайту — перевірка `version.json` (розділ 1).
+6. Тестування чи випуск → **помилки й відгуки з телефонів**: `py -I tools/diag/report.py` (docs/TESTING.md).
 
 ## 1. Правила (обов'язкові)
 
@@ -82,5 +83,6 @@ Claude Code підхоплює цей файл через `CLAUDE.md`; Codex, Ge
 | `hosting/` | Сайт (Firebase Hosting): головна, `/test/` для тестувальників, юридичні сторінки, APK для самооновлення |
 | `design/play/` | Графіка й промовідео для Google Play (`render.ps1`, `video.ps1`) |
 | `tools/hooks/` | Хуки Claude Code (див. правило «Нічого не губити») |
+| `tools/diag/` | Звіт про помилки, падіння й відгуки з телефонів + Play vitals (`report.py`) |
 | `releases/` | Старі APK і файли mapping R8 (не в git) |
 | `publish.ps1` | Випуск сайтової версії (лише на «публікуй») |

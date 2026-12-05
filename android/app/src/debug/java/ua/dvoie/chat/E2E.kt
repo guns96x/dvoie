@@ -180,6 +180,11 @@ object E2E {
             "del" -> {   // del <ціль> <текст> — для обох
                 val c = chatOf(a[1]); Repo.delete(find(c, rest(2), true) ?: error("немає «${rest(2)}»"), true).join(); log("     del ${rest(2)}")
             }
+            "diagtest" -> {   // diagtest — помилка й відгук у журнал діагностики (tools/diag/report.py --emu …)
+                Repo.logError("e2e-diag", IllegalStateException("перевірка діагностики ${rest(1)}"))
+                ua.dvoie.chat.data.Feedback.send(ua.dvoie.chat.data.Feedback.Kind.entries.first(), "Відгук з тесту ${rest(1)}", true)
+                log("     diagtest")
+            }
             "delother" -> {   // delother <ціль> <текст> — чуже повідомлення для всіх (адмін групи)
                 val c = chatOf(a[1]); Repo.delete(find(c, rest(2), false) ?: error("немає чужого «${rest(2)}»"), true).join(); log("     delother ${rest(2)}")
             }

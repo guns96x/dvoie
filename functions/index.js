@@ -265,6 +265,33 @@ exports.packPreview = onRequest({ invoker: "public", memory: "256MiB" }, async (
   res.json(doc);
 });
 
+// Діагностика тестування (docs/TESTING.md «Помилки з телефонів»): помилки, падіння, ANR і відгуки застосунку —
+// анонімно в журнал функцій (Cloud Logging, ~30 днів). Без uid і вмісту повідомлень: лише коротка мітка людини
+// (хеш uid — щоб групувати), версія, пристрій, місце й стек. Читати: tools/diag/report.sh (firebase functions:log --only diag).
+const diagSeen = new Map(); // мітка → [час…] — не більше 60 записів за 10 хв від однієї людини
+exports.diag = onRequest({ invoker: "public", memory: "256MiB", maxInstances: 3 }, async (req, res) => {
+  let uid;
+  try {
+    uid = (await admin.auth().verifyIdToken(String(req.headers.authorization || "").replace("Bearer ", ""))).uid;
+  } catch (e) {
+    res.status(401).json({ error: "auth" });
+    return;
+  }
+  const who = crypto.createHash("sha256").update("dvoie-diag|" + uid).digest("hex").slice(0, 8);
+  const now = Date.now();
+  const recent = (diagSeen.get(who) || []).filter((t) => now - t < 600000);
+  if (recent.length >= 60) { res.status(429).end(); return; }
+  recent.push(now); diagSeen.set(who, recent);
+  const b = typeof req.body === "object" && req.body ? req.body : {};
+  const str = (v, n) => String(v == null ? "" : v).slice(0, n);
+  const entry = {
+    diag: str(b.k, 12) || "err", who, app: str(b.app, 24), vc: Number(b.vc) || 0, device: str(b.device, 60), sdk: Number(b.sdk) || 0,
+    where: str(b.where, 80), msg: str(b.msg, 400), stack: str(b.stack, 4000), text: str(b.text, 2000), t: Number(b.t) || now,
+  };
+  console.warn(JSON.stringify(entry));
+  res.status(204).end();
+});
+
 // ICE-сервери для дзвінків: STUN Google + (якщо налаштовано) TURN Cloudflare з тимчасовими обліковими даними.
 exports.iceServers = onRequest({ invoker: "public", memory: "256MiB" }, async (req, res) => {
   try {
