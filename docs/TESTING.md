@@ -58,6 +58,10 @@
 Не покрито локально: дзвінки (WebRTC — потрібні два пристрої одночасно на екрані), голосові/кружечки з мікрофона й камери,
 перевстановлення (новий ключ Signal), оновлення з Play. Це — на телефонах.
 
+Пуш при вбитому застосунку (перевірено 05.12) — вручну: `am stopservice --user 10 -n ua.dvoie.chat/.E2EService`, процес bob
+вбити як система (`run-as ua.dvoie.chat --user 10 kill -9 <pid>`, не `force-stop` — після нього FCM не доставляє), alice шле
+`send bob …`; у logcat — `Start proc … for broadcast FirebaseInstanceIdReceiver`, у `dumpsys notification --noredact` — сповіщення для user 10.
+
 Емулятор має не спати: заснулий (екран вимкнено) переходить у Doze і блокує застосункам мережу — вхід падає з
 «Failed to connect to /10.0.2.2:9099». `setup.sh` сам будить його й вимикає Doze (`svc power stayon true`, `dumpsys deviceidle disable`).
 
