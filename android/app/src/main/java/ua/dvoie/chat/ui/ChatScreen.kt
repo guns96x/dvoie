@@ -1453,6 +1453,7 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
 
     menuFor?.let { m ->
         DvSheet(onDismissRequest = { menuFor = null }, containerColor = c.card) {
+            MenuPreview(m)
             if (m.fromMe && m.status >= 1) {
                 val readLine = if (m.status == 3 && m.readAt > 0) L("✓✓  Прочитано ") + (if (sameDay(m.readAt, System.currentTimeMillis())) L("о ") + timeOf(m.readAt) else dayLabel(m.readAt).lowercase() + L(" о ") + timeOf(m.readAt))
                     else if (m.status == 3) L("✓✓  Прочитано") else if (m.status == 2) L("✓✓  Доставлено, ще не прочитано") else L("✓  Надіслано о ") + timeOf(m.ts)
@@ -1470,8 +1471,11 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
                 Repo.react(m, e); menuFor = null
             }
             Row(
-                Modifier.fillMaxWidth().padding(horizontal = 16.dp).clip(RoundedCornerShape(30.dp))
-                    .background(MaterialTheme.colorScheme.surfaceVariant).padding(start = 4.dp, end = 2.dp, top = 4.dp, bottom = 4.dp),
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp)
+                    .then(if (c.neon) Modifier.clip(RoundedCornerShape(30.dp)).background(Color.White.copy(alpha = 0.05f))
+                        .border(1.dp, Brush.horizontalGradient(c.outGradient.map { it.copy(alpha = 0.45f) }), RoundedCornerShape(30.dp))
+                    else Modifier.clip(RoundedCornerShape(30.dp)).background(MaterialTheme.colorScheme.surfaceVariant))
+                    .padding(start = 4.dp, end = 2.dp, top = 4.dp, bottom = 4.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 // Своя печатка — першою: один дотик ставить (або знімає) її на повідомлення
@@ -1611,12 +1615,39 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
 private fun MenuItem(icon: ImageVector, text: String, danger: Boolean = false, onClick: () -> Unit) {
     val color = if (danger) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
     Row(
-        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 24.dp, vertical = 14.dp),
+        Modifier.fillMaxWidth().dvClickable(pressed = 0.985f, onClick = onClick).padding(horizontal = 24.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Icon(icon, null, tint = if (danger) color else LocalChat.current.accent)
         Spacer(Modifier.width(20.dp))
         Text(text, color = color, fontSize = 16.sp)
+    }
+}
+
+/** Меню довгого натискання: зверху — саме повідомлення, «підняте» над чатом (у «Сяйві» — з неоновим обідком і сяйвом). */
+@Composable
+private fun MenuPreview(m: Msg) {
+    val c = LocalChat.current
+    val out = m.fromMe
+    val shape = RoundedCornerShape(20.dp)
+    val text = if (m.type == "text" && !m.once && m.openAt <= System.currentTimeMillis()) m.text.orEmpty() else Notifier.preview(m)
+    if (text.isBlank()) return
+    val lift = remember { androidx.compose.animation.core.Animatable(0f) }
+    LaunchedEffect(m.id) { lift.animateTo(1f, spring(dampingRatio = 0.6f, stiffness = 420f)) }
+    Box(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 14.dp), contentAlignment = if (out) Alignment.CenterEnd else Alignment.CenterStart) {
+        val base = Modifier.widthIn(max = 300.dp).graphicsLayer {
+            val s = 0.92f + 0.08f * lift.value
+            scaleX = s; scaleY = s; alpha = lift.value.coerceIn(0f, 1f)
+            transformOrigin = androidx.compose.ui.graphics.TransformOrigin(if (out) 1f else 0f, 1f)
+        }
+        val look = when {
+            out && c.neon -> base.softShadow(shape, 14.dp, c.accent.copy(alpha = 0.55f)).neonSurface(shape, c.outGradient, 0.dp, 1.6.dp)
+            out -> base.softShadow(shape, 10.dp, c.bubbleOut.copy(alpha = 0.35f)).clip(shape).background(c.outBrush)
+            c.neon -> base.clip(shape).background(Color.White.copy(alpha = 0.07f)).border(1.dp, Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.28f), Color.White.copy(alpha = 0.06f))), shape)
+            else -> base.softShadow(shape, 8.dp, Color.Black.copy(alpha = 0.12f)).clip(shape).background(c.bubbleIn)
+        }
+        Text(text, color = if (out) c.textOut else c.text, fontSize = 15.sp, lineHeight = 20.sp, maxLines = 4, overflow = TextOverflow.Ellipsis,
+            modifier = look.padding(horizontal = 14.dp, vertical = 10.dp))
     }
 }
 
