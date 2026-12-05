@@ -58,17 +58,26 @@ fun BlockReportRows(chatId: String, peerUid: String, peerName: String) {
         Text(L("Поскаржитися"), color = Color(0xFFE5484D), fontSize = 16.sp, textAlign = TextAlign.Center,
             modifier = Modifier.fillMaxWidth().clickable { report = true }.padding(vertical = 13.dp))
     }
-    if (askBlock) AlertDialog(onDismissRequest = { askBlock = false }, containerColor = c.card,
-        title = { Text(L("Заблокувати {0}?", peerName)) },
-        text = { Text(L("Повідомлення й дзвінки від цієї людини не приходитимуть. Вона про це не дізнається. Розблокувати можна тут же."), color = c.secondary) },
-        confirmButton = { TextButton({ askBlock = false; Blocks.set(peerUid, true); Toast.makeText(ctx, L("{0} заблоковано", peerName), Toast.LENGTH_SHORT).show() }) {
-            Text(L("Заблокувати"), color = Color(0xFFE5484D), fontWeight = FontWeight.SemiBold) } },
-        dismissButton = { TextButton({ askBlock = false }) { Text(L("Скасувати")) } })
+    if (askBlock) BlockAskDialog(peerUid, peerName) { askBlock = false }
     if (report) ReportDialog(chatId, peerUid, peerName) { report = false }
 }
 
+/** «Заблокувати X?» — з профілю співрозмовника й з меню учасника групи. */
 @Composable
-private fun ReportDialog(chatId: String, peerUid: String, peerName: String, onDismiss: () -> Unit) {
+fun BlockAskDialog(peerUid: String, peerName: String, onDismiss: () -> Unit) {
+    val c = LocalChat.current
+    val ctx = LocalContext.current
+    AlertDialog(onDismissRequest = onDismiss, containerColor = c.card,
+        title = { Text(L("Заблокувати {0}?", peerName)) },
+        text = { Text(L("Повідомлення й дзвінки від цієї людини не приходитимуть. Вона про це не дізнається. Розблокувати можна тут же."), color = c.secondary) },
+        confirmButton = { TextButton({ onDismiss(); Blocks.set(peerUid, true); Toast.makeText(ctx, L("{0} заблоковано", peerName), Toast.LENGTH_SHORT).show() }) {
+            Text(L("Заблокувати"), color = Color(0xFFE5484D), fontWeight = FontWeight.SemiBold) } },
+        dismissButton = { TextButton(onDismiss) { Text(L("Скасувати")) } })
+}
+
+/** Скарга (вимога Google Play для спілкування людей): з профілю співрозмовника й з меню учасника групи. */
+@Composable
+fun ReportDialog(chatId: String, peerUid: String, peerName: String, onDismiss: () -> Unit) {
     val c = LocalChat.current
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()

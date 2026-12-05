@@ -193,6 +193,8 @@ fun GroupInfoScreen(nav: NavController, chatId: String) {
     var leaveAsk by remember { mutableStateOf(false) }
     var deleteAsk by remember { mutableStateOf(false) }
     var memberMenu by remember { mutableStateOf<Groups.Member?>(null) }
+    var reportFor by remember { mutableStateOf<Groups.Member?>(null) }
+    var blockAsk by remember { mutableStateOf<Groups.Member?>(null) }
     var removeAsk by remember { mutableStateOf<Groups.Member?>(null) }
     var addAll by remember(chatId) { mutableStateOf(Groups.addAll(chatId)) }
     var photoMenu by remember { mutableStateOf(false) }
@@ -300,6 +302,14 @@ fun GroupInfoScreen(nav: NavController, chatId: String) {
                                     leadingIcon = { Icon(Lu.UserMinus, null, tint = MaterialTheme.colorScheme.error) },
                                     onClick = { memberMenu = null; removeAsk = m })
                         }
+                        // Скарга й блокування прямо з групи — вимога Google Play для вмісту від користувачів
+                        val blockedNow = ua.dvoie.chat.data.Blocks.isBlocked(m.uid)
+                        DropdownMenuItem(text = { Text(if (blockedNow) L("Розблокувати") else L("Заблокувати")) },
+                            leadingIcon = { Icon(Lu.EyeOff, null) },
+                            onClick = { memberMenu = null; if (blockedNow) ua.dvoie.chat.data.Blocks.set(m.uid, false) else blockAsk = m })
+                        DropdownMenuItem(text = { Text(L("Поскаржитися"), color = MaterialTheme.colorScheme.error) },
+                            leadingIcon = { Icon(Lu.TriangleAlert, null, tint = MaterialTheme.colorScheme.error) },
+                            onClick = { memberMenu = null; reportFor = m })
                     }
                 }
             }
@@ -329,6 +339,8 @@ fun GroupInfoScreen(nav: NavController, chatId: String) {
         ConfirmDialog(L("Вилучити {0}?", memberName(m)), L("Людина більше не отримуватиме повідомлень групи."), L("Вилучити"),
             onDismiss = { removeAsk = null }) { removeAsk = null; act { Groups.remove(chatId, m.uid) } }
     }
+    blockAsk?.let { m -> BlockAskDialog(m.uid, memberName(m)) { blockAsk = null } }
+    reportFor?.let { m -> ReportDialog(chatId, m.uid, memberName(m)) { reportFor = null } }
     if (addSheet) AddMembersSheet(members.map { it.uid }.toSet(), onDismiss = { addSheet = false }) { list ->
         addSheet = false; act { Groups.add(chatId, list) }
     }

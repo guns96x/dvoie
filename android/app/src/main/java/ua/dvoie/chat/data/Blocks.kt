@@ -43,7 +43,9 @@ object Blocks {
         )
         if (withMessages) {
             // лише з дозволу того, хто скаржиться: останні повідомлення ВІД порушника (текст і тип), як доказ
-            val last = Repo.dao.lastIn(chatId, 60).filter { !it.fromMe }.take(20).map { m ->
+            // у групі — лише від того, на кого скарга, а не від усіх учасників
+            val group = Groups.isGroupId(chatId)
+            val last = Repo.dao.lastIn(chatId, if (group) 300 else 60).filter { !it.fromMe && (!group || it.sender == peerUid) }.take(20).map { m ->
                 mapOf("ts" to m.ts, "type" to m.type, "text" to (m.text ?: m.transcript ?: m.fileName ?: "").take(1000))
             }
             doc["evidence"] = last
