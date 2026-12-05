@@ -76,6 +76,7 @@ object E2E {
         m.sender?.let { append(" from=").append(it.take(6)) }
         if (m.edited) append(" (ред.)")
         if (m.deleted) append(" (вид.)")
+        if (m.fwd) append(" (перес.)")
         m.reactionMine?.let { append(" мояР=").append(it) }
         m.reactionPeer?.let { append(" їхР=").append(it) }
         m.rx?.let { append(" rx=").append(it) }
@@ -146,6 +147,26 @@ object E2E {
                 val c = chatOf(a[1]); val (to, t) = rest(2).split("=>")
                 val m = find(c, to) ?: error("немає «$to»")
                 Repo.sendText(c, t, m.id).join(); log("     reply ${a[1]}: $t")
+            }
+            // ---- пересилання ----
+            "fwd" -> {   // fwd <звідки> <куди> <текст> — переслати повідомлення з таким текстом
+                val from = chatOf(a[1]); val to = chatOf(a[2]); val m = find(from, rest(3)) ?: error("немає «${rest(3)}»")
+                Repo.forward(listOf(m), listOf(to)).join(); log("     fwd ${a[1]} → ${a[2]}: ${rest(3)}")
+            }
+            "fwdtype" -> {   // fwdtype <звідки> <куди> <тип> — переслати останнє вхідне такого типу (уже завантажене)
+                val from = chatOf(a[1]); val to = chatOf(a[2])
+                var m: Msg? = null
+                ok(waitFor(90) { Repo.downloadPending(); m = Repo.dao.lastIn(from, 50).firstOrNull { !it.fromMe && it.type == a[3] && Repo.canForward(it) }; m != null }, "є що пересилати: ${a[3]}")
+                Repo.forward(listOfNotNull(m), listOf(to)).join(); log("     fwdtype ${a[1]} → ${a[2]}: ${a[3]}")
+            }
+            "expectfwd" -> {   // expectfwd <ціль> <текст> — вхідне переслане (з позначкою)
+                val c = chatOf(a[1]); val t = rest(2)
+                ok(waitFor { find(c, t, false)?.fwd == true }, "переслане отримано в ${a[1]}: $t")
+            }
+            "expectfwdtype" -> {   // expectfwdtype <ціль> <тип> — переслане медіа завантажилось і розшифрувалось цілим
+                val c = chatOf(a[1])
+                ok(waitFor(90) { Repo.downloadPending(); Repo.dao.lastIn(c, 50).any { !it.fromMe && it.fwd && it.type == a[2] && it.dl == 0 &&
+                    it.localPath?.let { p -> File(p).length().let { n -> n > 0 && (it.fileSize == 0L || n == it.fileSize) } } == true } }, "переслане ${a[2]} завантажено в ${a[1]}")
             }
             "expect" -> {   // expect <ціль> <текст> — вхідне з'явилось
                 val c = chatOf(a[1]); val t = rest(2)

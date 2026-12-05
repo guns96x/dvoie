@@ -353,7 +353,7 @@ object Backup {
         put("readAt", m.readAt); m.preview?.let { put("preview", it) }; put("silent", m.silent); put("openAt", m.openAt); if (m.urgent) put("urgent", true)
         m.transcript?.let { put("transcript", it) }; m.translation?.let { put("translation", it) }
         m.sealMine?.let { put("sealMine", it) }; m.sealPeer?.let { put("sealPeer", it) }
-        m.sender?.let { put("sender", it) }; m.rx?.let { put("rx", it) }
+        m.sender?.let { put("sender", it) }; m.rx?.let { put("rx", it) }; if (m.fwd) put("fwd", true)
     }
 
     private fun JSONObject.s(k: String) = optString(k).takeIf { has(k) && !isNull(k) }
@@ -365,7 +365,7 @@ object Backup {
         mediaKey = j.s("mediaKey"), reactionMine = j.s("reactionMine"), reactionPeer = j.s("reactionPeer"), edited = j.optBoolean("edited"),
         seen = j.optBoolean("seen", true), waveform = j.s("waveform"), played = j.optBoolean("played"), readAt = j.optLong("readAt"),
         preview = j.s("preview"), silent = j.optBoolean("silent"), urgent = j.optBoolean("urgent"), openAt = j.optLong("openAt"), transcript = j.s("transcript"), translation = j.s("translation"),
-        sealMine = j.s("sealMine"), sealPeer = j.s("sealPeer"), sender = j.s("sender"), rx = j.s("rx"),
+        sealMine = j.s("sealMine"), sealPeer = j.s("sealPeer"), sender = j.s("sender"), rx = j.s("rx"), fwd = j.optBoolean("fwd"),
     )
 
     fun human(b: Long): String = when {

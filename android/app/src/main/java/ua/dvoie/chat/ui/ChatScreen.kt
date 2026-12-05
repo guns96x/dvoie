@@ -663,6 +663,8 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
     val selected = remember { androidx.compose.runtime.mutableStateListOf<String>() }
     val selecting = selected.isNotEmpty()
     var deleteSelected by remember { mutableStateOf(false) }
+    // «Переслати»: що саме (одне з меню чи кілька виділених) — показує вибір чату
+    var forwardMsgs by remember { mutableStateOf<List<Msg>?>(null) }
     androidx.activity.compose.BackHandler(selecting) { selected.clear() }
 
     // Повноекранні ефекти для окремих емодзі 🎉 ❤️ 🎆 🔥.
@@ -827,6 +829,8 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
                 if (savable.isNotEmpty()) IconButton({ saver(savable); Haptic.confirm(view); selected.clear() }) {
                     Icon(Lu.Download, L("Зберегти на телефон"), tint = c.onHeader)
                 }
+                val fwdable = msgs.filter { it.id in selected && Repo.canForward(it) }
+                if (fwdable.isNotEmpty()) IconButton({ forwardMsgs = fwdable }) { Icon(Lu.Forward, L("Переслати"), tint = c.onHeader) }
                 IconButton({ deleteSelected = true }) { Icon(Lu.TrashTwo, L("Видалити"), tint = Color(0xFFFF4D67)) }
             }
         } else if (searching) {
@@ -1410,6 +1414,14 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
         )
     }
 
+    forwardMsgs?.let { list ->
+        ForwardDialog(chatId, list.size, onDismiss = { forwardMsgs = null }) { target ->
+            Repo.forward(list, listOf(target))
+            forwardMsgs = null; selected.clear()
+            if (target == chatId) Toast.makeText(ctx, L("Переслано"), Toast.LENGTH_SHORT).show()
+            else nav.navigate("chat/$target") { popUpTo("chats"); launchSingleTop = true }
+        }
+    }
     if (deleteSelected) {
         var both by remember { mutableStateOf(true) }
         AlertDialog(
@@ -1504,6 +1516,7 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
             // Не надіслалось («!»): тап по кружечку/відео керує плеєром, тож повтор має бути й тут
             if (m.fromMe && m.status == -1) MenuItem(Lu.RefreshCw, L("Надіслати ще раз")) { Repo.retry(m); menuFor = null }
             MenuItem(Lu.Reply, L("Відповісти")) { endEdit(); replyTo = m; menuFor = null }
+            if (Repo.canForward(m)) MenuItem(Lu.Forward, L("Переслати")) { forwardMsgs = listOf(m); menuFor = null }
             if (isGroup && m.fromMe && m.status >= 1) MenuItem(Lu.CheckCheck, L("Хто прочитав")) { readInfo = m; menuFor = null }
             MenuItem(Lu.CircleCheck, L("Виділити")) { selected.add(m.id); menuFor = null }
             if (m.id in Prefs.pinList(chatId)) MenuItem(Lu.Pin, L("Відкріпити")) { Repo.pin(chatId, m.id, false); menuFor = null }

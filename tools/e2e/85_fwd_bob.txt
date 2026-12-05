@@ -1,0 +1,6 @@
+# Пересилання. Сторона bob: шле alice текст, фото (вбудоване) і файл (через сховище) — alice перешле їх cat
+expect alice Старт @R
+send alice Готовий @R
+send alice Переслати це @R
+image alice
+bigfile alice 600

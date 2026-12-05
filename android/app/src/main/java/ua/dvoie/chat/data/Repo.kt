@@ -126,7 +126,7 @@ object Repo {
     private const val MAIN_DB = "dvoie.db"
     private const val DECOY_DB = "dvoie_decoy.db"
     private fun buildDb(name: String) = Room.databaseBuilder(app, AppDb::class.java, name).addMigrations(MIGRATION_1_2, MIGRATION_2_3,
-        MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10).build()
+        MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11).build()
     private var mainDb: AppDb? = null
     /** Номер бази: змінюється при вході/виході з режиму під примусом — інтерфейс перепідписується. */
     private val _dbGen = MutableStateFlow(0)
@@ -887,6 +887,7 @@ object Repo {
                     openAt = j.optLong("oa", 0L),
                     sender = if (group) from else null,
                     once = j.optBoolean("o", false),
+                    fwd = j.optBoolean("fw", false),
                 )
                 // Дрібний файл прийшов прямо в повідомленні — одразу на диск, без окремого завантаження.
                 media?.optString("inl")?.takeIf { it.isNotEmpty() }?.let { b64 ->
@@ -968,6 +969,7 @@ object Repo {
         if (urgent) j.put("u", true)
         if (openAt > 0) j.put("oa", openAt)
         if (once) j.put("o", true)
+        if (fwd) j.put("fw", true)
         if (remotePath != null) {
             j.put("m", JSONObject()
                 .put("p", remotePath).put("k", mediaKey).put("mime", mime)
@@ -1261,6 +1263,50 @@ object Repo {
             durationMs = durationMs, fileSize = file.length(), thumb = i?.thumb, played = false, sendAt = sendAt, once = onceFor(chatId))
         dao.insert(m)
         sendOrHold(m)
+    }
+
+    /**
+     * Чи можна переслати: не одноразове, не запечатана капсула, не дзвінок/маячок; медіа — лише вже на телефоні
+     * (файл з хмари іншому чату не віддати: у кожного чату своя тека й свій ключ).
+     */
+    fun canForward(m: Msg): Boolean {
+        if (m.once || m.deleted || m.openAt > System.currentTimeMillis() || (m.fromMe && m.status == 0 && m.sendAt != 0L)) return false
+        return when (m.type) {
+            "text", "location" -> !m.text.isNullOrEmpty()
+            "sticker", "gif" -> m.remotePath != null
+            in MEDIA_TYPES -> m.localPath != null && m.dl == 0 && File(m.localPath).exists()
+            else -> false
+        }
+    }
+
+    /**
+     * Переслати в інші чати: кожне — нове повідомлення з позначкою «Переслано» (хто автор — не передаємо).
+     * Медіа — копія файлу, яка шифрується наново своїм ключем і вивантажується в теку того чату.
+     */
+    fun forward(src: List<Msg>, chatIds: List<String>) = scope.launch {
+        val list = src.filter { canForward(it) }.sortedBy { it.ts }
+        Metrics.count("forward")
+        val base = System.currentTimeMillis()
+        for (chatId in chatIds) {
+            ua.dvoie.chat.ui.Shortcuts.used(app, chatId)
+            list.forEachIndexed { i, s ->
+                val id = uuid()
+                val path = if (s.type !in MEDIA_TYPES) null else runCatching {
+                    val f = File(s.localPath!!)
+                    // відео вже стиснуте відправником — «_c» не дає стискати вдруге
+                    val out = File(Media.dir(app), if (s.type == "video") "${id}_c.mp4" else "$id.${f.extension.ifEmpty { "bin" }}")
+                    f.copyTo(out, overwrite = true).path
+                }.onFailure { logError("forward", it) }.getOrNull() ?: return@forEachIndexed
+                val once = onceFor(chatId)
+                val m = Msg(id, chatId, true, s.type, s.text, base + i, 0,
+                    localPath = path, mime = s.mime, width = s.width, height = s.height, durationMs = s.durationMs,
+                    fileName = s.fileName, fileSize = path?.let { File(it).length() } ?: s.fileSize, thumb = s.thumb,
+                    remotePath = if (s.type == "sticker" || s.type == "gif") s.remotePath else null,
+                    waveform = s.waveform, preview = if (once) null else s.preview, once = once, fwd = true)
+                dao.insert(m)
+                sendOrHold(m)
+            }
+        }
     }
 
     /** Запис про дзвінок у чаті: "v|секунди|1" (відео/голос, тривалість, чи відповіли). */

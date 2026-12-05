@@ -70,6 +70,8 @@ data class Msg(
      * (у вхідного played = переглянуто, у вихідного played = співрозмовник переглянув).
      */
     @ColumnInfo(defaultValue = "0") val once: Boolean = false,
+    /** Переслане з іншого чату (позначка «Переслано», без імені автора — його не передаємо). */
+    @ColumnInfo(defaultValue = "0") val fwd: Boolean = false,
 )
 
 @Entity(tableName = "chats")
@@ -349,7 +351,13 @@ val MIGRATION_9_10 = object : Migration(9, 10) {
     }
 }
 
-@Database(entities = [Msg::class, Chat::class], version = 10, exportSchema = false)
+val MIGRATION_10_11 = object : Migration(10, 11) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE messages ADD COLUMN fwd INTEGER NOT NULL DEFAULT 0")
+    }
+}
+
+@Database(entities = [Msg::class, Chat::class], version = 11, exportSchema = false)
 abstract class AppDb : RoomDatabase() {
     abstract fun dao(): MsgDao
 }

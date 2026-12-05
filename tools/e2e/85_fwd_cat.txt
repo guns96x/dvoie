@@ -1,0 +1,4 @@
+# Пересилання. Сторона cat: отримує від alice переслане — з позначкою, медіа розшифровується цілим
+expectfwd alice Переслати це @R
+expectfwdtype alice image
+expectfwdtype alice file

@@ -1,0 +1,9 @@
+# Пересилання. Сторона alice: отримує від bob і пересилає cat (нове повідомлення з позначкою «Переслано»;
+# медіа — копія файлу, зашифрована наново своїм ключем і вивантажена в теку чату з cat)
+send bob Старт @R
+expect bob Готовий @R
+expect bob Переслати це @R
+fwd bob cat Переслати це @R
+fwdtype bob cat image
+fwdtype bob cat file
+status cat 1 Переслати це @R

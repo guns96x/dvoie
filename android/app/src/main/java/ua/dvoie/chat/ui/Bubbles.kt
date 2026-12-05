@@ -377,6 +377,7 @@ fun Bubble(
             val longPress: () -> Unit = if (selecting) ({ Haptic.tick(view); onToggleSelect() }) else ({ Haptic.long(view); onLong() })
             if (!m.once && (bigEmoji || m.type == "sticker" || m.type == "round")) {
                 Column(click.padding(horizontal = 8.dp), horizontalAlignment = Alignment.End) {
+                    ForwardedLabel(m, androidx.compose.ui.graphics.Color.White, onScrim = true)
                     // Файл кружечка зник із телефона (почистили пам'ять, збій запису) — замість порожнього чи чорного кола
                     val roundGone = remember(m.localPath, m.dl) {
                         m.type == "round" && m.dl == 0 && m.localPath != null && !java.io.File(m.localPath).exists()
@@ -446,6 +447,7 @@ fun Bubble(
                         }
                     }
                     CapsuleOpenedLabel(m, accent)
+                    ForwardedLabel(m, accent)
                     when (m.type) {
                         "image", "video", "gif" -> {
                             MediaContent(m)
