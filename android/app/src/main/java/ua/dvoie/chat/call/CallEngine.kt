@@ -462,6 +462,9 @@ object CallManager {
     }
 
     /** Слухаємо сигнали в кожному чаті (поки застосунок живий). */
+    private val listenRetries = java.util.concurrent.ConcurrentHashMap<String, Int>()
+    @Volatile private var listenGen = 0   // після stopListening відкладені повтори вже не вмикають слухачів
+
     fun listen(chatId: String) {
         val me = Repo.uid ?: return
         synchronized(listeners) {
@@ -469,13 +472,25 @@ object CallManager {
             listeners[chatId] = Firebase.firestore.collection("chats").document(chatId).collection("signals")
                 .whereEqualTo("to", me)
                 .addSnapshotListener { snap, err ->
-                    if (err != null) Repo.logError("signals-listen", err)
+                    if (err != null) {
+                        // Щойно створений чат: його документ ще в дорозі на сервер, правило не бачить складу — Firestore
+                        // закриває слухача назавжди, і дзвінки наживо в цьому чаті не ловились до перезапуску. Пробуємо ще раз.
+                        synchronized(listeners) { listeners.remove(chatId) }
+                        val n = (listenRetries[chatId] ?: 0) + 1
+                        listenRetries[chatId] = n
+                        Log.d("CallManager", "signals $chatId: повтор $n")
+                        val gen = listenGen
+                        if (n <= 5) Repo.scope.launch { delay(3000L * n); if (gen == listenGen && !Repo.inDecoy) listen(chatId) }
+                        else Repo.logError("signals-listen", err)
+                        return@addSnapshotListener
+                    }
+                    if (listenRetries.remove(chatId) != null) Log.d("CallManager", "signals $chatId: слухаємо")
                     snap?.documents?.forEach { d -> Repo.scope.launch { handle(chatId, d) } }
                 }
         }
     }
 
-    fun stopListening() = synchronized(listeners) { listeners.values.forEach { it.remove() }; listeners.clear() }
+    fun stopListening() = synchronized(listeners) { listenGen++; listenRetries.clear(); listeners.values.forEach { it.remove() }; listeners.clear() }
 
     suspend fun fetchAndHandle(chatId: String, sigId: String) {
         val d = Firebase.firestore.collection("chats").document(chatId).collection("signals").document(sigId).get().await()

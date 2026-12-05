@@ -1,0 +1,11 @@
+# Сторона bob: вимикає звук групи й перевіряє, як прийшли сповіщення
+expect alice Знайомі @R
+mute g:Дзвін-@R on
+send g:Дзвін-@R Готовий @R
+expect g:Дзвін-@R Звичайне @R
+expectnotif g:Дзвін-@R silent Звичайне @R
+expect g:Дзвін-@R @bob глянь @R
+expectnotif g:Дзвін-@R loud @bob глянь @R
+expect alice Особисте @R
+expectnotif alice loud Особисте @R
+send g:Дзвін-@R Все @R

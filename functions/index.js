@@ -5,6 +5,8 @@ const { onSchedule } = require("firebase-functions/v2/scheduler");
 const { onRequest } = require("firebase-functions/v2/https");
 const { setGlobalOptions } = require("firebase-functions/v2");
 const admin = require("firebase-admin");
+// Модульний імпорт: емулятор функцій підміняє admin.firestore, і admin.firestore.FieldValue там undefined (пуш падав)
+const { FieldValue, Timestamp } = require("firebase-admin/firestore");
 const zlib = require("zlib");
 const crypto = require("crypto");
 const PACK_VERSION = 2; // 2 = відеостікери конвертуються в анімований WebP
@@ -38,7 +40,7 @@ async function push(uid, data, ttlSeconds) {
   });
   if (dead.length) {
     await db.doc(`users/${uid}/private/fcm`).update({
-      tokens: admin.firestore.FieldValue.arrayRemove(...dead),
+      tokens: FieldValue.arrayRemove(...dead),
     });
   }
 }
@@ -374,8 +376,8 @@ exports.onNote = onDocumentWritten("chats/{chatId}/notes/{noteId}", async (event
 // Прибирання: недоставлене старше 30 днів, сигналінг старше доби, медіа старше 14 днів.
 exports.cleanup = onSchedule("every day 04:00", async () => {
   const now = Date.now();
-  const old = admin.firestore.Timestamp.fromMillis(now - 30 * 864e5);
-  const oldSig = admin.firestore.Timestamp.fromMillis(now - 864e5);
+  const old = Timestamp.fromMillis(now - 30 * 864e5);
+  const oldSig = Timestamp.fromMillis(now - 864e5);
   for (const [group, cutoff] of [["messages", old], ["signals", oldSig]]) {
     const snap = await db.collectionGroup(group).where("ts", "<", cutoff).limit(500).get();
     const batch = db.batch();

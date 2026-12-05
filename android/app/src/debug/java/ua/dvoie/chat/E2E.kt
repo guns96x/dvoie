@@ -267,6 +267,23 @@ object E2E {
                 kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) { ua.dvoie.chat.data.Blocks.set(u, a[2] == "on") }
                 log("     block ${a[1]} ${a[2]}")
             }
+            "mute" -> {   // mute <ціль> on|off — «Без звуку» для чату
+                val c = chatOf(a[1]); ua.dvoie.chat.ui.Prefs.setMute(c, if (a[2] == "on") Long.MAX_VALUE else 0L); log("     mute ${a[1]} ${a[2]}")
+            }
+            "expectnotif" -> {   // expectnotif <ціль> <loud|silent> <текст> — сповіщення чату з цим останнім повідомленням: зі звуком чи беззвучне
+                val c = chatOf(a[1]); val want = rest(3)
+                var n: android.app.Notification? = null
+                var last: String? = null
+                waitFor(30) {
+                    n = ctx.getSystemService(android.app.NotificationManager::class.java).activeNotifications.firstOrNull { it.id == c.hashCode() }?.notification
+                    last = n?.let { androidx.core.app.NotificationCompat.MessagingStyle.extractMessagingStyleFromNotification(it) }?.messages?.lastOrNull()?.text?.toString()
+                    last == want
+                }
+                // NotificationCompat.setSilent(true) ставить GROUP_ALERT_SUMMARY: окреме сповіщення не дзвенить і не вібрує
+                val silent = n?.groupAlertBehavior == android.app.Notification.GROUP_ALERT_SUMMARY
+                ok(last == want && silent == (a[2] == "silent"),
+                    "сповіщення ${a[2]}: $want (є: ${if (n == null) "немає" else (if (silent) "silent" else "loud") + " «$last»"})")
+            }
             "ttl" -> { val c = chatOf(a[1]); Repo.setChatTtl(c, a[2].toLong() * 1000).join(); log("     ttl ${a[2]} с") }
             "expectttl" -> {
                 val c = chatOf(a[1]); val ms = a[2].toLong() * 1000
