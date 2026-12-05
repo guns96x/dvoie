@@ -1,5 +1,7 @@
 package ua.dvoie.chat.call
 
+import ua.dvoie.chat.ui.neonSurface
+
 import ua.dvoie.chat.L
 
 import ua.dvoie.chat.ui.auroraStatic
@@ -328,6 +330,23 @@ class CallService : Service() {
     }
 }
 
+/** Позначка «наскрізно зашифровано» зі щитом — під статусом дзвінка. */
+@Composable
+private fun E2eLabel() {
+    Row(Modifier.padding(top = 14.dp).clip(RoundedCornerShape(50)).background(Color.White.copy(alpha = 0.07f))
+        .padding(horizontal = 12.dp, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+        Icon(ua.dvoie.chat.ui.Lu.ShieldCheck, null, tint = Color(0xFF7FE3C2), modifier = Modifier.size(14.dp))
+        Spacer(Modifier.width(6.dp))
+        Text(L("Наскрізно зашифровано"), color = Color.White.copy(alpha = 0.75f), fontSize = 12.5.sp)
+    }
+}
+
+/** Лише для перевірки вигляду на емуляторі (DebugDrawerActivity --ez calltest true): вхідний дзвінок без мережі. */
+@Composable
+internal fun IncomingPreview(chat: Chat?) {
+    IncomingScreen(CallManager.Incoming(chat?.chatId ?: "a_b", "test", chat?.peerUid ?: "u_b", false, ""), chat, {}, {})
+}
+
 /** Екран дзвінка: вхідний, вихідний, розмова (голос і відео). */
 class CallActivity : ComponentActivity() {
     private val perms = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { res ->
@@ -392,17 +411,49 @@ class CallActivity : ComponentActivity() {
 
 private val CallBg = Brush.verticalGradient(listOf(Color(0xFF2A1B5E), Color(0xFF4B2A8C), Color(0xFF16112B)))
 
+/** Кольори екрана дзвінка: темний стиль користувача («Сяйво» тощо), інакше — темна «Аврора». */
+@Composable
+private fun callColors() = ua.dvoie.chat.ui.Skins.current.value.colors?.takeIf { it.dark } ?: ua.dvoie.chat.ui.DarkChat
+
+/**
+ * «Сяйво»: від аватара розходяться неонові кільця — як хвилі голосу; у звичайних стилях — просто аватар.
+ * [speed] — швидше, поки дзвонять.
+ */
+@Composable
+private fun CallAvatar(name: String, photo: String?, seed: String, size: androidx.compose.ui.unit.Dp, cc: ua.dvoie.chat.ui.ChatColors, speed: Int = 2600) {
+    if (cc.look?.outline != true) { Avatar(name, photo, seed, size); return }
+    val t = rememberInfiniteTransition(label = "rings")
+    val ph by t.animateFloat(0f, 1f, infiniteRepeatable(tween(speed, easing = androidx.compose.animation.core.LinearEasing)), label = "ph")
+    Box(Modifier.size(size * 1.9f), contentAlignment = Alignment.Center) {
+        androidx.compose.foundation.Canvas(Modifier.matchParentSize()) {
+            val r0 = size.toPx() / 2f
+            val maxR = this.size.minDimension / 2f
+            val brush = Brush.sweepGradient(cc.outGradient + cc.outGradient.first(), center)
+            for (k in 0 until 3) {
+                val f = (ph + k / 3f) % 1f
+                val r = r0 + 6.dp.toPx() + (maxR - r0 - 6.dp.toPx()) * f
+                drawCircle(brush, r, center, alpha = (1f - f) * 0.85f, style = androidx.compose.ui.graphics.drawscope.Stroke(width = (2.2f - 1.2f * f).dp.toPx()))
+            }
+            drawCircle(brush, r0 + 3.dp.toPx(), center, style = androidx.compose.ui.graphics.drawscope.Stroke(width = 2.dp.toPx()))
+        }
+        androidx.compose.runtime.CompositionLocalProvider(ua.dvoie.chat.ui.LocalChat provides cc) { Avatar(name, photo, seed, size) }
+    }
+}
+
 @Composable
 private fun IncomingScreen(inc: CallManager.Incoming, chat: Chat?, onAccept: () -> Unit, onDecline: () -> Unit) {
     val t = rememberInfiniteTransition(label = "ring")
     val pulse by t.animateFloat(1f, 1.12f, infiniteRepeatable(tween(900), RepeatMode.Reverse), label = "p")
-    Box(Modifier.fillMaxSize().auroraStatic(ua.dvoie.chat.ui.DarkChat).statusBarsPadding().navigationBarsPadding()) {
-        Column(Modifier.fillMaxWidth().padding(top = 90.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Avatar(chat?.peerName ?: "", chat?.peerPhoto, inc.peerUid, 130.dp, Modifier.scale(pulse))
+    val cc = callColors()
+    Box(Modifier.fillMaxSize().auroraStatic(cc).statusBarsPadding().navigationBarsPadding()) {
+        Column(Modifier.fillMaxWidth().padding(top = if (cc.look?.outline == true) 40.dp else 90.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            if (cc.look?.outline == true) CallAvatar(chat?.peerName ?: "", chat?.peerPhoto, inc.peerUid, 130.dp, cc, speed = 1400)
+            else Avatar(chat?.peerName ?: "", chat?.peerPhoto, inc.peerUid, 130.dp, Modifier.scale(pulse))
             Spacer(Modifier.height(24.dp))
             Text(chat?.peerName ?: "", color = Color.White, fontSize = 28.sp, fontWeight = FontWeight.SemiBold)
             Spacer(Modifier.height(8.dp))
             Text(if (inc.video) L("Вхідний відеодзвінок…") else L("Вхідний дзвінок…"), color = Color.White.copy(alpha = 0.75f), fontSize = 16.sp)
+            E2eLabel()
         }
         Row(
             Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(bottom = 70.dp),
@@ -446,19 +497,21 @@ private fun InCall(s: CallSession, chat: Chat?) {
     }
     val showRemote = s.video && remote != null && phase == CallSession.Phase.Active
 
-    Box(Modifier.fillMaxSize().auroraStatic(ua.dvoie.chat.ui.DarkChat)) {
+    val cc = callColors()
+    Box(Modifier.fillMaxSize().auroraStatic(cc)) {
         if (showRemote) VideoView(remote!!, mirror = false, modifier = Modifier.fillMaxSize())
         Column(
-            Modifier.fillMaxWidth().statusBarsPadding().padding(top = if (showRemote) 16.dp else 90.dp),
+            Modifier.fillMaxWidth().statusBarsPadding().padding(top = if (showRemote) 16.dp else if (cc.look?.outline == true) 40.dp else 90.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             if (!showRemote) {
-                Avatar(chat?.peerName ?: "", chat?.peerPhoto, s.peerUid, 120.dp)
+                CallAvatar(chat?.peerName ?: "", chat?.peerPhoto, s.peerUid, 120.dp, cc, speed = if (phase == CallSession.Phase.Active) 3200 else 1600)
                 Spacer(Modifier.height(22.dp))
             }
             Text(chat?.peerName ?: "", color = Color.White, fontSize = if (showRemote) 18.sp else 28.sp, fontWeight = FontWeight.SemiBold)
             Spacer(Modifier.height(6.dp))
             Text(status, color = Color.White.copy(alpha = 0.8f), fontSize = 15.sp)
+            if (!showRemote) E2eLabel()
         }
         // Своє відео — у віконці.
         val local = s.localVideo
@@ -513,11 +566,22 @@ private fun VideoView(track: VideoTrack, mirror: Boolean, modifier: Modifier, ov
 private fun CallButton(
     icon: ImageVector, label: String, bg: Color, big: Boolean = false, iconTint: Color = Color.White, onClick: () -> Unit,
 ) {
+    val cc = callColors()
+    // «Сяйво»: скляна кругла кнопка з обідком — червоним для «завершити», зеленим для «прийняти», неоновим для увімкненого
+    val neon = cc.look?.outline == true
+    val rim = when {
+        bg == Color(0xFFFF4D67) -> listOf(Color(0xFFFF4D67), Color(0xFFFF8A5C))
+        bg == Color(0xFF2ECC71) -> listOf(Color(0xFF2ECC71), Color(0xFF7FE3C2))
+        bg == Color.White -> cc.outGradient
+        else -> listOf(Color.White.copy(alpha = 0.28f), Color.White.copy(alpha = 0.12f))
+    }
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Box(
-            Modifier.size(if (big) 76.dp else 60.dp).clip(CircleShape).background(bg).clickable(onClick = onClick),
+            Modifier.size(if (big) 76.dp else 60.dp).then(
+                if (neon) Modifier.neonSurface(CircleShape, rim, if (bg == Color(0x33FFFFFF)) 0.dp else 12.dp, 1.6.dp, inner = 0.2f)
+                else Modifier.clip(CircleShape).background(bg)).clickable(onClick = onClick),
             contentAlignment = Alignment.Center
-        ) { Icon(icon, label, tint = iconTint, modifier = Modifier.size(if (big) 34.dp else 26.dp)) }
+        ) { Icon(icon, label, tint = if (neon) (if (bg == Color(0x33FFFFFF)) Color.White else rim.first()) else iconTint, modifier = Modifier.size(if (big) 34.dp else 26.dp)) }
         Spacer(Modifier.height(6.dp))
         Text(label, color = Color.White.copy(alpha = 0.85f), fontSize = 12.sp)
     }

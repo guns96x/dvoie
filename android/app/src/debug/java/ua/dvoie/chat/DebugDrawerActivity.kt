@@ -329,6 +329,11 @@ class DebugDrawerActivity : ComponentActivity() {
         if (intent.hasExtra("disguise")) ua.dvoie.chat.ui.Skins.setDisguise(intent.getBooleanExtra("disguise", false))
         setContent {
             DvoieTheme {
+                if (intent.getBooleanExtra("calltest", false)) {
+                    val chat by androidx.compose.runtime.produceState<ua.dvoie.chat.data.Chat?>(null) { value = ua.dvoie.chat.data.Repo.dao.chat("a_b") }
+                    ua.dvoie.chat.call.IncomingPreview(chat)
+                    return@DvoieTheme
+                }
                 if (intent.getBooleanExtra("real", false)) {
                     val nav = androidx.navigation.compose.rememberNavController()
                     val start = intent.getStringExtra("start")
