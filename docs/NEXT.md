@@ -14,6 +14,10 @@
 
 1. **Сервер**, якщо мінялися правила чи функції (до випуску застосунку; має бути сумісно зі старими версіями):
    `firebase deploy --only firestore:rules,storage,functions`.
+   **Перевірка продакшну** (емулятор цього не ловить — 05.12 у групах так тиждень не йшло медіа): консоль Firebase →
+   Storage → Rules (`/project/dvoie-chat-1611/storage/dvoie-chat-1611.firebasestorage.app/rules`) і Firestore → Rules — над
+   правилами не має бути попереджень (агент читає текстом у вбудованому браузері; «Fix issue» — зміна IAM, тисне власник або
+   агент за його прямою командою). Плюс `report.py` — нових `deliver`/`download` після викладання не має з'явитися.
 1. `versionCode`/`versionName` у `android/app/build.gradle.kts` (+1).
 2. Примітки до випуску (файли вище).
 3. Лише на команду власника «публікуй»: `.\gradlew.bat :app:publishPlayBundle --release-status completed` (одразу повний випуск;
