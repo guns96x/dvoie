@@ -37,6 +37,8 @@ data class Look(
     val art: Int? = null,
     /** «Світло»: справжній чорний (AMOLED), сяйво лише внизу за полем вводу; старші повідомлення згасають угору. */
     val aura: Boolean = false,
+    /** Вихідні — темне скло з неоновим градієнтним контуром і світінням (а не суцільна заливка). */
+    val outline: Boolean = false,
 )
 
 @OptIn(androidx.compose.ui.text.ExperimentalTextApi::class)
@@ -193,7 +195,7 @@ object Skins {
             base = Color(0xFF06060A), glassFill = Color(0x0FFFFFFF), glassStrong = Color(0xF2101018),
             glassLine = Color(0x24FFFFFF), shadow = Color(0xCC000000),
             blobs = listOf(Color(0xFF00C6FF), Color(0xFFFF40AA), Color(0xFF5B2BFF)), blobAlpha = 0.34f,
-            texture = Texture.NONE, corner = 20f, aura = true,
+            texture = Texture.NONE, corner = 20f, aura = true, outline = true,
         ),
     )
 
