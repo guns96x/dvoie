@@ -815,8 +815,11 @@ object Repo {
             fresh
             }
             if (isNew) {
-                if (!(foreground && activeChat == chatId) && Groups.shouldNotify(chatId)) Notifier.showChat(app, chatId)
-                else { if (viewing == chatId) markRead(chatId); ua.dvoie.chat.ui.SoundFx.receive() }
+                val open = foreground && activeChat == chatId
+                // Відкритий чат — тихий звук і «прочитано»; інакше сповіщення (якщо можна). Група від незнайомого,
+                // поки людина не натиснула «Залишитися», — нічого: ні сповіщення, ні звуку (ревю 05.12)
+                if (open) { if (viewing == chatId) markRead(chatId); ua.dvoie.chat.ui.SoundFx.receive() }
+                else if (Groups.shouldNotify(chatId)) Notifier.showChat(app, chatId)
             }
             return isNew
         } catch (e: CancellationException) {
@@ -843,6 +846,11 @@ object Repo {
         return if (d.exists()) processIncoming(chatId, d) else false
     }
 
+    /** Утримане від «ще не учасника» — коли його наскрізно додали (Groups.releaseHeld). */
+    internal suspend fun applyHeld(chatId: String, docId: String, j: JSONObject, from: String) {
+        if (apply(chatId, docId, j, from) && !(foreground && activeChat == chatId) && Groups.shouldNotify(chatId)) Notifier.showChat(app, chatId)
+    }
+
     private suspend fun apply(chatId: String, docId: String, j: JSONObject, from: String): Boolean {
         val group = Groups.isGroupId(chatId)
         val k = j.optString("k", "msg")
@@ -850,6 +858,8 @@ object Repo {
         if (group && k in Groups.CONTROL) { Groups.onControl(chatId, from, k, j); return false }
         // «oview» у групі не стирає копію автора: її ще не бачили інші учасники
         if (group && k in setOf("clear", "buzz", "npreq", "ttl", "secure", "noai", "back", "oview")) return false
+        // від того, кого наскрізно не додавали («привид» або «gop add» ще в дорозі), — тримаємо, а не показуємо (ревю 05.12)
+        if (group && Groups.holdIfStranger(chatId, docId, j, from)) return false
         when (k) {
             "msg" -> {
                 val media = j.optJSONObject("m")

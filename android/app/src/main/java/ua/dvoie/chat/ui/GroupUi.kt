@@ -378,6 +378,7 @@ private fun ConfirmDialog(title: String, text: String, ok: String, onDismiss: ()
 @Composable
 fun GroupBanners(nav: NavController, ch: Chat) {
     val c = LocalChat.current
+    val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val ghosts by Groups.ghosts.collectAsState()
     val g = ghosts[ch.chatId]
@@ -387,11 +388,18 @@ fun GroupBanners(nav: NavController, ch: Chat) {
         Column(Modifier.padding(horizontal = 12.dp, vertical = 4.dp).fillMaxWidth().glass(RoundedCornerShape(18.dp), depth = 8.dp).padding(14.dp)) {
             Text(L("{0} додав(-ла) вас до групи. Ви не листувалися раніше.", by), color = c.text, fontSize = 14.sp)
             Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.End) {
-                TextButton({ scope.launch { Groups.leave(ch.chatId); ch.addedBy?.let { ua.dvoie.chat.data.Blocks.set(it, true) } } }) {
+                // помилка сервера не має валити застосунок (ревю 05.12); блокуємо незалежно від виходу
+                fun act(block: suspend () -> Unit) = scope.launch {
+                    try { block() } catch (e: Exception) {
+                        Repo.logError("group-banner", e)
+                        Toast.makeText(ctx, L("Не вдалося: {0}", e.message ?: ""), Toast.LENGTH_LONG).show()
+                    }
+                }
+                TextButton({ act { ch.addedBy?.let { ua.dvoie.chat.data.Blocks.set(it, true) }; Groups.leave(ch.chatId) } }) {
                     Text(L("Вийти й заблокувати"), color = MaterialTheme.colorScheme.error)
                 }
-                TextButton({ scope.launch { Groups.leave(ch.chatId) } }) { Text(L("Вийти з групи")) }
-                Button({ scope.launch { Groups.accept(ch.chatId) } }) { Text(L("Залишитися")) }
+                TextButton({ act { Groups.leave(ch.chatId) } }) { Text(L("Вийти з групи")) }
+                Button({ act { Groups.accept(ch.chatId) } }) { Text(L("Залишитися")) }
             }
         }
     }

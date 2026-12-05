@@ -282,6 +282,7 @@ exports.diag = onRequest({ invoker: "public", memory: "256MiB", maxInstances: 3 
   const recent = (diagSeen.get(who) || []).filter((t) => now - t < 600000);
   if (recent.length >= 60) { res.status(429).end(); return; }
   recent.push(now); diagSeen.set(who, recent);
+  if (diagSeen.size > 5000) for (const [k, v] of diagSeen) if (!v.length || now - v[v.length - 1] > 600000) diagSeen.delete(k);
   const b = typeof req.body === "object" && req.body ? req.body : {};
   const str = (v, n) => String(v == null ? "" : v).slice(0, n);
   const entry = {

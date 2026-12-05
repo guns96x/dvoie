@@ -107,7 +107,10 @@ object Groups {
         server[gid] = sv
         if (Repo.inDecoy && Repo.dao.chat(gid) == null) return   // «порожній» застосунок (код під примусом)
         val c = ensureLocal(gid, null) ?: return
-        if (me in members && c.role == "removed") Repo.dao.upsertChat(c.copy(role = "member"))
+        // Повернули на сервері, а наскрізно ми ще в складі (вилучення бачили лише з сервера, onGone) — знову учасник.
+        // Після наскрізного вилучення/видалення (gop) мене в локальному складі немає: роль повертає лише gstate від адміна,
+        // а не будь-який снапшот документа між розсилкою й оновленням сервера (ревю 05.12)
+        if (me in members && c.role == "removed" && members(c).any { it.uid == me }) Repo.dao.upsertChat(c.copy(role = "member"))
         val known = members(c).map { it.uid }.toSet()
         val others = members(c).map { it.uid }.filter { it != me }
         // Привиди: є на сервері, але ніхто з адмінів їх наскрізно не додавав (поки склад порожній — ще не знаємо)
@@ -188,7 +191,19 @@ object Groups {
                 batch.set(coll.document("$docId.$t"), mapOf("from" to me, "to" to t, "ts" to FieldValue.serverTimestamp()) + body)
                 n++
             }
-            if (n > 0) batch.commit().await()
+            if (n == 0) continue
+            try { batch.commit().await() }
+            catch (e: com.google.firebase.firestore.FirebaseFirestoreException) {
+                if (e.code != com.google.firebase.firestore.FirebaseFirestoreException.Code.PERMISSION_DENIED) throw e
+                // Повтор після часткового збою: конверт комусь уже лежить (set на нього — update, правила забороняють).
+                // Пишемо поштучно, пропускаючи наявні; справжня заборона (не учасник) — як і раніше, помилкою.
+                for (t in part) {
+                    val ref = coll.document("$docId.$t")
+                    if (runCatching { ref.get(com.google.firebase.firestore.Source.SERVER).await().exists() }.getOrDefault(false)) continue
+                    val body = runCatching { Repo.signalBody(t, plain) }.onFailure { Repo.logError("group-encrypt", it) }.getOrNull() ?: continue
+                    ref.set(mapOf("from" to me, "to" to t, "ts" to FieldValue.serverTimestamp()) + body).await()
+                }
+            }
         }
     }
 
@@ -352,9 +367,14 @@ object Groups {
         val cur = members(c)
         val mine = cur.firstOrNull { it.uid == me }
         val rest = cur.filter { it.uid != me }
+        // Спадкоємець — лише з тих, хто ще є на сервері (локальний склад міг не встигнути: людина щойно вийшла)
+        val sv = server[gid]?.members ?: runCatching {
+            @Suppress("UNCHECKED_CAST") (Repo.chatRef(gid).get().await().get("members") as? List<String>)
+        }.getOrNull()
+        val heirs = if (sv == null) rest else rest.filter { it.uid in sv }
         // Власник іде — передаємо групу найстаршому адміну, а якщо немає — першому учаснику
-        if (mine?.role == "owner" && rest.isNotEmpty()) {
-            val heir = rest.firstOrNull { it.isAdmin } ?: rest.first()
+        if (mine?.role == "owner" && heirs.isNotEmpty()) {
+            val heir = heirs.firstOrNull { it.isAdmin } ?: heirs.first()
             runCatching {
                 Repo.chatRef(gid).update(mapOf("owner" to heir.uid, "admins" to FieldValue.arrayUnion(heir.uid))).await()
                 fanout(gid, Repo.uuid(), JSONObject().put("k", "gop").put("op", "owner").put("uids", JSONArray(listOf(heir.uid))))
@@ -365,7 +385,13 @@ object Groups {
         Repo.dao.upsertChat(c.copy(role = "left", addedBy = null))
         if (rest.isEmpty()) runCatching { Repo.chatRef(gid).delete().await() }
         else try { Repo.chatRef(gid).update(mapOf("members" to FieldValue.arrayRemove(me), "admins" to FieldValue.arrayRemove(me))).await() }
-        catch (e: Exception) { Repo.dao.upsertChat(c); throw e }
+        catch (e: Exception) {
+            // групи вже немає або нас там уже немає — вийти локально однаково можна
+            val gone = e is com.google.firebase.firestore.FirebaseFirestoreException &&
+                e.code in setOf(com.google.firebase.firestore.FirebaseFirestoreException.Code.NOT_FOUND,
+                    com.google.firebase.firestore.FirebaseFirestoreException.Code.PERMISSION_DENIED)
+            if (!gone) { Repo.dao.upsertChat(c); throw e }
+        }
         sys(gid, L("Ви вийшли з групи"))
     }
 
@@ -380,6 +406,27 @@ object Groups {
 
     /** «Залишитися» в групі, куди додав незнайомий. */
     suspend fun accept(gid: String) { Repo.dao.chat(gid)?.let { Repo.dao.upsertChat(it.copy(addedBy = null)) } }
+
+    // ---------------- Повідомлення від тих, кого ще не додали наскрізно ----------------
+    // Привид (є лише на сервері) не має з'являтися в чаті як учасник (§6.3). Але й справжній новий учасник може написати
+    // раніше, ніж до нас дійде «gop add» від адміна, — тому не відкидаємо, а тримаємо в пам'яті до зміни складу.
+    private val held = ConcurrentHashMap<String, MutableList<Triple<String, String, JSONObject>>>()
+
+    suspend fun holdIfStranger(gid: String, docId: String, j: JSONObject, from: String): Boolean {
+        val cur = members(Repo.dao.chat(gid) ?: return false)
+        if (cur.isEmpty() || cur.any { it.uid == from }) return false   // склад ще невідомий — як раніше, приймаємо
+        val list = held.getOrPut(gid) { java.util.Collections.synchronizedList(mutableListOf()) }
+        if (list.size < 200) list.add(Triple(from, docId, j))
+        Log.d(TAG, "held ${j.optString("k", "msg")} from stranger in $gid")
+        return true
+    }
+
+    private suspend fun releaseHeld(gid: String) {
+        val list = held[gid] ?: return
+        val known = membersOf(gid).map { it.uid }.toSet()
+        val ready = synchronized(list) { list.filter { it.first in known }.also { list.removeAll(it) } }
+        ready.forEach { (f, id, j) -> runCatching { Repo.applyHeld(gid, id, j, f) } }
+    }
 
     // ---------------- Службові повідомлення від інших ----------------
 
@@ -431,7 +478,7 @@ object Groups {
             "gmeta" -> {
                 if (sender == null) return
                 val t = j.optString("title").trim().take(60)
-                if (t.isNotEmpty() && t != c.peerName) {
+                if (byAdmin && t.isNotEmpty() && t != c.peerName) {   // назву, як і фото, міняє адмін
                     Repo.dao.upsertChat(c.copy(peerName = t))
                     sys(gid, L("{0} змінив(-ла) назву на «{1}»", nameOf(from), t))
                 }
@@ -459,7 +506,7 @@ object Groups {
                     "remove" -> {
                         if (!byAdmin) return
                         if (me in uids) {
-                            Repo.dao.upsertChat(c.copy(role = "removed"))
+                            Repo.dao.upsertChat(c.copy(role = "removed", members = toJson(cur.filter { it.uid != me })))
                             sys(gid, L("{0} вилучив(-ла) вас із групи", nameOf(from)))
                         } else {
                             Repo.dao.upsertChat(c.copy(members = toJson(cur.filter { it.uid !in uids })))
@@ -472,6 +519,7 @@ object Groups {
                     }
                     "admin", "unadmin", "owner" -> {
                         if (!byAdmin) return
+                        if (op == "owner" && sender?.role != "owner") return   // власність передає лише власник
                         val role = when (op) { "admin" -> "admin"; "owner" -> "owner"; else -> "member" }
                         val next = cur.map {
                             when {
@@ -499,12 +547,13 @@ object Groups {
                         Repo.dao.upsertChat(c.copy(members = toJson(cur.map { if (it.uid == from) it.copy(label = l) else it })))
                     }
                     "delete" -> if (sender?.role == "owner") {
-                        Repo.dao.upsertChat(c.copy(role = "removed"))
+                        Repo.dao.upsertChat(c.copy(role = "removed", members = toJson(cur.filter { it.uid != me })))
                         sys(gid, L("{0} видалив(-ла) групу", nameOf(from)))
                     }
                 }
             }
         }
+        releaseHeld(gid)
         Log.d(TAG, "control $k in $gid")
     }
 }

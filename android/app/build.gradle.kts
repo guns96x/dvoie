@@ -154,6 +154,7 @@ dependencies {
     implementation("org.signal:libsignal-android:0.86.5") // протокол Signal (Double Ratchet + PQXDH)
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.signal:libsignal-client:0.86.5")
+    testImplementation("org.json:json:20240303") // справжній org.json у юніт-тестах (в android.jar — заглушки)
     implementation("androidx.media3:media3-transformer:1.5.1")
     implementation("androidx.media3:media3-effect:1.5.1")
     implementation("androidx.media3:media3-common:1.5.1")

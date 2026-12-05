@@ -49,7 +49,9 @@ service cloud.firestore {
         // адміни: склад, адміни, власник, налаштування (власника не може вилучити ніхто, крім нього самого)
         (me() in o().admins && changed().hasOnly(['members', 'admins', 'owner', 'addAll', 'read', 'readAt', 'dlv', 'typing', 'act'])
           && (o().owner in d().members || o().owner == me())
-          && (d().owner == o().owner || o().owner == me()))
+          && (d().owner == o().owner || o().owner == me())
+          // власник завжди серед учасників і адмінів: інакше групу вже ніхто не змінить і не видалить (ревю 05.12)
+          && d().owner in d().members && d().owner in d().admins)
         // будь-хто, якщо дозволено «учасники можуть додавати»: лише додати людей
         || (o().addAll == true && changed().hasOnly(['members']) && d().members.hasAll(o().members))
         // вийти самому
