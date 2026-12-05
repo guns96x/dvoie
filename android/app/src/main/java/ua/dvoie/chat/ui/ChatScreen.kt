@@ -1641,9 +1641,9 @@ private fun MenuPreview(m: Msg) {
             transformOrigin = androidx.compose.ui.graphics.TransformOrigin(if (out) 1f else 0f, 1f)
         }
         val look = when {
-            out && c.neon -> base.softShadow(shape, 14.dp, c.accent.copy(alpha = 0.55f)).neonSurface(shape, c.outGradient, 0.dp, 1.6.dp)
+            out && c.neonOut -> base.softShadow(shape, 14.dp, c.outGradient.first().copy(alpha = 0.55f)).neonSurface(shape, c.outGradient, 0.dp, 1.6.dp)
             out -> base.softShadow(shape, 10.dp, c.bubbleOut.copy(alpha = 0.35f)).clip(shape).background(c.outBrush)
-            c.neon -> base.clip(shape).background(Color.White.copy(alpha = 0.07f)).border(1.dp, Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.28f), Color.White.copy(alpha = 0.06f))), shape)
+            c.neonOut -> base.clip(shape).background(Color.White.copy(alpha = 0.07f)).border(1.dp, Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.28f), Color.White.copy(alpha = 0.06f))), shape)
             else -> base.softShadow(shape, 8.dp, Color.Black.copy(alpha = 0.12f)).clip(shape).background(c.bubbleIn)
         }
         Text(text, color = if (out) c.textOut else c.text, fontSize = 15.sp, lineHeight = 20.sp, maxLines = 4, overflow = TextOverflow.Ellipsis,

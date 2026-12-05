@@ -248,6 +248,7 @@ object Skins {
         sp = ctx.getSharedPreferences("looks", Context.MODE_PRIVATE)
         current.value = all.firstOrNull { it.id == sp.getString("skin", "aurora") } ?: all[0]
         disguise.value = sp.getBoolean("disguise", false)
+        Mix.init(ctx)
         Looks.reload()
     }
 
@@ -255,6 +256,7 @@ object Skins {
         current.value = all.firstOrNull { it.id == id } ?: all[0]
         sp.edit().putString("skin", current.value.id).apply()
         Looks.reload()   // у кожного стилю свої кольори й фон
+        Mix.reload()     // і своя збірка елементів
     }
 
     fun setDisguise(v: Boolean) { disguise.value = v; sp.edit().putBoolean("disguise", v).apply() }
@@ -270,7 +272,7 @@ object AppIcon {
 
     // Маскування під калькулятор прибрано (правила магазинів про «видавання себе за інший застосунок»).
     // Псевдонім LauncherCalc у маніфесті лишається вимкненим, щоб у кого він був — іконка повернулась до звичайної, а не зникла.
-    fun wanted() = Skins.current.value.alias
+    fun wanted() = Mix.donor(Mix.Part.ICON)?.alias ?: Skins.current.value.alias
 
     fun sync(ctx: Context) {
         val pm = ctx.packageManager
@@ -305,4 +307,63 @@ object Splash {
             a.splashScreen.setSplashScreenTheme(if (black) ua.dvoie.chat.R.style.Theme_Dvoie_Black else android.content.res.Resources.ID_NULL)
         }
     }
+}
+
+/**
+ * «Збери свій стиль»: вибраний стиль — основа (фон, панелі, фактура), а окремі елементи можна взяти з інших стилів:
+ * бульбашки (кольори, форма, неон), кнопки й рамки (заливка чи неон — лише на темному фоні), шрифт, значок на робочому столі.
+ * Для кожної основи своя збірка (ключі `mix:<стиль>:<елемент>` у "looks"). Застосовується в [DvoieTheme] до [Looks.apply].
+ */
+object Mix {
+    enum class Part(val key: String) { BUBBLES("bubbles"), UI("ui"), FONT("font"), ICON("icon") }
+    /** Для кнопок і рамок: значення замість id стилю. */
+    const val FILL = "fill"
+    const val NEON = "neon"
+
+    private var sp: android.content.SharedPreferences? = null
+    /** Елемент → id стилю-донора (для [Part.UI] — [FILL]/[NEON]); немає — як у основи. */
+    val parts = androidx.compose.runtime.mutableStateMapOf<Part, String>()
+
+    fun init(ctx: Context) { sp = ctx.getSharedPreferences("looks", Context.MODE_PRIVATE); reload() }
+
+    private fun key(p: Part) = "mix:${Skins.current.value.id}:${p.key}"
+
+    fun reload() {
+        val sp = sp ?: return
+        parts.clear()
+        Part.entries.forEach { p -> sp.getString(key(p), null)?.let { parts[p] = it } }
+    }
+
+    fun set(p: Part, v: String?) {
+        if (v == null) parts.remove(p) else parts[p] = v
+        sp?.edit()?.apply { if (v == null) remove(key(p)) else putString(key(p), v) }?.apply()
+    }
+
+    fun reset() = Part.entries.forEach { set(it, null) }
+
+    fun donor(p: Part): Skins.Skin? = parts[p]?.let { id -> Skins.all.firstOrNull { it.id == id } }
+
+    private fun colorsOf(s: Skins.Skin, dark: Boolean) = s.colors ?: if (dark) DarkChat else LightChat
+
+    fun apply(base: ChatColors): ChatColors {
+        var c = base
+        donor(Part.BUBBLES)?.let { s ->
+            val d = colorsOf(s, base.dark)
+            // вхідні беремо, лише якщо донор тієї ж яскравості: напівпрозора темна бульбашка на світлому фоні не читається
+            val same = d.dark == base.dark
+            c = c.copy(
+                bubbleOut = d.bubbleOut, outGradient = d.outGradient, textOut = d.textOut, metaOut = d.metaOut, accentOut = d.accentOut,
+                bubbleIn = if (same) d.bubbleIn else c.bubbleIn, metaIn = if (same) d.metaIn else c.metaIn,
+                // неонові бульбашки — темне скло: лише на темному фоні, на світлому — заливка градієнтом донора
+                neonOutOverride = d.look?.outline == true && base.dark,
+                cornerOverride = d.look?.corner ?: 17f,
+            )
+        }
+        parts[Part.UI]?.let { v -> c = c.copy(neonUiOverride = v == NEON && base.dark) }
+        return c
+    }
+
+    /** Шрифт тексту: донора (null у донора — звичайний Onest), інакше — основи. */
+    fun font(skin: Skins.Skin): FontFamily? = donor(Part.FONT)?.let { it.font() } ?: if (parts[Part.FONT] != null) null else skin.font()
+    fun display(skin: Skins.Skin): FontFamily? = donor(Part.FONT)?.let { it.display() ?: it.font() } ?: if (parts[Part.FONT] != null) null else skin.display()
 }

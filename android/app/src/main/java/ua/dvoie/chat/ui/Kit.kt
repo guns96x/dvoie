@@ -162,7 +162,11 @@ fun DvGlassButton(onClick: () -> Unit, modifier: Modifier = Modifier, enabled: B
 }
 
 /** Стиль із неоновими контурами («Сяйво»): кнопки, плитки, лічильники — темне скло з градієнтним обідком, що світиться. */
-val ChatColors.neon: Boolean get() = look?.outline == true
+val ChatColors.neon: Boolean get() = neonUiOverride ?: (look?.outline == true)
+/** Вихідні бульбашки — неонові (темне скло з градієнтним обідком), а не заливка. */
+val ChatColors.neonOut: Boolean get() = neonOutOverride ?: (look?.outline == true)
+/** Радіус кутів бульбашок, dp. */
+val ChatColors.bubbleCorner: Float get() = cornerOverride ?: look?.corner ?: 17f
 
 /**
  * Неонова поверхня: світіння назовні, темне скло, ледь підсвічене зсередини кольорами обідка, і сам обідок-градієнт.

@@ -195,6 +195,9 @@ fun AppearanceScreen(nav: NavController) {
                 color = c.secondary, fontSize = 12.5.sp, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp)
             )
 
+            Section(L("Збери свій стиль"))
+            MixSection()
+
             if (Skins.current.value.colors == null) {
             Section(L("Тема"))
             Row(Modifier.padding(horizontal = 14.dp).fillMaxWidth().glass(RoundedCornerShape(14.dp), strong = true, depth = 8.dp).padding(3.dp)) {
@@ -242,7 +245,7 @@ fun AppearanceScreen(nav: NavController) {
                                 Box(Modifier.fillMaxWidth().aspectRatio(0.8f).clip(RoundedCornerShape(16.dp)).background(Brush.verticalGradient(cols))
                                     .then(if (sel) Modifier.border(3.dp, c.accent, RoundedCornerShape(16.dp)) else Modifier).padding(8.dp)) {
                                     Box(Modifier.align(Alignment.TopStart).width(46.dp).height(14.dp).clip(RoundedCornerShape(7.dp)).background(c.bubbleIn))
-                                    Box(Modifier.align(Alignment.CenterEnd).width(52.dp).height(14.dp).then(if (c.neon) Modifier.neonSurface(RoundedCornerShape(7.dp), c.outGradient, 0.dp, 1.2.dp) else Modifier.clip(RoundedCornerShape(7.dp)).background(c.outBrush)))
+                                    Box(Modifier.align(Alignment.CenterEnd).width(52.dp).height(14.dp).then(if (c.neonOut) Modifier.neonSurface(RoundedCornerShape(7.dp), c.outGradient, 0.dp, 1.2.dp) else Modifier.clip(RoundedCornerShape(7.dp)).background(c.outBrush)))
                                     Box(Modifier.align(Alignment.BottomStart).width(36.dp).height(14.dp).clip(RoundedCornerShape(7.dp)).background(c.bubbleIn))
                                 }
                                 Text(w.name, color = if (sel) c.accent else c.secondary, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
@@ -330,6 +333,60 @@ private fun SkinPicker() {
     }
 }
 
+/**
+ * «Збери свій стиль» ([Mix]): основа — вибраний стиль, а бульбашки, кнопки, шрифт і значок — з будь-якого іншого.
+ * Кожен рядок — стрічка варіантів; перший — «Як у стилі».
+ */
+@Composable
+private fun MixSection() {
+    val c = LocalChat.current
+    val view = LocalView.current
+    val base = Skins.current.value
+    val dark = LocalChatBase.current.dark
+    val others = Skins.all.filter { it.id != base.id }
+    @Composable
+    fun MixRow(title: String, part: Mix.Part, options: List<Pair<String, String>>, note: String? = null) {
+        Text(title, color = c.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 16.dp, top = 12.dp, bottom = 6.dp))
+        androidx.compose.foundation.lazy.LazyRow(contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            items(options.size + 1) { i ->
+                val v = if (i == 0) null else options[i - 1].first
+                val label = if (i == 0) L("Як у стилі") else options[i - 1].second
+                val sel = Mix.parts[part] == v
+                val skin = if (part == Mix.Part.UI) null else v?.let { id -> Skins.all.firstOrNull { it.id == id } }
+                Row(Modifier.selFill(sel, RoundedCornerShape(50), c, SolidColor(c.chip))
+                    .dvClickable(pressed = 0.94f) { Haptic.tick(view); Mix.set(part, v) }
+                    .padding(start = if (skin != null) 6.dp else 14.dp, end = 14.dp, top = 6.dp, bottom = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    // мініатюра стилю: вихідна бульбашка на його фоні
+                    if (skin != null) {
+                        Box(Modifier.size(22.dp).clip(CircleShape).background(skin.swatch[0]).border(1.dp, skin.swatch[3].copy(alpha = 0.5f), CircleShape),
+                            contentAlignment = Alignment.Center) {
+                            Box(Modifier.size(10.dp).clip(CircleShape).background(Brush.linearGradient(listOf(skin.swatch[2], skin.swatch[3]))))
+                        }
+                        Spacer(Modifier.width(7.dp))
+                    }
+                    Text(label, color = if (sel) Color.White else c.text, fontSize = 13.5.sp, maxLines = 1,
+                        fontFamily = if (part == Mix.Part.FONT && skin != null) (skin.display() ?: skin.font()) else null)
+                }
+            }
+        }
+        if (note != null) Text(note, color = c.secondary, fontSize = 12.sp, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp))
+    }
+    Column(Modifier.padding(horizontal = 14.dp).fillMaxWidth().glass(RoundedCornerShape(22.dp), strong = true).padding(bottom = 14.dp)) {
+        Text(L("Основа — «{0}»: фон і панелі. Решту можна взяти з інших стилів — для кожної основи своя збірка.", base.name),
+            color = c.secondary, fontSize = 12.5.sp, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp))
+        val skins = others.map { it.id to it.name }
+        MixRow(L("Бульбашки"), Mix.Part.BUBBLES, skins)
+        if (dark) MixRow(L("Кнопки й рамки"), Mix.Part.UI, listOf(Mix.FILL to L("Заливка"), Mix.NEON to L("Неон")))
+        MixRow(L("Шрифт"), Mix.Part.FONT, skins)
+        MixRow(L("Значок"), Mix.Part.ICON, skins, L("Значок на робочому столі зміниться, коли вийдете із застосунку."))
+        if (Mix.parts.isNotEmpty()) Text(L("Скинути збірку"), color = c.accent, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.padding(start = 6.dp, top = 8.dp).clip(RoundedCornerShape(10.dp))
+                .dvClickable { Haptic.tick(view); Mix.reset() }.padding(horizontal = 10.dp, vertical = 6.dp))
+    }
+}
+
 /** Основа без тем — щоб плитка «Як колір» показувала базовий фон. */
 val LocalChatBase = androidx.compose.runtime.staticCompositionLocalOf { LightChat }
 
@@ -343,7 +400,7 @@ private fun Section(t: String) {
 private fun PreviewBubble(t: String, out: Boolean) {
     val c = LocalChat.current
     Box(Modifier.fillMaxWidth(), contentAlignment = if (out) Alignment.CenterEnd else Alignment.CenterStart) {
-        Row(Modifier.widthIn(max = 260.dp).then(if (out && c.neon) Modifier.neonSurface(RoundedCornerShape(18.dp), c.outGradient, 8.dp, 1.6.dp) else Modifier.clip(RoundedCornerShape(18.dp)).background(if (out) c.outBrush else SolidColor(c.bubbleIn)))
+        Row(Modifier.widthIn(max = 260.dp).then(if (out && c.neonOut) Modifier.neonSurface(RoundedCornerShape(18.dp), c.outGradient, 8.dp, 1.6.dp) else Modifier.clip(RoundedCornerShape(18.dp)).background(if (out) c.outBrush else SolidColor(c.bubbleIn)))
             .padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.Bottom) {
             Text(t, color = if (out) c.textOut else c.text, fontSize = 15.sp, modifier = Modifier.weight(1f, fill = false))
             Spacer(Modifier.width(6.dp))

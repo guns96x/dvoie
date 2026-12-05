@@ -60,6 +60,10 @@ data class ChatColors(
     val online: Color,
     /** Оздоблення стилю (null — «Аврора»). */
     val look: Look? = null,
+    /** «Збери свій стиль» ([Mix]): null — як у стилю. Неонові бульбашки / неонові кнопки й рамки / радіус бульбашок, dp. */
+    val neonOutOverride: Boolean? = null,
+    val neonUiOverride: Boolean? = null,
+    val cornerOverride: Float? = null,
 ) {
     // у стилях кнопки — кольору вихідних бульбашок (вони темніші за акцент, білий текст на них читається)
     val brand get() = Brush.linearGradient(if (look != null) outGradient else listOf(accent, accent2))
@@ -145,9 +149,11 @@ fun DvoieTheme(content: @Composable () -> Unit) {
     val dark = skin.colors?.dark ?: when (Prefs.theme.intValue) { 1 -> false; 2 -> true; else -> sys }
     val base = skin.colors ?: if (dark) DarkChat else LightChat
     // Вибраний колір, фон і свої кольори — поверх будь-якого стилю (у кожного стилю вони свої, див. Looks.pk)
-    val c = Looks.apply(base)
-    val font = skin.font() ?: Onest
-    val display = skin.display() ?: font
+    // «Збери свій стиль»: бульбашки, кнопки, шрифт — з інших стилів (основа — фон і панелі вибраного)
+    val mixed = Mix.apply(base)
+    val c = Looks.apply(mixed)
+    val font = Mix.font(skin) ?: Onest
+    val display = Mix.display(skin) ?: font
     val type = if (font == Onest && display == Onest) DvoieType else skinTypes.getOrPut(font to display) { typeOf(font, display) }
     val scheme = if (c.look != null) skinScheme(c) else if (dark) darkColorScheme(
         primary = c.accent, onPrimary = Color.White, background = c.list, surface = c.card,
@@ -178,7 +184,7 @@ fun DvoieTheme(content: @Composable () -> Unit) {
             }
         }
     }
-    CompositionLocalProvider(LocalChat provides c, LocalChatBase provides base, LocalDisplayFont provides display) {
+    CompositionLocalProvider(LocalChat provides c, LocalChatBase provides mixed, LocalDisplayFont provides display) {
         // Текст без явного кольору завжди береться з палітри — більше ніякого «то білий, то чорний».
         MaterialTheme(colorScheme = scheme, typography = type) {
             CompositionLocalProvider(androidx.compose.material3.LocalContentColor provides c.text, content = content)
@@ -230,7 +236,7 @@ fun Avatar(name: String, photo: String?, seed: String, size: Dp, modifier: Modif
     val c = LocalChat.current
     Box(modifier.size(size)) {
         // «Сяйво»: без фото — темне скло з кільцем кольорів людини і світлою літерою того ж кольору (суцільні кольорові кола на чорному «кричать»)
-        val neon = c.look?.outline == true && photo.isNullOrEmpty()
+        val neon = c.neon && photo.isNullOrEmpty()
         Box(Modifier.size(size).clip(CircleShape).then(
             if (neon) Modifier.background(Color(0xFF10111A)).background(Brush.linearGradient(g.map { it.copy(alpha = 0.22f) }))
                 .border((size.value / 28f).coerceIn(1.2f, 2.5f).dp, Brush.linearGradient(g), CircleShape)

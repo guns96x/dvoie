@@ -225,6 +225,10 @@ sendRound/sendGif` мають `sendAt`; `sendOrHold` або ставить у р
 (`AuraPulse`). Меню довгого натискання показує саме повідомлення зверху, підняте з сяйвом (`MenuPreview` у `ChatScreen`). Екран дзвінка —
 неонові хвилі від аватара (`CallAvatar`), скляні кнопки (емулятор: `--ez calltest true`). Заставка запуску чорна (`Splash` у `Skins.kt`:
 Android 13+ запам'ятовує тему заставки `Theme.Dvoie.Black` для наступних запусків; інші стилі — `ID_NULL`, звичайна фіолетова).
+**Збери свій стиль** (`Mix` у `Skins.kt`, UI — `MixSection` у `Looks.kt`): основа — вибраний стиль (фон, панелі, фактура), окремі елементи
+з інших стилів: бульбашки (`neonOutOverride`, `cornerOverride` у `ChatColors`), кнопки й рамки (`neonUiOverride`), шрифт, значок (`AppIcon.wanted`).
+Ключі `mix:<основа>:<елемент>` у prefs "looks". Застосовується в `DvoieTheme` до `Looks.apply`. Тому неон перевіряйте лише через
+`c.neon` (кнопки, скло, рамки) і `c.neonOut` (бульбашки), радіус бульбашок — `c.bubbleCorner`; не через `look?.outline`/`look?.corner`.
 **Елементи інтерфейсу** (`ui/Kit.kt`): замість Material — `DvButton` (градієнт теми, світіння, пружне натискання), `DvTextButton`,
 `DvGlassButton`, `DvAlertDialog` (скло, розмите тло на Android 12+, пружна поява), `DvField` (підсвітка при фокусі), `DvSheet` (нижній лист),
 `Modifier.dvClickable` (пружина + вібровідгук + хвиля кольору теми). Нові екрани робіть лише на них; Material `Button` лишено тільки

@@ -1404,5 +1404,15 @@
  "Аудіо- й відеодзвінки теж наскрізно зашифровані.": "Voice and video calls are end-to-end encrypted too.",
  "Сяйво": "Glow",
  "Справжній чорний і сяйво — для AMOLED": "True black and glow, made for AMOLED",
- "Наскрізно зашифровано": "End-to-end encrypted"
+ "Наскрізно зашифровано": "End-to-end encrypted",
+ "Збери свій стиль": "Mix your own style",
+ "Основа — «{0}»: фон і панелі. Решту можна взяти з інших стилів — для кожної основи своя збірка.": "Base — “{0}”: background and panels. Take the rest from other styles — each base keeps its own mix.",
+ "Бульбашки": "Bubbles",
+ "Кнопки й рамки": "Buttons and outlines",
+ "Шрифт": "Font",
+ "Значок": "Icon",
+ "Як у стилі": "As in style",
+ "Заливка": "Fill",
+ "Значок на робочому столі зміниться, коли вийдете із застосунку.": "The home screen icon changes when you leave the app.",
+ "Скинути збірку": "Reset mix"
 }

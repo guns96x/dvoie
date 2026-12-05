@@ -1,6 +1,7 @@
 package ua.dvoie.chat.call
 
 import ua.dvoie.chat.ui.neonSurface
+import ua.dvoie.chat.ui.neon
 
 import ua.dvoie.chat.L
 
@@ -421,7 +422,7 @@ private fun callColors() = ua.dvoie.chat.ui.Skins.current.value.colors?.takeIf {
  */
 @Composable
 private fun CallAvatar(name: String, photo: String?, seed: String, size: androidx.compose.ui.unit.Dp, cc: ua.dvoie.chat.ui.ChatColors, speed: Int = 2600) {
-    if (cc.look?.outline != true) { Avatar(name, photo, seed, size); return }
+    if (!cc.neon) { Avatar(name, photo, seed, size); return }
     val t = rememberInfiniteTransition(label = "rings")
     val ph by t.animateFloat(0f, 1f, infiniteRepeatable(tween(speed, easing = androidx.compose.animation.core.LinearEasing)), label = "ph")
     Box(Modifier.size(size * 1.9f), contentAlignment = Alignment.Center) {
@@ -446,8 +447,8 @@ private fun IncomingScreen(inc: CallManager.Incoming, chat: Chat?, onAccept: () 
     val pulse by t.animateFloat(1f, 1.12f, infiniteRepeatable(tween(900), RepeatMode.Reverse), label = "p")
     val cc = callColors()
     Box(Modifier.fillMaxSize().auroraStatic(cc).statusBarsPadding().navigationBarsPadding()) {
-        Column(Modifier.fillMaxWidth().padding(top = if (cc.look?.outline == true) 40.dp else 90.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            if (cc.look?.outline == true) CallAvatar(chat?.peerName ?: "", chat?.peerPhoto, inc.peerUid, 130.dp, cc, speed = 1400)
+        Column(Modifier.fillMaxWidth().padding(top = if (cc.neon) 40.dp else 90.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            if (cc.neon) CallAvatar(chat?.peerName ?: "", chat?.peerPhoto, inc.peerUid, 130.dp, cc, speed = 1400)
             else Avatar(chat?.peerName ?: "", chat?.peerPhoto, inc.peerUid, 130.dp, Modifier.scale(pulse))
             Spacer(Modifier.height(24.dp))
             Text(chat?.peerName ?: "", color = Color.White, fontSize = 28.sp, fontWeight = FontWeight.SemiBold)
@@ -501,7 +502,7 @@ private fun InCall(s: CallSession, chat: Chat?) {
     Box(Modifier.fillMaxSize().auroraStatic(cc)) {
         if (showRemote) VideoView(remote!!, mirror = false, modifier = Modifier.fillMaxSize())
         Column(
-            Modifier.fillMaxWidth().statusBarsPadding().padding(top = if (showRemote) 16.dp else if (cc.look?.outline == true) 40.dp else 90.dp),
+            Modifier.fillMaxWidth().statusBarsPadding().padding(top = if (showRemote) 16.dp else if (cc.neon) 40.dp else 90.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             if (!showRemote) {
@@ -568,7 +569,7 @@ private fun CallButton(
 ) {
     val cc = callColors()
     // «Сяйво»: скляна кругла кнопка з обідком — червоним для «завершити», зеленим для «прийняти», неоновим для увімкненого
-    val neon = cc.look?.outline == true
+    val neon = cc.neon
     val rim = when {
         bg == Color(0xFFFF4D67) -> listOf(Color(0xFFFF4D67), Color(0xFFFF8A5C))
         bg == Color(0xFF2ECC71) -> listOf(Color(0xFF2ECC71), Color(0xFF7FE3C2))

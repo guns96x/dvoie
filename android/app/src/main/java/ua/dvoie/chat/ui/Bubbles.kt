@@ -363,8 +363,8 @@ fun Bubble(
             horizontalAlignment = if (out) Alignment.End else Alignment.Start
         ) {
             if (group != null && !out && groupTop) SenderName(m.sender)
-            val shape = BubbleShape(out, tail, groupTop, c.look?.corner ?: 17f)
-            val neon = c.look?.outline == true
+            val shape = BubbleShape(out, tail, groupTop, c.bubbleCorner)
+            val neon = c.neonOut
             var bubbleW by remember(m.id) { androidx.compose.runtime.mutableIntStateOf(0) }   // для місця печатки
             val view = LocalView.current
             val click = if (selecting) Modifier.combinedClickable(onClick = { Haptic.tick(view); onToggleSelect() }, onLongClick = { Haptic.tick(view); onToggleSelect() })
@@ -421,7 +421,7 @@ fun Bubble(
             } else Box(
                 Modifier.onSizeChanged { bubbleW = it.width }.widthIn(max = 318.dp).then(
                     // Бульбашки «висять» над фоном: вихідні — з кольоровою тінню, вхідні — з м'якою
-                    if (out && neon) Modifier.softShadow(shape, 12.dp, c.accent.copy(alpha = 0.5f))
+                    if (out && neon) Modifier.softShadow(shape, 12.dp, c.outGradient.first().copy(alpha = 0.5f))
                     else if (out) Modifier.softShadow(shape, 8.dp, c.accent.copy(alpha = 0.32f))
                     else if (c.dark) Modifier.softShadow(shape, 6.dp, Aurora.shadow(c))
                     else Modifier.softShadow(shape, 4.dp, Aurora.shadow(c))).clip(shape)
