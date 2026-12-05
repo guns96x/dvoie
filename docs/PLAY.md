@@ -41,6 +41,24 @@ $env:JAVA_HOME = "C:\Program Files\Microsoft\jdk-21.0.13.21-hotspot"
 Нова мова сторінки: спершу створити її текст (через Play Console або API), потім `publishPlayListing` — інакше картинки
 вантажаться раніше за саму сторінку й плагін падає з «Listing for language … not found».
 
+### Як агент працює з Play Console (правило від 05.12.2026)
+
+1. **Спершу API** (`play-api.json`, Android Publisher v3, скрипт на Python з `google-auth`): сторінка магазину, треки й випуски,
+   країни треку (`edits/{id}/countryAvailability/{track}`), тестувальники. Edit, відкритий лише для читання, — видалити.
+2. **Чого немає в API** (Контент додатків: безпека даних, декларації, рейтинг, аудиторія, дані для входу; зміна країн треку;
+   «Огляд публікації») — вбудований браузер Claude, акаунт розробника `/console/u/1/`. **Читати текстом, не скріншотами:**
+   `get_page_text` або `javascript_tool` — стан форми скриптом у сторінці: позначені `input[type=checkbox|radio]` з підписами
+   (`aria-label` / найближчий `label`), значення `input`/`textarea`. Скріншот — лише щоб знайти, куди клікнути.
+3. Клікати — за `ref` із `find`; якщо елемент у власному прокручуваному списку (країни), спершу відфільтрувати пошуком.
+   Ширину вікна для Console ставити 1280×1000 (`resize_window`), наприкінці — повернути `desktop`.
+4. Список декларацій — вкладка «Вжито заходів» у «Контенті додатків»; адреси сторінок: `app-content/<розділ>`
+   (`data-privacy-security`, `foreground-services`, `full-screen-intent`, `background-location-permissions`,
+   `testing-credentials`, `ads-declaration`, `ad-id-declaration`, `target-audience-content`, `content-rating-overview`,
+   `health`, `finance`, `government-apps`, `privacy-policy`).
+5. Після збереження будь-якої форми — «Огляд публікації» → «Надіслати на перевірку» (керована публікація вимкнена: після
+   перевірки зміни виходять самі). Історія — `publishing/submission-activity`.
+6. Значення паролів і ключів із форм не повторювати в чаті й не писати в git.
+
 ## 2. Ключ підпису — найважливіше
 
 Користувачі з сайту зможуть оновитися з Play **лише якщо підпис той самий**. Інакше — видалення застосунку й втрата
