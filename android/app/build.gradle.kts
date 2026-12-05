@@ -27,8 +27,8 @@ android {
         applicationId = "ua.dvoie.chat"
         minSdk = 26
         targetSdk = 36
-        versionCode = 57
-        versionName = "2.12.1"
+        versionCode = 58
+        versionName = "2.13.0"
         buildConfigField("String", "KLIPY_KEY", "\"${keys.getProperty("KLIPY_KEY", "")}\"")
         // Плитки карт для Play (geo/Geo.kt). Порожньо — OpenStreetMap, як раніше.
         buildConfigField("String", "MAPTILER_KEY", "\"${keys.getProperty("MAPTILER_KEY", "")}\"")
