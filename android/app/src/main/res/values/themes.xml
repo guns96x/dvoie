@@ -9,6 +9,11 @@
         <item name="android:ambientShadowAlpha">0.32</item>
         <item name="android:spotShadowAlpha">0.6</item>
     </style>
+    <!-- «Сяйво»: справжній чорний уже на заставці запуску (див. Splash у Skins.kt) -->
+    <style name="Theme.Dvoie.Black">
+        <item name="android:windowBackground">@color/black_amoled</item>
+    </style>
+    <color name="black_amoled">#FF000000</color>
     <color name="splash">#FF1B1543</color>
     <color name="ic_bg">#FF1B1543</color>
 </resources>

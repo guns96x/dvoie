@@ -255,7 +255,7 @@ fun LockScreen() {
     }
 
     Box(
-        Modifier.fillMaxSize().auroraStatic(DarkChat)
+        Modifier.fillMaxSize().auroraStatic(LocalChat.current.let { if (it.dark) it else DarkChat })
             .clickable(enabled = false) {}.statusBarsPadding().navigationBarsPadding()
     ) {
         Column(Modifier.fillMaxSize().padding(top = 70.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -370,8 +370,7 @@ fun SecurityScreen(nav: NavController) {
                 listOf(0 to L("Одразу"), 1 to L("1 хв"), 5 to L("5 хв"), 60 to L("1 год")).forEach { (v, l) ->
                     val sel = AppLock.timeoutMin.intValue == v
                     Text(l, color = if (sel) Color.White else c.text, fontSize = 14.sp,
-                        modifier = Modifier.padding(4.dp).clip(RoundedCornerShape(12.dp))
-                            .background(if (sel) c.brand else androidx.compose.ui.graphics.SolidColor(c.card))
+                        modifier = Modifier.padding(4.dp).selFill(sel, RoundedCornerShape(12.dp), c, androidx.compose.ui.graphics.SolidColor(c.card))
                             .clickable { Haptic.tick(view); AppLock.setTimeout(v) }.padding(horizontal = 12.dp, vertical = 7.dp))
                 }
             }
@@ -421,7 +420,7 @@ private fun PinSetup(
     var err by remember { mutableStateOf(false) }
     val shake = remember { Animatable(0f) }
     val scope = rememberCoroutineScope()
-    Box(Modifier.fillMaxSize().auroraStatic(DarkChat).statusBarsPadding().navigationBarsPadding()) {
+    Box(Modifier.fillMaxSize().auroraStatic(LocalChat.current.let { if (it.dark) it else DarkChat }).statusBarsPadding().navigationBarsPadding()) {
         IconButton(onCancel, Modifier.padding(4.dp)) { Icon(Lu.ChevronLeft, L("Назад"), tint = Color.White) }
         Column(Modifier.fillMaxSize().padding(top = 90.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Text(if (first == null) title else L("Повторіть код"), color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)

@@ -1,0 +1,6 @@
+<resources>
+    <style name="Theme.Dvoie.Black">
+        <item name="android:windowBackground">@color/black_amoled</item>
+        <item name="android:windowSplashScreenBackground">@color/black_amoled</item>
+    </style>
+</resources>

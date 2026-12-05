@@ -201,7 +201,9 @@ fun Modifier.glass(shape: Shape = RoundedCornerShape(24.dp), strong: Boolean = f
     val c = LocalChat.current
     val hz = LocalHaze.current
     val fill = (if (strong) Aurora.glassStrong(c) else Aurora.glassFill(c)).let { if (opaque) it.copy(alpha = 1f) else it }
-    val rim = Brush.verticalGradient(
+    // «Сяйво»: замість білого блику — ледь світна неонова нитка по всьому периметру (як у налаштуваннях)
+    val rim = if (c.look?.outline == true) Brush.linearGradient(c.outGradient.map { it.copy(alpha = 0.30f) })
+    else Brush.verticalGradient(
         0f to (c.look?.glassLine ?: if (c.dark) Color.White.copy(alpha = 0.22f) else Color.White),
         0.5f to Color.Transparent, 1f to (if (c.dark) Color.Transparent else Color(0x141B1543))
     )

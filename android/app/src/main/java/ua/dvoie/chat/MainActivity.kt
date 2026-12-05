@@ -58,6 +58,7 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
         }
         setContent {
             DvoieTheme {
+                androidx.compose.runtime.LaunchedEffect(ua.dvoie.chat.ui.Skins.current.value) { ua.dvoie.chat.ui.Splash.apply(this@MainActivity) }
                 androidx.compose.runtime.LaunchedEffect(ua.dvoie.chat.ui.AppLock.enabled.value, ua.dvoie.chat.ui.AppLock.noScreenshots.value) { ua.dvoie.chat.ui.AppLock.applyWindow(this@MainActivity) }
                 androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.fillMaxSize()) {
                 val nav = rememberNavController()

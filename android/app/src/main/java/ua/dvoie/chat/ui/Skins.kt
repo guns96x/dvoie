@@ -292,3 +292,17 @@ object AppIcon {
         }
     }
 }
+
+/**
+ * Заставка запуску під стиль: у «Сяйві» — чорна, без фіолетового спалаху на AMOLED.
+ * Android 13+ запам'ятовує тему заставки для наступних запусків; фон вікна до першого кадру — одразу чорний.
+ */
+object Splash {
+    fun apply(a: android.app.Activity) {
+        val black = Skins.current.value.colors?.look?.aura == true
+        if (black) a.window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.BLACK))
+        if (android.os.Build.VERSION.SDK_INT >= 33) runCatching {
+            a.splashScreen.setSplashScreenTheme(if (black) ua.dvoie.chat.R.style.Theme_Dvoie_Black else android.content.res.Resources.ID_NULL)
+        }
+    }
+}
