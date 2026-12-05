@@ -337,7 +337,7 @@ fun AppDock(nav: NavController, current: Int, modifier: Modifier = Modifier, unr
     Row(
         modifier.then(
             if (inPanel) Modifier.clip(shape).background(if (c.dark) Color(0x33000000) else Color(0x0F1B1543))
-            else Modifier.glass(shape, strong = true, depth = 20.dp)
+            else Modifier.glass(shape, strong = true, depth = 20.dp, opaque = true)
         ).padding(3.dp),
         horizontalArrangement = Arrangement.spacedBy(2.dp)
     ) {
@@ -353,11 +353,11 @@ private fun DockItem(icon: androidx.compose.ui.graphics.vector.ImageVector, labe
     val c = LocalChat.current
     val bg by androidx.compose.animation.animateColorAsState(if (on) c.accent.copy(alpha = if (c.dark) 0.28f else 0.16f) else Color.Transparent, label = "dk")
     Column(
-        Modifier.width(76.dp).clip(RoundedCornerShape(16.dp)).background(bg).clickable(onClick = onClick).padding(vertical = 3.dp),
+        Modifier.width(76.dp).clip(RoundedCornerShape(16.dp)).background(bg).dvClickable(pressed = 0.92f, onClick = onClick).padding(vertical = 3.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Box {
-            Icon(icon, label, tint = if (on) c.text else c.secondary, modifier = Modifier.size(19.dp))
+            Icon(icon, label, tint = if (on) c.text else c.secondary, modifier = Modifier.size(20.dp))
             if (badge > 0) Box(
                 Modifier.align(Alignment.TopEnd).offset(x = 13.dp, y = (-7).dp)
                     .border(1.5.dp, Aurora.base(c), CircleShape).padding(1.5.dp)

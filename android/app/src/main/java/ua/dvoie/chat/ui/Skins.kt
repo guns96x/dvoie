@@ -88,7 +88,7 @@ object Skins {
             base = Color(0xFF1A120B), glassFill = Color(0x1CFFE2B8), glassStrong = Color(0xF02A1C11),
             glassLine = Color(0x40E0A34A), shadow = Color(0xB3000000),
             blobs = listOf(Color(0xFFB8741E), Color(0xFF7A3A12), Color(0xFF8A5A22)), blobAlpha = 0.42f,
-            texture = Texture.LEATHER, corner = 14f,
+            texture = Texture.LEATHER, textureAlpha = 0.5f, corner = 14f,
         ),
     )
 
@@ -108,7 +108,7 @@ object Skins {
             base = Color(0xFF121314), glassFill = Color(0x14FFFFFF), glassStrong = Color(0xF0222427),
             glassLine = Color(0x55C8CDD2), shadow = Color(0xCC000000),
             blobs = listOf(Color(0xFF6B7178), Color(0xFFFF6A1A), Color(0xFF3A4048)), blobAlpha = 0.32f,
-            texture = Texture.BRUSHED, corner = 8f,
+            texture = Texture.BRUSHED, textureAlpha = 0.45f, corner = 8f,
         ),
     )
 
@@ -128,7 +128,7 @@ object Skins {
             base = Color(0xFF1B1F14), glassFill = Color(0x14E8EDC8), glassStrong = Color(0xF0282E1E),
             glassLine = Color(0x33B9C77A), shadow = Color(0xB3000000),
             blobs = listOf(Color(0xFF5B6638), Color(0xFF3E4A2A), Color(0xFF6E6A3A)), blobAlpha = 0.4f,
-            texture = Texture.CANVAS, corner = 6f,
+            texture = Texture.CANVAS, textureAlpha = 0.6f, corner = 6f,
         ),
     )
 
@@ -200,8 +200,9 @@ object Skins {
             listOf(Color(0xFF1A120B), Color(0xFF33231A), Color(0xFFB8741E), Color(0xFFE0A34A)), { SkinFonts.Playfair }),
         Skin("iron", L("Залізо"), L("Сталь, хром і помаранчевий"), iron, { null }, "LauncherIron", true,
             listOf(Color(0xFF121314), Color(0xFF2A2D30), Color(0xFFFF6A1A), Color(0xFFC8CDD2)), { SkinFonts.Oswald }),
-        Skin("tactical", L("Тактичний"), L("Олива, хакі, стримано"), tactical, { SkinFonts.PlexMono }, "LauncherTactical", true,
-            listOf(Color(0xFF1B1F14), Color(0xFF2E3420), Color(0xFF7E8A47), Color(0xFFB9C77A))),
+        Skin("tactical", L("Тактичний"), L("Олива, хакі, стримано"), tactical, { null }, "LauncherTactical", true,
+            // моноширинний — лише в заголовках: у довгих повідомленнях його важко читати
+            listOf(Color(0xFF1B1F14), Color(0xFF2E3420), Color(0xFF7E8A47), Color(0xFFB9C77A)), { SkinFonts.PlexMono }),
         Skin("night", L("Нічна варта"), L("Червоне на чорному, не сліпить"), night, { null }, "LauncherNight", false,
             listOf(Color(0xFF050000), Color(0xFF160303), Color(0xFF4A0B08), Color(0xFFC8281E))),
         Skin("neon", L("Неон"), L("Блакитний і рожевий неон"), neon, { SkinFonts.Exo }, "LauncherNeon", true,
