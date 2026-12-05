@@ -123,8 +123,11 @@ fun OnceViewer(m: Msg, onClose: () -> Unit) {
         if (!m.fromMe) Repo.closedOnce(m.id)
         onClose()
     }
-    Dialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
-        val window = (LocalView.current.parent as? DialogWindowProvider)?.window
+    Dialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false,
+        securePolicy = androidx.compose.ui.window.SecureFlagPolicy.SecureOn)) {
+        // + на саме вікно (LocalView діалогу — і є DialogWindowProvider; .parent тут давав null — 05.12 знімок не блокувався)
+        val v = LocalView.current
+        val window = ((v as? DialogWindowProvider) ?: (v.parent as? DialogWindowProvider))?.window
         DisposableEffect(window) {
             window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
             onDispose { }
