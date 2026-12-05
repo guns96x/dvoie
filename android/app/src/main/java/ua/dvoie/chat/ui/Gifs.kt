@@ -34,12 +34,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -429,7 +426,7 @@ private fun StickerTab(onPick: (Klipy.Item) -> Unit) {
         var link by remember { mutableStateOf("") }
         var busy by remember { mutableStateOf(false) }
         var err by remember { mutableStateOf<String?>(null) }
-        AlertDialog(
+        DvAlertDialog(
             onDismissRequest = { if (!busy) adding = false },
             containerColor = c.card,
             title = { Text(L("Додати пакет стікерів")) },
@@ -441,7 +438,7 @@ private fun StickerTab(onPick: (Klipy.Item) -> Unit) {
                         color = c.secondary, fontSize = 13.sp
                     )
                     Spacer(Modifier.height(10.dp))
-                    OutlinedTextField(link, { link = it; err = null }, singleLine = true, enabled = !busy,
+                    DvField(link, { link = it; err = null }, singleLine = true, enabled = !busy,
                         placeholder = { Text("t.me/addstickers/…") })
                     if (busy) {
                         Spacer(Modifier.height(10.dp))
@@ -455,7 +452,7 @@ private fun StickerTab(onPick: (Klipy.Item) -> Unit) {
                 }
             },
             confirmButton = {
-                TextButton(enabled = !busy && link.isNotBlank(), onClick = {
+                DvTextButton(enabled = !busy && link.isNotBlank(), onClick = {
                     busy = true
                     scope.launch {
                         try {
@@ -472,23 +469,23 @@ private fun StickerTab(onPick: (Klipy.Item) -> Unit) {
                     }
                 }) { Text(L("Додати")) }
             },
-            dismissButton = { TextButton(enabled = !busy, onClick = { adding = false }) { Text(L("Скасувати")) } }
+            dismissButton = { DvTextButton(enabled = !busy, onClick = { adding = false }) { Text(L("Скасувати")) } }
         )
     }
     removing?.let { p ->
-        AlertDialog(
+        DvAlertDialog(
             onDismissRequest = { removing = null },
             containerColor = c.card,
             title = { Text(L("Пакет «{0}»", p.title)) },
             text = { Text(L("{0} стікерів", p.stickers.size)) },
             confirmButton = {
-                TextButton({
+                DvTextButton({
                     StickerStore.uninstall(ctx, p.name); packs = StickerStore.packs(ctx)
                     sel = if (packs.isEmpty()) -3 else 0; removing = null
                 }) { Text(L("Видалити пакет"), color = androidx.compose.material3.MaterialTheme.colorScheme.error) }
             },
             dismissButton = {
-                TextButton({ StickerStore.move(ctx, p.name, true); packs = StickerStore.packs(ctx); sel = 0; removing = null }) {
+                DvTextButton({ StickerStore.move(ctx, p.name, true); packs = StickerStore.packs(ctx); sel = 0; removing = null }) {
                     Text(L("Перемістити на початок"))
                 }
             }

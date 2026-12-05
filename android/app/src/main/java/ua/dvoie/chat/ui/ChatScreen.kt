@@ -147,15 +147,12 @@ import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.Warning
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -513,14 +510,14 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
     readInfo?.let { rm -> GroupReadDialog(chatId, rm.ts) { readInfo = null } }
     aiFor?.let { am -> AiMessageSheet(am, ch?.peerName ?: "", onReply = { t -> replyTo = am; editing = null; input = t }) { aiFor = null } }
     summary?.let { s ->
-        androidx.compose.material3.AlertDialog(onDismissRequest = { summary = null }, containerColor = c.card,
+        DvAlertDialog(onDismissRequest = { summary = null }, containerColor = c.card,
             title = { Text(L("✨ Коротко про непрочитане")) },
             text = {
                 if (s == "…") Row(verticalAlignment = Alignment.CenterVertically) {
                     androidx.compose.material3.CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp); Spacer(Modifier.width(10.dp)); Text(L("Читаю…"))
                 } else Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) { Text(s, color = c.text, fontSize = 15.sp, lineHeight = 21.sp) }
             },
-            confirmButton = { TextButton({ summary = null }) { Text(L("Зрозуміло")) } })
+            confirmButton = { DvTextButton({ summary = null }) { Text(L("Зрозуміло")) } })
     }
 
     editImage?.let { src ->
@@ -538,7 +535,7 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
         if (secureChat) act?.window?.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
         onDispose { act?.let { AppLock.applyWindow(it) } }
     }
-    if (ttlDlg) androidx.compose.material3.AlertDialog(
+    if (ttlDlg) DvAlertDialog(
         onDismissRequest = { ttlDlg = false },
         title = { Text(L("Автовидалення")) },
         text = {
@@ -555,7 +552,7 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
                 }
             }
         },
-        confirmButton = { TextButton({ ttlDlg = false }) { Text(L("Закрити")) } },
+        confirmButton = { DvTextButton({ ttlDlg = false }) { Text(L("Закрити")) } },
         containerColor = c.card,
     )
     if (datePick) {
@@ -567,9 +564,9 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
         androidx.compose.material3.DatePickerDialog(
             onDismissRequest = { datePick = false },
             confirmButton = {
-                TextButton({
+                DvTextButton({
                     datePick = false
-                    val sel = st.selectedDateMillis ?: return@TextButton
+                    val sel = st.selectedDateMillis ?: return@DvTextButton
                     // день у місцевому часі: дата з календаря приходить як північ UTC
                     val cal = java.util.Calendar.getInstance().apply {
                         val u = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("UTC")).apply { timeInMillis = sel }
@@ -582,7 +579,7 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
                     else android.widget.Toast.makeText(ctx, L("Того дня повідомлень не було"), android.widget.Toast.LENGTH_SHORT).show()
                 }) { Text(L("Перейти")) }
             },
-            dismissButton = { TextButton({ datePick = false }) { Text(L("Скасувати")) } },
+            dismissButton = { DvTextButton({ datePick = false }) { Text(L("Скасувати")) } },
             colors = androidx.compose.material3.DatePickerDefaults.colors(containerColor = c.card),
         ) { androidx.compose.material3.DatePicker(st, showModeToggle = false,
             colors = androidx.compose.material3.DatePickerDefaults.colors(containerColor = c.card)) }
@@ -983,7 +980,7 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
             Modifier.padding(horizontal = 12.dp, vertical = 4.dp).fillMaxWidth().glass(RoundedCornerShape(16.dp), depth = 8.dp)
                 .padding(start = 14.dp, end = 6.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(L("Ви заблокували цю людину — її повідомлення й дзвінки не приходять"), color = c.secondary, fontSize = 13.sp, modifier = Modifier.weight(1f))
-            TextButton({ ch?.peerUid?.let { ua.dvoie.chat.data.Blocks.set(it, false) } }) { Text(L("Розблокувати")) }
+            DvTextButton({ ch?.peerUid?.let { ua.dvoie.chat.data.Blocks.set(it, false) } }) { Text(L("Розблокувати")) }
         }
         // Немає інтернету — тонка плашка: писати можна, усе надішлеться само, щойно з'явиться зв'язок
         val netOn by ua.dvoie.chat.data.Net.online.collectAsState()
@@ -1023,7 +1020,7 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
                 Spacer(Modifier.width(10.dp))
                 Text(if (failed.size == 1) L("Одне повідомлення не надіслано") else L("Не надіслано: {0}", failed.size),
                     color = c.text, fontSize = 13.sp, modifier = Modifier.weight(1f))
-                TextButton({ Haptic.tick(fv); Repo.retryAll(chatId) }) {
+                DvTextButton({ Haptic.tick(fv); Repo.retryAll(chatId) }) {
                     Text(if (failed.size == 1) L("Повторити") else L("Надіслати всі"), fontWeight = FontWeight.SemiBold)
                 }
             }
@@ -1381,7 +1378,7 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
         PackSheet(name, onDismiss = { packSheet = null }) { g -> Repo.sendGif(chatId, g.url, g.w, g.h, true, replyTo?.id, g.pack, sendAt = takeArmed()); replyTo = null }
     }
     if (muteMenu) {
-        AlertDialog(
+        DvAlertDialog(
             onDismissRequest = { muteMenu = false }, containerColor = c.card,
             title = { Text(L("Вимкнути сповіщення")) },
             text = {
@@ -1394,12 +1391,12 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
                     }
                 }
             },
-            confirmButton = {}, dismissButton = { TextButton({ muteMenu = false }) { Text(L("Скасувати")) } }
+            confirmButton = {}, dismissButton = { DvTextButton({ muteMenu = false }) { Text(L("Скасувати")) } }
         )
     }
     if (clearAsk) {
         var both by remember { mutableStateOf(false) }
-        AlertDialog(
+        DvAlertDialog(
             onDismissRequest = { clearAsk = false }, containerColor = c.card,
             title = { Text(L("Очистити історію?")) },
             text = {
@@ -1410,8 +1407,8 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
                     }
                 }
             },
-            confirmButton = { TextButton({ Repo.clearHistory(chatId, both); clearAsk = false }) { Text(L("Очистити"), color = MaterialTheme.colorScheme.error) } },
-            dismissButton = { TextButton({ clearAsk = false }) { Text(L("Скасувати")) } }
+            confirmButton = { DvTextButton({ Repo.clearHistory(chatId, both); clearAsk = false }) { Text(L("Очистити"), color = MaterialTheme.colorScheme.error) } },
+            dismissButton = { DvTextButton({ clearAsk = false }) { Text(L("Скасувати")) } }
         )
     }
 
@@ -1425,7 +1422,7 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
     }
     if (deleteSelected) {
         var both by remember { mutableStateOf(true) }
-        AlertDialog(
+        DvAlertDialog(
             onDismissRequest = { deleteSelected = false },
             containerColor = c.card,
             title = { Text(L("Видалити {0} повідомл.?", selected.size)) },
@@ -1436,17 +1433,17 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
                 }
             },
             confirmButton = {
-                TextButton({
+                DvTextButton({
                     msgs.filter { it.id in selected }.forEach { Repo.delete(it, both) }
                     selected.clear(); deleteSelected = false
                 }) { Text(L("Видалити"), color = MaterialTheme.colorScheme.error) }
             },
-            dismissButton = { TextButton({ deleteSelected = false }) { Text(L("Скасувати")) } }
+            dismissButton = { DvTextButton({ deleteSelected = false }) { Text(L("Скасувати")) } }
         )
     }
 
     menuFor?.let { m ->
-        ModalBottomSheet(onDismissRequest = { menuFor = null }, containerColor = c.card) {
+        DvSheet(onDismissRequest = { menuFor = null }, containerColor = c.card) {
             if (m.fromMe && m.status >= 1) {
                 val readLine = if (m.status == 3 && m.readAt > 0) L("✓✓  Прочитано ") + (if (sameDay(m.readAt, System.currentTimeMillis())) L("о ") + timeOf(m.readAt) else dayLabel(m.readAt).lowercase() + L(" о ") + timeOf(m.readAt))
                     else if (m.status == 3) L("✓✓  Прочитано") else if (m.status == 2) L("✓✓  Доставлено, ще не прочитано") else L("✓  Надіслано о ") + timeOf(m.ts)
@@ -1505,14 +1502,14 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
                 MenuItem(Lu.SendHorizontal, L("Надіслати зараз")) { Repo.sendNow(m); menuFor = null }
                 MenuItem(Lu.TrashTwo, L("Скасувати відправку"), danger = true) { Repo.cancelScheduled(m); menuFor = null }
                 Spacer(Modifier.height(28.dp))
-                return@ModalBottomSheet
+                return@DvSheet
             }
             // Одноразове: ні копіювати, ні пересилати, ні зберігати — лише відкрити (дотиком) або видалити
             if (m.once) {
                 if (m.fromMe && m.status == -1) MenuItem(Lu.RefreshCw, L("Надіслати ще раз")) { Repo.retry(m); menuFor = null }
                 MenuItem(Lu.TrashTwo, L("Видалити"), danger = true) { deleteFor = m; menuFor = null }
                 Spacer(Modifier.height(28.dp))
-                return@ModalBottomSheet
+                return@DvSheet
             }
             // Не надіслалось («!»): тап по кружечку/відео керує плеєром, тож повтор має бути й тут
             if (m.fromMe && m.status == -1) MenuItem(Lu.RefreshCw, L("Надіслати ще раз")) { Repo.retry(m); menuFor = null }
@@ -1583,7 +1580,7 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
         // У групі для всіх — своє, а чуже — лише адмін (інші телефони приймають «del» тільки від автора чи адміна)
         val group = ch?.isGroup == true
         val canAll = !group || m.fromMe || ch?.role == "owner" || ch?.role == "admin"
-        AlertDialog(
+        DvAlertDialog(
             onDismissRequest = { deleteFor = null },
             containerColor = c.card,
             title = { Text(L("Видалити повідомлення?")) },
@@ -1594,9 +1591,9 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
                 }
             },
             confirmButton = {
-                TextButton({ Repo.delete(m, both && canAll); deleteFor = null }) { Text(L("Видалити"), color = MaterialTheme.colorScheme.error) }
+                DvTextButton({ Repo.delete(m, both && canAll); deleteFor = null }) { Text(L("Видалити"), color = MaterialTheme.colorScheme.error) }
             },
-            dismissButton = { TextButton({ deleteFor = null }) { Text(L("Скасувати")) } }
+            dismissButton = { DvTextButton({ deleteFor = null }) { Text(L("Скасувати")) } }
         )
     }
 }
@@ -2289,7 +2286,7 @@ private fun InputBar(
     }
 
     if (sendMenu) {
-        ModalBottomSheet(onDismissRequest = { sendMenu = false }, containerColor = c.card) {
+        DvSheet(onDismissRequest = { sendMenu = false }, containerColor = c.card) {
             SendOption(Lu.Siren, L("Терміново"), L("Пробʼє тихий режим і беззвучний чат")) { sendMenu = false; onSendUrgent() }
             SendOption(Lu.BellOff, L("Надіслати без звуку"), L("Сповіщення прийде тихо")) { sendMenu = false; onSendWith(true, 0L, 0L) }
             SendOption(Lu.Clock, L("Відкласти"), L("Надіслати пізніше в обраний час")) { sendMenu = false; schedule = true }
@@ -2320,7 +2317,7 @@ private fun LaterSheet(peerName: String, onDismiss: () -> Unit, onPick: (Long) -
     val c = LocalChat.current
     var schedule by remember { mutableStateOf(false) }
     val who = peerName.ifBlank { L("співрозмовник") }
-    if (!schedule) ModalBottomSheet(onDismissRequest = onDismiss, containerColor = c.card) {
+    if (!schedule) DvSheet(onDismissRequest = onDismiss, containerColor = c.card) {
         SendOption(Lu.Clock, L("У свій час"), L("Сьогодні ввечері, завтра зранку чи коли скажете")) { schedule = true }
         SendOption(Lu.Radio, L("Коли {0} буде в мережі", who), L("Чекатиме, доки {0} з'явиться — і одразу піде", who)) { onPick(-1L) }
         Spacer(Modifier.height(28.dp))
@@ -2365,7 +2362,7 @@ private fun ScheduleDialog(onDismiss: () -> Unit, title: String = L("Коли н
         set(java.util.Calendar.SECOND, 0); set(java.util.Calendar.MILLISECOND, 0)
     }.timeInMillis
     if (!custom) {
-        AlertDialog(
+        DvAlertDialog(
             onDismissRequest = onDismiss, containerColor = c.card,
             title = { Text(title) },
             text = {
@@ -2384,11 +2381,11 @@ private fun ScheduleDialog(onDismiss: () -> Unit, title: String = L("Коли н
                         modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable { custom = true }.padding(vertical = 12.dp, horizontal = 4.dp))
                 }
             },
-            confirmButton = {}, dismissButton = { TextButton(onDismiss) { Text(L("Скасувати")) } }
+            confirmButton = {}, dismissButton = { DvTextButton(onDismiss) { Text(L("Скасувати")) } }
         )
     } else {
         val tp = androidx.compose.material3.rememberTimePickerState(now.get(java.util.Calendar.HOUR_OF_DAY), (now.get(java.util.Calendar.MINUTE) / 5 + 1) * 5 % 60, is24Hour = true)
-        AlertDialog(
+        DvAlertDialog(
             onDismissRequest = onDismiss, containerColor = c.card,
             title = { Text(L("Свій час")) },
             text = {
@@ -2406,13 +2403,13 @@ private fun ScheduleDialog(onDismiss: () -> Unit, title: String = L("Коли н
                 }
             },
             confirmButton = {
-                TextButton({
+                DvTextButton({
                     var ts = at(if (tomorrow) 1 else 0, tp.hour, tp.minute)
                     if (ts <= System.currentTimeMillis()) ts += 86_400_000L
                     onPick(ts)
                 }) { Text(confirm) }
             },
-            dismissButton = { TextButton(onDismiss) { Text(L("Скасувати")) } }
+            dismissButton = { DvTextButton(onDismiss) { Text(L("Скасувати")) } }
         )
     }
 }
@@ -2423,12 +2420,12 @@ private fun ScheduleDialog(onDismiss: () -> Unit, title: String = L("Коли н
 private fun PinnedSheet(items: List<Msg>, onDismiss: () -> Unit, onOpen: (String) -> Unit, onUnpin: (String) -> Unit, onUnpinAll: () -> Unit) {
     val c = LocalChat.current
     var ask by remember { mutableStateOf<String?>(null) } // id або "*" — усі
-    androidx.compose.material3.ModalBottomSheet(onDismissRequest = onDismiss, containerColor = c.card) {
+    DvSheet(onDismissRequest = onDismiss, containerColor = c.card) {
         Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(Lu.Pin, null, tint = c.accent, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(8.dp))
             Text(L("Закріплені · {0}", items.size), color = c.text, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-            if (items.size > 1) TextButton({ ask = "*" }) { Text(L("Відкріпити всі"), color = c.secondary, fontSize = 14.sp) }
+            if (items.size > 1) DvTextButton({ ask = "*" }) { Text(L("Відкріпити всі"), color = c.secondary, fontSize = 14.sp) }
         }
         androidx.compose.foundation.lazy.LazyColumn(Modifier.fillMaxWidth().heightIn(max = 520.dp),
             contentPadding = PaddingValues(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -2450,16 +2447,16 @@ private fun PinnedSheet(items: List<Msg>, onDismiss: () -> Unit, onOpen: (String
         Spacer(Modifier.navigationBarsPadding().height(16.dp))
     }
     ask?.let { id ->
-        androidx.compose.material3.AlertDialog(
+        DvAlertDialog(
             onDismissRequest = { ask = null }, containerColor = c.card,
             title = { Text(if (id == "*") L("Відкріпити всі ({0})?", items.size) else L("Відкріпити повідомлення?")) },
             text = { Text(L("Його буде відкріплено і в співрозмовника."), color = c.secondary, fontSize = 14.sp) },
             confirmButton = {
-                TextButton({ ask = null; if (id == "*") onUnpinAll() else onUnpin(id) }) {
+                DvTextButton({ ask = null; if (id == "*") onUnpinAll() else onUnpin(id) }) {
                     Text(L("Відкріпити"), color = MaterialTheme.colorScheme.error)
                 }
             },
-            dismissButton = { TextButton({ ask = null }) { Text(L("Скасувати")) } },
+            dismissButton = { DvTextButton({ ask = null }) { Text(L("Скасувати")) } },
         )
     }
 }

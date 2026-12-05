@@ -33,6 +33,8 @@ data class Look(
     val animated: Boolean = true,
     /** Радіус кутів бульбашок, dp. */
     val corner: Float = 17f,
+    /** Фон-картинка стилю (res/drawable-nodpi/wall_*.webp, згенеровано у Vertex — tools/genai); null — лише плями й фактура. */
+    val art: Int? = null,
 )
 
 @OptIn(androidx.compose.ui.text.ExperimentalTextApi::class)
@@ -86,7 +88,7 @@ object Skins {
             base = Color(0xFF1A120B), glassFill = Color(0x1CFFE2B8), glassStrong = Color(0xF02A1C11),
             glassLine = Color(0x40E0A34A), shadow = Color(0xB3000000),
             blobs = listOf(Color(0xFFB8741E), Color(0xFF7A3A12), Color(0xFF8A5A22)), blobAlpha = 0.42f,
-            texture = Texture.LEATHER, corner = 14f,
+            texture = Texture.LEATHER, corner = 14f, art = R.drawable.wall_bourbon,
         ),
     )
 
@@ -106,7 +108,7 @@ object Skins {
             base = Color(0xFF121314), glassFill = Color(0x14FFFFFF), glassStrong = Color(0xF0222427),
             glassLine = Color(0x55C8CDD2), shadow = Color(0xCC000000),
             blobs = listOf(Color(0xFF6B7178), Color(0xFFFF6A1A), Color(0xFF3A4048)), blobAlpha = 0.32f,
-            texture = Texture.BRUSHED, corner = 8f,
+            texture = Texture.BRUSHED, corner = 8f, art = R.drawable.wall_iron,
         ),
     )
 
@@ -126,7 +128,7 @@ object Skins {
             base = Color(0xFF1B1F14), glassFill = Color(0x14E8EDC8), glassStrong = Color(0xF0282E1E),
             glassLine = Color(0x33B9C77A), shadow = Color(0xB3000000),
             blobs = listOf(Color(0xFF5B6638), Color(0xFF3E4A2A), Color(0xFF6E6A3A)), blobAlpha = 0.4f,
-            texture = Texture.CANVAS, corner = 6f,
+            texture = Texture.CANVAS, corner = 6f, art = R.drawable.wall_tactical,
         ),
     )
 
@@ -147,7 +149,7 @@ object Skins {
             base = Color(0xFF050000), glassFill = Color(0x10C8281E), glassStrong = Color(0xF5120202),
             glassLine = Color(0x26C8281E), shadow = Color(0xFF000000),
             blobs = listOf(Color(0xFF3A0705), Color(0xFF200303), Color(0xFF2A0404)), blobAlpha = 0.3f,
-            texture = Texture.NONE, animated = false,
+            texture = Texture.NONE, animated = false, art = R.drawable.wall_night,
         ),
     )
 
@@ -167,7 +169,7 @@ object Skins {
             base = Color(0xFF0B0420), glassFill = Color(0x1400E5FF), glassStrong = Color(0xF0170C3A),
             glassLine = Color(0x6600E5FF), shadow = Color(0x80FF2E9A),
             blobs = listOf(Color(0xFFFF2E9A), Color(0xFF00E5FF), Color(0xFF6A2BFF)), blobAlpha = 0.4f,
-            texture = Texture.GRID,
+            texture = Texture.GRID, art = R.drawable.wall_neon,
         ),
     )
 

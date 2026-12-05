@@ -136,7 +136,7 @@ fun NewGroupScreen(nav: NavController) {
         ScreenHeader(if (step == 0) L("Нова група") else L("Назва групи"), onBack = { if (step == 1) step = 0 else nav.back() })
         if (step == 0) {
             PeoplePicker(emptySet(), picked, Modifier.weight(1f))
-            Button({ step = 1 }, enabled = picked.isNotEmpty(), modifier = Modifier.fillMaxWidth().padding(16.dp).height(50.dp)) {
+            DvButton({ step = 1 }, enabled = picked.isNotEmpty(), modifier = Modifier.fillMaxWidth().padding(16.dp).height(50.dp)) {
                 Text(L("Далі"), fontSize = 16.sp)
             }
         } else {
@@ -145,7 +145,7 @@ fun NewGroupScreen(nav: NavController) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Avatar(title.ifBlank { "?" }, null, title, 64.dp)
                     Spacer(Modifier.width(14.dp))
-                    OutlinedTextField(title, { if (it.length <= 60) title = it }, singleLine = true, label = { Text(L("Назва")) },
+                    DvField(title, { if (it.length <= 60) title = it }, singleLine = true, label = { Text(L("Назва")) },
                         placeholder = { Text(L("Наприклад, «Родина»")) }, modifier = Modifier.weight(1f))
                 }
                 Spacer(Modifier.height(18.dp))
@@ -156,7 +156,7 @@ fun NewGroupScreen(nav: NavController) {
                 Text(L("Повідомлення шифруються наскрізно для кожного учасника окремо. Нові учасники не бачать попередньої переписки."),
                     color = c.secondary, fontSize = 13.sp)
             }
-            Button({
+            DvButton({
                 busy = true
                 scope.launch {
                     try {
@@ -271,7 +271,7 @@ fun GroupInfoScreen(nav: NavController, chatId: String) {
             item {
                 Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp, top = 14.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(L("Учасники"), color = c.secondary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                    if (canAdd) TextButton({ addSheet = true }) {
+                    if (canAdd) DvTextButton({ addSheet = true }) {
                         Icon(Lu.UserPlus, null, modifier = Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text(L("Додати"))
                     }
                 }
@@ -337,7 +337,7 @@ fun GroupInfoScreen(nav: NavController, chatId: String) {
         }
     }
 
-    if (ttlDlg) androidx.compose.material3.AlertDialog(
+    if (ttlDlg) DvAlertDialog(
         onDismissRequest = { ttlDlg = false },
         title = { Text(L("Автовидалення")) },
         text = {
@@ -354,7 +354,7 @@ fun GroupInfoScreen(nav: NavController, chatId: String) {
                 }
             }
         },
-        confirmButton = { TextButton({ ttlDlg = false }) { Text(L("Закрити")) } },
+        confirmButton = { DvTextButton({ ttlDlg = false }) { Text(L("Закрити")) } },
         containerColor = c.card,
     )
     if (renameDlg) TextAskDialog(L("Назва групи"), ch.peerName, 60, onDismiss = { renameDlg = false }) { t -> renameDlg = false; act { Groups.rename(chatId, t) } }
@@ -380,10 +380,10 @@ fun GroupInfoScreen(nav: NavController, chatId: String) {
 private fun AddMembersSheet(exclude: Set<String>, onDismiss: () -> Unit, onAdd: (List<Repo.Profile>) -> Unit) {
     val c = LocalChat.current
     val picked = remember { mutableStateListOf<Repo.Profile>() }
-    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = c.card) {
+    DvSheet(onDismissRequest = onDismiss, containerColor = c.card) {
         Text(L("Додати учасників"), color = c.text, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 20.dp))
         PeoplePicker(exclude, picked, Modifier.fillMaxWidth().height(440.dp))
-        Button({ onAdd(picked.toList()) }, enabled = picked.isNotEmpty(), modifier = Modifier.fillMaxWidth().padding(16.dp).height(48.dp)) {
+        DvButton({ onAdd(picked.toList()) }, enabled = picked.isNotEmpty(), modifier = Modifier.fillMaxWidth().padding(16.dp).height(48.dp)) {
             Text(if (picked.isEmpty()) L("Додати") else L("Додати ({0})", picked.size))
         }
         Spacer(Modifier.navigationBarsPadding())
@@ -394,25 +394,25 @@ private fun AddMembersSheet(exclude: Set<String>, onDismiss: () -> Unit, onAdd: 
 private fun TextAskDialog(title: String, initial: String, max: Int, hint: String? = null, onDismiss: () -> Unit, onOk: (String) -> Unit) {
     val c = LocalChat.current
     var t by remember { mutableStateOf(initial) }
-    AlertDialog(onDismissRequest = onDismiss, containerColor = c.card,
+    DvAlertDialog(onDismissRequest = onDismiss, containerColor = c.card,
         title = { Text(title) },
         text = {
             Column {
                 hint?.let { Text(it, color = c.secondary, fontSize = 14.sp); Spacer(Modifier.height(8.dp)) }
-                OutlinedTextField(t, { if (it.length <= max) t = it }, singleLine = true)
+                DvField(t, { if (it.length <= max) t = it }, singleLine = true)
             }
         },
-        confirmButton = { TextButton({ onOk(t) }) { Text(L("Зберегти")) } },
-        dismissButton = { TextButton(onDismiss) { Text(L("Скасувати")) } })
+        confirmButton = { DvTextButton({ onOk(t) }) { Text(L("Зберегти")) } },
+        dismissButton = { DvTextButton(onDismiss) { Text(L("Скасувати")) } })
 }
 
 @Composable
 private fun ConfirmDialog(title: String, text: String, ok: String, onDismiss: () -> Unit, onOk: () -> Unit) {
     val c = LocalChat.current
-    AlertDialog(onDismissRequest = onDismiss, containerColor = c.card,
+    DvAlertDialog(onDismissRequest = onDismiss, containerColor = c.card,
         title = { Text(title) }, text = { Text(text, color = c.secondary, fontSize = 14.sp) },
-        confirmButton = { TextButton(onOk) { Text(ok, color = MaterialTheme.colorScheme.error) } },
-        dismissButton = { TextButton(onDismiss) { Text(L("Скасувати")) } })
+        confirmButton = { DvTextButton(onOk) { Text(ok, color = MaterialTheme.colorScheme.error) } },
+        dismissButton = { DvTextButton(onDismiss) { Text(L("Скасувати")) } })
 }
 
 /** Плашки над полем вводу в групі: додав незнайомий / ви не учасник / невідомий учасник. */
@@ -436,11 +436,11 @@ fun GroupBanners(nav: NavController, ch: Chat) {
                         Toast.makeText(ctx, L("Не вдалося: {0}", e.message ?: ""), Toast.LENGTH_LONG).show()
                     }
                 }
-                TextButton({ act { ch.addedBy?.let { ua.dvoie.chat.data.Blocks.set(it, true) }; Groups.leave(ch.chatId) } }) {
+                DvTextButton({ act { ch.addedBy?.let { ua.dvoie.chat.data.Blocks.set(it, true) }; Groups.leave(ch.chatId) } }) {
                     Text(L("Вийти й заблокувати"), color = MaterialTheme.colorScheme.error)
                 }
-                TextButton({ act { Groups.leave(ch.chatId) } }) { Text(L("Вийти з групи")) }
-                Button({ act { Groups.accept(ch.chatId) } }) { Text(L("Залишитися")) }
+                DvTextButton({ act { Groups.leave(ch.chatId) } }) { Text(L("Вийти з групи")) }
+                DvButton({ act { Groups.accept(ch.chatId) } }) { Text(L("Залишитися")) }
             }
         }
     }
@@ -484,7 +484,7 @@ fun GroupReadDialog(chatId: String, ts: Long, onDismiss: () -> Unit) {
     val members = Groups.members(chat).filter { it.uid != me }
     val r = reads[chatId].orEmpty()
     val (read, not) = members.partition { (r[it.uid] ?: 0L) >= ts }
-    AlertDialog(onDismissRequest = onDismiss, containerColor = c.card,
+    DvAlertDialog(onDismissRequest = onDismiss, containerColor = c.card,
         title = { Text(L("Прочитали {0} з {1}", read.size, members.size)) },
         text = {
             Column(Modifier.heightIn(max = 400.dp).verticalScrollCompat()) {
@@ -492,7 +492,7 @@ fun GroupReadDialog(chatId: String, ts: Long, onDismiss: () -> Unit) {
                 not.forEach { MemberLine(it, false) }
             }
         },
-        confirmButton = { TextButton(onDismiss) { Text(L("Закрити")) } })
+        confirmButton = { DvTextButton(onDismiss) { Text(L("Закрити")) } })
 }
 
 @Composable

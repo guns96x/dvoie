@@ -11,11 +11,9 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -90,7 +88,7 @@ fun rememberAiGuard(chatId: String?): (AiUse, Boolean, () -> Unit) -> Unit {
 @Composable
 private fun AiConsentDialog(use: AiUse, onDismiss: () -> Unit, onOk: () -> Unit) {
     val c = LocalChat.current
-    AlertDialog(
+    DvAlertDialog(
         onDismissRequest = onDismiss, containerColor = c.card,
         title = { Text("✨ ${use.title}") },
         text = {
@@ -104,8 +102,8 @@ private fun AiConsentDialog(use: AiUse, onDismiss: () -> Unit, onOk: () -> Unit)
                 Text(L("Це попередження — один раз для цієї дії. Повернути: Налаштування → Помічник ШІ."), color = c.secondary, fontSize = 12.5.sp)
             }
         },
-        confirmButton = { TextButton(onOk) { Text(L("Зрозуміло, далі"), fontWeight = FontWeight.SemiBold) } },
-        dismissButton = { TextButton(onDismiss) { Text(L("Скасувати")) } },
+        confirmButton = { DvTextButton(onOk) { Text(L("Зрозуміло, далі"), fontWeight = FontWeight.SemiBold) } },
+        dismissButton = { DvTextButton(onDismiss) { Text(L("Скасувати")) } },
     )
 }
 
@@ -146,12 +144,12 @@ fun AiReportLink(kind: String, excerpt: String, color: Color) {
     Text(L("Поскаржитися на відповідь ШІ"), color = color, fontSize = 12.sp,
         modifier = Modifier.clip(androidx.compose.foundation.shape.RoundedCornerShape(8.dp)).clickable { ask = true }
             .padding(horizontal = 2.dp, vertical = 4.dp))
-    if (ask) androidx.compose.material3.AlertDialog(
+    if (ask) DvAlertDialog(
         onDismissRequest = { ask = false }, containerColor = c.card,
         title = { Text(L("Поскаржитися на відповідь ШІ?")) },
         text = { Text(L("Якщо відповідь образлива, небезпечна чи недоречна — повідомте нас. Надішлемо лише цей фрагмент, без вашого листування."), color = c.secondary) },
         confirmButton = {
-            androidx.compose.material3.TextButton({
+            DvTextButton({
                 ask = false
                 scope.launch {
                     runCatching { ua.dvoie.chat.data.Blocks.reportAi(kind, excerpt) }
@@ -160,7 +158,7 @@ fun AiReportLink(kind: String, excerpt: String, color: Color) {
                 }
             }) { Text(L("Надіслати")) }
         },
-        dismissButton = { androidx.compose.material3.TextButton({ ask = false }) { Text(L("Скасувати")) } },
+        dismissButton = { DvTextButton({ ask = false }) { Text(L("Скасувати")) } },
     )
 }
 

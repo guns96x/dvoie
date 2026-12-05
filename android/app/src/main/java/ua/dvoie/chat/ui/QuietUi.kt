@@ -18,9 +18,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -110,18 +108,18 @@ fun QuietSettings() {
     pick?.let { which ->
         val init = if (which == 0) Quiet.from.intValue else Quiet.to.intValue
         val tp = androidx.compose.material3.rememberTimePickerState(init / 60, init % 60, is24Hour = true)
-        AlertDialog(
+        DvAlertDialog(
             onDismissRequest = { pick = null }, containerColor = c.card,
             title = { Text(if (which == 0) L("Початок тиші") else L("Кінець тиші")) },
             text = { androidx.compose.material3.TimePicker(tp) },
             confirmButton = {
-                TextButton({
+                DvTextButton({
                     val m = tp.hour * 60 + tp.minute
                     if (which == 0) Quiet.setSchedule(ctx, f = m) else Quiet.setSchedule(ctx, t = m)
                     pick = null
                 }) { Text(L("Готово")) }
             },
-            dismissButton = { TextButton({ pick = null }) { Text(L("Скасувати")) } }
+            dismissButton = { DvTextButton({ pick = null }) { Text(L("Скасувати")) } }
         )
     }
 }

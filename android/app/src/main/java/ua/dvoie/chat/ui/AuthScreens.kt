@@ -18,11 +18,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -81,7 +79,7 @@ fun SignInScreen(onDone: () -> Unit) {
         }
         Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
             error?.let { Text(it, color = Color(0xFFFFD2D2), textAlign = TextAlign.Center); Spacer(Modifier.height(12.dp)) }
-            Button(
+            androidx.compose.material3.Button(
                 onClick = {
                     busy = true; error = null
                     scope.launch {
@@ -165,14 +163,14 @@ fun SetupScreen(first: Boolean, onDone: () -> Unit) {
             L("За нікнеймом вас зможуть знайти. Пошук також працює за поштою Google."),
             color = MaterialTheme.colorScheme.secondary, textAlign = TextAlign.Center
         )
-        OutlinedTextField(name, { name = it }, label = { Text(L("Ім'я")) }, singleLine = true, modifier = Modifier.fillMaxWidth())
-        OutlinedTextField(
+        DvField(name, { name = it }, label = { Text(L("Ім'я")) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+        DvField(
             username, { username = it.filter { ch -> ch.isLetterOrDigit() || ch == '_' }.take(24) },
             label = { Text(L("Нікнейм")) }, prefix = { Text("@") }, singleLine = true, modifier = Modifier.fillMaxWidth()
         )
         error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         Spacer(Modifier.weight(1f))
-        Button(
+        DvButton(
             onClick = {
                 busy = true; error = null
                 scope.launch {

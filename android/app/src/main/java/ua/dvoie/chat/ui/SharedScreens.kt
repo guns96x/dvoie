@@ -43,16 +43,12 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.ShoppingCart
 import androidx.compose.material.icons.filled.StickyNote2
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -148,8 +144,7 @@ fun NotesScreen(nav: NavController) {
                     }
                 }
                 if (shown.isEmpty()) item {
-                    Text(L("Тут поки порожньо. Натисніть ＋, щоб додати нотатку, список покупок чи нагадування."), color = c.secondary,
-                        modifier = Modifier.padding(vertical = 30.dp, horizontal = 12.dp))
+                    EmptyArt(ua.dvoie.chat.R.drawable.empty_notes, null, L("Тут поки порожньо. Натисніть ＋, щоб додати нотатку, список покупок чи нагадування."))
                 }
                 items(shown, key = { it.id }) { it2 ->
                     NoteCard(it2, pair.second,
@@ -179,7 +174,7 @@ fun NotesScreen(nav: NavController) {
         AppDock(nav, 2, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 12.dp))
     }
 
-    if (addMenu) ModalBottomSheet(onDismissRequest = { addMenu = false }, containerColor = c.card) {
+    if (addMenu) DvSheet(onDismissRequest = { addMenu = false }, containerColor = c.card) {
         AddRow(Lu.StickyNote, L("Нотатка"), L("Текст для вас обох"), listOf(Color(0xFFFFB86B), Color(0xFFFF7A59))) { addMenu = false; editing = "note" to null }
         AddRow(Lu.ShoppingCart, L("Список покупок"), L("Відмічайте куплене — бачать обоє"), listOf(Color(0xFF6EE7A8), Color(0xFF2BB673))) { addMenu = false; editing = "list" to null }
         AddRow(Lu.AlarmClock, L("Нагадування"), L("Сповіщення прийде вам обом у вказаний час"), listOf(Color(0xFF6FD6FF), Color(0xFF3A8DFF))) { addMenu = false; editing = "reminder" to null }
@@ -252,9 +247,9 @@ private fun NoteCard(it: Shared.Item, peerName: String, onEdit: () -> Unit, onTo
         }
         Text((if (it.mine) L("Ви") else peerName) + " · " + dayLabel(it.ts).lowercase(), color = c.secondary, fontSize = 11.sp, modifier = Modifier.padding(top = 6.dp))
     }
-    if (ask) AlertDialog(onDismissRequest = { ask = false }, containerColor = c.card, title = { Text(L("Видалити для обох?")) },
-        confirmButton = { TextButton({ ask = false; onDelete() }) { Text(L("Видалити"), color = MaterialTheme.colorScheme.error) } },
-        dismissButton = { TextButton({ ask = false }) { Text(L("Скасувати")) } })
+    if (ask) DvAlertDialog(onDismissRequest = { ask = false }, containerColor = c.card, title = { Text(L("Видалити для обох?")) },
+        confirmButton = { DvTextButton({ ask = false; onDelete() }) { Text(L("Видалити"), color = MaterialTheme.colorScheme.error) } },
+        dismissButton = { DvTextButton({ ask = false }) { Text(L("Скасувати")) } })
 }
 
 /** Редактор нотатки / списку / нагадування. */
@@ -274,18 +269,18 @@ private fun NoteEditor(kind: String, item: Shared.Item?, onDismiss: () -> Unit, 
     var at by remember { mutableStateOf(d?.optLong("at")?.takeIf { it > 0 } ?: (System.currentTimeMillis() + 3600_000L)) }
     var pickTime by remember { mutableStateOf(false) }
     var listRemind by remember { mutableStateOf(kind == "list" && (d?.optLong("at") ?: 0L) > 0) }
-    AlertDialog(
+    DvAlertDialog(
         onDismissRequest = onDismiss, containerColor = c.card,
         title = { Text(when (kind) { "list" -> L("Список покупок"); "reminder" -> L("Нагадування"); else -> L("Нотатка") }) },
         text = {
             Column(Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 when (kind) {
                     "note" -> {
-                        OutlinedTextField(title, { title = it }, placeholder = { Text(L("Заголовок")) }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                        OutlinedTextField(text, { text = it }, placeholder = { Text(L("Текст")) }, minLines = 4, modifier = Modifier.fillMaxWidth())
+                        DvField(title, { title = it }, placeholder = { Text(L("Заголовок")) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                        DvField(text, { text = it }, placeholder = { Text(L("Текст")) }, minLines = 4, modifier = Modifier.fillMaxWidth())
                     }
                     "list" -> {
-                        OutlinedTextField(title, { title = it }, placeholder = { Text(L("Назва (напр. «На вихідні»)")) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                        DvField(title, { title = it }, placeholder = { Text(L("Назва (напр. «На вихідні»)")) }, singleLine = true, modifier = Modifier.fillMaxWidth())
                         list.forEachIndexed { i, (t, done) ->
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Icon(if (done) Lu.SquareCheck else Lu.Square, null, tint = c.accent,
@@ -302,7 +297,7 @@ private fun NoteEditor(kind: String, item: Shared.Item?, onDismiss: () -> Unit, 
                             }
                         }
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            OutlinedTextField(newItem, { newItem = it }, placeholder = { Text(L("Додати пункт")) }, singleLine = true, modifier = Modifier.weight(1f),
+                            DvField(newItem, { newItem = it }, placeholder = { Text(L("Додати пункт")) }, singleLine = true, modifier = Modifier.weight(1f),
                                 keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Done),
                                 keyboardActions = androidx.compose.foundation.text.KeyboardActions(onDone = {
                                     if (newItem.isNotBlank()) { list.add(newItem.trim() to false); newItem = "" }
@@ -332,7 +327,7 @@ private fun NoteEditor(kind: String, item: Shared.Item?, onDismiss: () -> Unit, 
                         }
                     }
                     "reminder" -> {
-                        OutlinedTextField(text, { text = it }, placeholder = { Text(L("Про що нагадати")) }, modifier = Modifier.fillMaxWidth())
+                        DvField(text, { text = it }, placeholder = { Text(L("Про що нагадати")) }, modifier = Modifier.fillMaxWidth())
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             listOf(L("1 год") to 3600_000L, L("3 год") to 3 * 3600_000L, L("Завтра 9:00") to -1L).forEach { (l, dl) ->
                                 Text(l, color = c.text, fontSize = 13.sp, modifier = Modifier.clip(RoundedCornerShape(10.dp)).background(c.list).clickable {
@@ -349,7 +344,7 @@ private fun NoteEditor(kind: String, item: Shared.Item?, onDismiss: () -> Unit, 
             }
         },
         confirmButton = {
-            TextButton({
+            DvTextButton({
                 val j = JSONObject()
                 when (kind) {
                     "note" -> j.put("title", title.trim()).put("text", text.trim())
@@ -363,13 +358,13 @@ private fun NoteEditor(kind: String, item: Shared.Item?, onDismiss: () -> Unit, 
                 if (j.optString("text").isNotBlank() || j.optString("title").isNotBlank() || (j.optJSONArray("items")?.length() ?: 0) > 0) onSave(j)
             }) { Text(L("Зберегти")) }
         },
-        dismissButton = { TextButton(onDismiss) { Text(L("Скасувати")) } }
+        dismissButton = { DvTextButton(onDismiss) { Text(L("Скасувати")) } }
     )
     if (pickTime) {
         val cal = Calendar.getInstance().apply { timeInMillis = at }
         val tp = androidx.compose.material3.rememberTimePickerState(cal.get(Calendar.HOUR_OF_DAY), cal.get(Calendar.MINUTE), is24Hour = true)
         var dayOff by remember { mutableIntStateOf(0) }
-        AlertDialog(
+        DvAlertDialog(
             onDismissRequest = { pickTime = false }, containerColor = c.card, title = { Text(L("Час нагадування")) },
             text = {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -382,14 +377,14 @@ private fun NoteEditor(kind: String, item: Shared.Item?, onDismiss: () -> Unit, 
                 }
             },
             confirmButton = {
-                TextButton({
+                DvTextButton({
                     at = Calendar.getInstance().apply {
                         add(Calendar.DAY_OF_YEAR, dayOff); set(Calendar.HOUR_OF_DAY, tp.hour); set(Calendar.MINUTE, tp.minute); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
                     }.timeInMillis
                     pickTime = false
                 }) { Text(L("Готово")) }
             },
-            dismissButton = { TextButton({ pickTime = false }) { Text(L("Скасувати")) } }
+            dismissButton = { DvTextButton({ pickTime = false }) { Text(L("Скасувати")) } }
         )
     }
 }
@@ -434,7 +429,7 @@ fun WishesScreen(nav: NavController) {
                 color = c.secondary, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 16.dp)
             )
             LazyColumn(contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 110.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                if (shown.isEmpty()) item { Text(if (tab == 0) L("Ваш список порожній. Натисніть ＋.") else L("Тут поки порожньо."), color = c.secondary, modifier = Modifier.padding(20.dp)) }
+                if (shown.isEmpty()) item { EmptyArt(ua.dvoie.chat.R.drawable.empty_gift, null, if (tab == 0) L("Ваш список порожній. Натисніть ＋.") else L("Тут поки порожньо.")) }
                 items(shown, key = { it.id }) { w ->
                     val d = w.data
                     Column(Modifier.fillMaxWidth().glass(RoundedCornerShape(20.dp), strong = true, depth = 10.dp).clickable(enabled = w.mine) { edit = true to w }.padding(14.dp)) {
@@ -474,22 +469,22 @@ fun WishesScreen(nav: NavController) {
         var l by remember { mutableStateOf(d?.optString("l") ?: "") }
         var pr by remember { mutableStateOf(d?.optString("pr") ?: "") }
         var star by remember { mutableStateOf(d?.optBoolean("star") ?: false) }
-        AlertDialog(
+        DvAlertDialog(
             onDismissRequest = { edit = null }, containerColor = c.card,
             title = { Text(if (w == null) L("Нове бажання") else L("Бажання")) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(t, { t = it }, placeholder = { Text(L("Що хочеться")) }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                    OutlinedTextField(n, { n = it }, placeholder = { Text(L("Деталі: колір, розмір…")) }, modifier = Modifier.fillMaxWidth())
-                    OutlinedTextField(l, { l = it }, placeholder = { Text(L("Посилання")) }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                    OutlinedTextField(pr, { pr = it }, placeholder = { Text(L("Орієнтовна ціна")) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    DvField(t, { t = it }, placeholder = { Text(L("Що хочеться")) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    DvField(n, { n = it }, placeholder = { Text(L("Деталі: колір, розмір…")) }, modifier = Modifier.fillMaxWidth())
+                    DvField(l, { l = it }, placeholder = { Text(L("Посилання")) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    DvField(pr, { pr = it }, placeholder = { Text(L("Орієнтовна ціна")) }, singleLine = true, modifier = Modifier.fillMaxWidth())
                     Row(Modifier.clickable { star = !star }, verticalAlignment = Alignment.CenterVertically) {
                         Icon(Lu.Heart, null, tint = if (star) Color(0xFFFF5C9C) else c.secondary, modifier = Modifier.size(22.dp)); Spacer(Modifier.width(8.dp)); Text(L("Дуже хочу"), color = c.text)
                     }
                 }
             },
             confirmButton = {
-                TextButton({
+                DvTextButton({
                     if (t.isNotBlank() && chatId != null) {
                         val j = JSONObject().put("t", t.trim()).put("n", n.trim()).put("l", l.trim()).put("pr", pr.trim()).put("star", star)
                         scope.launch { runCatching { Shared.saveWish(chatId, j, w?.id) }.onFailure { Toast.makeText(ctx, L("Не вдалося зберегти"), Toast.LENGTH_SHORT).show() } }
@@ -499,8 +494,8 @@ fun WishesScreen(nav: NavController) {
             },
             dismissButton = {
                 Row {
-                    if (w != null && chatId != null) TextButton({ scope.launch { runCatching { Shared.deleteWish(chatId, w.id) } }; edit = null }) { Text(L("Видалити"), color = MaterialTheme.colorScheme.error) }
-                    TextButton({ edit = null }) { Text(L("Скасувати")) }
+                    if (w != null && chatId != null) DvTextButton({ scope.launch { runCatching { Shared.deleteWish(chatId, w.id) } }; edit = null }) { Text(L("Видалити"), color = MaterialTheme.colorScheme.error) }
+                    DvTextButton({ edit = null }) { Text(L("Скасувати")) }
                 }
             }
         )

@@ -21,13 +21,11 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -194,7 +192,7 @@ fun CapsuleDialog(onDismiss: () -> Unit, onPick: (Long) -> Unit) {
         Triple(it.get(Calendar.YEAR), it.get(Calendar.MONTH), it.get(Calendar.DAY_OF_MONTH))
     }
     when (step) {
-        0 -> AlertDialog(
+        0 -> DvAlertDialog(
             onDismissRequest = onDismiss, containerColor = c.card,
             title = { Text(L("Коли відкрити капсулу?")) },
             text = {
@@ -215,7 +213,7 @@ fun CapsuleDialog(onDismiss: () -> Unit, onPick: (Long) -> Unit) {
                         modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable { step = 1 }.padding(vertical = 11.dp, horizontal = 4.dp))
                 }
             },
-            confirmButton = {}, dismissButton = { TextButton(onDismiss) { Text(L("Скасувати")) } }
+            confirmButton = {}, dismissButton = { DvTextButton(onDismiss) { Text(L("Скасувати")) } }
         )
         1 -> {
             val todayUtc = Calendar.getInstance(java.util.TimeZone.getTimeZone("UTC")).apply {
@@ -228,14 +226,14 @@ fun CapsuleDialog(onDismiss: () -> Unit, onPick: (Long) -> Unit) {
             DatePickerDialog(
                 onDismissRequest = onDismiss,
                 confirmButton = {
-                    TextButton({
-                        val sel = st.selectedDateMillis ?: return@TextButton
+                    DvTextButton({
+                        val sel = st.selectedDateMillis ?: return@DvTextButton
                         // DatePicker повертає північ UTC обраного дня
                         val u = Calendar.getInstance(java.util.TimeZone.getTimeZone("UTC")).apply { timeInMillis = sel }
                         day = Triple(u.get(Calendar.YEAR), u.get(Calendar.MONTH), u.get(Calendar.DAY_OF_MONTH)); step = 2
                     }) { Text(L("Далі")) }
                 },
-                dismissButton = { TextButton(onDismiss) { Text(L("Скасувати")) } }
+                dismissButton = { DvTextButton(onDismiss) { Text(L("Скасувати")) } }
             ) { DatePicker(st) }
         }
         else -> {
@@ -246,7 +244,7 @@ fun CapsuleDialog(onDismiss: () -> Unit, onPick: (Long) -> Unit) {
             val tp = androidx.compose.material3.rememberTimePickerState(if (isToday) (now.get(Calendar.HOUR_OF_DAY) + 1) % 24 else 9, if (isToday) now.get(Calendar.MINUTE) else 0, is24Hour = true)
             fun ts() = Calendar.getInstance().apply { set(d.first, d.second, d.third, tp.hour, tp.minute, 0); set(Calendar.MILLISECOND, 0) }.timeInMillis
             val past = ts() <= System.currentTimeMillis()
-            AlertDialog(
+            DvAlertDialog(
                 onDismissRequest = onDismiss, containerColor = c.card,
                 title = { Text(L("О котрій відкрити?")) },
                 text = {
@@ -256,8 +254,8 @@ fun CapsuleDialog(onDismiss: () -> Unit, onPick: (Long) -> Unit) {
                         if (past) Text(L("Цей час уже минув — оберіть пізніший"), color = Color(0xFFE5484D), fontSize = 13.sp)
                     }
                 },
-                confirmButton = { TextButton({ onPick(ts()) }, enabled = !past) { Text(L("Запечатати")) } },
-                dismissButton = { TextButton({ step = 0 }) { Text(L("Назад")) } }
+                confirmButton = { DvTextButton({ onPick(ts()) }, enabled = !past) { Text(L("Запечатати")) } },
+                dismissButton = { DvTextButton({ step = 0 }) { Text(L("Назад")) } }
             )
         }
     }

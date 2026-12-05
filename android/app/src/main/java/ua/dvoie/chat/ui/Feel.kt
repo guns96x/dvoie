@@ -1,6 +1,7 @@
 package ua.dvoie.chat.ui
 
 import android.content.Context
+import androidx.compose.ui.draw.drawBehind
 import android.media.AudioAttributes
 import android.media.AudioManager
 import android.media.SoundPool
@@ -238,10 +239,14 @@ fun androidx.compose.ui.Modifier.springClick(shape: androidx.compose.ui.graphics
         val pressed by src.collectIsPressedAsState()
         val s by androidx.compose.animation.core.animateFloatAsState(if (pressed) scale else 1f,
             androidx.compose.animation.core.spring(dampingRatio = 0.6f, stiffness = 700f), label = "press")
+        val c = LocalChat.current
+        // під пальцем — м'яка заливка кольором теми (з'являється плавно), поверх неї хвиля того ж кольору
+        val glow by androidx.compose.animation.core.animateFloatAsState(if (pressed) 1f else 0f, androidx.compose.animation.core.tween(140), label = "glow")
         androidx.compose.ui.Modifier
             .graphicsLayer { scaleX = s; scaleY = s }
             .clip(shape)
-            .combinedClickable(interactionSource = src, indication = androidx.compose.material3.ripple(), onLongClick = onLongClick, onClick = onClick)
+            .drawBehind { if (glow > 0f) drawRect(c.accent.copy(alpha = 0.10f * glow)) }
+            .combinedClickable(interactionSource = src, indication = androidx.compose.material3.ripple(color = c.accent), onLongClick = onLongClick, onClick = onClick)
     })
 
 /** Переходи між екранами: коротке проявлення (зсув назад на слабких телефонах сіпався — прибрали). */

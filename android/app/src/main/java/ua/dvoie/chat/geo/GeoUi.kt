@@ -1,5 +1,7 @@
 package ua.dvoie.chat.geo
 
+import ua.dvoie.chat.ui.DvSheet
+
 import ua.dvoie.chat.L
 
 import ua.dvoie.chat.ui.glass
@@ -38,7 +40,6 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -86,7 +87,7 @@ fun LocationSheet(chatId: String, onDismiss: () -> Unit) {
         if (!granted) perm.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
         else loc = Geo.current(ctx)
     }
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = c.card) {
+    DvSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = c.card) {
         Column(Modifier.fillMaxWidth().navigationBarsPadding()) {
             Box(Modifier.fillMaxWidth().height(260.dp).padding(horizontal = 12.dp).clip(RoundedCornerShape(18.dp)).background(c.list)) {
                 val l = loc

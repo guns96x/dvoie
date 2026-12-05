@@ -34,11 +34,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -253,7 +250,7 @@ fun SealScreen(nav: NavController) {
     if (asking) {
         var prompt by remember { mutableStateOf("") }
         var style by remember { mutableIntStateOf(0) }
-        AlertDialog(
+        DvAlertDialog(
             onDismissRequest = { if (!busy) { asking = false; generated = null } }, containerColor = c.card,
             title = { Text(L("Печатка від Gemini")) },
             text = {
@@ -263,7 +260,7 @@ fun SealScreen(nav: NavController) {
                         busy -> Box(Modifier.size(160.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = c.accent) }
                         g != null -> Image(g.asImageBitmap(), null, Modifier.size(160.dp))
                         else -> Column {
-                            OutlinedTextField(prompt, { prompt = it }, Modifier.fillMaxWidth(),
+                            DvField(prompt, { prompt = it }, Modifier.fillMaxWidth(),
                                 placeholder = { Text(L("Що на печатці: напр., лисичка в короні, два лебеді, наш собака")) }, minLines = 2)
                             Row(Modifier.padding(top = 10.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 Seal.styles.forEachIndexed { i, (name, _) ->
@@ -285,8 +282,8 @@ fun SealScreen(nav: NavController) {
             },
             confirmButton = {
                 val g = generated
-                TextButton(enabled = !busy && (g != null || prompt.isNotBlank()), onClick = {
-                    if (g != null) { Seal.save(ctx, g); generated = null; asking = false; return@TextButton }
+                DvTextButton(enabled = !busy && (g != null || prompt.isNotBlank()), onClick = {
+                    if (g != null) { Seal.save(ctx, g); generated = null; asking = false; return@DvTextButton }
                     busy = true
                     scope.launch {
                         runCatching {
@@ -299,8 +296,8 @@ fun SealScreen(nav: NavController) {
                 }) { Text(if (g != null) L("Зберегти") else L("Створити")) }
             },
             dismissButton = {
-                if (generated != null) TextButton(enabled = !busy, onClick = { generated = null }) { Text(L("Ще раз")) }
-                else TextButton(enabled = !busy, onClick = { asking = false }) { Text(L("Скасувати")) }
+                if (generated != null) DvTextButton(enabled = !busy, onClick = { generated = null }) { Text(L("Ще раз")) }
+                else DvTextButton(enabled = !busy, onClick = { asking = false }) { Text(L("Скасувати")) }
             },
         )
     }
@@ -357,10 +354,10 @@ private fun SealDrawPad(onDone: (Bitmap?) -> Unit) {
             }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            TextButton({ onDone(null) }) { Text(L("Скасувати"), color = c.secondary) }
-            TextButton({ strokes.removeLastOrNull() }, enabled = strokes.isNotEmpty()) { Text(L("Крок назад")) }
-            TextButton({
-                if (strokes.isEmpty() || area.width == 0) { onDone(null); return@TextButton }
+            DvTextButton({ onDone(null) }) { Text(L("Скасувати"), color = c.secondary) }
+            DvTextButton({ strokes.removeLastOrNull() }, enabled = strokes.isNotEmpty()) { Text(L("Крок назад")) }
+            DvTextButton({
+                if (strokes.isEmpty() || area.width == 0) { onDone(null); return@DvTextButton }
                 val w = with(androidx.compose.ui.unit.Density(view.context)) { widthDp.toPx() }
                 val all = strokes.flatMap { it.second }
                 val pad = w * 2

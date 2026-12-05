@@ -1399,5 +1399,7 @@
  "{0} дозволив(-ла) писати всім": "{0} allowed everyone to write",
  "Писати можуть лише адміни": "Only admins can write",
  "Решта учасників лише читають": "Other members can only read",
- "Повідомлення зникатимуть у всіх учасників через вибраний час після надсилання.": "Messages will disappear for all members after the chosen time since sending."
+ "Повідомлення зникатимуть у всіх учасників через вибраний час після надсилання.": "Messages will disappear for all members after the chosen time since sending.",
+ "Знайдіть людину за нікнеймом або поштою Google — і пишіть: ваші повідомлення прочитають лише ті, кому ви пишете.": "Find someone by username or Google email and start writing: your messages can only be read by the people you write to.",
+ "Аудіо- й відеодзвінки теж наскрізно зашифровані.": "Voice and video calls are end-to-end encrypted too."
 }

@@ -339,17 +339,17 @@ fun SecurityScreen(nav: NavController) {
             onDone = { settingWipe = false }, onCancel = { settingWipe = false })
         return
     }
-    if (wipeAsk) androidx.compose.material3.AlertDialog(
+    if (wipeAsk) DvAlertDialog(
         onDismissRequest = { wipeAsk = false },
         title = { Text(L("Стерти всю переписку?")) },
         text = { Text(L("На цьому телефоні зникнуть усі повідомлення, фото, відео, голосові й чернетки. Відновити не можна. Акаунт і контакти лишаються.")) },
         confirmButton = {
-            androidx.compose.material3.TextButton({
+            DvTextButton({
                 wipeAsk = false
                 scope.launch { ua.dvoie.chat.data.Repo.wipeLocal(); android.widget.Toast.makeText(ctx, L("Переписку стерто"), android.widget.Toast.LENGTH_SHORT).show() }
             }) { Text(L("Стерти"), color = androidx.compose.material3.MaterialTheme.colorScheme.error) }
         },
-        dismissButton = { androidx.compose.material3.TextButton({ wipeAsk = false }) { Text(L("Скасувати")) } },
+        dismissButton = { DvTextButton({ wipeAsk = false }) { Text(L("Скасувати")) } },
         containerColor = c.card,
     )
     Column(Modifier.fillMaxSize().auroraStatic(c).then(Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState()))) {

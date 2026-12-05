@@ -3,6 +3,7 @@ package ua.dvoie.chat.ui
 import ua.dvoie.chat.L
 
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.ui.layout.onSizeChanged
@@ -53,8 +54,6 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material.icons.filled.Warning
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.HorizontalDivider
@@ -62,7 +61,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -272,20 +270,10 @@ fun ChatListScreen(nav: NavController) {
                 Box(Modifier.fillMaxSize()) {
                     if (tab == 1) CallsTab(nav)
                     else if (rows.isEmpty()) {
-                        Column(
-                            Modifier.fillMaxSize().padding(32.dp),
-                            verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally
-                        ) {
-                            Box(Modifier.size(88.dp).clip(CircleShape).background(c.brand), contentAlignment = Alignment.Center) {
-                                Icon(Lu.MessageCircle, null, tint = Color.White, modifier = Modifier.size(40.dp))
-                            }
-                            Spacer(Modifier.height(20.dp))
-                            Text(L("Почнімо розмову"), fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = c.text)
-                            Spacer(Modifier.height(8.dp))
-                            Text(
-                                L("Знайдіть людину за нікнеймом або поштою Google — і пишіть: ніхто, крім вас двох, не прочитає."),
-                                color = c.secondary, textAlign = TextAlign.Center
-                            )
+                        Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center) {
+                            EmptyArt(ua.dvoie.chat.R.drawable.empty_chats, L("Почнімо розмову"),
+                                L("Знайдіть людину за нікнеймом або поштою Google — і пишіть: ваші повідомлення прочитають лише ті, кому ви пишете."),
+                                size = 170.dp)
                         }
                     } else {
                         LazyColumn(
@@ -310,18 +298,18 @@ fun ChatListScreen(nav: NavController) {
     }
 
     if (askBattery) {
-        AlertDialog(
+        DvAlertDialog(
             onDismissRequest = { askBattery = false },
             containerColor = c.card,
             title = { Text(L("Миттєві сповіщення")) },
             text = { Text(L("Щоб повідомлення приходили одразу, навіть коли застосунок закритий, дозвольте Dvoie працювати без обмежень батареї.")) },
             confirmButton = {
-                TextButton({
+                DvTextButton({
                     askBattery = false
                     runCatching { ctx.startActivity(batteryIntent(ctx)) }
                 }) { Text(L("Дозволити")) }
             },
-            dismissButton = { TextButton({ askBattery = false }) { Text(L("Пізніше")) } }
+            dismissButton = { DvTextButton({ askBattery = false }) { Text(L("Пізніше")) } }
         )
     }
 }
@@ -405,10 +393,8 @@ private fun CallsTab(nav: NavController) {
         if (need.isEmpty()) ua.dvoie.chat.call.CallManager.startOutgoing(ctx, chatId, peer, video) else perms.launch(need.toTypedArray())
     }
     if (calls.isEmpty()) {
-        Column(Modifier.fillMaxSize().padding(32.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
-            Icon(Lu.Phone, null, tint = c.secondary, modifier = Modifier.size(44.dp))
-            Spacer(Modifier.height(14.dp))
-            Text(L("Дзвінків ще не було"), color = c.secondary, fontSize = 16.sp)
+        Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center) {
+            EmptyArt(ua.dvoie.chat.R.drawable.empty_calls, L("Дзвінків ще не було"), L("Аудіо- й відеодзвінки теж наскрізно зашифровані."))
         }
         return
     }
@@ -789,17 +775,17 @@ fun SettingsScreen(nav: NavController, section: String? = null) {
     if (checkNotif) NotifCheckDialog { checkNotif = false }
     if (showErrors) ErrorsDialog { showErrors = false }
     if (showLang) LanguageDialog { showLang = false }
-    if (confirmOut) {        AlertDialog(
+    if (confirmOut) {        DvAlertDialog(
             onDismissRequest = { confirmOut = false },
             title = { Text(L("Вийти з акаунта?")) },
             text = { Text(L("Усі повідомлення й медіа на цьому телефоні буде видалено. Відновити їх не вийде.")) },
             confirmButton = {
-                TextButton({
+                DvTextButton({
                     confirmOut = false
                     scope.launch { Repo.signOut(); nav.navigate("signin") { popUpTo(0) } }
                 }) { Text(L("Вийти"), color = MaterialTheme.colorScheme.error) }
             },
-            dismissButton = { TextButton({ confirmOut = false }) { Text(L("Скасувати")) } }
+            dismissButton = { DvTextButton({ confirmOut = false }) { Text(L("Скасувати")) } }
         )
     }
 }
@@ -818,7 +804,7 @@ private fun NotifCheckDialog(onClose: () -> Unit) {
     }
     val brand = android.os.Build.MANUFACTURER.lowercase()
     val aggressive = listOf("xiaomi", "redmi", "poco", "huawei", "honor", "oppo", "vivo", "realme", "oneplus", "samsung", "meizu").any { it in brand }
-    AlertDialog(
+    DvAlertDialog(
         onDismissRequest = onClose,
         containerColor = c.card,
         title = { Text(L("Перевірка сповіщень")) },
@@ -840,14 +826,14 @@ private fun NotifCheckDialog(onClose: () -> Unit) {
                         L("На телефонах {0} також увімкніть для Dvoie «Автозапуск» і поставте батарею в режим «Без обмежень» — інакше система блокує пуші, коли застосунок закритий.", android.os.Build.MANUFACTURER),
                         color = c.secondary, fontSize = 13.sp
                     )
-                    TextButton({
+                    DvTextButton({
                         ctx.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + ctx.packageName)))
                     }) { Text(L("Відкрити налаштування застосунку")) }
                 }
             }
         },
-        confirmButton = { TextButton({ ua.dvoie.chat.push.Notifier.test(ctx) }) { Text(L("Тестове сповіщення")) } },
-        dismissButton = { TextButton(onClose) { Text(L("Готово")) } }
+        confirmButton = { DvTextButton({ ua.dvoie.chat.push.Notifier.test(ctx) }) { Text(L("Тестове сповіщення")) } },
+        dismissButton = { DvTextButton(onClose) { Text(L("Готово")) } }
     )
 }
 
@@ -858,7 +844,7 @@ private fun CheckRow(ok: Boolean, text: String, action: String, onFix: () -> Uni
         Icon(if (ok) Lu.CircleCheck else Lu.CircleAlert, null, tint = if (ok) c.online else Color(0xFFFF5C74), modifier = Modifier.size(20.dp))
         Spacer(Modifier.width(10.dp))
         Text(text, color = c.text, fontSize = 15.sp, modifier = Modifier.weight(1f))
-        if (!ok) TextButton({ runCatching(onFix) }) { Text(action) }
+        if (!ok) DvTextButton({ runCatching(onFix) }) { Text(action) }
     }
 }
 
@@ -869,6 +855,29 @@ internal fun SettingsGroup(title: String?, content: @Composable ColumnScope.() -
         modifier = Modifier.padding(start = 30.dp, top = 12.dp, bottom = 5.dp))
     else Spacer(Modifier.height(8.dp))
     Column(Modifier.padding(horizontal = 14.dp).fillMaxWidth().glass(RoundedCornerShape(20.dp), strong = true, depth = 12.dp), content = content)
+}
+
+/**
+ * Порожній екран: об'ємна ілюстрація (згенерована у Vertex, tools/genai) що повільно «плаває», заголовок і пояснення.
+ * Ілюстрації — WebP із прозорістю в res/drawable-nodpi/empty_*.webp.
+ */
+@Composable
+internal fun EmptyArt(art: Int, title: String?, text: String, modifier: Modifier = Modifier, size: androidx.compose.ui.unit.Dp = 150.dp) {
+    val c = LocalChat.current
+    val t = androidx.compose.animation.core.rememberInfiniteTransition(label = "float")
+    val dy by t.animateFloat(-4f, 4f, androidx.compose.animation.core.infiniteRepeatable(
+        androidx.compose.animation.core.tween(2600, easing = androidx.compose.animation.core.FastOutSlowInEasing),
+        androidx.compose.animation.core.RepeatMode.Reverse), label = "dy")
+    Column(modifier.fillMaxWidth().padding(horizontal = 32.dp, vertical = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        androidx.compose.foundation.Image(androidx.compose.ui.res.painterResource(art), null,
+            Modifier.size(size).graphicsLayer { translationY = dy * density })
+        Spacer(Modifier.height(14.dp))
+        if (title != null) {
+            Text(title, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = c.text, textAlign = TextAlign.Center)
+            Spacer(Modifier.height(8.dp))
+        }
+        Text(text, color = c.secondary, textAlign = TextAlign.Center, fontSize = 15.sp, lineHeight = 21.sp)
+    }
 }
 
 @Composable
@@ -894,7 +903,7 @@ internal fun RowDivider() {
 internal fun ToggleItem(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, sub: String, value: Boolean, tint: Color, onChange: (Boolean) -> Unit) {
     val c = LocalChat.current
     // щільно: перемикач без обов'язкової «зони дотику» 48 dp (дотик і так ловить увесь рядок), підпис — один рядок
-    Row(Modifier.fillMaxWidth().clickable { onChange(!value) }.padding(start = 14.dp, end = 10.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().dvClickable(pressed = 0.985f) { onChange(!value) }.padding(start = 14.dp, end = 10.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         IconTile(icon, tint)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
@@ -916,7 +925,7 @@ internal fun SettingsItem(
     chevron: Boolean = true, divider: Boolean = true, onClick: () -> Unit,
 ) {
     val c = LocalChat.current
-    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().dvClickable(pressed = 0.985f, onClick = onClick).padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         IconTile(icon, tint)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
@@ -999,7 +1008,7 @@ fun PeerScreen(nav: NavController, chatId: String) {
                             color = c.secondary, fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp))
                         if (!ch.verified) {
                             Spacer(Modifier.height(10.dp))
-                            Button({ scope.launch { Repo.setVerified(chatId) } }, modifier = Modifier.fillMaxWidth()) { Text(L("Емодзі збігаються")) }
+                            DvButton({ scope.launch { Repo.setVerified(chatId) } }, modifier = Modifier.fillMaxWidth()) { Text(L("Емодзі збігаються")) }
                         }
                     }
                 }
@@ -1036,7 +1045,7 @@ private fun ErrorsDialog(onClose: () -> Unit) {
     val errs by androidx.compose.runtime.produceState<List<Triple<Long, String, String>>?>(null) {
         value = runCatching { Repo.recentErrors() }.getOrDefault(emptyList())
     }
-    AlertDialog(
+    DvAlertDialog(
         onDismissRequest = onClose, containerColor = c.card,
         title = { Text(L("Журнал помилок")) },
         text = {
@@ -1055,7 +1064,7 @@ private fun ErrorsDialog(onClose: () -> Unit) {
                 }
             }
         },
-        confirmButton = { TextButton(onClose) { Text(L("Закрити")) } }
+        confirmButton = { DvTextButton(onClose) { Text(L("Закрити")) } }
     )
 }
 
@@ -1071,7 +1080,7 @@ private fun LanguageDialog(onClose: () -> Unit) {
     val c = LocalChat.current
     val langs = remember { ua.dvoie.chat.I18n.available(ctx) }
     val cur = ua.dvoie.chat.I18n.choice.value
-    AlertDialog(
+    DvAlertDialog(
         onDismissRequest = onClose, containerColor = c.card,
         title = { Text("Мова · Language") },
         text = {
@@ -1088,6 +1097,6 @@ private fun LanguageDialog(onClose: () -> Unit) {
                 }
             }
         },
-        confirmButton = { TextButton(onClose) { Text(L("Скасувати")) } },
+        confirmButton = { DvTextButton(onClose) { Text(L("Скасувати")) } },
     )
 }

@@ -27,12 +27,9 @@ import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.RecordVoiceOver
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -111,7 +108,7 @@ fun GeminiKeyDialog(onDismiss: () -> Unit, onSaved: () -> Unit) {
     fun clip(): String? = runCatching {
         (ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).primaryClip?.getItemAt(0)?.coerceToText(ctx)?.toString()?.trim()
     }.getOrNull()?.takeIf { it.startsWith("AIza") }
-    AlertDialog(
+    DvAlertDialog(
         onDismissRequest = { if (!busy) onDismiss() }, containerColor = c.card,
         title = { Text(L("✨ Помічник ШІ")) },
         text = {
@@ -127,9 +124,9 @@ fun GeminiKeyDialog(onDismiss: () -> Unit, onSaved: () -> Unit) {
                         .padding(vertical = 12.dp))
                 Spacer(Modifier.height(10.dp))
                 // поле — запасний шлях, якщо буфер не спрацював
-                if (manual) OutlinedTextField(key, { key = it; err = null }, singleLine = true, label = { Text(L("Ключ (AIza…)")) },
+                if (manual) DvField(key, { key = it; err = null }, singleLine = true, label = { Text(L("Ключ (AIza…)")) },
                     modifier = Modifier.fillMaxWidth(),
-                    trailingIcon = { TextButton({ clip()?.let { key = it; err = null } }) { Text(L("Вставити")) } })
+                    trailingIcon = { DvTextButton({ clip()?.let { key = it; err = null } }) { Text(L("Вставити")) } })
                 else Text(L("Вставити ключ вручну"), color = c.accent, fontSize = 13.sp, modifier = Modifier.clickable { manual = true }.padding(vertical = 4.dp))
                 err?.let { Text(it, color = Color(0xFFE5484D), fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp)) }
                 Spacer(Modifier.height(8.dp))
@@ -139,11 +136,11 @@ fun GeminiKeyDialog(onDismiss: () -> Unit, onSaved: () -> Unit) {
             }
         },
         confirmButton = {
-            if (manual) TextButton({ save(key) }, enabled = !busy && key.isNotBlank()) {
+            if (manual) DvTextButton({ save(key) }, enabled = !busy && key.isNotBlank()) {
                 if (busy) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) else Text(L("Зберегти"))
             }
         },
-        dismissButton = { TextButton(onDismiss, enabled = !busy) { Text(L("Скасувати")) } },
+        dismissButton = { DvTextButton(onDismiss, enabled = !busy) { Text(L("Скасувати")) } },
     )
     // повернулись із браузера з ключем у буфері — підставляємо самі
     androidx.compose.runtime.DisposableEffect(Unit) {
@@ -223,7 +220,7 @@ fun OcrDialog(m: Msg, onDismiss: () -> Unit) {
     androidx.compose.runtime.LaunchedEffect(m.id) {
         runCatching { ua.dvoie.chat.ai.Gemini.ocr(ctx, m.localPath!!) }.onSuccess { res = it }.onFailure { err = it.message ?: L("Не вдалося") }
     }
-    AlertDialog(
+    DvAlertDialog(
         onDismissRequest = onDismiss, containerColor = c.card,
         title = { Text(L("✨ Текст із фото")) },
         text = {
@@ -238,12 +235,12 @@ fun OcrDialog(m: Msg, onDismiss: () -> Unit) {
             }
         },
         confirmButton = {
-            if (res != null) TextButton({
+            if (res != null) DvTextButton({
                 (ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(android.content.ClipData.newPlainText("text", res))
                 Toast.makeText(ctx, L("Скопійовано"), Toast.LENGTH_SHORT).show(); onDismiss()
             }) { Text(L("Копіювати")) }
         },
-        dismissButton = { TextButton(onDismiss) { Text(L("Закрити")) } },
+        dismissButton = { DvTextButton(onDismiss) { Text(L("Закрити")) } },
     )
 }
 

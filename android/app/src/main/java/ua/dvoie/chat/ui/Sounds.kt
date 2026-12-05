@@ -29,10 +29,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.NotificationsActive
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -154,7 +152,7 @@ fun SoundPickRow(kind: String, chatId: String?, title: String, tint: Color) {
             Text(title, color = c.text, fontSize = 16.sp)
             Text(sub, color = c.secondary, fontSize = 13.sp)
         }
-        if (chatId != null && Sounds.get(ctx, kind, chatId) != null) TextButton({ Sounds.set(ctx, kind, chatId, null); tick++ }) { Text(L("Скинути")) }
+        if (chatId != null && Sounds.get(ctx, kind, chatId) != null) DvTextButton({ Sounds.set(ctx, kind, chatId, null); tick++ }) { Text(L("Скинути")) }
     }
 }
 
@@ -164,7 +162,7 @@ fun ChatSoundsDialog(chatId: String, peerName: String, onDismiss: () -> Unit) {
     val ctx = LocalContext.current
     val c = LocalChat.current
     remember(chatId) { Sounds.rememberName(ctx, chatId, peerName); 0 }
-    AlertDialog(
+    DvAlertDialog(
         onDismissRequest = onDismiss, containerColor = c.card,
         title = { Text(L("Звуки для {0}", peerName)) },
         text = {
@@ -174,6 +172,6 @@ fun ChatSoundsDialog(chatId: String, peerName: String, onDismiss: () -> Unit) {
                 Text(L("Свій звук для цієї людини замінює загальний."), color = c.secondary, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp))
             }
         },
-        confirmButton = { TextButton(onDismiss) { Text(L("Готово")) } }
+        confirmButton = { DvTextButton(onDismiss) { Text(L("Готово")) } }
     )
 }

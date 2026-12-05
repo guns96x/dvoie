@@ -14,13 +14,11 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -67,12 +65,12 @@ fun BlockReportRows(chatId: String, peerUid: String, peerName: String) {
 fun BlockAskDialog(peerUid: String, peerName: String, onDismiss: () -> Unit) {
     val c = LocalChat.current
     val ctx = LocalContext.current
-    AlertDialog(onDismissRequest = onDismiss, containerColor = c.card,
+    DvAlertDialog(onDismissRequest = onDismiss, containerColor = c.card,
         title = { Text(L("Заблокувати {0}?", peerName)) },
         text = { Text(L("Повідомлення й дзвінки від цієї людини не приходитимуть. Вона про це не дізнається. Розблокувати можна тут же."), color = c.secondary) },
-        confirmButton = { TextButton({ onDismiss(); Blocks.set(peerUid, true); Toast.makeText(ctx, L("{0} заблоковано", peerName), Toast.LENGTH_SHORT).show() }) {
+        confirmButton = { DvTextButton({ onDismiss(); Blocks.set(peerUid, true); Toast.makeText(ctx, L("{0} заблоковано", peerName), Toast.LENGTH_SHORT).show() }) {
             Text(L("Заблокувати"), color = Color(0xFFE5484D), fontWeight = FontWeight.SemiBold) } },
-        dismissButton = { TextButton(onDismiss) { Text(L("Скасувати")) } })
+        dismissButton = { DvTextButton(onDismiss) { Text(L("Скасувати")) } })
 }
 
 /** Скарга (вимога Google Play для спілкування людей): з профілю співрозмовника й з меню учасника групи. */
@@ -86,7 +84,7 @@ fun ReportDialog(chatId: String, peerUid: String, peerName: String, onDismiss: (
     var evidence by remember { mutableStateOf(false) }
     var alsoBlock by remember { mutableStateOf(true) }
     var busy by remember { mutableStateOf(false) }
-    AlertDialog(onDismissRequest = { if (!busy) onDismiss() }, containerColor = c.card,
+    DvAlertDialog(onDismissRequest = { if (!busy) onDismiss() }, containerColor = c.card,
         title = { Text(L("Скарга на {0}", peerName)) },
         text = {
             Column {
@@ -113,7 +111,7 @@ fun ReportDialog(chatId: String, peerUid: String, peerName: String, onDismiss: (
             }
         },
         confirmButton = {
-            TextButton({
+            DvTextButton({
                 busy = true
                 scope.launch {
                     runCatching { Blocks.report(chatId, peerUid, reason, comment, evidence) }
@@ -123,5 +121,5 @@ fun ReportDialog(chatId: String, peerUid: String, peerName: String, onDismiss: (
                 }
             }, enabled = !busy) { Text(L("Надіслати"), color = Color(0xFFE5484D), fontWeight = FontWeight.SemiBold) }
         },
-        dismissButton = { TextButton(onDismiss, enabled = !busy) { Text(L("Скасувати")) } })
+        dismissButton = { DvTextButton(onDismiss, enabled = !busy) { Text(L("Скасувати")) } })
 }

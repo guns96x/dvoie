@@ -29,13 +29,10 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -232,14 +229,14 @@ fun BackupSettings() {
     }
     if (hourDialog) {
         val tp = androidx.compose.material3.rememberTimePickerState(Backup.hour(ctx), 0, is24Hour = true)
-        AlertDialog(onDismissRequest = { hourDialog = false }, containerColor = c.card,
+        DvAlertDialog(onDismissRequest = { hourDialog = false }, containerColor = c.card,
             title = { Text(L("О котрій робити копію")) },
             text = { androidx.compose.material3.TimePicker(tp) },
-            confirmButton = { TextButton({ Backup.setOptions(ctx, hour = tp.hour); hourDialog = false }) { Text(L("Готово")) } },
-            dismissButton = { TextButton({ hourDialog = false }) { Text(L("Скасувати")) } })
+            confirmButton = { DvTextButton({ Backup.setOptions(ctx, hour = tp.hour); hourDialog = false }) { Text(L("Готово")) } },
+            dismissButton = { DvTextButton({ hourDialog = false }) { Text(L("Скасувати")) } })
     }
     copies?.takeIf { it.isNotEmpty() }?.let { list ->
-        AlertDialog(onDismissRequest = { copies = null }, containerColor = c.card,
+        DvAlertDialog(onDismissRequest = { copies = null }, containerColor = c.card,
             title = { Text(L("Яку копію відновити?")) },
             text = {
                 LazyColumn(Modifier.heightIn(max = 380.dp)) {
@@ -255,7 +252,7 @@ fun BackupSettings() {
                     }
                 }
             },
-            confirmButton = {}, dismissButton = { TextButton({ copies = null }) { Text(L("Скасувати")) } })
+            confirmButton = {}, dismissButton = { DvTextButton({ copies = null }) { Text(L("Скасувати")) } })
     }
     restoreFrom?.let { open ->
         PasswordDialog(confirm = false, title = L("Пароль цієї копії"), onDismiss = { restoreFrom = null }) { pw ->
@@ -307,21 +304,21 @@ private fun PasswordDialog(confirm: Boolean, title: String, onDismiss: () -> Uni
     var a by remember { mutableStateOf("") }
     var b by remember { mutableStateOf("") }
     val ok = a.length >= 6 && (!confirm || a == b)
-    AlertDialog(onDismissRequest = onDismiss, containerColor = c.card,
+    DvAlertDialog(onDismissRequest = onDismiss, containerColor = c.card,
         title = { Text(title) },
         text = {
             Column {
                 if (confirm) Text(L("Щонайменше 6 символів. Забудете пароль — копію не відновить ніхто."), color = c.secondary, fontSize = 13.sp,
                     modifier = Modifier.padding(bottom = 10.dp))
-                OutlinedTextField(a, { a = it }, singleLine = true, label = { Text(L("Пароль")) },
+                DvField(a, { a = it }, singleLine = true, label = { Text(L("Пароль")) },
                     visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password))
                 if (confirm) {
                     Spacer(Modifier.height(8.dp))
-                    OutlinedTextField(b, { b = it }, singleLine = true, label = { Text(L("Ще раз")) }, isError = b.isNotEmpty() && a != b,
+                    DvField(b, { b = it }, singleLine = true, label = { Text(L("Ще раз")) }, isError = b.isNotEmpty() && a != b,
                         visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password))
                 }
             }
         },
-        confirmButton = { TextButton({ onOk(a) }, enabled = ok) { Text(L("Готово")) } },
-        dismissButton = { TextButton(onDismiss) { Text(L("Скасувати")) } })
+        confirmButton = { DvTextButton({ onOk(a) }, enabled = ok) { Text(L("Готово")) } },
+        dismissButton = { DvTextButton(onDismiss) { Text(L("Скасувати")) } })
 }

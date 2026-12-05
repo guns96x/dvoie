@@ -31,13 +31,10 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -327,9 +324,9 @@ fun ImageEditor(src: Any, onCancel: () -> Unit, onDone: (File) -> Unit) {
                     Tool.HIDE -> Text(L("Проведіть по обличчях, номерах, документах — вони стануть нечитабельними"),
                         color = Color.White.copy(alpha = 0.8f), fontSize = 13.sp, modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp))
                     Tool.CROP -> Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                        TextButton({ crop = RectF(0f, 0f, 1f, 1f); tool = Tool.NONE }) { Text(L("Скасувати"), color = Color.White) }
+                        DvTextButton({ crop = RectF(0f, 0f, 1f, 1f); tool = Tool.NONE }) { Text(L("Скасувати"), color = Color.White) }
                         Spacer(Modifier.weight(1f))
-                        TextButton({
+                        DvTextButton({
                             val full = flatten()
                             val r = crop
                             val x = (r.left * full.width).toInt(); val y = (r.top * full.height).toInt()
@@ -354,26 +351,26 @@ fun ImageEditor(src: Any, onCancel: () -> Unit, onDone: (File) -> Unit) {
             }
         }
 
-        if (discardAsk) AlertDialog(
+        if (discardAsk) DvAlertDialog(
             onDismissRequest = { discardAsk = false },
             title = { Text(L("Скасувати зміни?")) },
             text = { Text(L("Правки на зображенні не збережуться.")) },
-            confirmButton = { TextButton({ discardAsk = false; onCancel() }) { Text(L("Скасувати зміни")) } },
-            dismissButton = { TextButton({ discardAsk = false }) { Text(L("Редагувати далі")) } },
+            confirmButton = { DvTextButton({ discardAsk = false; onCancel() }) { Text(L("Скасувати зміни")) } },
+            dismissButton = { DvTextButton({ discardAsk = false }) { Text(L("Редагувати далі")) } },
         )
         if (textAsk) {
             var t by remember { mutableStateOf("") }
-            AlertDialog(
+            DvAlertDialog(
                 onDismissRequest = { textAsk = false },
                 title = { Text(L("Текст на зображенні")) },
-                text = { OutlinedTextField(t, { t = it }, singleLine = false, maxLines = 3, placeholder = { Text(L("Наприклад: тут")) }) },
+                text = { DvField(t, { t = it }, singleLine = false, maxLines = 3, placeholder = { Text(L("Наприклад: тут")) }) },
                 confirmButton = {
-                    TextButton({
+                    DvTextButton({
                         textAsk = false
                         if (t.isNotBlank()) { ops.add(ImageEdit.Label(t.trim(), color, 0.5f, 0.45f, 0.075f)); tool = Tool.NONE; redraw++ }
                     }) { Text(L("Додати")) }
                 },
-                dismissButton = { TextButton({ textAsk = false }) { Text(L("Скасувати")) } },
+                dismissButton = { DvTextButton({ textAsk = false }) { Text(L("Скасувати")) } },
             )
         }
     }

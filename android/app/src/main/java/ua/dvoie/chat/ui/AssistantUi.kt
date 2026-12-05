@@ -31,8 +31,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -93,7 +91,7 @@ fun AssistantSheet(chatId: String?, peerName: String, onJump: (String) -> Unit, 
         }
     }
 
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = c.card) {
+    DvSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = c.card) {
         Column(Modifier.fillMaxWidth().navigationBarsPadding().imePadding()) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
                 AiSpark(Modifier.size(20.dp)); Spacer(Modifier.width(8.dp))
@@ -101,7 +99,7 @@ fun AssistantSheet(chatId: String?, peerName: String, onJump: (String) -> Unit, 
             }
             Text(L("По всіх чатах · через Google, без наскрізного шифрування"), color = c.secondary, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 20.dp))
             Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                OutlinedTextField(input, { input = it }, Modifier.weight(1f), placeholder = { Text(L("Що знайти чи підрахувати?")) },
+                DvField(input, { input = it }, Modifier.weight(1f), placeholder = { Text(L("Що знайти чи підрахувати?")) },
                     singleLine = true, shape = RoundedCornerShape(22.dp),
                     keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Search),
                     keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = { if (input.isNotBlank()) ask(input.trim(), null) }))

@@ -1,5 +1,9 @@
 package ua.dvoie.chat.music
 
+import ua.dvoie.chat.ui.DvAlertDialog
+import ua.dvoie.chat.ui.DvSheet
+import ua.dvoie.chat.ui.DvTextButton
+
 import ua.dvoie.chat.L
 
 import ua.dvoie.chat.ui.glass
@@ -24,16 +28,13 @@ import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.SportsEsports
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -136,7 +137,7 @@ private fun TrackSheet(t: Music.Track, peerName: String, onDismiss: () -> Unit) 
     val scope = rememberCoroutineScope()
     var noPreview by remember { mutableStateOf(false) }
     val playing = Music.previewPlaying.value == Music.key(t)
-    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = c.card) {
+    DvSheet(onDismissRequest = onDismiss, containerColor = c.card) {
         Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 24.dp, vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Cover(t, 200.dp)
             Spacer(Modifier.height(18.dp))
@@ -166,7 +167,7 @@ private fun GameSheet(g: Music.Track, peerName: String, onDismiss: () -> Unit) {
     val c = LocalChat.current
     val ctx = LocalContext.current
     val installed = remember(g.pkg) { ctx.packageManager.getLaunchIntentForPackage(g.pkg) != null }
-    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = c.card) {
+    DvSheet(onDismissRequest = onDismiss, containerColor = c.card) {
         Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 24.dp, vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Cover(g, 120.dp, game = true)
             Spacer(Modifier.height(16.dp))
@@ -201,7 +202,7 @@ fun MusicRequestDialog(chatId: String, peerName: String) {
     val c = LocalChat.current
     val ctx = LocalContext.current
     if (Music.requests[chatId] != true || Music.sharing.value) return
-    AlertDialog(
+    DvAlertDialog(
         onDismissRequest = { Music.dismissRequest(chatId) }, containerColor = c.card,
         title = { Text(L("{0} хоче бачити, що ви слухаєте", peerName)) },
         text = {
@@ -209,12 +210,12 @@ fun MusicRequestDialog(chatId: String, peerName: String) {
                 L("Назва шифрується — бачить лише {0}. Вимкнути можна будь-коли в налаштуваннях.", peerName))
         },
         confirmButton = {
-            TextButton({
+            DvTextButton({
                 Music.setSharing(true)
                 if (!Music.hasAccess(ctx)) Music.openAccess(ctx)
             }) { Text(L("Дозволити")) }
         },
-        dismissButton = { TextButton({ Music.dismissRequest(chatId) }) { Text(L("Ні")) } }
+        dismissButton = { DvTextButton({ Music.dismissRequest(chatId) }) { Text(L("Ні")) } }
     )
 }
 
@@ -242,10 +243,10 @@ fun MusicSettingsRows() {
         L("Беремо лише назву гри, що зараз на екрані, — історію застосунків не зберігаємо й нікуди не надсилаємо. ") +
         L("Вимкнути можна будь-коли тут або в налаштуваннях Android.")) to { Music.openUsageAccess(ctx) } }
     disclose?.let { (text, go) ->
-        androidx.compose.material3.AlertDialog(onDismissRequest = { disclose = null }, containerColor = c.card,
+        DvAlertDialog(onDismissRequest = { disclose = null }, containerColor = c.card,
             title = { Text(L("Потрібен дозвіл")) }, text = { Text(text, color = c.secondary) },
-            confirmButton = { androidx.compose.material3.TextButton({ disclose = null; go() }) { Text(L("Відкрити налаштування")) } },
-            dismissButton = { androidx.compose.material3.TextButton({ disclose = null }) { Text(L("Не зараз")) } })
+            confirmButton = { DvTextButton({ disclose = null; go() }) { Text(L("Відкрити налаштування")) } },
+            dismissButton = { DvTextButton({ disclose = null }) { Text(L("Не зараз")) } })
     }
 
     ToggleRow(ua.dvoie.chat.ui.Lu.MusicTwo, Color(0xFFE5508C), L("Ділитися музикою"),
@@ -295,7 +296,7 @@ fun MusicSettingsRows() {
             Text(Music.openOptions.firstOrNull { it.first == Music.openIn.value }?.second ?: L("Автоматично"), color = c.secondary, fontSize = 13.sp)
         }
     }
-    if (pickOpen) AlertDialog(
+    if (pickOpen) DvAlertDialog(
         onDismissRequest = { pickOpen = false }, containerColor = c.card,
         title = { Text(L("Відкривати пісні в")) },
         text = {
@@ -314,7 +315,7 @@ fun MusicSettingsRows() {
                 }
             }
         },
-        confirmButton = { TextButton({ pickOpen = false }) { Text(L("Готово")) } }
+        confirmButton = { DvTextButton({ pickOpen = false }) { Text(L("Готово")) } }
     )
 }
 

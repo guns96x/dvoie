@@ -29,6 +29,7 @@ import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.addOutline
 import androidx.compose.ui.graphics.asAndroidPath
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
@@ -61,6 +62,9 @@ object Aurora {
     /** Колір тіні під склом: глибока ніч у темній темі, приглушений фіолет у світлій. */
     fun shadow(c: ChatColors) = c.look?.shadow ?: if (c.dark) Color(0x99050311) else Color(0x402A1F6B)
     /** Кольори плям: фіолет теми, трояндовий, бірюзовий — три різні «температури» дають глибину. */
+    /** Фон-картинка: свій у стилю; «Аврора» — світлий чи темний; «Папір» — без картинки. */
+    fun art(c: ChatColors): Int? = if (c.look != null) c.look.art
+        else if (c.dark) ua.dvoie.chat.R.drawable.wall_aurora_dark else ua.dvoie.chat.R.drawable.wall_aurora_light
     fun blobs(c: ChatColors): List<Color> = c.look?.blobs ?:
         if (c.dark) listOf(lerp(c.accent, Color(0xFF5A35F0), 0.5f), lerp(c.accent2, Color(0xFFD45AC4), 0.45f), Color(0xFF1FA3C2))
         else listOf(c.accent.copy(alpha = 0.5f), c.accent2.copy(alpha = 0.4f), Color(0xFF5FC8E0).copy(alpha = 0.4f))
@@ -68,6 +72,37 @@ object Aurora {
 
 /** Розмиття вмісту під склом (шапка й поле вводу в чаті); null — скло без розмиття. */
 val LocalHaze = staticCompositionLocalOf<HazeState?> { null }
+
+/**
+ * Фони-картинки стилів: декодуємо один раз під розмір екрана (inSampleSize) і тримаємо лише поточний — ~8 МБ пам'яті.
+ * Малюємо «на весь екран з обрізанням» (як ContentScale.Crop), зверху лягають плями й скло.
+ */
+object Wallpapers {
+    private var key = 0
+    private var bmp: ImageBitmap? = null
+    fun get(res: Int): ImageBitmap? {
+        if (res == key) return bmp
+        val r = ua.dvoie.chat.data.Repo.app.resources
+        val dm = r.displayMetrics
+        bmp = runCatching {
+            val o = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            android.graphics.BitmapFactory.decodeResource(r, res, o)
+            var s = 1
+            while (o.outWidth / (s * 2) >= dm.widthPixels && o.outHeight / (s * 2) >= dm.heightPixels) s *= 2
+            android.graphics.BitmapFactory.decodeResource(r, res, android.graphics.BitmapFactory.Options().apply { inSampleSize = s })?.asImageBitmap()
+        }.getOrNull()
+        key = res
+        return bmp
+    }
+
+    fun DrawScope.drawCover(img: ImageBitmap) {
+        val sc = maxOf(size.width / img.width, size.height / img.height)
+        val sw = (size.width / sc).toInt().coerceAtMost(img.width); val sh = (size.height / sc).toInt().coerceAtMost(img.height)
+        drawImage(img, srcOffset = androidx.compose.ui.unit.IntOffset((img.width - sw) / 2, (img.height - sh) / 2),
+            srcSize = androidx.compose.ui.unit.IntSize(sw, sh), dstSize = androidx.compose.ui.unit.IntSize(size.width.toInt(), size.height.toInt()),
+            filterQuality = androidx.compose.ui.graphics.FilterQuality.Medium)
+    }
+}
 
 /** Плівкова зернистість: крихітна плитка шуму, повторена на весь екран (дає «дорогу» фактуру замість пластику). */
 object Grain {
@@ -94,7 +129,10 @@ fun AuroraBackground(modifier: Modifier = Modifier, variant: Int = 0, content: @
     val look = c.look
     val alpha = look?.blobAlpha ?: if (c.dark) 0.62f else 0.5f
     val still = look != null && !look.animated
+    val art = Aurora.art(c)?.let { Wallpapers.get(it) }
     Box(modifier.background(Aurora.base(c))) {
+        // Фон-картинка стилю — нерухомий шар під плямами
+        if (art != null) Spacer(Modifier.matchParentSize().drawBehind { with(Wallpapers) { drawCover(art) } })
         // Плями — в окремому шарі: щокадрово перемальовується лише він, а не весь екран зі склом і тінями
         Spacer(Modifier.matchParentSize().graphicsLayer().drawBehind {
             val ph = if (still) 1f else phase.value
@@ -113,9 +151,10 @@ fun AuroraBackground(modifier: Modifier = Modifier, variant: Int = 0, content: @
                 val dy = sin(ph + i * 1.3f) * h * 0.04f
                 val center = Offset(p.first * w + dx, p.second * h + dy)
                 val rad = w * r
+                val a = if (art != null) alpha * 0.3f else alpha   // на картинці плями — лише легке «дихання» світла
                 drawCircle(
                     Brush.radialGradient(
-                        0f to cols[ci].copy(alpha = alpha), 0.45f to cols[ci].copy(alpha = alpha * 0.4f), 1f to Color.Transparent,
+                        0f to cols[ci].copy(alpha = a), 0.45f to cols[ci].copy(alpha = a * 0.4f), 1f to Color.Transparent,
                         center = center, radius = rad
                     ),
                     radius = rad, center = center
@@ -125,8 +164,8 @@ fun AuroraBackground(modifier: Modifier = Modifier, variant: Int = 0, content: @
             drawRect(Brush.radialGradient(0.55f to Color.Transparent, 1f to Color.Black.copy(alpha = if (c.dark) 0.35f else 0.06f),
                 center = Offset(w / 2, h * 0.45f), radius = h * 0.75f))
         })
-        // Фактура стилю (зерно, шкіра, сталь…) — нерухома, окремим шаром
-        Textures.brush(c)?.let { b ->
+        // Фактура стилю (зерно, шкіра, сталь…) — нерухома, окремим шаром; на картинці фактура вже є
+        if (art == null) Textures.brush(c)?.let { b ->
             Spacer(Modifier.matchParentSize().graphicsLayer(alpha = Textures.alpha(c)).background(b))
         }
         content()
@@ -168,14 +207,16 @@ fun Modifier.glass(shape: Shape = RoundedCornerShape(24.dp), strong: Boolean = f
 
 /** Нерухомий фон «Аврора» для другорядних екранів (налаштування, нотатки, профіль). */
 fun Modifier.auroraStatic(c: ChatColors): Modifier = this.background(Aurora.base(c)).drawBehind {
+    val art = Aurora.art(c)?.let { Wallpapers.get(it) }
+    if (art != null) with(Wallpapers) { drawCover(art) }
     val cols = Aurora.blobs(c)
-    val a = if (c.dark) 0.55f else 0.4f
+    val a = (if (c.dark) 0.55f else 0.4f) * (if (art != null) 0.3f else 1f)
     listOf(Triple(Offset(size.width * 1.0f, size.height * 0.05f), size.width * 0.9f, 0),
         Triple(Offset(0f, size.height * 0.72f), size.width * 0.8f, 1)).forEach { (o, r, i) ->
         drawCircle(Brush.radialGradient(0f to cols[i].copy(alpha = a), 0.45f to cols[i].copy(alpha = a * 0.4f), 1f to Color.Transparent,
             center = o, radius = r), r, o)
     }
-    Textures.brush(c)?.let { drawRect(it, alpha = Textures.alpha(c)) }
+    if (art == null) Textures.brush(c)?.let { drawRect(it, alpha = Textures.alpha(c)) }
 }
 
 /**

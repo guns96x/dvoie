@@ -29,11 +29,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.DoneAll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -369,7 +367,7 @@ private fun CustomRow(title: String, value: Int, onClick: () -> Unit) {
 private fun ColorPickDialog(title: String, key: String, onClose: () -> Unit) {
     val c = LocalChat.current
     val view = LocalView.current
-    AlertDialog(
+    DvAlertDialog(
         onDismissRequest = onClose, containerColor = c.card,
         title = { Text(title) },
         text = {
@@ -385,7 +383,7 @@ private fun ColorPickDialog(title: String, key: String, onClose: () -> Unit) {
                 Text(L("Відтінок підбирається автоматично, щоб текст лишався читабельним."), color = c.secondary, fontSize = 12.sp)
             }
         },
-        confirmButton = { TextButton({ Looks.set(key, 0); onClose() }) { Text(L("Як у темі")) } },
-        dismissButton = { TextButton(onClose) { Text(L("Скасувати")) } }
+        confirmButton = { DvTextButton({ Looks.set(key, 0); onClose() }) { Text(L("Як у темі")) } },
+        dismissButton = { DvTextButton(onClose) { Text(L("Скасувати")) } }
     )
 }
