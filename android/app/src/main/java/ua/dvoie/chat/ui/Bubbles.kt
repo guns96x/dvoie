@@ -375,6 +375,7 @@ fun Bubble(
             )
             // Хвиля голосового й розшифровка самі ловлять дотик — їм передаємо те саме довге натискання, щоб меню відкривалось звідусіль
             val longPress: () -> Unit = if (selecting) ({ Haptic.tick(view); onToggleSelect() }) else ({ Haptic.long(view); onLong() })
+            if (reply != null && !m.once) ReplyGhost(reply, out, if (reply.fromMe) L("Ви") else if (group != null) memberName(group.firstOrNull { it.uid == reply.sender }) else peerName) { onReplyClick(reply.id) }
             if (!m.once && (bigEmoji || m.type == "sticker" || m.type == "round")) {
                 Column(click.padding(horizontal = 8.dp), horizontalAlignment = Alignment.End) {
                     ForwardedLabel(m, androidx.compose.ui.graphics.Color.White, onScrim = true)
@@ -429,23 +430,9 @@ fun Bubble(
                     .then(click)
                     .padding(start = if (out) 0.dp else TAIL, end = if (out) TAIL else 0.dp)
             ) {
-                Column(Modifier.padding(if (isMedia && m.text == null && reply == null) 2.dp else 0.dp)) {
+                Column(Modifier.padding(if (isMedia && m.text == null) 2.dp else 0.dp)) {
                     // одноразове — лише обкладинка; вміст відкривається у вікні без скріншотів (OnceViewer)
                     if (m.once) OnceContent(m, out, accent, if (out) c.textOut else c.text, meta) else Column {
-                    if (reply != null) {
-                        Row(
-                            Modifier.padding(start = 6.dp, end = 6.dp, top = 6.dp).clip(RoundedCornerShape(6.dp))
-                                .background(accent.copy(alpha = if (out) 0.18f else 0.10f))
-                                .clickable { onReplyClick(reply.id) }
-                        ) {
-                            Box(Modifier.width(3.dp).height(40.dp).background(accent))
-                            Column(Modifier.padding(horizontal = 8.dp, vertical = 3.dp)) {
-                                Text(if (reply.fromMe) L("Ви") else if (group != null) memberName(group.firstOrNull { it.uid == reply.sender }) else peerName, color = accent,
-                                    fontWeight = FontWeight.SemiBold, fontSize = 14.sp, maxLines = 1)
-                                Text(Notifier.preview(reply), color = if (out) c.textOut else c.text, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            }
-                        }
-                    }
                     CapsuleOpenedLabel(m, accent)
                     ForwardedLabel(m, accent)
                     when (m.type) {
@@ -889,5 +876,29 @@ private fun LoadRing(id: String, color: Color, size: androidx.compose.ui.unit.Dp
             CircularProgressIndicator(progress = { anim }, color = color, strokeWidth = 2.5.dp, trackColor = color.copy(alpha = 0.25f), modifier = Modifier.size(size))
             if (size >= 40.dp) Text("${(p * 100).toInt()}%", color = color, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
         } else CircularProgressIndicator(color = color, strokeWidth = 2.5.dp, modifier = Modifier.size(size))
+    }
+}
+
+/**
+ * Цитата відповіді — не квадрат усередині бульбашки, а легка «тінь» над нею: пігулка з автором і початком
+ * повідомлення та тонка світла нитка до бульбашки. Тап — перейти до оригіналу.
+ */
+@Composable
+private fun ReplyGhost(reply: Msg, out: Boolean, author: String, onClick: () -> Unit) {
+    val c = LocalChat.current
+    Column(horizontalAlignment = if (out) Alignment.End else Alignment.Start, modifier = Modifier.padding(horizontal = 14.dp)) {
+        Row(
+            Modifier.widthIn(max = 270.dp).clip(RoundedCornerShape(50)).background(if (c.dark) Color.White.copy(alpha = 0.07f) else Color.Black.copy(alpha = 0.05f))
+                .clickable(onClick = onClick).padding(start = 8.dp, end = 11.dp, top = 4.dp, bottom = 4.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(Lu.Reply, null, tint = c.secondary, modifier = Modifier.size(13.dp))
+            Spacer(Modifier.width(5.dp))
+            Text(author, color = c.accent, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+            Spacer(Modifier.width(5.dp))
+            Text(Notifier.preview(reply), color = c.secondary, fontSize = 12.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        Box(Modifier.padding(horizontal = 18.dp).width(1.5.dp).height(7.dp)
+            .background(Brush.verticalGradient(listOf(c.secondary.copy(alpha = 0.5f), c.accent))))
     }
 }

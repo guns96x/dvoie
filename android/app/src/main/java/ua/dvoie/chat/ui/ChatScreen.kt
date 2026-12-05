@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.ui.layout.onSizeChanged
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.HazeState
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.nativeCanvas
@@ -686,7 +687,7 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
     AuroraBackground(Modifier.fillMaxSize(), variant = 1) {
     Box(Modifier.fillMaxSize().then(if (Looks.wall.intValue == 0 && Looks.myWall.intValue == 0) Modifier else Modifier.wallpaper(c))
         // візерунок — у будь-якому стилі, кольором його акценту
-        .then(if (Looks.pattern.intValue == 1) Modifier.doodles(c.accent.copy(alpha = if (c.dark) 0.11f else 0.09f)) else Modifier)
+        .then(if (Looks.pattern.intValue == 1 && c.look?.aura != true) Modifier.doodles(c.accent.copy(alpha = if (c.dark) 0.11f else 0.09f)) else Modifier)
         .imePadding()) {
         // Повідомлення прокручуються ПІД шапкою й полем вводу, а ті розмивають їх — справжнє матове скло
         val hz = remember { HazeState() }
@@ -696,7 +697,13 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
         val topPad = with(dens) { topH.toDp() }
         val botPad = with(dens) { botH.toDp() }
         // ---- Повідомлення ----
-        Box(Modifier.fillMaxSize().hazeSource(hz)) {
+        // «Сяйво»: старші повідомлення (вгорі) згасають у темряву — час як глибина; свіжі внизу — найяскравіші
+        val fadeOld = c.look?.aura == true
+        Box(Modifier.fillMaxSize().then(if (fadeOld) Modifier.graphicsLayer(compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen)
+            .drawWithContent {
+                drawContent()
+                drawRect(Brush.verticalGradient(0f to Color.Black.copy(alpha = 0.22f), 0.55f to Color.Black), blendMode = androidx.compose.ui.graphics.BlendMode.DstIn)
+            } else Modifier).hazeSource(hz)) {
             LazyColumn(
                 state = listState, reverseLayout = true, modifier = Modifier.fillMaxSize(),
                 flingBehavior = rememberCalmFling(),

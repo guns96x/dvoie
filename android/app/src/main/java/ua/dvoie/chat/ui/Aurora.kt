@@ -136,7 +136,11 @@ fun AuroraBackground(modifier: Modifier = Modifier, variant: Int = 0, content: @
         Spacer(Modifier.matchParentSize().graphicsLayer().drawBehind {
             val ph = if (still) 1f else phase.value
             val w = size.width; val h = size.height
-            val spots = if (variant == 0) listOf(
+            val spots = if (look?.aura == true) listOf(          // «Світло»: сяйво лише внизу
+                Triple(0.22f to 1.04f, 0.75f, 0),
+                Triple(0.82f to 1.0f, 0.7f, 1),
+                Triple(0.5f to 1.18f, 0.6f, 2),
+            ) else if (variant == 0) listOf(
                 Triple(0.0f to 0.02f, 1.0f, 0),
                 Triple(1.05f to 0.45f, 0.8f, 1),
                 Triple(0.15f to 1.0f, 0.85f, 2),
@@ -159,8 +163,8 @@ fun AuroraBackground(modifier: Modifier = Modifier, variant: Int = 0, content: @
                     radius = rad, center = center
                 )
             }
-            // м'яка віньєтка: краї глибші, центр «світиться»
-            drawRect(Brush.radialGradient(0.55f to Color.Transparent, 1f to Color.Black.copy(alpha = if (c.dark) 0.35f else 0.06f),
+            // м'яка віньєтка: краї глибші, центр «світиться» («Світло» — без неї: верх і так чорний)
+            if (look?.aura != true) drawRect(Brush.radialGradient(0.55f to Color.Transparent, 1f to Color.Black.copy(alpha = if (c.dark) 0.35f else 0.06f),
                 center = Offset(w / 2, h * 0.45f), radius = h * 0.75f))
         })
         // Фактура стилю (зерно, шкіра, сталь…) — нерухома, окремим шаром; на картинці фактура вже є
@@ -210,8 +214,10 @@ fun Modifier.auroraStatic(c: ChatColors): Modifier = this.background(Aurora.base
     if (art != null) with(Wallpapers) { drawCover(art) }
     val cols = Aurora.blobs(c)
     val a = (if (c.dark) 0.55f else 0.4f) * (if (art != null) 0.3f else 1f)
-    listOf(Triple(Offset(size.width * 1.0f, size.height * 0.05f), size.width * 0.9f, 0),
-        Triple(Offset(0f, size.height * 0.72f), size.width * 0.8f, 1)).forEach { (o, r, i) ->
+    (if (c.look?.aura == true) listOf(Triple(Offset(size.width * 0.2f, size.height * 1.05f), size.width * 0.8f, 0),
+        Triple(Offset(size.width * 0.85f, size.height * 1.02f), size.width * 0.7f, 1))
+    else listOf(Triple(Offset(size.width * 1.0f, size.height * 0.05f), size.width * 0.9f, 0),
+        Triple(Offset(0f, size.height * 0.72f), size.width * 0.8f, 1))).forEach { (o, r, i) ->
         drawCircle(Brush.radialGradient(0f to cols[i].copy(alpha = a), 0.45f to cols[i].copy(alpha = a * 0.4f), 1f to Color.Transparent,
             center = o, radius = r), r, o)
     }

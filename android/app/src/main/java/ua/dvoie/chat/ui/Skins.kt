@@ -35,6 +35,8 @@ data class Look(
     val corner: Float = 17f,
     /** Фон-картинка стилю (res/drawable-nodpi/wall_*.webp, згенеровано у Vertex — tools/genai); null — лише плями й фактура. */
     val art: Int? = null,
+    /** «Світло»: справжній чорний (AMOLED), сяйво лише внизу за полем вводу; старші повідомлення згасають угору. */
+    val aura: Boolean = false,
 )
 
 @OptIn(androidx.compose.ui.text.ExperimentalTextApi::class)
@@ -173,6 +175,28 @@ object Skins {
         ),
     )
 
+    // «Світло» (концепт B, 05.12.2026): чорний для AMOLED, вихідні світяться градієнтом блакитний → індиго → рожевий,
+    // вхідні — темне скло з тонким краєм; сяйво внизу за полем вводу
+    private val glow = ChatColors(
+        dark = true,
+        header = Color(0xFF06060A), onHeader = Color(0xFFEEF1F8),
+        bg = Color(0xFF06060A), wallpaper = listOf(Color(0xFF06060A), Color(0xFF06060A), Color(0xFF06060A)),
+        bubbleOut = Color(0xFF6A7BFF), outGradient = listOf(Color(0xFF00B4F0), Color(0xFF6A7BFF), Color(0xFFF0479F)),
+        bubbleIn = Color(0x10FFFFFF),
+        text = Color(0xFFEEF1F8), textOut = Color.White,
+        metaOut = Color(0xD9FFFFFF), metaIn = Color(0xFF8D93A8),
+        accent = Color(0xFF5FD4FF), accent2 = Color(0xFFFF4FB0), accentOut = Color.White,
+        secondary = Color(0xFF8D93A8), divider = Color(0xFF1C1C26),
+        list = Color(0xFF06060A), card = Color(0xFF121219), inputBar = Color(0xFF0E0E16),
+        chip = Color(0x14FFFFFF), online = Color(0xFF7FE3C2),
+        look = Look(
+            base = Color(0xFF06060A), glassFill = Color(0x0FFFFFFF), glassStrong = Color(0xF2101018),
+            glassLine = Color(0x24FFFFFF), shadow = Color(0xCC000000),
+            blobs = listOf(Color(0xFF00C6FF), Color(0xFFFF40AA), Color(0xFF5B2BFF)), blobAlpha = 0.34f,
+            texture = Texture.NONE, corner = 20f, aura = true,
+        ),
+    )
+
     private val paper = ChatColors(
         dark = false,
         header = Color(0xFFF3EFE6), onHeader = Color(0xFF141414),
@@ -196,6 +220,8 @@ object Skins {
     val all = listOf(
         Skin("aurora", L("Аврора"), L("Бузкове сяйво й скло"), null, { null }, "LauncherAurora", false,
             listOf(Color(0xFF1C1836), Color(0xFF2E2850), Color(0xFF7C5CFF), Color(0xFF9D88FF))),
+        Skin("glow", L("Сяйво"), L("Справжній чорний і сяйво — для AMOLED"), glow, { null }, "LauncherAurora", false,
+            listOf(Color(0xFF06060A), Color(0xFF1A1A22), Color(0xFF6A7BFF), Color(0xFF00C6FF))),
         Skin("bourbon", L("Бурбон"), L("Темна шкіра, бурштин і золото"), bourbon, { SkinFonts.Lora }, "LauncherBourbon", true,
             listOf(Color(0xFF1A120B), Color(0xFF33231A), Color(0xFFB8741E), Color(0xFFE0A34A)), { SkinFonts.Playfair }),
         Skin("iron", L("Залізо"), L("Сталь, хром і помаранчевий"), iron, { null }, "LauncherIron", true,

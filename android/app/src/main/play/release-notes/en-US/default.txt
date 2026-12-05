@@ -2,3 +2,4 @@ Group rules: "only admins can write" and an auto-delete timer.
 Long videos are now compressed to fit into 200 MB.
 New app icon: a shield with a heart.
 Refreshed look: buttons, dialogs and text fields.
+New Glow style for AMOLED screens.
