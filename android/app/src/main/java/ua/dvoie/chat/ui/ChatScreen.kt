@@ -1187,6 +1187,13 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
         }
 
         if (isGroup) ch?.let { GroupBanners(nav, it) }
+        // Згадки: набрали «@…» у кінці — підказки з учасників
+        if (isGroup && ch != null && ua.dvoie.chat.data.Groups.active(ch)) {
+            val q = remember(input) { Mentions.query(input) }
+            if (q != null) MentionBar(remember(q, ch.members) { Mentions.candidates(ua.dvoie.chat.data.Groups.members(ch), Repo.uid, q) }) { p ->
+                input = Mentions.insert(input, p.username)
+            }
+        }
         if (isGroup && ch != null && !ua.dvoie.chat.data.Groups.active(ch)) GroupClosedBar(ch) else
         InputBar(
             chatId = chatId,
@@ -1550,18 +1557,21 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
     }
     deleteFor?.let { m ->
         var both by remember { mutableStateOf(true) }
+        // У групі для всіх — своє, а чуже — лише адмін (інші телефони приймають «del» тільки від автора чи адміна)
+        val group = ch?.isGroup == true
+        val canAll = !group || m.fromMe || ch?.role == "owner" || ch?.role == "admin"
         AlertDialog(
             onDismissRequest = { deleteFor = null },
             containerColor = c.card,
             title = { Text(L("Видалити повідомлення?")) },
             text = {
-                Row(Modifier.clickable { both = !both }, verticalAlignment = Alignment.CenterVertically) {
+                if (canAll) Row(Modifier.clickable { both = !both }, verticalAlignment = Alignment.CenterVertically) {
                     Checkbox(both, { both = it })
-                    Text(L("Також видалити для {0}", ch?.peerName ?: L("співрозмовника")))
+                    Text(if (group) L("Також видалити для всіх") else L("Також видалити для {0}", ch?.peerName ?: L("співрозмовника")))
                 }
             },
             confirmButton = {
-                TextButton({ Repo.delete(m, both); deleteFor = null }) { Text(L("Видалити"), color = MaterialTheme.colorScheme.error) }
+                TextButton({ Repo.delete(m, both && canAll); deleteFor = null }) { Text(L("Видалити"), color = MaterialTheme.colorScheme.error) }
             },
             dismissButton = { TextButton({ deleteFor = null }) { Text(L("Скасувати")) } }
         )

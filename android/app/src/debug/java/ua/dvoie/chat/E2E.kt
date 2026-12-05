@@ -180,6 +180,25 @@ object E2E {
             "del" -> {   // del <ціль> <текст> — для обох
                 val c = chatOf(a[1]); Repo.delete(find(c, rest(2), true) ?: error("немає «${rest(2)}»"), true).join(); log("     del ${rest(2)}")
             }
+            "delother" -> {   // delother <ціль> <текст> — чуже повідомлення для всіх (адмін групи)
+                val c = chatOf(a[1]); Repo.delete(find(c, rest(2), false) ?: error("немає чужого «${rest(2)}»"), true).join(); log("     delother ${rest(2)}")
+            }
+            "expectgoneall" -> {   // і своє, і чуже
+                val c = chatOf(a[1]); val t = rest(2)
+                ok(waitFor { Repo.dao.lastIn(c, 200).none { it.text == t } }, "видалене (будь-чиє) зникло в ${a[1]}: $t")
+            }
+            "gphoto" -> {   // gphoto <назва> — згенероване фото групи
+                val c = chatOf("g:" + a[1])
+                val f = File(ctx.cacheDir, "e2e_g_${System.currentTimeMillis()}.jpg")
+                val bmp = android.graphics.Bitmap.createBitmap(400, 300, android.graphics.Bitmap.Config.ARGB_8888)
+                android.graphics.Canvas(bmp).drawColor(0xFF2E7D32.toInt())
+                f.outputStream().use { bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, 90, it) }
+                Groups.setPhoto(c, Uri.fromFile(f)); log("     gphoto ${a[1]}")
+            }
+            "expectgphoto" -> {
+                val c = chatOf("g:" + a[1])
+                ok(waitFor { Repo.dao.chat(c)?.peerPhoto?.let { File(it).length() > 100 } == true }, "фото групи ${a[1]}")
+            }
             "expectgone" -> {
                 val c = chatOf(a[1]); val t = rest(2)
                 ok(waitFor { Repo.dao.lastIn(c, 200).none { it.text == t && !it.fromMe } }, "видалене зникло в ${a[1]}: $t")

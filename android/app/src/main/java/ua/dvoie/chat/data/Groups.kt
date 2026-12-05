@@ -211,6 +211,7 @@ object Groups {
 
     private suspend fun stateJson(c: Chat) = JSONObject().put("k", "gstate").put("title", c.peerName).put("ts", System.currentTimeMillis())
         .put("addAll", server[c.chatId]?.addAll ?: true)
+        .apply { photoB64(c)?.let { put("photo", it) } }
         .put("m", JSONArray().apply { members(c).forEach { put(JSONObject().put("u", it.uid).put("r", it.role).apply { it.label?.let { l -> put("l", l) } }) } })
 
     /** Створити групу. Повертає id. */
@@ -281,6 +282,53 @@ object Groups {
         sys(gid, L("Ви змінили назву на «{0}»", t))
         runCatching { fanout(gid, Repo.uuid(), JSONObject().put("k", "gmeta").put("title", t)) }
     }
+
+    // ---------------- Фото групи ----------------
+    // Квадрат 256 px JPEG (~20–30 КБ) їде всередині наскрізно зашифрованого `gmeta`/`gstate` — без сховища й нових правил.
+
+    private fun photoFile(gid: String, ts: Long) = java.io.File(Repo.app.filesDir, "gphoto/${gid}_$ts.jpg")
+
+    private fun savePhoto(gid: String, bytes: ByteArray?): String? {
+        val dir = java.io.File(Repo.app.filesDir, "gphoto").apply { mkdirs() }
+        dir.listFiles { f -> f.name.startsWith(gid + "_") }?.forEach { it.delete() }
+        if (bytes == null) return null
+        // нове ім'я на кожну зміну — інакше картинка лишиться з кешу
+        val f = photoFile(gid, System.currentTimeMillis())
+        f.writeBytes(bytes)
+        return f.absolutePath
+    }
+
+    private fun photoB64(c: Chat): String? = c.peerPhoto?.let { java.io.File(it) }?.takeIf { it.exists() && it.length() < 200_000 }
+        ?.let { android.util.Base64.encodeToString(it.readBytes(), android.util.Base64.NO_WRAP) }
+
+    private fun squareJpeg(uri: android.net.Uri, side: Int = 256): ByteArray {
+        val cr = Repo.app.contentResolver
+        val o = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        cr.openInputStream(uri)!!.use { android.graphics.BitmapFactory.decodeStream(it, null, o) }
+        var s = 1
+        while (minOf(o.outWidth, o.outHeight) / (s * 2) >= side) s *= 2
+        var b = cr.openInputStream(uri)!!.use { android.graphics.BitmapFactory.decodeStream(it, null, android.graphics.BitmapFactory.Options().apply { inSampleSize = s }) }!!
+        val rot = runCatching { cr.openInputStream(uri)!!.use { androidx.exifinterface.media.ExifInterface(it).rotationDegrees } }.getOrDefault(0)
+        if (rot != 0) b = android.graphics.Bitmap.createBitmap(b, 0, 0, b.width, b.height, android.graphics.Matrix().apply { postRotate(rot.toFloat()) }, true)
+        val sq = minOf(b.width, b.height)
+        b = android.graphics.Bitmap.createBitmap(b, (b.width - sq) / 2, (b.height - sq) / 2, sq, sq)
+        if (sq > side) b = android.graphics.Bitmap.createScaledBitmap(b, side, side, true)
+        return java.io.ByteArrayOutputStream().also { b.compress(android.graphics.Bitmap.CompressFormat.JPEG, 82, it) }.toByteArray()
+    }
+
+    /** Поставити (або прибрати, uri = null) фото групи — лише адмін. */
+    suspend fun setPhoto(gid: String, uri: android.net.Uri?) {
+        val c = Repo.dao.chat(gid) ?: return
+        val bytes = uri?.let { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { squareJpeg(it) } }
+        val path = savePhoto(gid, bytes)
+        Repo.dao.upsertChat(c.copy(peerPhoto = path))
+        sys(gid, if (bytes == null) L("Ви прибрали фото групи") else L("Ви змінили фото групи"))
+        fanout(gid, Repo.uuid(), JSONObject().put("k", "gmeta").put("photo",
+            bytes?.let { android.util.Base64.encodeToString(it, android.util.Base64.NO_WRAP) } ?: ""))
+    }
+
+    private fun decodePhoto(b64: String): ByteArray? = runCatching { android.util.Base64.decode(b64, android.util.Base64.NO_WRAP) }
+        .getOrNull()?.takeIf { it.size in 100..300_000 && android.graphics.BitmapFactory.decodeByteArray(it, 0, it.size) != null }
 
     /** Моя мітка в цій групі («Мама», «Тато Ані»). */
     suspend fun setLabel(gid: String, label: String?) {
@@ -365,8 +413,9 @@ object Groups {
                 val myRole = list.first { it.uid == me }.role
                 // Додав незнайомий (немає особистого чату) — показуємо вибір «Залишитися / Вийти»
                 val stranger = bootstrap && Repo.dao.chat(Repo.chatIdWith(from)) == null
+                val photo = j.optString("photo").takeIf { it.isNotEmpty() }?.let { decodePhoto(it) }?.let { savePhoto(gid, it) }
                 Repo.dao.upsertChat(c.copy(peerName = j.optString("title").ifEmpty { c.peerName }.take(60), members = toJson(list),
-                    role = myRole, addedBy = if (stranger) from else c.addedBy))
+                    role = myRole, addedBy = if (stranger) from else c.addedBy, peerPhoto = photo ?: c.peerPhoto))
                 if (bootstrap) {
                     val by = list.firstOrNull { it.uid == from }?.name ?: L("Учасник")
                     // звичайне повідомлення (не seen), щоб з'явилось сповіщення й непрочитане в списку
@@ -385,6 +434,13 @@ object Groups {
                 if (t.isNotEmpty() && t != c.peerName) {
                     Repo.dao.upsertChat(c.copy(peerName = t))
                     sys(gid, L("{0} змінив(-ла) назву на «{1}»", nameOf(from), t))
+                }
+                if (j.has("photo") && byAdmin) {
+                    val raw = j.optString("photo")
+                    val bytes = if (raw.isEmpty()) null else decodePhoto(raw) ?: return
+                    val path = savePhoto(gid, bytes)
+                    Repo.dao.upsertChat((Repo.dao.chat(gid) ?: c).copy(peerPhoto = path))
+                    sys(gid, if (bytes == null) L("{0} прибрав(-ла) фото групи", nameOf(from)) else L("{0} змінив(-ла) фото групи", nameOf(from)))
                 }
             }
             "gop" -> {

@@ -1,4 +1,12 @@
 {
+"Ви прибрали фото групи": "ua\\dvoie\\chat\\data\\Groups.kt",
+"Ви змінили фото групи": "ua\\dvoie\\chat\\data\\Groups.kt",
+"{0} прибрав(-ла) фото групи": "ua\\dvoie\\chat\\data\\Groups.kt",
+"{0} змінив(-ла) фото групи": "ua\\dvoie\\chat\\data\\Groups.kt",
 "(?i)\\s*(official|офіційний|official channel)$": "ua\\dvoie\\chat\\music\\NowPlaying.kt",
-"(?i)\\s*[(\\[][^)\\]]*(official|video|audio|lyric|clip|кліп|клип|прем'єра|премьера|visuali[sz]er|\\bhd\\b|4k|\\bmv\\b|remaster)[^)\\]]*[)\\]]": "ua\\dvoie\\chat\\music\\NowPlaying.kt"
+"(?i)\\s*[(\\[][^)\\]]*(official|video|audio|lyric|clip|кліп|клип|прем'єра|премьера|visuali[sz]er|\\bhd\\b|4k|\\bmv\\b|remaster)[^)\\]]*[)\\]]": "ua\\dvoie\\chat\\music\\NowPlaying.kt",
+"Також видалити для всіх": "ua\\dvoie\\chat\\ui\\ChatScreen.kt",
+"Фото групи": "ua\\dvoie\\chat\\ui\\GroupUi.kt",
+"Вибрати фото": "ua\\dvoie\\chat\\ui\\GroupUi.kt",
+"Прибрати фото": "ua\\dvoie\\chat\\ui\\GroupUi.kt"
 }

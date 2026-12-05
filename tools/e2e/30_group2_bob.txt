@@ -2,6 +2,7 @@
 expectgroup Друзі-@R 2
 expect g:Друзі-@R Перше @R
 expectimage g:Друзі-@R
+expectgphoto Друзі-@R
 !gadd Друзі-@R cat
 !gremove Друзі-@R alice
 send g:Друзі-@R Додай кота @R
@@ -10,6 +11,8 @@ expectsys g:Друзяки-@R Друзяки-@R
 expectedit g:Друзяки-@R Назва змінена @R
 expect g:Друзяки-@R Зникне @R
 expectgone g:Друзяки-@R Зникне @R
+send g:Друзяки-@R Чуже @R
+expectgoneall g:Друзяки-@R Чуже @R
 expect g:Друзяки-@R Привіт, коте @R
 expectghost Друзяки-@R 1
 send g:Друзяки-@R Бачу привида @R

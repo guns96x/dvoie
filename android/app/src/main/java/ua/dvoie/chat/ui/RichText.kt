@@ -89,7 +89,14 @@ object RichText {
                 if (Kind.Spoiler in s.styles && length > start) spoilers += start until length
             }
         }
-        return Result(out, spoilers)
+        // Згадки «@нікнейм» — виділені кольором посилань
+        val ms = Mentions.regex.findAll(out.text).toList()
+        if (ms.isEmpty()) return Result(out, spoilers)
+        val withMentions = buildAnnotatedString {
+            append(out)
+            ms.forEach { addStyle(SpanStyle(color = linkColor, fontWeight = FontWeight.SemiBold), it.range.first, it.range.last + 1) }
+        }
+        return Result(withMentions, spoilers)
     }
 
     /** Текст без розмітки (для сповіщень, списку чатів, копіювання). Спойлери ховаються. */

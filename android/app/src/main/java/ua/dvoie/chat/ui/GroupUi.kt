@@ -195,12 +195,16 @@ fun GroupInfoScreen(nav: NavController, chatId: String) {
     var memberMenu by remember { mutableStateOf<Groups.Member?>(null) }
     var removeAsk by remember { mutableStateOf<Groups.Member?>(null) }
     var addAll by remember(chatId) { mutableStateOf(Groups.addAll(chatId)) }
+    var photoMenu by remember { mutableStateOf(false) }
     fun act(block: suspend () -> Unit) = scope.launch {
         try { block() } catch (e: Exception) {
             Repo.logError("group-ui", e)
             Toast.makeText(ctx, L("Не вдалося: {0}", e.message ?: ""), Toast.LENGTH_LONG).show()
         }
     }
+    val pickPhoto = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia()
+    ) { uri -> if (uri != null) act { Groups.setPhoto(chatId, uri) } }
 
     Column(Modifier.fillMaxSize().auroraStatic(c)) {
         ScreenHeader(L("Група"), onBack = { nav.back() }) {
@@ -209,7 +213,23 @@ fun GroupInfoScreen(nav: NavController, chatId: String) {
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 32.dp)) {
             item {
                 Column(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Avatar(ch.peerName, ch.peerPhoto, ch.chatId, 96.dp)
+                    Box {
+                        Avatar(ch.peerName, ch.peerPhoto, ch.chatId, 96.dp,
+                            if (admin) Modifier.clip(CircleShape).clickable { photoMenu = true } else Modifier)
+                        if (admin) Box(Modifier.align(Alignment.BottomEnd).size(30.dp).clip(CircleShape).background(c.accent)
+                            .clickable { photoMenu = true }, contentAlignment = Alignment.Center) {
+                            Icon(Lu.Camera, L("Фото групи"), tint = Color.White, modifier = Modifier.size(16.dp))
+                        }
+                        DropdownMenu(photoMenu, { photoMenu = false }, containerColor = c.card) {
+                            DropdownMenuItem({ Text(L("Вибрати фото"), color = c.text) }, {
+                                photoMenu = false
+                                pickPhoto.launch(androidx.activity.result.PickVisualMediaRequest(androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia.ImageOnly))
+                            })
+                            if (ch.peerPhoto != null) DropdownMenuItem({ Text(L("Прибрати фото"), color = MaterialTheme.colorScheme.error) }, {
+                                photoMenu = false; act { Groups.setPhoto(chatId, null) }
+                            })
+                        }
+                    }
                     Spacer(Modifier.height(10.dp))
                     Text(ch.peerName, color = c.text, fontSize = 24.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center,
                         modifier = Modifier.padding(horizontal = 24.dp))

@@ -1,4 +1,4 @@
-Groups of up to 50 people with the same Signal encryption: member tags ("Mom"), read by, admins.
+Groups of up to 50 people with the same Signal encryption: photo, @mentions, member tags ("Mom"), read by, admins.
 One-time messages: text, photos, videos, voice or files open once, with screenshots blocked, then vanish for both of you.
 "Now playing" shows only music, not your browser or YouTube.
 The duress code only hides your chats; the main code brings them back. The wipe code resets the app.

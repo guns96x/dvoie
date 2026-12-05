@@ -290,6 +290,9 @@ object Notifier {
         val last = msgs.last()
         val urgent = last.urgent && ua.dvoie.chat.ui.Quiet.urgentPass.value && System.currentTimeMillis() - last.ts < 30 * 60_000
         val quiet = ua.dvoie.chat.ui.Quiet.active() && !urgent
+        // Мене згадали в групі («@мійнікнейм») — звук попри «Без звуку» для групи (але не попри тихий режим)
+        val mentioned = chat.isGroup && ua.dvoie.chat.ui.Mentions.mentions(last.text,
+            Repo.me.value?.username ?: ua.dvoie.chat.data.Groups.members(chat).firstOrNull { it.uid == Repo.uid }?.username)
         val n = NotificationCompat.Builder(ctx, when {
                 urgent -> urgentChannel(ctx)
                 quiet -> ua.dvoie.chat.ui.Quiet.channel(ctx)
@@ -309,7 +312,7 @@ object Notifier {
             .setNumber(msgs.size)
             .setWhen(msgs.last().ts)
             .setShowWhen(true)
-            .setSilent(!urgent && (quiet || last.silent || ua.dvoie.chat.ui.Prefs.isMuted(chatId)))
+            .setSilent(!urgent && (quiet || last.silent || (ua.dvoie.chat.ui.Prefs.isMuted(chatId) && !mentioned)))
             .build()
         try {
             NotificationManagerCompat.from(ctx).notify(code, n)
