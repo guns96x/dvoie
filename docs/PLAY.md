@@ -86,7 +86,7 @@ Dvoie — месенджер для найближчих: пари, родини
 
 Помічник ШІ (за бажанням) працює з вашим власним безкоштовним ключем Google Gemini — запити йдуть від вашого телефона напряму в Google, лише коли ви самі натискаєте кнопку.
 
-Без реклами. Ми не продаємо й не аналізуємо ваші дані.
+Без реклами. Ми не продаємо ваші дані й не можемо прочитати ваші чати.
 ```
 
 ### English
@@ -113,7 +113,7 @@ What Dvoie can do:
 
 The optional AI assistant uses your own free Google Gemini key — requests go from your phone straight to Google, and only when you tap a button.
 
-No ads. We don't sell or analyse your data.
+No ads. We never sell your data and can't read your chats.
 ```
 
 ## 4. Вміст застосунку (App content)
