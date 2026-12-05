@@ -196,6 +196,15 @@ object Groups {
 
     private fun memberOf(p: Repo.Profile, role: String = "member") = Member(p.uid, p.name, p.username, p.photo, role)
 
+    /** Групи з'явились у 2.13.0 (58): старші версії групових конвертів не читають — отримають усе після оновлення. */
+    private const val MIN_VC = 58
+
+    /** Хто з доданих ще на старій версії — кажемо прямо, а не «мовчить і все». */
+    private suspend fun warnOld(gid: String, people: List<Repo.Profile>) {
+        val old = people.filter { it.vc < MIN_VC }
+        if (old.isNotEmpty()) sys(gid, L("{0}: стара версія Dvoie — групу побачать, щойно оновляться", old.joinToString { it.name.ifEmpty { it.username } }))
+    }
+
     private suspend fun sys(gid: String, text: String) {
         Repo.dao.insert(Msg(Repo.uuid(), gid, false, "sys", text, System.currentTimeMillis(), 1, seen = true))
     }
@@ -218,6 +227,7 @@ object Groups {
         val c = Chat(gid, "", title.trim().take(60), "", null, "", kind = 1, members = toJson(list), role = "owner")
         Repo.dao.upsertChat(c)
         sys(gid, L("Ви створили групу «{0}»", c.peerName))
+        warnOld(gid, people.filter { it.uid != me })
         runCatching { fanout(gid, Repo.uuid(), stateJson(c)) }.onFailure { Repo.logError("group-create", it) }
         Repo.startSync()
         Metrics.count("group_create")
@@ -236,6 +246,7 @@ object Groups {
         Repo.dao.upsertChat(next)
         server[gid]?.let { server[gid] = it.copy(members = (it.members + ids).distinct()) }
         sys(gid, L("Ви додали: {0}", fresh.joinToString { it.name }))
+        warnOld(gid, fresh)
         val op = JSONObject().put("k", "gop").put("op", "add").put("uids", JSONArray(ids))
         runCatching { fanout(gid, Repo.uuid(), op, cur.map { it.uid }.filter { it != me }) }
         runCatching { fanout(gid, Repo.uuid(), stateJson(next), ids) }

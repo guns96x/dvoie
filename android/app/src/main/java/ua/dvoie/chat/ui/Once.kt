@@ -73,7 +73,7 @@ object Once {
         "gif" -> "GIF"
         "sticker" -> L("Стікер")
         "location" -> L("Геопозиція")
-        else -> L("Повідомлення")
+        else -> L("Текст")
     }
 
     /** Чи можна відкрити зараз; null — можна, інакше — що сказати. */
@@ -152,7 +152,8 @@ fun OnceViewer(m: Msg, onClose: () -> Unit) {
                     }
                     else -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp), verticalArrangement = Arrangement.Center) {
                         val rich = remember(m.text) { RichText.render(m.text ?: "", Color(0xFF8AB4FF), Color.White.copy(alpha = 0.14f)) }
-                        TextWithMeta(rich.text, Color.White, rich.spoilers) { }
+                        // TextWithMeta міряє два блоки (текст і час) — порожнього блоку часу бути не може
+                        TextWithMeta(rich.text, Color.White, rich.spoilers) { Spacer(Modifier.size(0.dp)) }
                     }
                 }
             }

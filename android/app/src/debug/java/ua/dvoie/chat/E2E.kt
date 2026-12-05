@@ -93,7 +93,11 @@ object E2E {
                 find(c, rest(2), true)?.takeIf { it.once }?.let { sentOnce[rest(2)] = it.id }
             }
             // ---- одноразові ----
-            "once" -> { Repo.setOnce(chatOf(a[1]), a[2] == "on"); log("     once ${a[2]}") }
+            "once" -> {
+                val c = chatOf(a[1])
+                if (a[2] == "on") ok(waitFor(30) { Repo.onceBlockers(c)?.isEmpty() == true }, "співрозмовник уміє одноразові (версія в профілі)")
+                Repo.setOnce(c, a[2] == "on"); log("     once ${a[2]}")
+            }
             "expectonce" -> {   // expectonce <ціль> <текст> — вхідне одноразове: прийшло, у списку чатів і сповіщенні вмісту не видно, у пошуку немає
                 val c = chatOf(a[1]); val t = rest(2)
                 ok(waitFor { find(c, t, false)?.once == true }, "одноразове отримано в ${a[1]}: $t")
@@ -129,6 +133,10 @@ object E2E {
             "expectonceviewedtype" -> {   // expectonceviewedtype <ціль> <тип> — моє одноразове медіа переглянули: файл стерто й у мене
                 val c = chatOf(a[1])
                 ok(waitFor { Repo.dao.lastIn(c, 50).any { it.fromMe && it.once && it.type == a[2] && it.played && it.localPath == null } }, "моє одноразове ${a[2]} стерто після перегляду")
+            }
+            "expectonceblocked" -> {   // expectonceblocked <ціль> — співрозмовник на старій версії: одноразові не вмикаються
+                val c = chatOf(a[1]); val b = Repo.onceBlockers(c)
+                ok(b != null && b.isNotEmpty(), "одноразові заблоковано: стара версія в ${a[1]} ($b)")
             }
             "expectnotonce" -> {   // expectnotonce <ціль> <текст> — звичайне (режим вимкнено)
                 val c = chatOf(a[1]); val t = rest(2)

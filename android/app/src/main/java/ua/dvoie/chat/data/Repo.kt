@@ -501,12 +501,13 @@ object Repo {
     // ---------------- Профіль ----------------
 
     data class Profile(val uid: String, val name: String, val username: String, val photo: String?, val key: String, val photos: List<String> = emptyList(),
-                       val sig: Map<*, *>? = null)
+                       val sig: Map<*, *>? = null, val vc: Int = 0)
 
     private fun DocumentSnapshot.toProfile() = Profile(
         id, getString("name") ?: "", getString("username") ?: "", getString("photo"), getString("key") ?: "",
         (get("photos") as? List<*>)?.filterIsInstance<String>()?.takeIf { it.isNotEmpty() } ?: listOfNotNull(getString("photo")),
         get("sig") as? Map<*, *>,
+        (getLong("vc") ?: 0L).toInt(),
     )
 
     suspend fun fetchProfile(u: String): Profile? {
@@ -1260,6 +1261,21 @@ object Repo {
     fun setOnce(chatId: String, on: Boolean) { _onceOn.value = if (on) _onceOn.value + chatId else _onceOn.value - chatId }
     private fun onceFor(chatId: String) = chatId in _onceOn.value
 
+    /** Перша версія, що вміє одноразові (2.13.0). Старші показали б їх як звичайні — і їх можна було б зберегти. */
+    const val ONCE_MIN_VC = 58
+
+    /**
+     * Хто в чаті ще на старій версії (одноразових не розуміє): імена; порожньо — можна вмикати.
+     * null — не вдалося перевірити (немає мережі).
+     */
+    suspend fun onceBlockers(chatId: String): List<String>? = runCatching {
+        val me = uid
+        val c = dao.chat(chatId) ?: return@runCatching emptyList()
+        val people = if (Groups.isGroupId(chatId)) Groups.members(c).filter { it.uid != me && it.role != "left" }.map { it.uid to it.name.ifEmpty { it.username } }
+            else listOf(c.peerUid to c.peerName)
+        people.filter { (u, _) -> (fetchProfile(u)?.vc ?: 0) < ONCE_MIN_VC }.map { it.second }
+    }.getOrNull()
+
     /** Вміст одноразового: файл, текст, мініатюра — геть; лишається «переглянуто» (played). */
     private suspend fun wipeOnce(m: Msg) {
         m.localPath?.let { runCatching { File(it).delete() } }
@@ -1569,6 +1585,10 @@ object Repo {
         if (p.photo?.contains("googleusercontent") == true) runCatching { fs.collection("users").document(me).update("photo", null).await(); refreshMe() }
         val mine = Crypto.publicKeyB64()
         if (p.key != mine) fs.collection("users").document(me).update("key", mine).await()
+        // Версія застосунку — щоб співрозмовники знали, що мені можна надсилати (одноразові тощо). До 2.13.0 її не було.
+        if (p.vc != ua.dvoie.chat.BuildConfig.VERSION_CODE) runCatching {
+            fs.collection("users").document(me).update("vc", ua.dvoie.chat.BuildConfig.VERSION_CODE).await()
+        }
         // Signal: публікуємо свіжий набір ключів (і оновлюємо раз на 30 днів).
         runCatching {
             val bm = ua.dvoie.chat.signal.Sig.bundleMap()

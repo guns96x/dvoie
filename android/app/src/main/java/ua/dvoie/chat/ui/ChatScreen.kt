@@ -1289,7 +1289,19 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
                         DropdownMenu(chatMenu, { chatMenu = false }, containerColor = c.card) {
                             DropdownMenuItem(text = { Text(if (onceMode) L("Вимкнути одноразові") else L("Одноразові повідомлення")) },
                                 leadingIcon = { Icon(Lu.Flame, null, tint = c.accent) },
-                                onClick = { chatMenu = false; expanded = false; Repo.setOnce(chatId, !onceMode) })
+                                onClick = {
+                                    chatMenu = false; expanded = false
+                                    if (onceMode) Repo.setOnce(chatId, false)
+                                    // старі версії показали б одноразове як звичайне — вмикаємо, лише якщо всі вже вміють
+                                    else scope.launch {
+                                        val old = Repo.onceBlockers(chatId)
+                                        when {
+                                            old == null -> Toast.makeText(ctx, L("Немає зв'язку — спробуйте ще раз"), Toast.LENGTH_SHORT).show()
+                                            old.isEmpty() -> Repo.setOnce(chatId, true)
+                                            else -> Toast.makeText(ctx, L("{0}: стара версія Dvoie, одноразові там не відкриються. Попросіть оновитися", old.joinToString(", ")), Toast.LENGTH_LONG).show()
+                                        }
+                                    }
+                                })
                             if (!isGroup) DropdownMenuItem(text = { Text(L("Автовидалення") + ChatSafety.ttlOf(chatId).let { if (it > 0) ": " + ChatSafety.label(it) else "" }) },
                                 leadingIcon = { Icon(Lu.Timer, null, tint = c.accent) },
                                 onClick = { chatMenu = false; expanded = false; ttlDlg = true })

@@ -1370,5 +1370,8 @@
  "Уже переглянуто": "Already viewed",
  "Усе, що надішлете, відкриється один раз і зітреться в обох": "Everything you send opens once and is erased for both of you",
  "Ще завантажується…": "Still downloading…",
- "🔥 Одноразове повідомлення": "🔥 One-time message"
+ "🔥 Одноразове повідомлення": "🔥 One-time message",
+ "Немає зв'язку — спробуйте ще раз": "No connection — try again",
+ "{0}: стара версія Dvoie, одноразові там не відкриються. Попросіть оновитися": "{0}: old Dvoie version, one-time messages won't open there. Ask them to update",
+ "{0}: стара версія Dvoie — групу побачать, щойно оновляться": "{0}: old Dvoie version — they'll see the group once they update"
 }
