@@ -25,13 +25,16 @@ def lines_prod(n):
 def parse(lines):
     out = []
     for ln in lines:
-        i = ln.find('{"diag"')
+        # застосунок шле JSONObject (HashMap) — порядок ключів довільний, тож "diag" не обов'язково перший
+        i = ln.find("{")
         if i < 0:
             continue
         try:
-            out.append(json.loads(ln[i:]))
+            e = json.loads(ln[i:])
         except ValueError:
-            pass
+            continue
+        if isinstance(e, dict) and e.get("diag") in ("err", "crash", "fb"):   # без службових записів аудиту
+            out.append(e)
     return out
 
 

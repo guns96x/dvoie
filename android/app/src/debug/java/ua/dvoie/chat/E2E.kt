@@ -242,6 +242,21 @@ object E2E {
                 f.outputStream().use { bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, 90, it) }
                 Repo.sendMedia(c, Uri.fromFile(f), "image", null).join(); log("     image ${a[1]}")
             }
+            "reupload" -> {   // reupload <ціль> — повторне вивантаження вже надісланого файлу (файл попередньої спроби лишився в хмарі)
+                val c = chatOf(a[1])
+                var m: Msg? = null
+                ok(waitFor { m = Repo.dao.lastIn(c, 50).firstOrNull { it.fromMe && it.type == "file" && it.remotePath != null && it.status >= 1 }; m != null }, "є вивантажений файл")
+                // двічі поспіль: після першого повтору його файл точно лежить у хмарі (дубль отримувач не качає й не видаляє)
+                repeat(2) { n ->
+                    val before = Repo.dao.msg(m!!.id)!!
+                    val exists = runCatching { com.google.firebase.storage.FirebaseStorage.getInstance().reference.child(before.remotePath!!).metadata.await().sizeBytes }
+                    log("     повтор ${n + 1}: попередній файл у хмарі — ${exists.getOrNull() ?: exists.exceptionOrNull()?.javaClass?.simpleName}")
+                    val again = before.copy(remotePath = null, mediaKey = null, status = 0)
+                    Repo.dao.update(again)
+                    ok(Repo.deliverOnce(again) && Repo.dao.msg(again.id)?.remotePath?.let { it != before.remotePath } == true,
+                        "повтор ${n + 1}: нова адреса, сховище не відмовило")
+                }
+            }
             "expectimage" -> {
                 val c = chatOf(a[1])
                 ok(waitFor(60) { Repo.downloadPending(); Repo.dao.lastIn(c, 50).any { !it.fromMe && it.type == "image" && it.localPath?.let { p -> File(p).length() > 1000 } == true } }, "фото завантажено в ${a[1]}")

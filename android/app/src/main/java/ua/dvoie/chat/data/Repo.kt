@@ -723,6 +723,7 @@ object Repo {
             .whereEqualTo("to", me)
             .addSnapshotListener { snap, err ->
                 if (err != null) { Log.w(TAG, "messages", err); return@addSnapshotListener }
+                if (snap != null && !snap.metadata.isFromCache) Net.proof()
                 snap?.documentChanges?.forEach { ch ->
                     if (ch.type == DocumentChange.Type.ADDED && !ch.document.metadata.hasPendingWrites()) {
                         scope.launch { processIncoming(chatId, ch.document) }
@@ -983,6 +984,8 @@ object Repo {
     private class PermanentSendError(msg: String) : Exception(msg)
 
     private fun isPermanent(e: Throwable): Boolean = e is PermanentSendError || e is java.io.FileNotFoundException ||
+        // сховище відмовило за правилами (не учасник групи, файл понад 200 МБ) — повтор не допоможе: «!», людина повторить сама
+        (e is com.google.firebase.storage.StorageException && e.errorCode == com.google.firebase.storage.StorageException.ERROR_NOT_AUTHORIZED) ||
         (e is com.google.firebase.firestore.FirebaseFirestoreException && e.code in setOf(
             com.google.firebase.firestore.FirebaseFirestoreException.Code.PERMISSION_DENIED,
             com.google.firebase.firestore.FirebaseFirestoreException.Code.INVALID_ARGUMENT,
@@ -1038,6 +1041,8 @@ object Repo {
     }
 
     private val MEDIA_TYPES = setOf("image", "video", "voice", "file", "round")
+    /** Межа сховища на один файл (storage.rules: < 200 МБ), із запасом на шифрування. */
+    private const val MAX_UPLOAD = 199L * 1024 * 1024
     /** До цього розміру файл їде прямо в зашифрованому повідомленні (голосові до ~1,5 хв, дрібні фото). */
     private const val INLINE_MAX = 350_000L
 
@@ -1062,8 +1067,11 @@ object Repo {
                 // Окремий файл на кожну спробу: інакше нова спроба перезапише його іншим ключем,
                 // поки попередня ще вивантажує, і в хмару піде суміш, яку не розшифрувати
                 val enc = File(app.cacheDir, "${m.id}.${System.nanoTime()}.enc")
-                // група: окрема тека (правила сховища читають склад з документа групи); файл один на всіх
-                val path = if (Groups.isGroupId(m.chatId)) "gmedia/${m.chatId}/${m.id}" else "media/${m.chatId}/${m.id}"
+                // група: окрема тека (правила сховища читають склад з документа групи); файл один на всіх.
+                // Своя адреса на кожну спробу: перервана чи «завислá» попередня (систему зупинила задачу, слабкий
+                // інтернет) не допише й не перезапише файл нової — отримувач не отримає суміш, яку не розшифрувати
+                val name = "${m.id}_${System.currentTimeMillis().toString(36)}"
+                val path = if (Groups.isGroupId(m.chatId)) "gmedia/${m.chatId}/$name" else "media/${m.chatId}/$name"
                 try {
                     val t0 = System.currentTimeMillis()
                     Crypto.encryptFile(File(m.localPath!!).inputStream(), enc.outputStream(), key)
@@ -1090,6 +1098,7 @@ object Repo {
                 sendPayload(m.chatId, m.id, m.payload())
             }
             dao.setStatus(m.id, 1)
+            Net.proof()
             if (foreground && m.ts > System.currentTimeMillis() - 60_000) ua.dvoie.chat.ui.SoundFx.send()
             true
         } catch (e: CancellationException) {
@@ -1097,7 +1106,8 @@ object Repo {
             setProgress(m0.id, null)
             throw e
         } catch (e: Exception) {
-            logError("deliver", e)
+            // тип і група — щоб у звіті розробника було видно, що саме не йде (без вмісту й адрес)
+            logError("deliver:${m0.type}" + (if (Groups.isGroupId(m0.chatId)) "/g" else ""), e)
             setProgress(m0.id, null)
             // безнадійні випадки одразу позначаємо «не надіслано» (людина побачить і зможе повторити),
             // замість 15 повторів у фоні
@@ -1225,6 +1235,12 @@ object Repo {
             val i = Media.import(app, uri, id, type)
             Metrics.timing("prepare_$type", System.currentTimeMillis() - t0, mapOf("in" to srcSize, "out" to i.size, "dur" to i.dur,
                 "lowData" to ua.dvoie.chat.ui.Prefs.lowData.value))
+            // сховище приймає до 200 МБ (storage.rules) — більший файл ніколи не пішов би, лише висів би «надсилається»
+            if (type == "file" && i.size >= MAX_UPLOAD) {
+                File(i.path).delete()
+                withContext(Dispatchers.Main) { android.widget.Toast.makeText(app, L("Файл завеликий: можна до 200 МБ"), android.widget.Toast.LENGTH_LONG).show() }
+                return@launch
+            }
             var m = Msg(id, chatId, true, type, null, System.currentTimeMillis(), 0, replyTo,
                 localPath = i.path, mime = i.mime, width = i.w, height = i.h, durationMs = i.dur,
                 fileName = i.name, fileSize = i.size, thumb = i.thumb, sendAt = sendAt, once = onceFor(chatId))
@@ -1644,6 +1660,7 @@ object Repo {
         if (!profileReady) return
         fs.collection("users").document(me)
             .update(mapOf("online" to online, "lastSeen" to System.currentTimeMillis()))
+            .addOnSuccessListener { Net.proof() }   // сервер прийняв — зв'язок точно є (для плашки «Немає мережі»)
     }
 
     private fun startHeartbeat() {

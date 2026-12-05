@@ -1387,5 +1387,6 @@
  "Переслано": "Forwarded",
  "Переслати в…": "Forward to…",
  "Переслати {0} повідомл. в…": "Forward {0} messages to…",
- " (цей чат)": " (this chat)"
+ " (цей чат)": " (this chat)",
+ "Файл завеликий: можна до 200 МБ": "File too large: up to 200 MB"
 }

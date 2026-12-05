@@ -4,3 +4,4 @@ send alice Готовий @R
 send alice Переслати це @R
 image alice
 bigfile alice 600
+reupload alice

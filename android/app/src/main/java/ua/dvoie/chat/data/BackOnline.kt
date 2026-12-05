@@ -57,6 +57,7 @@ object BackOnline {
      */
     @Synchronized
     fun onLink(ctx: Context, sure: Boolean = false) {
+        if (sure) Net.proof()
         if (!sure && !Net.online.value) return
         val now = System.currentTimeMillis()
         val last = sp(ctx).getLong("last", 0L)

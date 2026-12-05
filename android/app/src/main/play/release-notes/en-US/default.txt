@@ -1,1 +1,3 @@
 Forward messages: one or several selected, to another chat or group, marked "Forwarded".
+The "No network" bar no longer shows up when you're online.
+Files no longer get stuck on "sending": if it fails, you'll see "!" and can retry.
