@@ -1344,11 +1344,12 @@
  "Прочитали {0} з {1}": "Read by {0} of {1}",
  "Родина, друзі — до {0} людей": "Family, friends — up to {0} people",
  "Задано. Введений замість основного — відкриває застосунок без переписки; основний код усе повертає": "Set. Entered instead of the main code, it opens the app without your chats; the main code brings everything back",
- "Стирати назавжди": "Erase permanently",
- "Код під примусом стирає переписку без можливості повернути": "The duress code erases your chats with no way to restore them",
- "Вимкнено: переписка лише ховається, поки не введете основний код": "Off: chats are only hidden until you enter the main code",
  "Ви тепер адмін": "You're now an admin",
  "Ви тепер власник групи": "You're now the group owner",
  "Ви більше не адмін": "You're no longer an admin",
- "Усе, що ви напишете, бачать лише учасники групи.": "Everything you write is seen only by the group members."
+ "Усе, що ви напишете, бачать лише учасники групи.": "Everything you write is seen only by the group members.",
+ "Код стирання": "Wipe code",
+ "Має відрізнятися від інших кодів": "Must differ from your other codes",
+ "Задано. Введений замість основного — назавжди стирає всю переписку й медіа на телефоні": "Set. Entered instead of the main code, it permanently erases all chats and media on this phone",
+ "Третій код: тихо стерти все без можливості повернути": "A third code: silently erase everything, with no way back"
 }

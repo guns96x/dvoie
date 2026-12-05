@@ -81,8 +81,8 @@ object AppLock {
     val noScreenshots = mutableStateOf(false)
     /** Задано PIN під примусом: введений замість справжнього — тихо стирає переписку й відкриває «порожній» застосунок. */
     val duress = mutableStateOf(false)
-    /** Код під примусом стирає переписку назавжди (інакше — лише ховає до введення основного коду). */
-    val duressWipe = mutableStateOf(false)
+    /** Задано код стирання: введений замість основного — тихо стирає всю переписку й відкриває застосунок. */
+    val wipe = mutableStateOf(false)
     private var lastBg = 0L
     private var failed = 0
     var lockedUntil = mutableLongStateOf(0L)
@@ -94,7 +94,7 @@ object AppLock {
         timeoutMin.intValue = sp.getInt("timeout", 1)
         noScreenshots.value = sp.getBoolean("noshot", false)
         duress.value = sp.getString("dhash", null) != null
-        duressWipe.value = sp.getBoolean("dwipe", false)
+        wipe.value = sp.getString("whash", null) != null
         locked.value = enabled.value
     }
 
@@ -116,7 +116,25 @@ object AppLock {
     }
 
     fun clearDuress() { sp.edit().remove("dhash").remove("dsalt").apply(); duress.value = false }
-    fun setDuressWipe(v: Boolean) { duressWipe.value = v; sp.edit().putBoolean("dwipe", v).apply() }
+
+    fun setWipe(pin: String) {
+        val salt = Crypto.random(16)
+        sp.edit().putString("wsalt", Crypto.b64e(salt)).putString("whash", hash(pin, salt)).apply()
+        wipe.value = true
+    }
+
+    fun clearWipe() { sp.edit().remove("whash").remove("wsalt").apply(); wipe.value = false }
+
+    /** Новий основний код не може збігатися з кодом під примусом чи кодом стирання. */
+    fun isOtherCode(pin: String) = isDuress(pin) || isWipe(pin)
+
+    /** Чи збігається з одним із уже заданих кодів (усі три мають бути різні). */
+    fun isTaken(pin: String) = isMainPin(pin) || isDuress(pin) || isWipe(pin)
+
+    private fun isWipe(pin: String): Boolean {
+        val salt = Crypto.b64d(sp.getString("wsalt", null) ?: return false)
+        return hash(pin, salt) == sp.getString("whash", null)
+    }
 
     /** Основний код на момент входу в «порожній» режим: лише він повертає переписку (новий код, заданий там, — ні). */
     private fun isRestorePin(pin: String): Boolean {
@@ -138,14 +156,23 @@ object AppLock {
     /** Перевірити код. Викликається не з головного потоку (PBKDF2 і стирання займають час). */
     fun check(pin: String): Boolean {
         if (System.currentTimeMillis() < lockedUntil.longValue) return false
+        if (isWipe(pin)) {
+            // Код стирання: справжня переписка зникає назавжди (і та, що була схована кодом під примусом), застосунок тихо відкривається порожнім
+            val r = ua.dvoie.chat.data.Repo
+            runCatching { if (r.inDecoy) r.leaveDecoy() }
+            kotlinx.coroutines.runBlocking { runCatching { r.wipeLocal() } }
+            // і далі вигляд, як після коду під примусом: порожньо, навіть без списку контактів (основний код поверне лише контакти)
+            sp.edit().putString("rsalt", sp.getString("salt", null)).putString("rhash", sp.getString("hash", null)).commit()
+            runCatching { r.enterDecoy() }
+            ua.dvoie.chat.data.Metrics.count("wipe_code")
+            failed = 0; locked.value = false
+            return true
+        }
         if (isDuress(pin)) {
-            // Тихо відкриваємо «порожній» застосунок; основний код потім усе поверне (або стираємо назавжди, якщо так задано)
-            if (duressWipe.value) kotlinx.coroutines.runBlocking { runCatching { ua.dvoie.chat.data.Repo.wipeLocal() } }
-            else {
-                if (!ua.dvoie.chat.data.Repo.inDecoy)
-                    sp.edit().putString("rsalt", sp.getString("salt", null)).putString("rhash", sp.getString("hash", null)).commit()
-                runCatching { ua.dvoie.chat.data.Repo.enterDecoy() }
-            }
+            // Тихо відкриваємо «порожній» застосунок; основний код потім усе поверне
+            if (!ua.dvoie.chat.data.Repo.inDecoy)
+                sp.edit().putString("rsalt", sp.getString("salt", null)).putString("rhash", sp.getString("hash", null)).commit()
+            runCatching { ua.dvoie.chat.data.Repo.enterDecoy() }
             failed = 0; locked.value = false
             return true
         }
@@ -164,8 +191,8 @@ object AppLock {
     fun unlock() { failed = 0; locked.value = false }
 
     fun disable() {
-        sp.edit().remove("hash").remove("salt").remove("dhash").remove("dsalt").apply()
-        duress.value = false
+        sp.edit().remove("hash").remove("salt").remove("dhash").remove("dsalt").remove("whash").remove("wsalt").apply()
+        duress.value = false; wipe.value = false
         enabled.value = false; locked.value = false
     }
 
@@ -293,6 +320,7 @@ fun SecurityScreen(nav: NavController) {
     val view = LocalView.current
     var setting by remember { mutableStateOf(false) }
     var settingDuress by remember { mutableStateOf(false) }
+    var settingWipe by remember { mutableStateOf(false) }
     var wipeAsk by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     if (setting) {
@@ -303,10 +331,20 @@ fun SecurityScreen(nav: NavController) {
         PinSetup(
             title = L("Код під примусом"),
             onPin = { p ->
-                if (AppLock.isMainPin(p)) { android.widget.Toast.makeText(ctx, L("Має відрізнятися від основного коду"), android.widget.Toast.LENGTH_LONG).show(); false }
+                if (AppLock.isTaken(p)) { android.widget.Toast.makeText(ctx, L("Має відрізнятися від інших кодів"), android.widget.Toast.LENGTH_LONG).show(); false }
                 else { AppLock.setDuress(p); true }
             },
             onDone = { settingDuress = false }, onCancel = { settingDuress = false })
+        return
+    }
+    if (settingWipe) {
+        PinSetup(
+            title = L("Код стирання"),
+            onPin = { p ->
+                if (AppLock.isTaken(p)) { android.widget.Toast.makeText(ctx, L("Має відрізнятися від інших кодів"), android.widget.Toast.LENGTH_LONG).show(); false }
+                else { AppLock.setWipe(p); true }
+            },
+            onDone = { settingWipe = false }, onCancel = { settingWipe = false })
         return
     }
     if (wipeAsk) androidx.compose.material3.AlertDialog(
@@ -350,9 +388,9 @@ fun SecurityScreen(nav: NavController) {
                 else L("Якщо змусять розблокувати: інший код відкриє застосунок уже без переписки"), AppLock.duress.value) { on ->
                 Haptic.tick(view); if (on) settingDuress = true else AppLock.clearDuress()
             }
-            if (AppLock.duress.value) SecRow(L("Стирати назавжди"), if (AppLock.duressWipe.value) L("Код під примусом стирає переписку без можливості повернути")
-                else L("Вимкнено: переписка лише ховається, поки не введете основний код"), AppLock.duressWipe.value) { on ->
-                Haptic.tick(view); AppLock.setDuressWipe(on)
+            SecRow(L("Код стирання"), if (AppLock.wipe.value) L("Задано. Введений замість основного — назавжди стирає всю переписку й медіа на телефоні")
+                else L("Третій код: тихо стерти все без можливості повернути"), AppLock.wipe.value) { on ->
+                Haptic.tick(view); if (on) settingWipe = true else AppLock.clearWipe()
             }
         }
         SecRow(L("Заборонити скріншоти"), L("Ні ви, ні застосунки не зможуть зняти екран Dvoie"), AppLock.noScreenshots.value) {
@@ -383,7 +421,7 @@ private fun PinSetup(
     onDone: () -> Unit, onCancel: () -> Unit,
     title: String = L("Придумайте код з 4 цифр"),
     /** Зберегти код; false — не приймати (почати знову). */
-    onPin: (String) -> Boolean = { AppLock.setPin(it); true },
+    onPin: (String) -> Boolean = { if (AppLock.isOtherCode(it)) false else { AppLock.setPin(it); true } },
 ) {
     val view = LocalView.current
     var first by remember { mutableStateOf<String?>(null) }

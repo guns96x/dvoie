@@ -122,7 +122,7 @@ object Repo {
     // Код під примусом перемикає застосунок на окрему порожню базу (dvoie_decoy.db): переписки не видно ніде —
     // ні в списку, ні в пошуку, ні в помічнику, ні в сповіщеннях. Справжня база лишається на місці; основний код
     // повертає її і переносить туди те, що прийшло за цей час. (Раніше код під примусом стирав усе назавжди —
-    // тепер це окремий перемикач «Стирати назавжди», AppLock.duressWipe.)
+    // тепер для цього є окремий третій код — «код стирання», AppLock.wipe.)
     private const val MAIN_DB = "dvoie.db"
     private const val DECOY_DB = "dvoie_decoy.db"
     private fun buildDb(name: String) = Room.databaseBuilder(app, AppDb::class.java, name).addMigrations(MIGRATION_1_2, MIGRATION_2_3,

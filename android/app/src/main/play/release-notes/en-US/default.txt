@@ -1,4 +1,4 @@
 Groups: family, friends — up to 50 people, with the same end-to-end Signal encryption. Member names and tags (“Mom”), read by, admins.
 "Now playing" shows only music — from YouTube Music, Spotify and other music apps. What you watch in a browser or on YouTube is no longer shared.
 Pinned messages look neater and no longer get unpinned by accident.
-The duress code now only hides your chats — the main code brings everything back.
+The duress code now only hides your chats — the main code brings everything back. New wipe code erases everything for good.

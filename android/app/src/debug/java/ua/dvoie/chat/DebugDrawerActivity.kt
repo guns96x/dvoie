@@ -168,11 +168,11 @@ class DebugDrawerActivity : ComponentActivity() {
             ua.dvoie.chat.ui.Prefs.setPin("a_b", null)
             listOf("m1", "m3", "v1").forEach { ua.dvoie.chat.ui.Prefs.setPinned("a_b", it, true) }
         }
-        // Код під примусом: основний 1111, під примусом 2222, застосунок заблоковано (перевірка: 2222 → порожньо, 1111 → усе повертається)
+        // Коди: основний 1111, під примусом 2222, стирання 3333; застосунок заблоковано (2222 → порожньо, 1111 → усе повертається, 3333 → стерто)
         if (intent.getBooleanExtra("duresstest", false)) {
             ua.dvoie.chat.ui.AppLock.setPin("1111")
             ua.dvoie.chat.ui.AppLock.setDuress("2222")
-            ua.dvoie.chat.ui.AppLock.setDuressWipe(false)
+            ua.dvoie.chat.ui.AppLock.setWipe("3333")
             ua.dvoie.chat.ui.AppLock.locked.value = true
         }
         ua.dvoie.chat.ui.Aurora.noHaze = intent.getBooleanExtra("nohaze", false)
