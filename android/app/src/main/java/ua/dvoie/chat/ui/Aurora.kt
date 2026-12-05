@@ -118,6 +118,16 @@ object Grain {
     val brush: ShaderBrush by lazy { ShaderBrush(ImageShader(tile, TileMode.Repeated, TileMode.Repeated)) }
 }
 
+/**
+ * «Сяйво» відповідає розмові: надіслали — спалахує рожева пляма, отримали — блакитна, і за ~1,5 с згасає.
+ * Лише в стилях з [Look.aura]; анімується тільки шар плям.
+ */
+object AuraPulse {
+    val tick = androidx.compose.runtime.mutableIntStateOf(0)
+    @Volatile var mine = true
+    fun fire(mine: Boolean) { this.mine = mine; tick.intValue++ }
+}
+
 /** Фон «Аврора». [variant] зсуває плями, щоб різні екрани не виглядали однаково. */
 @Composable
 fun AuroraBackground(modifier: Modifier = Modifier, variant: Int = 0, content: @Composable BoxScope.() -> Unit = {}) {
@@ -129,6 +139,10 @@ fun AuroraBackground(modifier: Modifier = Modifier, variant: Int = 0, content: @
     val alpha = look?.blobAlpha ?: if (c.dark) 0.62f else 0.5f
     val still = look != null && !look.animated
     val art = Aurora.art(c)?.let { Wallpapers.get(it) }
+    val pulse = androidx.compose.runtime.remember { androidx.compose.animation.core.Animatable(0f) }
+    if (look?.aura == true) androidx.compose.runtime.LaunchedEffect(AuraPulse.tick.intValue) {
+        if (AuraPulse.tick.intValue > 0) { pulse.animateTo(1f, tween(180)); pulse.animateTo(0f, tween(1400, easing = androidx.compose.animation.core.FastOutSlowInEasing)) }
+    }
     Box(modifier.background(Aurora.base(c))) {
         // Фон-картинка стилю — нерухомий шар під плямами
         if (art != null) Spacer(Modifier.matchParentSize().drawBehind { with(Wallpapers) { drawCover(art) } })
@@ -153,8 +167,10 @@ fun AuroraBackground(modifier: Modifier = Modifier, variant: Int = 0, content: @
                 val dx = cos(ph + i * 2.1f) * w * 0.07f
                 val dy = sin(ph + i * 1.3f) * h * 0.04f
                 val center = Offset(p.first * w + dx, p.second * h + dy)
-                val rad = w * r
-                val a = if (art != null) alpha * 0.3f else alpha   // на картинці плями — лише легке «дихання» світла
+                // спалах «Сяйва»: свою пляму (рожеву — моє, блакитну — вхідне) — яскравіше й ширше
+                val boost = if (look?.aura == true && ci == (if (AuraPulse.mine) 1 else 0)) pulse.value else 0f
+                val rad = w * r * (1f + 0.3f * boost)
+                val a = (if (art != null) alpha * 0.3f else alpha) * (1f + 2.2f * boost)   // на картинці плями — лише легке «дихання» світла
                 drawCircle(
                     Brush.radialGradient(
                         0f to cols[ci].copy(alpha = a), 0.45f to cols[ci].copy(alpha = a * 0.4f), 1f to Color.Transparent,

@@ -151,7 +151,7 @@ object SoundFx {
     private fun allowed() = Prefs.sounds.value && !Quiet.active() && ::am.isInitialized && am.ringerMode == AudioManager.RINGER_MODE_NORMAL
 
     fun send() { if (allowed()) pool?.play(sendId, 0.55f, 0.55f, 1, 0, 1f) }
-    fun receive() { if (allowed()) pool?.play(recvId, 0.6f, 0.6f, 1, 0, 1f) }
+    fun receive() { AuraPulse.fire(false); if (allowed()) pool?.play(recvId, 0.6f, 0.6f, 1, 0, 1f) }
     fun recStart() { if (allowed()) pool?.play(recStartId, 0.45f, 0.45f, 1, 0, 1f) }
     fun recStop() { if (allowed()) pool?.play(recStopId, 0.45f, 0.45f, 1, 0, 1f) }
     fun lock() { if (allowed()) pool?.play(lockId, 0.5f, 0.5f, 1, 0, 1f) }

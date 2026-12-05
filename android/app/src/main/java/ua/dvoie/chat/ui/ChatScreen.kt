@@ -613,6 +613,7 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
             return
         } else {
             val card = linkCard?.takeIf { it.url == ua.dvoie.chat.data.LinkPreview.firstUrl(t) }
+            AuraPulse.fire(true)
             Repo.sendText(chatId, t, replyTo?.id, preview = card?.toJson(), silent = silent, sendAt = at, openAt = openAt, urgent = urgent)
             if (openAt > 0) Toast.makeText(ctx, L("Капсулу запечатано — відкриється {0}", Capsules.dateLabel(openAt)), Toast.LENGTH_LONG).show()
             else if (at != 0L) laterToast(at)
