@@ -83,6 +83,8 @@ uv run --with google-auth --with requests python -I tools/diag/report.py   # п�
 py -I tools/diag/report.py                 # те саме без vitals (без google-auth)
 py -I tools/diag/report.py --emu <журнал Emulator Suite>   # локально; --full — повні стеки
 ```
+Стеки з Play-збірок (R8) `report.py` сам розшифровує через retrace (`releases/mapping/mapping-<versionCode>.txt`, r8.jar з Android SDK; без mapping чи інструмента — стек як є з приміткою; вимкнути: `--no-retrace`).
+Санітайзер `Diag.clean` лишає читними ключі JSON і службові `message/status/reason/domain` (тіла відповідей Firebase, напр. 403 Storage), решту в лапках маскує.
 Агенту: на початку роботи з тестуванням і перед випуском — запустити й розібрати. E2E-команда `diagtest` перевіряє весь шлях.
 
 ## Зупинити все (щоб не вантажити ПК)

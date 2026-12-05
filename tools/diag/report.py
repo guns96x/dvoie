@@ -5,6 +5,7 @@
   py -I tools/diag/report.py -n 3000 --days 30
   py -I tools/diag/report.py --emu <файл>    # локальний сервер: журнал Firebase Emulator Suite
   py -I tools/diag/report.py --full          # повні стеки, а не перші рядки
+  py -I tools/diag/report.py --no-retrace    # не розшифровувати R8-стеки (releases/mapping/mapping-<vc>.txt)
 
 Дані анонімні: «who» — хеш uid (8 символів), лише щоб бачити, скільки людей зачепило. docs/TESTING.md.
 """
@@ -36,6 +37,72 @@ def parse(lines):
         if isinstance(e, dict) and e.get("diag") in ("err", "crash", "fb"):   # без службових записів аудиту
             out.append(e)
     return out
+
+
+_JAVA = r"C:\Program Files\Microsoft\jdk-21.0.13.21-hotspot\bin\java.exe"
+_retrace_cache = {}   # vc -> (jar, mapping) | None; та сама версія — один раз шукаємо
+_jar_cache = []
+
+
+def _java():
+    if os.path.exists(_JAVA):
+        return _JAVA
+    import shutil
+    return shutil.which("java")
+
+
+def _find_jar():
+    """r8.jar із Android SDK (cmdline-tools/*/lib), інакше будь-який r8-*.jar у кеші Gradle."""
+    if _jar_cache:
+        return _jar_cache[0]
+    import glob
+    sdk = os.environ.get("ANDROID_HOME") or os.path.join(os.environ.get("LOCALAPPDATA", ""), "Android", "Sdk")
+    found = sorted(glob.glob(os.path.join(sdk, "cmdline-tools", "*", "lib", "r8.jar")), reverse=True)
+    if not found:
+        found = sorted(glob.glob(os.path.join(os.path.expanduser("~"), ".gradle", "caches", "**", "r8-*.jar"), recursive=True), reverse=True)
+    _jar_cache.append(found[0] if found else None)
+    return _jar_cache[0]
+
+
+def retrace(stack, vc):
+    """Розшифровує стек R8 за mapping-<vc>.txt. Повертає (текст, примітка|None). Без інструмента чи mapping — текст як є."""
+    if not stack or vc is None:
+        return stack, None
+    mp = os.path.join(ROOT, "releases", "mapping", f"mapping-{vc}.txt")
+    if not os.path.exists(mp):
+        return stack, f"немає mapping-{vc}.txt — стек як є"
+    jar, java = _find_jar(), _java()
+    if not jar or not java:
+        return stack, "немає retrace/R8 чи java — стек як є"
+    import tempfile
+    with tempfile.NamedTemporaryFile("w", suffix=".txt", delete=False, encoding="utf-8") as f:
+        f.write(stack); tmp = f.name
+    try:
+        r = subprocess.run([java, "-cp", jar, "com.android.tools.r8.retrace.Retrace", mp, tmp],
+                           capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120)
+        if r.returncode != 0 or not r.stdout.strip():
+            return stack, "retrace не вдався — стек як є"
+        return r.stdout, None
+    except Exception:
+        return stack, "retrace не вдався — стек як є"
+    finally:
+        os.unlink(tmp)
+
+
+def retrace_all(entries):
+    """Розшифровує стеки всіх записів на місці (до групування); примітки про відсутній mapping — по одній на версію."""
+    notes = {}
+    for e in entries:
+        vc = e.get("vc")
+        if not e.get("stack") or vc is None:
+            continue
+        if re.search(r"\(SourceFile:\d+\)|at [a-z]\.[a-z]\.", e["stack"]) or vc in _retrace_cache:
+            e["stack"], note = retrace(e["stack"], vc)
+            _retrace_cache[vc] = True
+            if note:
+                notes[vc] = note
+    for vc, n in sorted(notes.items(), key=lambda kv: str(kv[0])):
+        print(f"(retrace v{vc}: {n})")
 
 
 def first_frames(stack, full):
@@ -110,9 +177,13 @@ if __name__ == "__main__":
     ap.add_argument("--emu")
     ap.add_argument("--full", action="store_true")
     ap.add_argument("--no-vitals", action="store_true")
+    ap.add_argument("--no-retrace", action="store_true")
     a = ap.parse_args()
     sys.stdout.reconfigure(encoding="utf-8")
     lines = open(a.emu, encoding="utf-8", errors="replace").read().splitlines() if a.emu else lines_prod(a.n)
-    report(parse(lines), a.full)
+    entries = parse(lines)
+    if not a.no_retrace:
+        retrace_all(entries)
+    report(entries, a.full)
     if not a.emu and not a.no_vitals:
         vitals(a.days)

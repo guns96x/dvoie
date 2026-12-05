@@ -20,13 +20,34 @@ object Diag {
      * Текст винятку може містити дані: JSONException — сам розшифрований рядок («Value … of type»), інші — значення в лапках.
      * Розробнику — лише класи, місця в коді й технічний опис (ревю 05.12).
      */
-    fun scrub(s: String): String = s.lines().joinToString("\n") { line ->
+    fun scrub(s: String): String = s.lines().joinToString("\n") { clean(it) }
+
+    private val jsonTok = Regex("\"(message|status|reason|domain)\"(\\s*:\\s*)\"([^\"]{3,})\"|\"([^\"]{3,})\"(\\s*:)?")
+    private val longDigits = Regex("\\d{7,}")
+    private val keyLike = Regex("[A-Za-z_][A-Za-z0-9_.-]{0,39}")
+
+    /**
+     * Очищення одного рядка. Приховуємо все в лапках («…»), крім: (1) ключів JSON (лапки + `:`), щоб було видно тіло
+     * відповіді сервера, напр. `{"error": {"code": 403, "message": "Permission denied."}}`; (2) значень ключів
+     * message/status/reason/domain — лише якщо це схоже на службовий текст сервера: ≤ 200 символів, без '@' і без
+     * рядів цифр довших за 6 (телефони, id). Решта лишається замаскованою.
+     */
+    internal fun clean(line: String): String =
         line.replace(Regex("""Value .+? of type"""), "Value … of type")
             .replace(Regex("""(at character \d+ of ).*"""), "$1…")
             .replace(Regex("""(Unterminated|Expected|Unexpected)([^:]*?) (at|near) .*"""), "$1$2 $3 …")
-            .replace(Regex("\"[^\"]{3,}\""), "\"…\"")
+            .replace(jsonTok) { m ->
+                val v = m.groupValues[3]
+                when {
+                    m.groups[1] != null ->
+                        if (v.length <= 200 && '@' !in v && !longDigits.containsMatchIn(v)) m.value
+                        else "\"${m.groupValues[1]}\"${m.groupValues[2]}\"…\""
+                    // ключ JSON — лише схожий на ідентифікатор (латиниця, цифри, до 40): текст людини ключем не пройде
+                    m.groupValues[5].isNotEmpty() && keyLike.matches(m.groupValues[4]) -> m.value
+                    else -> "\"…\""
+                }
+            }
             .replace(Regex("'[^']{3,}'"), "'…'")
-    }
 
     fun send(kind: String, where: String, msg: String = "", stack: String = "", text: String = "") {
         val user = com.google.firebase.auth.FirebaseAuth.getInstance().currentUser ?: return
