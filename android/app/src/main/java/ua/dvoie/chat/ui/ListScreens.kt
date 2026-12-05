@@ -507,7 +507,8 @@ private fun ChatRowItem(r: ChatRow, typing: Boolean, online: Boolean, onClick: (
                 if (r.unread > 0) {
                     Spacer(Modifier.width(8.dp))
                     Box(
-                        Modifier.clip(CircleShape).background(if (Prefs.isMuted(r.chat.chatId)) androidx.compose.ui.graphics.SolidColor(c.secondary) else c.brand).padding(horizontal = 8.dp, vertical = 2.dp)
+                        Modifier.then(if (c.neon && !Prefs.isMuted(r.chat.chatId)) Modifier.neonSurface(CircleShape, c.outGradient, 6.dp, 1.2.dp, inner = 0.3f)
+                            else Modifier.clip(CircleShape).background(if (Prefs.isMuted(r.chat.chatId)) androidx.compose.ui.graphics.SolidColor(c.secondary) else c.brand)).padding(horizontal = 8.dp, vertical = 2.dp)
                             .widthIn(min = 8.dp),
                         contentAlignment = Alignment.Center
                     ) {
@@ -878,6 +879,13 @@ internal fun IconTile(icon: androidx.compose.ui.graphics.vector.ImageVector, tin
     // Сучасна плитка: заповнений гліф на «сквірклі» з глибоким діагональним градієнтом,
     // м'яким відблиском згори і легкою кольоровою тінню (як в iOS / One UI)
     val shape = RoundedCornerShape(9.dp)
+    val c = LocalChat.current
+    // «Сяйво»: плитка — темне скло з обідком кольору значка, гліф світиться тим самим кольором
+    if (c.neon) {
+        Box(Modifier.size(30.dp).neonSurface(shape, listOf(tint, androidx.compose.ui.graphics.lerp(tint, Color.White, 0.35f)), 0.dp, 1.2.dp, inner = 0.18f),
+            contentAlignment = Alignment.Center) { Icon(icon, null, tint = androidx.compose.ui.graphics.lerp(tint, Color.White, 0.25f), modifier = Modifier.size(16.dp)) }
+        return
+    }
     Box(Modifier.size(30.dp).softShadow(shape, 6.dp, tint.copy(alpha = 0.35f)).clip(shape)
         .background(Brush.linearGradient(listOf(androidx.compose.ui.graphics.lerp(tint, Color.White, 0.28f), tint, androidx.compose.ui.graphics.lerp(tint, Color.Black, 0.22f))))
         .background(Brush.verticalGradient(0f to Color.White.copy(alpha = 0.22f), 0.45f to Color.Transparent))
@@ -905,9 +913,7 @@ internal fun ToggleItem(icon: androidx.compose.ui.graphics.vector.ImageVector, t
         }
         Spacer(Modifier.width(8.dp))
         androidx.compose.runtime.CompositionLocalProvider(androidx.compose.material3.LocalMinimumInteractiveComponentSize provides 0.dp) {
-        Switch(value, onChange, modifier = Modifier.graphicsLayer { scaleX = 0.82f; scaleY = 0.82f }, colors = SwitchDefaults.colors(
-            checkedThumbColor = Color.White, checkedTrackColor = c.accent, checkedBorderColor = Color.Transparent,
-            uncheckedThumbColor = Color.White, uncheckedTrackColor = c.divider, uncheckedBorderColor = Color.Transparent))
+        Switch(value, onChange, modifier = Modifier.graphicsLayer { scaleX = 0.82f; scaleY = 0.82f }, colors = dvSwitchColors())
         }
     }
 }

@@ -323,7 +323,7 @@ private fun NoteEditor(kind: String, item: Shared.Item?, onDismiss: () -> Unit, 
                             Icon(Lu.AlarmClock, null, tint = if (listRemind) c.accent else c.secondary, modifier = Modifier.size(22.dp))
                             Text(L("Нагадати обом"), color = c.text, modifier = Modifier.weight(1f).padding(start = 8.dp))
                             androidx.compose.material3.Switch(listRemind, { listRemind = it },
-                                colors = androidx.compose.material3.SwitchDefaults.colors(checkedTrackColor = c.accent))
+                                colors = dvSwitchColors())
                         }
                         if (listRemind) {
                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {

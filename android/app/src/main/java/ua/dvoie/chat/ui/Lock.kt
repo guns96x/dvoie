@@ -403,7 +403,7 @@ private fun SecRow(title: String, sub: String, value: Boolean, onChange: (Boolea
             Text(title, color = c.text, fontSize = 16.sp)
             Text(sub, color = c.secondary, fontSize = 13.sp)
         }
-        Switch(value, onChange, colors = SwitchDefaults.colors(checkedTrackColor = c.accent))
+        Switch(value, onChange, colors = dvSwitchColors())
     }
 }
 

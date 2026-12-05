@@ -259,7 +259,7 @@ fun AppearanceScreen(nav: NavController) {
                         Text(L("Серця й іскри в кольорі теми"), color = c.secondary, fontSize = 12.sp)
                     }
                     androidx.compose.material3.Switch(Looks.pattern.intValue == 1, { Haptic.tick(view); Looks.set("pattern", if (it) 1 else 0) },
-                        colors = androidx.compose.material3.SwitchDefaults.colors(checkedTrackColor = c.accent))
+                        colors = dvSwitchColors())
                 }
             }
 

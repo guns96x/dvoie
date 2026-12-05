@@ -1,5 +1,6 @@
 package ua.dvoie.chat.music
 
+import ua.dvoie.chat.ui.dvSwitchColors
 import ua.dvoie.chat.ui.DvAlertDialog
 import ua.dvoie.chat.ui.DvSheet
 import ua.dvoie.chat.ui.DvTextButton
@@ -339,8 +340,6 @@ private fun ToggleRow(icon: ImageVector, tint: Color, title: String, sub: String
             Text(title, fontSize = 16.sp, color = c.text)
             Text(sub, color = c.secondary, fontSize = 13.sp)
         }
-        Switch(value, onChange, colors = SwitchDefaults.colors(
-            checkedThumbColor = Color.White, checkedTrackColor = c.accent, checkedBorderColor = Color.Transparent,
-            uncheckedThumbColor = Color.White, uncheckedTrackColor = c.divider, uncheckedBorderColor = Color.Transparent))
+        Switch(value, onChange, colors = dvSwitchColors())
     }
 }

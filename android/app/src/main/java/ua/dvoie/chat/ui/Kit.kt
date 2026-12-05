@@ -127,10 +127,11 @@ fun DvButton(
     val glow = if (enabled) 14.dp else 0.dp
     Row(
         modifier.pressScale(src, 0.965f).graphicsLayer { alpha = if (enabled) 1f else 0.45f }
-            .softShadow(shape, glow, base.copy(alpha = 0.45f)).clip(shape)
+            .then(if (c.neon && !danger) Modifier.neonSurface(shape, c.outGradient, glow, 1.8.dp, inner = 0.22f)
+            else Modifier.softShadow(shape, glow, base.copy(alpha = 0.45f)).clip(shape)
             .background(Brush.linearGradient(listOf(lerp(base, Color.White, 0.12f), base, second)))
             .background(Brush.verticalGradient(0f to Color.White.copy(alpha = 0.22f), 0.5f to Color.Transparent))
-            .border(0.8.dp, Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.45f), Color.Transparent)), shape)
+            .border(0.8.dp, Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.45f), Color.Transparent)), shape))
             .clickable(src, ripple(color = Color.White), enabled = enabled) { Haptic.tick(view); onClick() }
             .defaultMinSize(minHeight = 50.dp).padding(horizontal = 22.dp, vertical = 12.dp),
         horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically,
@@ -158,6 +159,30 @@ fun DvGlassButton(onClick: () -> Unit, modifier: Modifier = Modifier, enabled: B
             ProvideTextStyle(TextStyle(fontWeight = FontWeight.SemiBold, fontSize = 16.sp)) { content() }
         }
     }
+}
+
+/** Стиль із неоновими контурами («Сяйво»): кнопки, плитки, лічильники — темне скло з градієнтним обідком, що світиться. */
+val ChatColors.neon: Boolean get() = look?.outline == true
+
+/**
+ * Неонова поверхня: світіння назовні, темне скло, ледь підсвічене зсередини кольорами обідка, і сам обідок-градієнт.
+ * [glow] = 0 — без світіння (дрібні елементи в списках, щоб не «шуміло»).
+ */
+fun Modifier.neonSurface(shape: Shape, colors: List<Color>, glow: Dp = 10.dp, stroke: Dp = 1.5.dp, fill: Color = Color(0xF00C0F1C), inner: Float = 0.16f): Modifier =
+    (if (glow > 0.dp) this.softShadow(shape, glow, colors[colors.size / 2].copy(alpha = 0.5f)) else this)
+        .clip(shape).background(fill)
+        .background(Brush.horizontalGradient(colors.map { it.copy(alpha = inner) }))
+        .border(stroke, Brush.horizontalGradient(colors), shape)
+
+/** Кольори перемикачів: увімкнений — колір теми; вимкнений має видиму доріжку й обідок навіть на чорному («Сяйво»). */
+@Composable
+fun dvSwitchColors(): androidx.compose.material3.SwitchColors {
+    val c = LocalChat.current
+    return androidx.compose.material3.SwitchDefaults.colors(
+        checkedThumbColor = Color.White, checkedTrackColor = c.accent, checkedBorderColor = Color.Transparent,
+        uncheckedThumbColor = if (c.neon) Color(0xFFB9BECD) else Color.White,
+        uncheckedTrackColor = if (c.neon) Color.White.copy(alpha = 0.08f) else c.divider,
+        uncheckedBorderColor = if (c.neon) Color.White.copy(alpha = 0.22f) else Color.Transparent)
 }
 
 /** Розмиття вікна під діалогом (Android 12+) і м'якше затемнення. */
