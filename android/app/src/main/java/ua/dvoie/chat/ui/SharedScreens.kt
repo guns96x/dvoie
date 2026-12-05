@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -139,7 +140,7 @@ fun NotesScreen(nav: NavController) {
                             val sel = filter == i
                             Text(kinds[i].second, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = if (sel) Color.White else c.text,
                                 modifier = Modifier.clip(RoundedCornerShape(14.dp)).background(if (sel) c.brand else SolidColor(c.card))
-                                    .clickable { Haptic.tick(view); filter = i }.padding(horizontal = 14.dp, vertical = 8.dp))
+                                    .dvClickable(pressed = 0.94f) { filter = i }.padding(horizontal = 14.dp, vertical = 8.dp))
                         }
                     }
                 }
@@ -165,11 +166,13 @@ fun NotesScreen(nav: NavController) {
         }
         // ＋
         Box(
-            Modifier.align(Alignment.BottomEnd).navigationBarsPadding().padding(end = 22.dp, bottom = 96.dp).size(56.dp).clip(RoundedCornerShape(20.dp))
-                .background(c.brand).clickable { addMenu = true },
+            Modifier.align(Alignment.BottomEnd).navigationBarsPadding().padding(end = 22.dp, bottom = 96.dp).size(58.dp)
+                .softShadow(RoundedCornerShape(20.dp), 14.dp, c.accent.copy(alpha = 0.45f)).clip(RoundedCornerShape(20.dp))
+                .background(c.brand).background(Brush.verticalGradient(0f to Color.White.copy(alpha = 0.18f), 0.5f to Color.Transparent))
+                .dvClickable(pressed = 0.9f) { addMenu = true },
             contentAlignment = Alignment.Center
         ) {
-            Icon(Lu.Plus, L("Додати"), tint = Color.White)
+            Icon(Lu.Plus, L("Додати"), tint = Color.White, modifier = Modifier.size(26.dp))
         }
         AppDock(nav, 2, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 12.dp))
     }
@@ -193,7 +196,7 @@ fun NotesScreen(nav: NavController) {
 @Composable
 private fun AddRow(icon: ImageVector, title: String, sub: String, g: List<Color>, onClick: () -> Unit) {
     val c = LocalChat.current
-    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 20.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().dvClickable(pressed = 0.98f, onClick = onClick).padding(horizontal = 20.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(44.dp).clip(CircleShape).background(Brush.linearGradient(g)), contentAlignment = Alignment.Center) { Icon(icon, null, tint = Color.White) }
         Spacer(Modifier.width(14.dp))
         Column { Text(title, color = c.text, fontSize = 16.sp); Text(sub, color = c.secondary, fontSize = 13.sp) }
@@ -205,13 +208,13 @@ private fun NoteCard(it: Shared.Item, peerName: String, onEdit: () -> Unit, onTo
     val c = LocalChat.current
     var ask by remember { mutableStateOf(false) }
     val d = it.data
-    Column(Modifier.fillMaxWidth().glass(RoundedCornerShape(20.dp), strong = true, depth = 10.dp).clickable { onEdit() }
-        .padding(14.dp).animateContentSize()) {
+    // свій колір для кожного типу (як у меню «＋»): нотатка — бурштин, покупки — зелений, нагадування — блакитний
+    val tint = when (it.kind) { "list" -> Color(0xFF2BB673); "reminder" -> Color(0xFF3A8DFF); else -> Color(0xFFFF9F43) }
+    Column(Modifier.fillMaxWidth().glass(RoundedCornerShape(20.dp), strong = true, depth = 10.dp).dvClickable(pressed = 0.985f) { onEdit() }
+        .padding(start = 14.dp, end = 6.dp, top = 12.dp, bottom = 12.dp).animateContentSize()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(32.dp).clip(RoundedCornerShape(10.dp)).background(c.accent.copy(alpha = 0.16f)), contentAlignment = Alignment.Center) {
-                Icon(when (it.kind) { "list" -> Lu.ShoppingCart; "reminder" -> Lu.AlarmClock; else -> Lu.StickyNote }, null, tint = c.accent, modifier = Modifier.size(17.dp))
-            }
-            Spacer(Modifier.width(8.dp))
+            IconTile(when (it.kind) { "list" -> Lu.ShoppingCart; "reminder" -> Lu.AlarmClock; else -> Lu.StickyNote }, tint)
+            Spacer(Modifier.width(10.dp))
             Text(
                 when (it.kind) {
                     "reminder" -> d.optString("text")
@@ -219,17 +222,27 @@ private fun NoteCard(it: Shared.Item, peerName: String, onEdit: () -> Unit, onTo
                 },
                 color = c.text, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f)
             )
-            IconButton(onEdit, Modifier.size(32.dp)) { Icon(Lu.Pencil, L("Редагувати"), tint = c.secondary, modifier = Modifier.size(18.dp)) }
-            IconButton({ ask = true }, Modifier.size(32.dp)) { Icon(Lu.TrashTwo, L("Видалити"), tint = c.secondary, modifier = Modifier.size(18.dp)) }
+            IconButton({ ask = true }, Modifier.size(36.dp)) { Icon(Lu.TrashTwo, L("Видалити"), tint = c.secondary, modifier = Modifier.size(18.dp)) }
         }
         when (it.kind) {
-            "note" -> if (d.optString("title").isNotBlank()) Text(d.optString("text"), color = c.text, fontSize = 15.sp, maxLines = 8, overflow = TextOverflow.Ellipsis)
+            "note" -> if (d.optString("title").isNotBlank()) Text(d.optString("text"), color = c.text, fontSize = 15.sp, lineHeight = 21.sp, maxLines = 8, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(top = 8.dp, end = 8.dp))
             "list" -> {
                 val arr = d.optJSONArray("items") ?: JSONArray()
+                // прогрес: скільки вже куплено
+                val total = arr.length(); val done = (0 until total).count { k -> arr.optJSONObject(k)?.optBoolean("d") == true }
+                if (total > 0) Row(Modifier.padding(top = 8.dp, bottom = 2.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    val prog by androidx.compose.animation.core.animateFloatAsState(done / total.toFloat(), label = "prog")
+                    Box(Modifier.weight(1f).height(5.dp).clip(CircleShape).background(c.divider)) {
+                        Box(Modifier.fillMaxWidth(prog).fillMaxHeight().clip(CircleShape).background(tint))
+                    }
+                    Spacer(Modifier.width(10.dp))
+                    Text(L("{0} з {1}", done.toString(), total.toString()), color = if (done == total) tint else c.secondary, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+                }
                 for (i in 0 until arr.length()) {
                     val o = arr.optJSONObject(i) ?: continue
-                    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).clickable { onToggle(i) }.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Icon(if (o.optBoolean("d")) Lu.SquareCheck else Lu.Square, null, tint = if (o.optBoolean("d")) c.accent else c.secondary, modifier = Modifier.size(22.dp))
+                    Row(Modifier.fillMaxWidth().padding(end = 8.dp).clip(RoundedCornerShape(10.dp)).dvClickable(pressed = 0.98f) { onToggle(i) }.padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(if (o.optBoolean("d")) Lu.SquareCheck else Lu.Square, null, tint = if (o.optBoolean("d")) tint else c.secondary, modifier = Modifier.size(22.dp))
                         Spacer(Modifier.width(8.dp))
                         Text(o.optString("t"), color = if (o.optBoolean("d")) c.secondary else c.text, fontSize = 15.sp,
                             textDecoration = if (o.optBoolean("d")) TextDecoration.LineThrough else null)
@@ -242,7 +255,7 @@ private fun NoteCard(it: Shared.Item, peerName: String, onEdit: () -> Unit, onTo
             }
             "reminder" -> {
                 val at = d.optLong("at")
-                Text((if (at < System.currentTimeMillis()) L("Було ") else "") + dayLabel(at) + L(" о ") + timeOf(at), color = if (at < System.currentTimeMillis()) c.secondary else c.accent, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                Text((if (at < System.currentTimeMillis()) L("Було ") else "") + dayLabel(at) + L(" о ") + timeOf(at), color = if (at < System.currentTimeMillis()) c.secondary else tint, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 6.dp))
             }
         }
         Text((if (it.mine) L("Ви") else peerName) + " · " + dayLabel(it.ts).lowercase(), color = c.secondary, fontSize = 11.sp, modifier = Modifier.padding(top = 6.dp))
