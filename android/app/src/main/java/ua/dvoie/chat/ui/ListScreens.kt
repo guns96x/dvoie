@@ -3,7 +3,6 @@ package ua.dvoie.chat.ui
 import ua.dvoie.chat.L
 
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.ui.layout.onSizeChanged
@@ -271,9 +270,8 @@ fun ChatListScreen(nav: NavController) {
                     if (tab == 1) CallsTab(nav)
                     else if (rows.isEmpty()) {
                         Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center) {
-                            EmptyArt(ua.dvoie.chat.R.drawable.empty_chats, L("Почнімо розмову"),
-                                L("Знайдіть людину за нікнеймом або поштою Google — і пишіть: ваші повідомлення прочитають лише ті, кому ви пишете."),
-                                size = 170.dp)
+                            EmptyArt(Lu.MessageCircle, L("Почнімо розмову"),
+                                L("Знайдіть людину за нікнеймом або поштою Google — і пишіть: ваші повідомлення прочитають лише ті, кому ви пишете."))
                         }
                     } else {
                         LazyColumn(
@@ -394,7 +392,7 @@ private fun CallsTab(nav: NavController) {
     }
     if (calls.isEmpty()) {
         Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center) {
-            EmptyArt(ua.dvoie.chat.R.drawable.empty_calls, L("Дзвінків ще не було"), L("Аудіо- й відеодзвінки теж наскрізно зашифровані."))
+            EmptyArt(Lu.Phone, L("Дзвінків ще не було"), L("Аудіо- й відеодзвінки теж наскрізно зашифровані."))
         }
         return
     }
@@ -857,26 +855,21 @@ internal fun SettingsGroup(title: String?, content: @Composable ColumnScope.() -
     Column(Modifier.padding(horizontal = 14.dp).fillMaxWidth().glass(RoundedCornerShape(20.dp), strong = true, depth = 12.dp), content = content)
 }
 
-/**
- * Порожній екран: об'ємна ілюстрація (згенерована у Vertex, tools/genai) що повільно «плаває», заголовок і пояснення.
- * Ілюстрації — WebP із прозорістю в res/drawable-nodpi/empty_*.webp.
- */
+/** Порожній екран: лінійний значок у м'якому колі кольору теми, заголовок і пояснення — охайно й однаково в усіх темах. */
 @Composable
-internal fun EmptyArt(art: Int, title: String?, text: String, modifier: Modifier = Modifier, size: androidx.compose.ui.unit.Dp = 150.dp) {
+internal fun EmptyArt(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String?, text: String, modifier: Modifier = Modifier) {
     val c = LocalChat.current
-    val t = androidx.compose.animation.core.rememberInfiniteTransition(label = "float")
-    val dy by t.animateFloat(-4f, 4f, androidx.compose.animation.core.infiniteRepeatable(
-        androidx.compose.animation.core.tween(2600, easing = androidx.compose.animation.core.FastOutSlowInEasing),
-        androidx.compose.animation.core.RepeatMode.Reverse), label = "dy")
-    Column(modifier.fillMaxWidth().padding(horizontal = 32.dp, vertical = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        androidx.compose.foundation.Image(androidx.compose.ui.res.painterResource(art), null,
-            Modifier.size(size).graphicsLayer { translationY = dy * density })
-        Spacer(Modifier.height(14.dp))
-        if (title != null) {
-            Text(title, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = c.text, textAlign = TextAlign.Center)
-            Spacer(Modifier.height(8.dp))
+    Column(modifier.fillMaxWidth().padding(horizontal = 36.dp, vertical = 28.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Box(Modifier.size(76.dp).clip(CircleShape).background(c.accent.copy(alpha = 0.10f))
+            .border(1.dp, c.accent.copy(alpha = 0.18f), CircleShape), contentAlignment = Alignment.Center) {
+            Icon(icon, null, tint = c.accent, modifier = Modifier.size(32.dp))
         }
-        Text(text, color = c.secondary, textAlign = TextAlign.Center, fontSize = 15.sp, lineHeight = 21.sp)
+        Spacer(Modifier.height(16.dp))
+        if (title != null) {
+            Text(title, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = c.text, textAlign = TextAlign.Center)
+            Spacer(Modifier.height(6.dp))
+        }
+        Text(text, color = c.secondary, textAlign = TextAlign.Center, fontSize = 14.5.sp, lineHeight = 20.sp)
     }
 }
 

@@ -62,8 +62,8 @@ fun LazyListScope.peerMediaTab(tab: Int, d: PeerMediaData, nav: NavController, c
     val empty = when (tab) { 0 -> d.media.isEmpty(); 1 -> d.files.isEmpty(); 2 -> d.links.isEmpty(); else -> d.voices.isEmpty() }
     if (empty) {
         item {
-            EmptyArt(when (tab) { 0 -> ua.dvoie.chat.R.drawable.empty_media; 1 -> ua.dvoie.chat.R.drawable.empty_files; 2 -> ua.dvoie.chat.R.drawable.empty_links; else -> ua.dvoie.chat.R.drawable.empty_voice },
-                null, when (tab) { 0 -> L("Фото й відео з'являться тут"); 1 -> L("Тут будуть документи й файли"); 2 -> L("Тут будуть посилання з переписки"); else -> L("Тут будуть голосові") }, size = 120.dp)
+            EmptyArt(when (tab) { 0 -> Lu.Images; 1 -> Lu.File; 2 -> Lu.Link; else -> Lu.Mic },
+                null, when (tab) { 0 -> L("Фото й відео з'являться тут"); 1 -> L("Тут будуть документи й файли"); 2 -> L("Тут будуть посилання з переписки"); else -> L("Тут будуть голосові") })
         }
         return
     }

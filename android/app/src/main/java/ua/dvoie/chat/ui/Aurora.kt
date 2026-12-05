@@ -61,10 +61,9 @@ object Aurora {
     fun glassLine(c: ChatColors) = c.look?.glassLine ?: if (c.dark) Color(0x24FFFFFF) else Color(0xB3FFFFFF)
     /** Колір тіні під склом: глибока ніч у темній темі, приглушений фіолет у світлій. */
     fun shadow(c: ChatColors) = c.look?.shadow ?: if (c.dark) Color(0x99050311) else Color(0x402A1F6B)
+    /** Фон-картинка стилю (поки жоден стиль не має — лише плями й фактура). */
+    fun art(c: ChatColors): Int? = c.look?.art
     /** Кольори плям: фіолет теми, трояндовий, бірюзовий — три різні «температури» дають глибину. */
-    /** Фон-картинка: свій у стилю; «Аврора» — світлий чи темний; «Папір» — без картинки. */
-    fun art(c: ChatColors): Int? = if (c.look != null) c.look.art
-        else if (c.dark) ua.dvoie.chat.R.drawable.wall_aurora_dark else ua.dvoie.chat.R.drawable.wall_aurora_light
     fun blobs(c: ChatColors): List<Color> = c.look?.blobs ?:
         if (c.dark) listOf(lerp(c.accent, Color(0xFF5A35F0), 0.5f), lerp(c.accent2, Color(0xFFD45AC4), 0.45f), Color(0xFF1FA3C2))
         else listOf(c.accent.copy(alpha = 0.5f), c.accent2.copy(alpha = 0.4f), Color(0xFF5FC8E0).copy(alpha = 0.4f))

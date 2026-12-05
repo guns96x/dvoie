@@ -144,7 +144,7 @@ fun NotesScreen(nav: NavController) {
                     }
                 }
                 if (shown.isEmpty()) item {
-                    EmptyArt(ua.dvoie.chat.R.drawable.empty_notes, null, L("Тут поки порожньо. Натисніть ＋, щоб додати нотатку, список покупок чи нагадування."))
+                    EmptyArt(Lu.NotebookPen, null, L("Тут поки порожньо. Натисніть ＋, щоб додати нотатку, список покупок чи нагадування."))
                 }
                 items(shown, key = { it.id }) { it2 ->
                     NoteCard(it2, pair.second,
@@ -429,7 +429,7 @@ fun WishesScreen(nav: NavController) {
                 color = c.secondary, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 16.dp)
             )
             LazyColumn(contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 110.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                if (shown.isEmpty()) item { EmptyArt(ua.dvoie.chat.R.drawable.empty_gift, null, if (tab == 0) L("Ваш список порожній. Натисніть ＋.") else L("Тут поки порожньо.")) }
+                if (shown.isEmpty()) item { EmptyArt(Lu.Gift, null, if (tab == 0) L("Ваш список порожній. Натисніть ＋.") else L("Тут поки порожньо.")) }
                 items(shown, key = { it.id }) { w ->
                     val d = w.data
                     Column(Modifier.fillMaxWidth().glass(RoundedCornerShape(20.dp), strong = true, depth = 10.dp).clickable(enabled = w.mine) { edit = true to w }.padding(14.dp)) {
