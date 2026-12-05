@@ -3,6 +3,8 @@ package ua.dvoie.chat.ui
 import ua.dvoie.chat.L
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
@@ -227,8 +229,14 @@ fun Avatar(name: String, photo: String?, seed: String, size: Dp, modifier: Modif
     val g = avatarGradients[abs(seed.hashCode()) % avatarGradients.size]
     val c = LocalChat.current
     Box(modifier.size(size)) {
-        Box(Modifier.size(size).clip(CircleShape).background(Brush.linearGradient(g)), contentAlignment = Alignment.Center) {
-            Text(initials(name), color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = (size.value * 0.36f).sp)
+        // «Сяйво»: без фото — темне скло з кільцем кольорів людини і світлою літерою того ж кольору (суцільні кольорові кола на чорному «кричать»)
+        val neon = c.look?.outline == true && photo.isNullOrEmpty()
+        Box(Modifier.size(size).clip(CircleShape).then(
+            if (neon) Modifier.background(Color(0xFF10111A)).background(Brush.linearGradient(g.map { it.copy(alpha = 0.22f) }))
+                .border((size.value / 28f).coerceIn(1.2f, 2.5f).dp, Brush.linearGradient(g), CircleShape)
+            else Modifier.background(Brush.linearGradient(g))), contentAlignment = Alignment.Center) {
+            Text(initials(name), color = if (neon) androidx.compose.ui.graphics.lerp(g.first(), Color.White, 0.45f) else Color.White,
+                fontWeight = FontWeight.SemiBold, fontSize = (size.value * 0.36f).sp)
             if (!photo.isNullOrEmpty()) {
                 AsyncImage(photo, null, Modifier.size(size).clip(CircleShape), contentScale = ContentScale.Crop)
             }

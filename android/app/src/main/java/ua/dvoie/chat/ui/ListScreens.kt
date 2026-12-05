@@ -231,7 +231,9 @@ fun ChatListScreen(nav: NavController) {
             // Скляний пошук
             Row(
                 Modifier.padding(horizontal = 16.dp, vertical = 6.dp).fillMaxWidth().height(42.dp)
-                    .glass(RoundedCornerShape(21.dp)).clickable { nav.navigate("search") }.padding(horizontal = 14.dp),
+                    .glass(RoundedCornerShape(21.dp))
+                    .then(if (c.neon) Modifier.border(1.dp, Brush.horizontalGradient(c.outGradient.map { it.copy(alpha = 0.45f) }), RoundedCornerShape(21.dp)) else Modifier)
+                    .dvClickable(pressed = 0.98f) { nav.navigate("search") }.padding(horizontal = 14.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Icon(Lu.Search, null, tint = c.secondary, modifier = Modifier.size(18.dp))
@@ -338,6 +340,7 @@ fun AppDock(nav: NavController, current: Int, modifier: Modifier = Modifier, unr
         modifier.then(
             if (inPanel) Modifier.clip(shape).background(if (c.dark) Color(0x33000000) else Color(0x0F1B1543))
             else Modifier.glass(shape, strong = true, depth = 20.dp, opaque = true)
+                .then(if (c.neon) Modifier.border(1.dp, Brush.horizontalGradient(c.outGradient.map { it.copy(alpha = 0.4f) }), shape) else Modifier)
         ).padding(3.dp),
         horizontalArrangement = Arrangement.spacedBy(2.dp)
     ) {
@@ -351,13 +354,13 @@ fun AppDock(nav: NavController, current: Int, modifier: Modifier = Modifier, unr
 @Composable
 private fun DockItem(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, on: Boolean, badge: Int = 0, onClick: () -> Unit) {
     val c = LocalChat.current
-    val bg by androidx.compose.animation.animateColorAsState(if (on) c.accent.copy(alpha = if (c.dark) 0.28f else 0.16f) else Color.Transparent, label = "dk")
+    val bg by androidx.compose.animation.animateColorAsState(if (on) c.accent.copy(alpha = if (c.neon) 0.13f else if (c.dark) 0.28f else 0.16f) else Color.Transparent, label = "dk")
     Column(
         Modifier.width(76.dp).clip(RoundedCornerShape(16.dp)).background(bg).dvClickable(pressed = 0.92f, onClick = onClick).padding(vertical = 3.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Box {
-            Icon(icon, label, tint = if (on) c.text else c.secondary, modifier = Modifier.size(20.dp))
+            Icon(icon, label, tint = if (on) (if (c.neon) c.accent else c.text) else c.secondary, modifier = Modifier.size(20.dp))
             if (badge > 0) Box(
                 Modifier.align(Alignment.TopEnd).offset(x = 13.dp, y = (-7).dp)
                     .border(1.5.dp, Aurora.base(c), CircleShape).padding(1.5.dp)
@@ -366,7 +369,7 @@ private fun DockItem(icon: androidx.compose.ui.graphics.vector.ImageVector, labe
             ) { Text(if (badge > 99) "99+" else badge.toString(), color = Color.White, fontSize = 9.5.sp, lineHeight = 11.sp, fontWeight = FontWeight.SemiBold) }
         }
         Spacer(Modifier.height(1.dp))
-        Text(label, fontSize = 10.sp, lineHeight = 11.sp, color = if (on) c.text else c.secondary, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal)
+        Text(label, fontSize = 10.sp, lineHeight = 11.sp, color = if (on) (if (c.neon) c.accent else c.text) else c.secondary, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal)
     }
 }
 

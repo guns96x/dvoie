@@ -229,6 +229,8 @@ fun DvAlertDialog(
                         alpha = p.coerceIn(0f, 1f); scaleX = 0.9f + 0.1f * p; scaleY = 0.9f + 0.1f * p; translationY = (1f - p) * 24.dp.toPx()
                     }
                     .glass(shape, strong = true, depth = 28.dp, opaque = true)
+                    // «Сяйво»: по верхньому краю — тонкий неоновий обідок, що тане донизу
+                    .then(if (c.neon) Modifier.border(1.dp, Brush.verticalGradient(0f to c.accent.copy(alpha = 0.55f), 0.5f to Color.Transparent), shape) else Modifier)
                     .padding(start = 24.dp, end = 14.dp, top = 22.dp, bottom = 12.dp)
             ) {
                 if (icon != null) Box(Modifier.align(Alignment.CenterHorizontally).padding(bottom = 12.dp)) {
@@ -330,7 +332,7 @@ fun DvSheet(
         scrimColor = Color.Black.copy(alpha = 0.42f),
         dragHandle = {
             Box(Modifier.padding(top = 10.dp, bottom = 6.dp).size(width = 40.dp, height = 5.dp).clip(CircleShape)
-                .background(c.secondary.copy(alpha = 0.35f)))
+                .background(if (c.neon) Brush.horizontalGradient(c.outGradient) else androidx.compose.ui.graphics.SolidColor(c.secondary.copy(alpha = 0.35f))))
         },
     ) {
         CompositionLocalProvider(LocalHaze provides null) {

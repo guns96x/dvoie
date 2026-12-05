@@ -936,7 +936,8 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
                     ) {
                         Box {
                             Box(Modifier.size(32.dp).clip(CircleShape)
-                                .border(2.dp, if (online) c.online else Color.Transparent, CircleShape).padding(2.5.dp)) {
+                                .then(if (c.neon) Modifier.border(1.8.dp, Brush.sweepGradient(c.outGradient + c.outGradient.first()), CircleShape)
+                                    else Modifier.border(2.dp, if (online) c.online else Color.Transparent, CircleShape)).padding(2.5.dp)) {
                                 Avatar(ch?.peerName ?: "", ch?.peerPhoto, if (isGroup) chatId else ch?.peerUid ?: "", 27.dp)
                             }
                             BuzzHearts(hearts)
