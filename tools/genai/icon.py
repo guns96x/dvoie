@@ -17,6 +17,7 @@ ap = argparse.ArgumentParser()
 ap.add_argument("master"); ap.add_argument("out")
 ap.add_argument("--bg1", default="#1B1543"); ap.add_argument("--bg2", default="#3A1C6B"); ap.add_argument("--glow", default="#9D6BFF")
 ap.add_argument("--thr", type=float, default=0.55, help="поріг яскравості обідка (0..1)")
+ap.add_argument("--diff", type=float, default=0, help="вирізати за різницею з тлом (0.1–0.2) замість яскравості")
 ap.add_argument("--fg", type=float, default=0.50, help="висота щита в передньому шарі, частка від 108dp")
 a = ap.parse_args()
 out = pathlib.Path(a.out); out.mkdir(parents=True, exist_ok=True)
@@ -25,6 +26,9 @@ im = Image.open(a.master).convert("RGB")
 rgb = np.asarray(im).astype(np.float32) / 255
 lum = rgb @ np.array([0.299, 0.587, 0.114], dtype=np.float32)
 bright = lum > a.thr
+if a.diff:  # темні теми: обідок не світліший за поріг — беремо все, що помітно відрізняється від кольору тла (кути)
+    edge = np.concatenate([rgb[:8].reshape(-1, 3), rgb[-8:].reshape(-1, 3), rgb[:, :8].reshape(-1, 3), rgb[:, -8:].reshape(-1, 3)])
+    bright = np.linalg.norm(rgb - np.median(edge, 0), axis=2) > a.diff
 lab, n = ndimage.label(bright)
 sizes = ndimage.sum(bright, lab, range(1, n + 1))
 rim = lab == (1 + int(np.argmax(sizes)))
