@@ -62,7 +62,9 @@ service cloud.firestore {
 
       // Конверти: окремий на кожного учасника, id = «<id повідомлення>.<uid отримувача>». Отримувач забирає й видаляє.
       match /messages/{msgId} {
-        allow read: if signedIn() && (resource.data.to == me() || resource.data.from == me());
+        // get: конверт уже забрав слухач (пуш прийшов пізніше) — «не знайдено», а не PERMISSION_DENIED (05.12)
+        allow get: if signedIn() && (resource == null || resource.data.to == me() || resource.data.from == me());   // немає документа — нема чого ховати (і групи може вже не бути)
+        allow list: if signedIn() && (resource.data.to == me() || resource.data.from == me());
         allow create: if signedIn()
           && request.resource.data.from == me()
           && me() in grp(gid).members

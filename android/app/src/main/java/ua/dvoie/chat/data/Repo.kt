@@ -1542,6 +1542,7 @@ object Repo {
         ackJobs[chatId]?.cancel()
         ackJobs[chatId] = scope.launch {
             delay(1500)
+            if (Groups.isGroupId(chatId) && !Groups.active(dao.chat(chatId))) return@launch   // вийшли / вилучили / групи немає
             val up = dao.lastIncomingTs(chatId)?.coerceAtLeast(ts) ?: ts
             if ((acked[chatId] ?: 0L) >= up) return@launch
             acked[chatId] = up
@@ -1556,6 +1557,7 @@ object Repo {
         Notifier.cancel(app, chatId)
         val ts = dao.lastIncomingTs(chatId) ?: return@launch
         if ((readSent[chatId] ?: 0L) >= ts) return@launch   // уже повідомили — не пишемо повторно на кожне відкриття
+        if (Groups.isGroupId(chatId) && !Groups.active(dao.chat(chatId))) return@launch   // сервер однаково відмовить
         readSent[chatId] = ts
         val upd = mutableMapOf<String, Any>("read.$me" to ts, "readAt.$me" to System.currentTimeMillis())
         if ((acked[chatId] ?: 0L) < ts) { upd["dlv.$me"] = ts; acked[chatId] = ts }
