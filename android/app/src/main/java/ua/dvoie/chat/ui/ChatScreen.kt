@@ -205,6 +205,9 @@ import java.io.File
 import kotlin.math.max
 import kotlin.math.roundToInt
 
+/** Скільки файлів за раз зі «Скріпка → Файл» (кожен — окреме повідомлення й окреме вивантаження). */
+private const val MAX_FILES = 20
+
 private val REACTIONS = listOf(
     "❤️", "👍", "😂", "🥰", "😍", "🔥", "😘", "🤗", "😮", "😢", "😭", "🙏", "👏", "🎉", "😁", "🤔",
     "😡", "🤯", "😴", "🤤", "💋", "💯", "👌", "🥺", "🫶", "😇", "🤣", "👎",
@@ -1219,7 +1222,13 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
                 }
                 replyTo = null
             },
-            onPickFile = { u -> Repo.sendMedia(chatId, u, "file", replyTo?.id, sendAt = takeArmed()); replyTo = null },
+            onPickFile = { uris ->
+                // кілька файлів разом — усі в один час (як фото); забагато за раз — лише перші MAX_FILES
+                val at = takeArmed()
+                uris.take(MAX_FILES).forEach { u -> Repo.sendMedia(chatId, u, "file", replyTo?.id, sendAt = at) }
+                if (uris.size > MAX_FILES) Toast.makeText(ctx, L("Надіслано перші {0} файлів — більше за раз не можна", MAX_FILES), Toast.LENGTH_LONG).show()
+                replyTo = null
+            },
             onVoice = { id, f, dur, wf -> Repo.sendVoice(chatId, id, f, dur, wf, replyTo?.id, sendAt = takeArmed()); replyTo = null },
             vc = vc,
             onRound = { f, dur -> Repo.sendRound(chatId, f.nameWithoutExtension, f, dur, replyTo?.id, sendAt = takeArmed()); replyTo = null },
@@ -1645,7 +1654,7 @@ private fun InputBar(
     onSendWith: (silent: Boolean, sendAt: Long, openAt: Long) -> Unit = { _, _, _ -> },
     onSendUrgent: () -> Unit = {},
     onPickMedia: (List<android.net.Uri>) -> Unit,
-    onPickFile: (android.net.Uri) -> Unit,
+    onPickFile: (List<android.net.Uri>) -> Unit,
     onVoice: (String, File, Long, String?) -> Unit,
     vc: VideoNoteController,
     onRound: (File, Long) -> Unit,
@@ -1752,7 +1761,8 @@ private fun InputBar(
     val mediaPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(10)) {
         if (it.isNotEmpty()) onPickMedia(it)
     }
-    val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { it?.let(onPickFile) }
+    // кілька файлів одразу (довгий тап у системному виборі — позначити ще)
+    val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { if (it.isNotEmpty()) onPickFile(it) }
     val micPerm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
 
     data class VoicePreview(val id: String, val file: File, val dur: Long, val wf: String?)

@@ -1381,5 +1381,6 @@
 "Також видалити для всіх": "Also delete for everyone",
 "Фото групи": "Group photo",
 "Вибрати фото": "Choose photo",
-"Прибрати фото": "Remove photo"
+"Прибрати фото": "Remove photo",
+"Надіслано перші {0} файлів — більше за раз не можна": "Sent the first {0} files — that's the most at once"
 }
