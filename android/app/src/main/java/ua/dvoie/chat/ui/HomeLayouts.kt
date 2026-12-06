@@ -37,6 +37,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.collectAsState
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -153,15 +156,18 @@ private fun PeopleHome(
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             item(key = "head") {
-                Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 0.dp, bottom = 4.dp), verticalAlignment = Alignment.Bottom) {
-                    Column(Modifier.weight(1f)) {
-                        Text(todayTitle(), color = c.secondary, fontSize = 13.sp)
-                        Text(L("Твої люди"), fontFamily = display, fontWeight = FontWeight.Bold, fontSize = 34.sp, lineHeight = 38.sp,
-                            letterSpacing = (-0.8).sp, color = c.text)
-                    }
+                // без великого заголовка: перша — сама людина; згори лише дата й тихе «що зараз»
+                val writer = rows.firstOrNull { isTyping(it.chat.chatId) }
+                val fresh = rows.sumOf { it.unread }
+                Row(Modifier.fillMaxWidth().padding(start = 4.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(todayTitle(), color = c.secondary, fontSize = 13.5.sp)
+                    Text("  ·  ", color = c.secondary.copy(alpha = 0.5f), fontSize = 13.5.sp)
+                    Text(when { writer != null -> L("{0} пише вам", firstName(writer)); fresh > 0 -> L("нових: {0}", fresh); else -> L("усе прочитано") },
+                        color = if (writer != null || fresh > 0) c.accent else c.secondary, fontSize = 13.5.sp, fontWeight = FontWeight.Medium,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                     val me = ua.dvoie.chat.data.Repo.me.value
                     Box(Modifier.clip(CircleShape).clickable(onClick = onMe)) {
-                        Avatar(me?.name ?: L("Я"), me?.photo, ua.dvoie.chat.data.Repo.uid ?: "me", 44.dp)
+                        Avatar(me?.name ?: L("Я"), me?.photo, ua.dvoie.chat.data.Repo.uid ?: "me", 38.dp)
                     }
                 }
             }
@@ -177,6 +183,21 @@ private fun PeopleHome(
             }
             items(rest.drop(2), key = { "row:" + it.chat.chatId }) { r ->
                 PeopleRow(r, isTyping(r.chat.chatId)) { nav.navigate("chat/${r.chat.chatId}") }
+            }
+            // людей мало — замість порожнечі запрошення додати ще когось
+            if (rows.isNotEmpty() && rest.size < 5) item(key = "invite") {
+                Row(Modifier.fillMaxWidth().height(70.dp).clip(RoundedCornerShape(24.dp))
+                    .border(1.5.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(24.dp))
+                    .dvClickable(pressed = 0.98f) { nav.navigate("search") }.padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(42.dp).clip(CircleShape).background(c.accent.copy(alpha = 0.16f)), contentAlignment = Alignment.Center) {
+                        Icon(Lu.Plus, null, tint = c.accent, modifier = Modifier.size(20.dp))
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(L("Додати людину"), fontFamily = display, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, color = c.text)
+                        Text(L("За нікнеймом або поштою Google"), fontSize = 13.sp, color = c.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
             }
         }
         // Нижній ряд: пошук, розділи, нова розмова — замість панелі вкладок; під ним картки згасають у фон
@@ -228,11 +249,8 @@ private fun PeopleHero(r: ChatRow, typing: Boolean, online: Boolean, nav: NavCon
             0f to lerp(g.last(), Color.Black, 0.35f), 0.4f to lerp(g.first(), Color.Black, 0.72f), 1f to Color(0xFF120A0D),
             center = androidx.compose.ui.geometry.Offset(900f, 0f), radius = 1100f))
         .dvClickable(pressed = 0.98f, onClick = open)) {
-        // фото людини — на всю картку, притемнене донизу; без фото — велика літера ледь видно
-        if (!r.chat.peerPhoto.isNullOrEmpty()) {
-            AsyncImage(r.chat.peerPhoto, null, Modifier.matchParentSize(), contentScale = ContentScale.Crop, alpha = 0.55f)
-            Box(Modifier.matchParentSize().background(Brush.verticalGradient(0f to Color.Black.copy(alpha = 0.15f), 0.5f to Color.Black.copy(alpha = 0.35f), 1f to Color.Black.copy(alpha = 0.92f))))
-        } else Text(initials(r.chat.peerName).take(1), fontFamily = display, fontWeight = FontWeight.Bold, fontSize = 260.sp, lineHeight = 260.sp,
+        // тло — колір людини й велика літера ледь видно (фото на всю картку на справжніх знімках виходить брудною плямою)
+        Text(initials(r.chat.peerName).take(1), fontFamily = display, fontWeight = FontWeight.Bold, fontSize = 260.sp, lineHeight = 260.sp,
             color = lerp(g.first(), Color.White, 0.6f).copy(alpha = 0.08f), modifier = Modifier.align(Alignment.TopEnd).offset(x = 18.dp, y = (-46).dp))
         Column(Modifier.fillMaxSize().padding(18.dp), verticalArrangement = Arrangement.SpaceBetween) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -244,8 +262,8 @@ private fun PeopleHero(r: ChatRow, typing: Boolean, online: Boolean, nav: NavCon
                 Column(Modifier.weight(1f)) {
                     Text(r.chat.peerName, fontFamily = display, fontWeight = FontWeight.SemiBold, fontSize = 19.sp, color = Color.White,
                         maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(if (typing) L("друкує…") else if (online) L("у мережі") else listTimeLabel(r), fontSize = 12.5.sp,
-                        color = if (typing || online) c.online else Color.White.copy(alpha = 0.6f))
+                    if (typing || online) Text(if (typing) L("друкує…") else L("у мережі"), fontSize = 12.5.sp, color = c.online)
+                    else if (r.chat.isGroup) Text(L("Група"), fontSize = 12.5.sp, color = Color.White.copy(alpha = 0.6f))
                 }
                 Badge(r.unread, c.bubbleOut, c.textOut)
             }
@@ -555,6 +573,87 @@ private fun MomentsHome(nav: NavController, rows: List<ChatRow>, isTyping: (Stri
             Nav(Lu.Phone, L("Дзвінки"), false) { Home.tab.intValue = 1 }
             Nav(Lu.NotebookPen, L("Нотатки"), false) { nav.navigate("notes") }
             Nav(Lu.User, L("Я"), false) { onMe() }
+        }
+    }
+}
+
+// ---------------- Шапки другорядних екранів у нових розкладках ----------------
+
+/** Шапка екрана в «Людях» / «Моментах» (кругла «назад», дії праворуч, великий заголовок нижче)
+ *  і в «Під пальцем» (лише великий заголовок згори; «назад» і дії — у пульті внизу, [ThumbDockBar]). */
+@Composable
+internal fun LayoutTopBar(lay: Layout, title: @Composable () -> Unit, onBack: (() -> Unit)?, actions: @Composable () -> Unit) {
+    val c = LocalChat.current
+    val display = LocalDisplayFont.current
+    if (lay == Layout.THUMB) {
+        Box(Modifier.fillMaxWidth().statusBarsPadding().padding(start = 22.dp, end = 18.dp, top = 22.dp, bottom = 12.dp)) {
+            androidx.compose.runtime.CompositionLocalProvider(androidx.compose.material3.LocalTextStyle provides androidx.compose.material3.LocalTextStyle.current.copy(
+                fontSize = 26.sp, lineHeight = 32.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.5).sp, color = c.text, fontFamily = display)) { title() }
+        }
+        ThumbDockRegister(onBack, actions)
+        return
+    }
+    val people = lay == Layout.PEOPLE
+    Column(Modifier.fillMaxWidth().statusBarsPadding().padding(start = 16.dp, end = 8.dp, top = 6.dp, bottom = 8.dp)) {
+        Row(Modifier.fillMaxWidth().height(48.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (onBack != null) Box(Modifier.size(44.dp).clip(CircleShape).background(if (people) Color.White.copy(alpha = 0.08f) else c.inputBar)
+                .dvClickable(pressed = 0.9f, onClick = onBack), contentAlignment = Alignment.Center) {
+                Icon(Lu.ChevronLeft, L("Назад"), tint = c.text, modifier = Modifier.size(20.dp))
+            }
+            Spacer(Modifier.weight(1f))
+            actions()
+        }
+        Box(Modifier.padding(start = 4.dp, top = 6.dp, end = 8.dp)) {
+            androidx.compose.runtime.CompositionLocalProvider(androidx.compose.material3.LocalTextStyle provides androidx.compose.material3.LocalTextStyle.current.copy(
+                fontSize = if (people) 32.sp else 28.sp, lineHeight = if (people) 36.sp else 32.sp,
+                fontWeight = if (people) FontWeight.Bold else FontWeight.ExtraBold, letterSpacing = (-0.8).sp, color = c.text, fontFamily = display)) { title() }
+        }
+    }
+}
+
+/** «Під пальцем»: що показати в нижньому пульті — «назад» і дії поточного (видимого) екрана. */
+object ThumbDock {
+    class Entry(val onBack: (() -> Unit)?, val actions: @Composable () -> Unit)
+    val cur = mutableStateOf<Pair<Any, Entry>?>(null)
+    /** Висота пульта — на стільки NavHost піднімається над ним. */
+    val pad = mutableStateOf(0.dp)
+}
+
+@Composable
+internal fun ThumbDockRegister(onBack: (() -> Unit)?, actions: @Composable () -> Unit) {
+    val key = remember { Any() }
+    val owner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    val st by owner.lifecycle.currentStateFlow.collectAsState()
+    val resumed = st.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)
+    val entry = ThumbDock.Entry(onBack, actions)
+    androidx.compose.runtime.SideEffect {
+        if (resumed) ThumbDock.cur.value = key to entry
+        else if (ThumbDock.cur.value?.first === key) ThumbDock.cur.value = null
+    }
+    androidx.compose.runtime.DisposableEffect(key) { onDispose { if (ThumbDock.cur.value?.first === key) ThumbDock.cur.value = null } }
+}
+
+/** Нижній пульт «Під пальцем» для другорядних екранів: велика «назад» кольору стилю, дії екрана праворуч. */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+fun ThumbDockBar(modifier: Modifier = Modifier) {
+    val c = LocalChat.current
+    val e = ThumbDock.cur.value?.second
+    val dens = androidx.compose.ui.platform.LocalDensity.current
+    val show = c.layout == Layout.THUMB && e != null && !WindowInsets.isImeVisible
+    if (!show) { ThumbDock.pad.value = 0.dp; return }
+    Box(modifier.fillMaxWidth().onSizeChanged { ThumbDock.pad.value = with(dens) { it.height.toDp() } }
+        .background(c.bg).navigationBarsPadding().padding(start = 10.dp, end = 10.dp, top = 6.dp, bottom = 10.dp)) {
+        Row(Modifier.fillMaxWidth().height(68.dp).clip(RoundedCornerShape(34.dp)).background(c.card)
+            .border(1.dp, Color.White.copy(alpha = 0.07f), RoundedCornerShape(34.dp)).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            e!!.onBack?.let { back ->
+                Box(Modifier.size(52.dp).clip(CircleShape).background(c.accent).dvClickable(pressed = 0.9f, onClick = back), contentAlignment = Alignment.Center) {
+                    Icon(Lu.ChevronLeft, L("Назад"), tint = c.textOut, modifier = Modifier.size(24.dp))
+                }
+            }
+            Spacer(Modifier.weight(1f))
+            Row(verticalAlignment = Alignment.CenterVertically) { e.actions() }
+            Spacer(Modifier.width(4.dp))
         }
     }
 }

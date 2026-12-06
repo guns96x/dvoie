@@ -52,6 +52,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.layout.offset
 import androidx.compose.ui.graphics.graphicsLayer
@@ -155,6 +156,40 @@ fun ProfileHeader(
                     if (sub.isNotBlank()) Text(sub, color = Color.White.copy(alpha = 0.85f), fontSize = 14.sp)
                 }
             }
+        } else if (c.layout != Layout.CLASSIC) {
+            // Нові розкладки: ім'я велике й ліворуч, як заголовок; «Люди» — сяйво кольору людини, «Моменти» — плитка кольору стилю
+            val lay = c.layout
+            val tile = lay == Layout.MOMENTS
+            val g = avatarGradient(seed)
+            Column(
+                Modifier.fillMaxWidth()
+                    .then(if (lay == Layout.PEOPLE) Modifier.drawBehind {
+                        drawRect(Brush.radialGradient(listOf(g.last().copy(alpha = 0.4f), g.first().copy(alpha = 0.12f), Color.Transparent),
+                            center = androidx.compose.ui.geometry.Offset(size.width * 0.85f, 0f), radius = size.width))
+                    } else Modifier)
+                    .statusBarsPadding().padding(start = 14.dp, end = 14.dp, top = 62.dp, bottom = 12.dp)
+                    .graphicsLayer { alpha = 1f - ((progress() - 0.4f) / 0.5f).coerceIn(0f, 1f) }
+                    .then(if (tile) Modifier.clip(RoundedCornerShape(30.dp)).background(c.accent).padding(18.dp) else Modifier.padding(horizontal = 6.dp))
+            ) {
+                Box {
+                    Box(Modifier.clip(CircleShape).clickable { if (canExpand) { expanded = true; Haptic.tick(view) } else if (editable) menu = true }) {
+                        Avatar(name, photos.firstOrNull(), seed, 84.dp)
+                        if (busy) Box(Modifier.size(84.dp).clip(CircleShape).background(Color(0x66000000)), contentAlignment = Alignment.Center) {
+                            CircularProgressIndicator(color = Color.White, strokeWidth = 2.dp)
+                        }
+                    }
+                    if (editable) Box(Modifier.align(Alignment.BottomEnd).offset(x = 6.dp, y = 2.dp)) {
+                        Box(Modifier.size(32.dp).clip(CircleShape).background(if (tile) c.textOut else c.accent).clickable { menu = true }, contentAlignment = Alignment.Center) {
+                            Icon(Lu.Camera, L("Фото профілю"), tint = if (tile) c.accent else c.textOut, modifier = Modifier.size(16.dp))
+                        }
+                        photoMenu()
+                    }
+                }
+                Spacer(Modifier.height(14.dp))
+                Text(name, color = if (tile) c.textOut else c.text, fontFamily = LocalDisplayFont.current, fontWeight = FontWeight.Bold,
+                    fontSize = if (lay == Layout.THUMB) 28.sp else 34.sp, lineHeight = if (lay == Layout.THUMB) 34.sp else 38.sp, letterSpacing = (-0.8).sp, maxLines = 2)
+                if (sub.isNotBlank()) Text(sub, color = if (tile) c.textOut.copy(alpha = 0.7f) else c.secondary, fontSize = 14.5.sp, modifier = Modifier.padding(top = 4.dp))
+            }
         } else {
             // Компактно: кругла аватарка з ім'ям
             Column(
@@ -192,7 +227,8 @@ fun ProfileHeader(
             }
         }
         // Назад (якщо стрілку не закріплено над сторінкою)
-        if (showBack) Box(Modifier.statusBarsPadding().padding(6.dp).clip(CircleShape).background(if (expanded) Color(0x55000000) else Color.Transparent)) {
+        if (showBack && c.layout == Layout.THUMB) ThumbDockRegister(onBack) {}
+        else if (showBack) Box(Modifier.statusBarsPadding().padding(6.dp).clip(CircleShape).background(if (expanded) Color(0x55000000) else Color.Transparent)) {
             IconButton(onBack) { Icon(Lu.ChevronLeft, L("Назад"), tint = if (expanded) Color.White else c.text) }
         }
         // У розгорнутій каруселі — керування фото вгорі праворуч
@@ -216,14 +252,20 @@ fun collapseOf(scrolledPx: Int, rangePx: Float): Float = (scrolledPx / rangePx).
 fun PinnedBackBar(title: String, progress: () -> Float, onBack: () -> Unit, modifier: Modifier = Modifier) {
     val c = LocalChat.current
     val base = Aurora.base(c)
+    // «Під пальцем»: «назад» — у пульті внизу; згори лише ім'я, коли шапку згорнуто
+    if (c.layout == Layout.THUMB) ThumbDockRegister(onBack) {}
     Box(modifier.fillMaxWidth()) {
         Box(Modifier.matchParentSize().graphicsLayer { alpha = ((progress() - 0.7f) / 0.3f).coerceIn(0f, 1f) }
             .background(Brush.verticalGradient(listOf(base, base.copy(alpha = 0.92f), base.copy(alpha = 0f)))))
         Row(Modifier.statusBarsPadding().padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(40.dp).glass(CircleShape, depth = 8.dp).clickable(onClick = onBack), contentAlignment = Alignment.Center) {
-                Icon(Lu.ChevronLeft, L("Назад"), tint = c.text, modifier = Modifier.size(22.dp))
+            if (c.layout != Layout.THUMB) {
+                Box(Modifier.size(if (c.layout != Layout.CLASSIC) 44.dp else 40.dp).then(if (c.layout != Layout.CLASSIC) Modifier.clip(CircleShape)
+                    .background(if (c.layout == Layout.MOMENTS) c.inputBar else Color.White.copy(alpha = 0.08f)) else Modifier.glass(CircleShape, depth = 8.dp))
+                    .clickable(onClick = onBack), contentAlignment = Alignment.Center) {
+                    Icon(Lu.ChevronLeft, L("Назад"), tint = c.text, modifier = Modifier.size(22.dp))
+                }
+                Spacer(Modifier.width(12.dp))
             }
-            Spacer(Modifier.width(12.dp))
             Text(title, color = c.text, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, fontFamily = LocalDisplayFont.current,
                 modifier = Modifier.graphicsLayer { alpha = ((progress() - 0.8f) / 0.2f).coerceIn(0f, 1f) })
         }

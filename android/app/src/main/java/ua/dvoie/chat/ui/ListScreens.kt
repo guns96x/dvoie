@@ -122,6 +122,8 @@ fun TopBar(
     actions: @Composable () -> Unit = {},
 ) {
     val c = LocalChat.current
+    val lay = c.layout
+    if (lay != Layout.CLASSIC) { LayoutTopBar(lay, title, onBack, actions); return }
     Row(
         Modifier.fillMaxWidth().statusBarsPadding().height(60.dp).padding(start = 12.dp, end = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -208,6 +210,13 @@ fun ChatListScreen(nav: NavController) {
             val now = System.currentTimeMillis()
             LayoutHome(nav, rows, isTyping = { now - (typing[it] ?: 0) < 6000 }, isOnline = { presence[it]?.online == true },
                 onMe = { dscope.launch { drawer.open() } }, onAi = { aiAll = true })
+        } else if (c.layout != Layout.CLASSIC) {
+            // нові розкладки: дзвінки — окремий екран мовою стилю, «назад» — до головної
+            androidx.activity.compose.BackHandler { tab = 0 }
+            Column(Modifier.fillMaxSize()) {
+                TopBar(title = { Text(L("Дзвінки")) }, onBack = { tab = 0 })
+                Box(Modifier.weight(1f).fillMaxWidth()) { CallsTab(nav) }
+            }
         } else
         Column(Modifier.fillMaxSize().statusBarsPadding()) {
             val meP by Repo.me.collectAsState()
@@ -330,6 +339,8 @@ object Home { val tab = androidx.compose.runtime.mutableIntStateOf(0) }
 @Composable
 fun AppDock(nav: NavController, current: Int, modifier: Modifier = Modifier, unread: Int = 0, inPanel: Boolean = false) {
     val c = LocalChat.current
+    // нові розкладки мають власну навігацію (головна, пульт) — класичної панелі вкладок там немає
+    if (c.layout != Layout.CLASSIC) return
     fun go(i: Int) {
         if (i == current) return
         when (i) {
@@ -415,8 +426,10 @@ private fun CallsTab(nav: NavController) {
             val missed = !answered && !m.fromMe
             val secs = p.getOrNull(1)?.toLongOrNull() ?: 0L
             Row(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).clickable { nav.navigate("chat/${m.chatId}") }
-                    .padding(horizontal = 12.dp, vertical = 9.dp),
+                Modifier.fillMaxWidth().then(if (c.layout != Layout.CLASSIC) Modifier.padding(horizontal = 6.dp, vertical = 4.dp)
+                    .clip(RoundedCornerShape(24.dp)).background(c.card) else Modifier.clip(RoundedCornerShape(20.dp)))
+                    .clickable { nav.navigate("chat/${m.chatId}") }
+                    .padding(horizontal = 12.dp, vertical = if (c.layout != Layout.CLASSIC) 12.dp else 9.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Avatar(ch.peerName, ch.peerPhoto, ch.peerUid, 48.dp)
@@ -468,8 +481,14 @@ internal fun rowPreview(r: ChatRow, typing: Boolean): String {
         r.lastType == "live" -> L("Геопозиція наживо")
         r.lastType == "call" -> if (r.lastText?.endsWith("|1") == true) L("Дзвінок") else if (r.lastFromMe == true) L("Скасований дзвінок") else L("Пропущений дзвінок")
         r.lastType == "file" -> L("Файл · {0}", r.lastFile ?: "")
-        else -> r.lastText?.let { RichText.plain(it) } ?: ""
+        else -> r.lastText?.let { shortLink(RichText.plain(it)) } ?: ""
     }
+}
+
+/** Повідомлення — саме посилання: у прев'ю лише сайт («🔗 youtube.com»), а не довгий хвіст адреси. */
+internal fun shortLink(t: String): String {
+    val m = Regex("""^\s*https?://(?:www\.|m\.)?([^/\s?#]+)\S*\s*$""").find(t) ?: return t
+    return "🔗 " + m.groupValues[1]
 }
 
 @Composable
@@ -875,6 +894,20 @@ internal val LocalItemCards = androidx.compose.runtime.staticCompositionLocalOf 
 @Composable
 internal fun SettingsGroup(title: String?, cards: Boolean = false, content: @Composable ColumnScope.() -> Unit) {
     val c = LocalChat.current
+    val lay = c.layout
+    if (lay != Layout.CLASSIC) {
+        // нові розкладки: пласка щільна картка; підпис — мовою стилю
+        if (title != null) when (lay) {
+            Layout.PEOPLE -> Text(title, color = c.text, fontFamily = LocalDisplayFont.current, fontSize = 18.sp, fontWeight = FontWeight.SemiBold,
+                letterSpacing = (-0.2).sp, modifier = Modifier.padding(start = 22.dp, top = 18.dp, bottom = 8.dp))
+            Layout.THUMB -> Text(title.uppercase(), color = c.secondary, fontFamily = LocalDisplayFont.current, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold,
+                letterSpacing = 1.6.sp, modifier = Modifier.padding(start = 24.dp, top = 18.dp, bottom = 8.dp))
+            else -> Text(title, color = c.secondary, fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 22.dp, top = 16.dp, bottom = 7.dp))
+        } else Spacer(Modifier.height(8.dp))
+        val r = if (lay == Layout.MOMENTS) 26.dp else 24.dp
+        Column(Modifier.padding(horizontal = 14.dp).fillMaxWidth().clip(RoundedCornerShape(r)).background(c.card).padding(vertical = 4.dp), content = content)
+        return
+    }
     if (title != null) Text(title.uppercase(), color = c.secondary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.6.sp,
         modifier = Modifier.padding(start = 30.dp, top = 12.dp, bottom = 5.dp))
     else Spacer(Modifier.height(8.dp))
@@ -908,6 +941,16 @@ internal fun IconTile(icon: androidx.compose.ui.graphics.vector.ImageVector, tin
     // м'яким відблиском згори і легкою кольоровою тінню (як в iOS / One UI)
     val shape = RoundedCornerShape(9.dp)
     val c = LocalChat.current
+    when (c.layout) {
+        // «Люди»: м'яке коло кольору пункту; «Під пальцем»: однотонне — значок кольору стилю; «Моменти»: пастельна плитка з темним значком
+        Layout.PEOPLE -> { Box(Modifier.size(34.dp).clip(CircleShape).background(tint.copy(alpha = 0.18f)), contentAlignment = Alignment.Center) {
+            Icon(icon, null, tint = androidx.compose.ui.graphics.lerp(tint, Color.White, 0.2f), modifier = Modifier.size(17.dp)) }; return }
+        Layout.THUMB -> { Box(Modifier.size(34.dp).clip(CircleShape).background(c.inputBar), contentAlignment = Alignment.Center) {
+            Icon(icon, null, tint = c.accent, modifier = Modifier.size(17.dp)) }; return }
+        Layout.MOMENTS -> { Box(Modifier.size(34.dp).clip(RoundedCornerShape(11.dp)).background(androidx.compose.ui.graphics.lerp(tint, Color.White, 0.55f)), contentAlignment = Alignment.Center) {
+            Icon(icon, null, tint = androidx.compose.ui.graphics.lerp(tint, Color.Black, 0.72f), modifier = Modifier.size(17.dp)) }; return }
+        else -> {}
+    }
     // «Сяйво»: плитка — темне скло з обідком кольору значка, гліф світиться тим самим кольором
     if (c.neon) {
         Box(Modifier.size(30.dp).neonSurface(shape, listOf(tint, androidx.compose.ui.graphics.lerp(tint, Color.White, 0.35f)), 0.dp, 1.2.dp, inner = 0.18f),
@@ -926,7 +969,9 @@ internal fun IconTile(icon: androidx.compose.ui.graphics.vector.ImageVector, tin
 @Composable
 internal fun RowDivider() {
     if (LocalItemCards.current) return
-    Box(Modifier.padding(start = 56.dp).fillMaxWidth().height(0.6.dp).background(LocalChat.current.divider))
+    val c = LocalChat.current
+    Box(Modifier.padding(start = if (c.layout != Layout.CLASSIC) 62.dp else 56.dp).fillMaxWidth().height(0.6.dp)
+        .background(if (c.layout != Layout.CLASSIC) Color.White.copy(alpha = 0.05f) else c.divider))
 }
 
 @Composable

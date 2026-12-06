@@ -200,6 +200,9 @@ fun AuroraBackground(modifier: Modifier = Modifier, variant: Int = 0, content: @
 fun Modifier.glass(shape: Shape = RoundedCornerShape(24.dp), strong: Boolean = false, depth: Dp = 0.dp, opaque: Boolean = false): Modifier {
     val c = LocalChat.current
     val hz = LocalHaze.current
+    // нові розкладки («Люди», «Під пальцем», «Моменти»): не скло, а пласка щільна картка з ледь видимим краєм, без тіней
+    if (c.layout != Layout.CLASSIC)
+        return this.clip(shape).background(if (strong || opaque) c.card else c.card.copy(alpha = 0.94f)).border(1.dp, Color.White.copy(alpha = 0.06f), shape)
     val fill = (if (strong) Aurora.glassStrong(c) else Aurora.glassFill(c)).let { if (opaque) it.copy(alpha = 1f) else it }
     // «Сяйво»: замість білого блику — ледь світна неонова нитка по всьому периметру (як у налаштуваннях)
     val rim = if (c.neon) Brush.linearGradient(c.outGradient.map { it.copy(alpha = 0.30f) })
