@@ -266,6 +266,8 @@ fun MetaRow(m: Msg, color: Color, readColor: Color? = null) {
 @Composable
 fun Bubble(
     m: Msg, reply: Msg?, peerName: String, tail: Boolean, groupTop: Boolean = true,
+    /** «Сяйво»: час під бульбашкою лише на кінці «розмови» (далі пауза чи кінець), решта — по тапу. */
+    stamp: Boolean = true,
     onLong: () -> Unit, onOpen: (Msg) -> Unit, onRetry: (Msg) -> Unit, onSwipeReply: (Msg) -> Unit,
     onReplyClick: (String) -> Unit = {}, highlight: Boolean = false,
     selecting: Boolean = false, selected: Boolean = false, onToggleSelect: () -> Unit = {},
@@ -368,14 +370,15 @@ fun Bubble(
             // у стилях «Сяйва» — без хвостика, круглі пігулки, як у концепті B
             val shape = BubbleShape(out, tail && !aura, groupTop, c.bubbleCorner)
             // «Сяйво»: у текстових час і галочки не в кожній бульбашці, а під останньою в групі (і там, де є що сказати)
-            val timeBelow = c.look?.aura == true && m.type == "text" && !m.once && !bigEmoji && m.openAt <= System.currentTimeMillis()
+            val timeBelow = c.look?.aura == true && (m.type == "text" || (m.type == "voice" && m.text == null)) && !m.once && !bigEmoji && m.openAt <= System.currentTimeMillis()
             val neon = c.neonOut
             val glassIn = !out && (neon || aura)   // вхідні — рідке скло з тонким обідком
+            var peek by remember(m.id) { mutableStateOf(false) }
             var bubbleW by remember(m.id) { androidx.compose.runtime.mutableIntStateOf(0) }   // для місця печатки
             val view = LocalView.current
             val click = if (selecting) Modifier.combinedClickable(onClick = { Haptic.tick(view); onToggleSelect() }, onLongClick = { Haptic.tick(view); onToggleSelect() })
             else Modifier.combinedClickable(
-                onClick = { if (m.status == -1) onRetry(m) else onOpen(m) },
+                onClick = { if (m.status == -1) onRetry(m) else { if (timeBelow && !(tail && stamp)) peek = !peek; onOpen(m) } },
                 // Подвійний тап лише на тексті: інакше фото/відео/голосові відкривались би із затримкою
                 onDoubleClick = if (m.type == "text") ({ Haptic.tick(view); like() }) else null,
                 onLongClick = { Haptic.long(view); onLong() },
@@ -461,7 +464,7 @@ fun Bubble(
                     }
                     when {
                         m.openAt > System.currentTimeMillis() -> CapsuleContent(m, out, meta) { MetaRow(m, meta) }
-                        m.text != null && m.type !in setOf("call", "location", "live") -> Box(Modifier.padding(start = 10.dp, end = 9.dp, top = 6.dp, bottom = 6.dp)) {
+                        m.text != null && m.type !in setOf("call", "location", "live") -> Box(if (aura && m.type == "text") Modifier.padding(horizontal = 14.dp, vertical = 9.5.dp) else Modifier.padding(start = 10.dp, end = 9.dp, top = 6.dp, bottom = 6.dp)) {
                             Column {
                                 // ✨ є переклад — показуємо його на місці тексту (перемикач «оригінал» — нижче)
                                 val shown = if (m.translation != null && ua.dvoie.chat.ai.Gemini.showOriginal[m.id] != true) m.translation else m.text
@@ -551,7 +554,7 @@ fun Bubble(
                 }
             }
             // після реакцій: пігулка реакції лягає на куточок бульбашки, а час — нижче; ненадіслане вже має рядок «Не надіслано»
-            if (timeBelow && m.status != -1 && (tail || (m.fromMe && m.status == 0) || m.edited || m.urgent || (m.silent && m.fromMe)))
+            if (timeBelow && m.status != -1 && ((tail && stamp) || peek || (m.fromMe && m.status == 0) || m.edited || m.urgent || (m.silent && m.fromMe)))
                 Box(Modifier.padding(start = 12.dp, end = 12.dp, top = 3.dp)) { MetaRow(m, c.metaIn, readColor = c.accent) }
         }
     }
@@ -605,6 +608,42 @@ private fun VoiceContent(m: Msg, out: Boolean, title: String = "", onLong: () ->
     val accent = if (aura) Color.White else if (out) c.textOut else c.accent
     val ready = m.localPath != null && m.dl == 0
     val onAcc = if (aura) c.bg else if (out) c.accent else Color.White
+    // «Сяйво» (макет B): компактна пігулка в один рядок — кнопка, хвиля, тривалість; час — під бульбашкою
+    if (aura) Column {
+        val view = LocalView.current
+        Row(Modifier.padding(start = 4.dp, end = 8.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                Modifier.size(34.dp).softShadow(CircleShape, 10.dp, c.accent.copy(alpha = 0.7f)).clip(CircleShape).background(Color.White)
+                    .clickable(enabled = ready || m.dl == 3) { if (ready) AudioPlayer.toggle(m.id, m.localPath!!, title, m.chatId) else Repo.retryDownloads() },
+                contentAlignment = Alignment.Center
+            ) {
+                when {
+                    m.dl == 3 -> Icon(Lu.RefreshCw, null, tint = onAcc, modifier = Modifier.size(18.dp))
+                    !ready || (m.fromMe && m.status == 0 && m.sendAt == 0L) -> LoadRing(m.id, onAcc, 20.dp)
+                    else -> Icon(if (mine && st.playing) Lu.PauseFill else Lu.PlayFill, null, tint = onAcc, modifier = Modifier.size(15.dp))
+                }
+            }
+            Spacer(Modifier.width(10.dp))
+            Box(Modifier.widthIn(max = 150.dp)) {
+                Waveform(m.waveform, m.id, if (mine) st.progress else 0f, if (out) Color.White else c.accent,
+                    Color.White.copy(alpha = if (out) 0.4f else 0.28f), m.durationMs,
+                    onSeek = { f -> if (ready) AudioPlayer.seek(m.id, m.localPath!!, f, title, m.chatId) }, onLong = onLong)
+            }
+            Spacer(Modifier.width(10.dp))
+            Text(durText(if (mine && st.posMs > 0) st.posMs else m.durationMs), color = if (out) c.metaOut else c.metaIn, fontSize = 11.5.sp)
+            if (!m.played) { Spacer(Modifier.width(5.dp)); Box(Modifier.size(6.dp).clip(CircleShape).background(if (out) c.textOut else c.accent)) }
+            if (mine) {
+                val speed by AudioPlayer.speed.collectAsState()
+                Spacer(Modifier.width(6.dp))
+                Text(if (speed == 1f) "1×" else if (speed == 1.5f) "1,5×" else "2×", color = c.bg, fontSize = 11.sp, fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(Color.White).clickable { Haptic.tick(view); AudioPlayer.cycleSpeed() }
+                        .padding(horizontal = 6.dp, vertical = 1.dp))
+            }
+            if (canTranscribe(m)) { Spacer(Modifier.width(6.dp)); TranscribeButton(m, Color.White, Color.White.copy(alpha = 0.12f)) }
+        }
+        TranscriptText(m, if (out) c.textOut else c.text, Modifier.padding(start = 10.dp, end = 10.dp, bottom = 6.dp), onLong)
+        return
+    }
     Row(Modifier.padding(start = 6.dp, end = 12.dp, top = 5.dp, bottom = 0.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(
             Modifier.size(38.dp).then(if (aura) Modifier.softShadow(CircleShape, 10.dp, c.accent.copy(alpha = 0.7f)) else Modifier).clip(CircleShape).background(accent)

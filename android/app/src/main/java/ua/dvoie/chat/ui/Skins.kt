@@ -198,7 +198,7 @@ object Skins {
         look = Look(
             base = Color(0xFF06060A), glassFill = Color(0x0FFFFFFF), glassStrong = Color(0xF2101018),
             glassLine = Color(0x24FFFFFF), shadow = Color(0xCC000000),
-            blobs = listOf(Color(0xFF00C6FF), Color(0xFFFF40AA), Color(0xFF5B2BFF)), blobAlpha = 0.34f,
+            blobs = listOf(Color(0xFF00C6FF), Color(0xFFFF40AA), Color(0xFF5B2BFF)), blobAlpha = 0.42f,
             texture = Texture.NONE, corner = 20f, aura = true,
         ),
     )

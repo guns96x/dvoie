@@ -151,8 +151,8 @@ fun AuroraBackground(modifier: Modifier = Modifier, variant: Int = 0, content: @
             val ph = if (still) 1f else phase.value
             val w = size.width; val h = size.height
             val spots = if (look?.aura == true) listOf(          // «Світло»: сяйво лише внизу
-                Triple(0.22f to 1.04f, 0.75f, 0),
-                Triple(0.82f to 1.0f, 0.7f, 1),
+                Triple(0.26f to 0.99f, 0.78f, 0),           // як у макеті B: блакитне зліва й рожеве справа — за полем вводу
+                Triple(0.78f to 0.98f, 0.72f, 1),
                 Triple(0.5f to 1.18f, 0.6f, 2),
             ) else if (variant == 0) listOf(
                 Triple(0.0f to 0.02f, 1.0f, 0),

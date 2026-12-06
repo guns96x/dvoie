@@ -713,6 +713,7 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
                 if (peerBusy != null) item(key = "typing") {
                     Box(Modifier.animateItem()) { TypingBubble(peerBusy) }
                 }
+                val lastOutId = msgs.firstOrNull { it.fromMe }?.id
                 itemsIndexed(msgs, key = { _, m -> m.id }, contentType = { _, m -> m.type }) { i, m ->
                     val older = msgs.getOrNull(i + 1)
                     val newer = msgs.getOrNull(i - 1)
@@ -722,10 +723,12 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
                         if (m.id == unreadAnchor) UnreadDivider()
                         val tail = newer == null || newer.fromMe != m.fromMe || !sameDay(newer.ts, m.ts) ||
                             newer.ts - m.ts > 5 * 60_000 || newer.sender != m.sender || newer.type == "sys"
+                        // «Сяйво»: час — лише перед паузою (≥ 15 хв), у кінці розмови й під моїм останнім (там галочки)
+                        val stamp = newer == null || !sameDay(newer.ts, m.ts) || newer.ts - m.ts >= 15 * 60_000 || m.id == lastOutId
                         if (m.type == "sys") SysLine(m.text ?: "") else
                         androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalViewConfiguration provides fastTaps) { Bubble(
                             m = m, reply = m.replyTo?.let { byId[it] },
-                            peerName = if (isGroup) memberName(gMembers.firstOrNull { it.uid == m.sender }) else ch?.peerName ?: "", tail = tail,
+                            peerName = if (isGroup) memberName(gMembers.firstOrNull { it.uid == m.sender }) else ch?.peerName ?: "", tail = tail, stamp = stamp,
                             groupTop = older == null || older.fromMe != m.fromMe || !sameDay(older.ts, m.ts) || m.ts - older.ts > 5 * 60_000 ||
                                 older.sender != m.sender || older.type == "sys",
                             onLong = { menuFor = m },
@@ -921,12 +924,15 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
             val auraHead = c.look?.aura == true
             Column(Modifier.fillMaxWidth().statusBarsPadding().padding(top = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 Box(Modifier.fillMaxWidth().padding(horizontal = if (auraHead) 12.dp else 0.dp), contentAlignment = Alignment.Center) {
-                if (auraHead) Box(Modifier.align(Alignment.CenterStart).size(42.dp).glass(CircleShape, depth = 10.dp).clip(CircleShape).dvClickable(pressed = 0.9f) { nav.back() },
+                if (auraHead) Box(Modifier.align(Alignment.CenterStart).size(40.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.05f))
+                    .border(1.dp, Color.White.copy(alpha = 0.09f), CircleShape).dvClickable(pressed = 0.9f) { nav.back() },
                     contentAlignment = Alignment.Center) {
                     Icon(Lu.ChevronLeft, L("Назад"), tint = c.text, modifier = Modifier.size(21.dp))
                 }
                 Row(
-                    (if (auraHead) Modifier.widthIn(max = 260.dp).height(50.dp).glass(RoundedCornerShape(25.dp), depth = 14.dp)
+                    // як у макеті B: пласка напівпрозора капсула з тонким краєм, без скляного об'єму
+                    (if (auraHead) Modifier.widthIn(max = 260.dp).height(48.dp).clip(RoundedCornerShape(24.dp)).background(Color.White.copy(alpha = 0.05f))
+                        .border(1.dp, Color.White.copy(alpha = 0.09f), RoundedCornerShape(24.dp))
                     else Modifier.fillMaxWidth(0.9f).height(42.dp).glass(RoundedCornerShape(21.dp), depth = 14.dp))
                         .pointerInput(Unit) {
                             var acc = 0f
@@ -942,16 +948,16 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
                         Icon(Lu.ChevronLeft, L("Назад"), tint = c.text, modifier = Modifier.size(21.dp))
                     }
                     Row(
-                        (if (auraHead) Modifier.padding(start = 7.dp, end = 18.dp) else Modifier.weight(1f)).fillMaxHeight()
+                        (if (auraHead) Modifier.padding(start = 6.dp, end = 18.dp) else Modifier.weight(1f)).fillMaxHeight()
                             .pointerInput(chatId) { detectTapGestures(onTap = {
                                 if (isGroup) { Haptic.tick(hv); expanded = !expanded } else bscope.launch { tapper.tap() }
                             }) },
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Box {
-                            val av = if (auraHead) 36.dp else 32.dp
+                            val av = if (auraHead) 37.dp else 32.dp
                             Box(Modifier.size(av).clip(CircleShape)
-                                .then(if (c.neon) Modifier.border(1.8.dp, Brush.sweepGradient(c.outGradient + c.outGradient.first()), CircleShape)
+                                .then(if (c.neon || auraHead) Modifier.border(2.dp, Brush.sweepGradient(c.outGradient + c.outGradient.first()), CircleShape)
                                     else Modifier.border(2.dp, if (online) c.online else Color.Transparent, CircleShape)).padding(2.5.dp)) {
                                 Avatar(ch?.peerName ?: "", ch?.peerPhoto, if (isGroup) chatId else ch?.peerUid ?: "", av - 5.dp)
                             }
@@ -2016,12 +2022,18 @@ private fun InputBar(
                 val auraIn = c.look?.aura == true
                 val btn = if (auraIn) 44.dp else 56.dp
                 val inset = if (auraIn) 4.dp else 0.dp
+                var fieldFocused by remember { mutableStateOf(false) }
+                // «Сяйво» (макет B): у спокої в капсулі лише «＋», поле й кнопка; смайли й ✨ — коли пишете
+                val auraQuiet = auraIn && !fieldFocused && !hasText && !emojiOpen && !editing
                 // Пігулка з полем вводу: під час запису згасає, поки кнопка розтягується поверх неї
                 Column(
                     Modifier.align(Alignment.BottomStart).padding(end = if (auraIn) 0.dp else 66.dp).fillMaxWidth()
                         .graphicsLayer { alpha = (1f - recOpen * 2.2f).coerceIn(0f, 1f) }
                         .aiGlow(aiMode || aiBusy != null, when { aiRec -> AiPhase.LISTEN; aiBusy != null -> AiPhase.THINK; else -> AiPhase.IDLE }, aiLevel)
-                        .glass(RoundedCornerShape(26.dp), strong = !c.dark, depth = 12.dp)
+                        .then(if (auraIn) Modifier.clip(RoundedCornerShape(26.dp)).background(Color(0xD90E0E16))
+                            .background(Brush.verticalGradient(0f to Color.White.copy(alpha = 0.05f), 0.5f to Color.Transparent))
+                            .border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(26.dp))
+                        else Modifier.glass(RoundedCornerShape(26.dp), strong = !c.dark, depth = 12.dp))
                         .animateContentSize(spring(dampingRatio = 0.72f, stiffness = 340f))
                 ) {
                     if (context != null && !recording.value) {
@@ -2089,7 +2101,7 @@ private fun InputBar(
                                 lineLimits = TextFieldLineLimits.MultiLine(maxHeightInLines = 6),
                                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
                                 modifier = Modifier.weight(1f).padding(vertical = 14.dp).focusRequester(focus)
-                                    .onFocusChanged { if (it.isFocused) emojiOpen = false }
+                                    .onFocusChanged { fieldFocused = it.isFocused; if (it.isFocused) emojiOpen = false }
                                     .contentReceiver(receiver),
                                 decorator = { inner ->
                                     if (field.text.isEmpty()) Text(if (aiMode) L("Що зробити?") else L("Повідомлення@@одне"),
@@ -2104,7 +2116,8 @@ private fun InputBar(
                                 aiUndo?.let { (before, _) ->
                                     IconButton({ Haptic.tick(view); onText(before); aiUndo = null }, Modifier.size(40.dp)) { Icon(Lu.UndoTwo, L("Повернути як було"), tint = c.accent, modifier = Modifier.size(20.dp)) }
                                 }
-                                if (auraIn) IconButton({
+                                if (auraQuiet) Unit
+                                else if (auraIn) IconButton({
                                     Haptic.tick(view)
                                     if (emojiOpen) { emojiOpen = false; focus.requestFocus(); keyboard?.show() }
                                     else { keyboard?.hide(); emojiOpen = true }
@@ -2114,7 +2127,7 @@ private fun InputBar(
                                 if (!hasText) IconButton({ shootPhoto() }, Modifier.size(40.dp)) { Icon(Lu.Camera, L("Камера"), tint = c.secondary, modifier = Modifier.size(21.dp)) }
                                 }
                                 // ✨ помічник: поле стає командою (як голосове чи кружечок — окремий режим)
-                                if (!editing) IconButton({ Haptic.tick(view); aiEnter(); focus.requestFocus(); keyboard?.show() }, Modifier.size(40.dp)) { AiSpark(Modifier.size(22.dp)) }
+                                if (!editing && !auraQuiet) IconButton({ Haptic.tick(view); aiEnter(); focus.requestFocus(); keyboard?.show() }, Modifier.size(40.dp)) { AiSpark(Modifier.size(22.dp)) }
                             }
                             Spacer(Modifier.width(4.dp))
                         }
