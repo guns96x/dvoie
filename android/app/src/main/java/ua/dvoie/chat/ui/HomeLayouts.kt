@@ -77,7 +77,6 @@ internal fun LayoutHome(
         Layout.PEOPLE -> PeopleHome(nav, rows, isTyping, isOnline, onMe, caller)
         Layout.THUMB -> ThumbHome(nav, rows, isTyping, isOnline, onAi, caller)
         Layout.MOMENTS -> MomentsHome(nav, rows, isTyping, isOnline, onMe, caller)
-        Layout.GEMINI -> GeminiHome(nav, rows, isTyping, isOnline, onMe, onAi, caller)
         Layout.CLASSIC -> {}
     }
 }
