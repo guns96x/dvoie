@@ -4,6 +4,7 @@
 Відповідь — answer.md у папці -o; кожен блок ```html``` / ```kotlin``` ще й окремим файлом block_N.html / block_N.kt.
 """
 import argparse, base64, json, pathlib, re, sys
+sys.stdout.reconfigure(encoding="utf-8")
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
 from gen import vertex_token, post, PROJECT  # noqa: E402
 
