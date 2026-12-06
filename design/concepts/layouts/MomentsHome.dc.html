@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<title>Моменти — головна</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@500;600;700;800&amp;display=swap">
+<style>
+body{margin:0}
+a{color:#C9BDFF}a:hover{color:#fff}
+button{font-family:inherit;cursor:pointer}
+</style>
+</helmet>
+<div style="width: 390px; height: 844px; box-sizing: border-box; position: relative; overflow: hidden; background: #0C0C10; font-family: Manrope, sans-serif; color: #F1F0F5; padding: 54px 14px 0; display: flex; flex-direction: column; gap: 12px">
+
+  <header style="display: flex; align-items: center; justify-content: space-between; padding: 0 6px">
+    <div style="display: flex; flex-direction: column">
+      <span style="font-size: 13px; color: #8F8D9A; font-weight: 600">Добрий вечір</span>
+      <h1 style="margin: 0; font-weight: 800; font-size: 30px; letter-spacing: -0.8px">Сьогодні</h1>
+    </div>
+    <button aria-label="Пошук" style="width: 44px; height: 44px; border-radius: 22px; border: 0; padding: 0; background: #1A1A21; display: flex; align-items: center; justify-content: center">
+      <svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="#F1F0F5" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"></circle><path d="M20 20l-3.5-3.5"></path></svg>
+    </button>
+  </header>
+
+  <div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px">
+    <a href="MomentsChat.dc.html" style="grid-column: span 2; height: 196px; box-sizing: border-box; padding: 16px; border-radius: 28px; background: #C9BDFF; color: #17122E; text-decoration: none; display: flex; flex-direction: column; justify-content: space-between">
+      <div style="display: flex; align-items: center; gap: 10px">
+        <div style="width: 44px; height: 44px; border-radius: 22px; background: #17122E; color: #C9BDFF; display: flex; align-items: center; justify-content: center; font-weight: 800; font-size: 18px">О</div>
+        <div style="flex-grow: 1; display: flex; flex-direction: column">
+          <span style="font-weight: 800; font-size: 17px">Оксана</span>
+          <span style="font-size: 13px; font-weight: 600; color: #4A3F86">друкує…</span>
+        </div>
+        <span style="min-width: 26px; height: 26px; border-radius: 13px; background: #17122E; color: #C9BDFF; font-size: 13px; font-weight: 800; display: flex; align-items: center; justify-content: center">2</span>
+      </div>
+      <p style="margin: 0; font-weight: 700; font-size: 21px; line-height: 27px; letter-spacing: -0.3px">«Купиш хліба по дорозі? І молока, якщо буде»</p>
+      <span style="font-size: 12.5px; font-weight: 600; color: #4A3F86">20:17 · відповісти →</span>
+    </a>
+
+    <div style="height: 150px; box-sizing: border-box; padding: 14px; border-radius: 26px; background: #16161C; position: relative; overflow: hidden; display: flex; flex-direction: column; justify-content: flex-end">
+      <div aria-hidden="true" style="position: absolute; inset: 0; background-image: linear-gradient(#22222B 1px, transparent 1px), linear-gradient(90deg, #22222B 1px, transparent 1px); background-size: 22px 22px"></div>
+      <div aria-hidden="true" style="position: absolute; left: 62px; top: 28px; width: 34px; height: 34px; border-radius: 17px; background: rgba(201,189,255,0.25); display: flex; align-items: center; justify-content: center">
+        <div style="width: 14px; height: 14px; border-radius: 7px; background: #C9BDFF; border: 3px solid #16161C"></div>
+      </div>
+      <div style="position: relative; display: flex; flex-direction: column">
+        <span style="font-weight: 800; font-size: 15px">Оксана вдома</span>
+        <span style="font-size: 12.5px; color: #8F8D9A; font-weight: 600">2,4 км від вас</span>
+      </div>
+    </div>
+
+    <div style="height: 150px; box-sizing: border-box; padding: 14px; border-radius: 26px; background: #FFC9A8; color: #2E1606; display: flex; flex-direction: column; justify-content: space-between">
+      <span style="font-weight: 800; font-size: 15px">Покупки</span>
+      <div style="display: flex; flex-direction: column; gap: 7px; font-size: 14px; font-weight: 600">
+        <span style="display: flex; align-items: center; gap: 8px"><span style="width: 16px; height: 16px; border-radius: 5px; border: 2px solid #2E1606; box-sizing: border-box"></span>Хліб</span>
+        <span style="display: flex; align-items: center; gap: 8px"><span style="width: 16px; height: 16px; border-radius: 5px; border: 2px solid #2E1606; box-sizing: border-box"></span>Молоко</span>
+        <span style="display: flex; align-items: center; gap: 8px; opacity: 0.45; text-decoration: line-through"><span style="width: 16px; height: 16px; border-radius: 5px; background: #2E1606"></span>Сир</span>
+      </div>
+    </div>
+
+    <div style="grid-column: span 2; height: 74px; box-sizing: border-box; padding: 0 16px; border-radius: 24px; background: #A8EBCF; color: #062619; display: flex; align-items: center; gap: 12px">
+      <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#062619" stroke-width="2.2" stroke-linecap="round"><rect x="3" y="5" width="18" height="15" rx="3"></rect><path d="M3 10h18M8 3v4M16 3v4"></path></svg>
+      <div style="flex-grow: 1; display: flex; flex-direction: column">
+        <span style="font-weight: 800; font-size: 15px">Кіно разом · 19:00</span>
+        <span style="font-size: 12.5px; font-weight: 600; color: #2A5A45">нагадаю за 30 хв обом</span>
+      </div>
+      <span style="font-weight: 800; font-size: 20px">2 год</span>
+    </div>
+  </div>
+
+  <section aria-label="Інші розмови" style="display: flex; flex-direction: column; gap: 8px; padding: 4px 6px 0">
+    <span style="font-size: 13px; font-weight: 700; color: #8F8D9A">Інші</span>
+    <div style="display: flex; gap: 14px">
+      <div style="display: flex; flex-direction: column; align-items: center; gap: 6px; width: 60px">
+        <div style="position: relative; width: 56px; height: 56px; border-radius: 28px; background: #FFE08A; color: #2B1A05; display: flex; align-items: center; justify-content: center; font-weight: 800; font-size: 20px">М<span style="position: absolute; right: -2px; top: -2px; min-width: 20px; height: 20px; border-radius: 10px; background: #FF8A65; color: #2E1606; font-size: 11px; display: flex; align-items: center; justify-content: center; border: 2px solid #0C0C10">2</span></div>
+        <span style="font-size: 12.5px; font-weight: 600">Мама</span>
+      </div>
+      <div style="display: flex; flex-direction: column; align-items: center; gap: 6px; width: 60px">
+        <div style="width: 56px; height: 56px; border-radius: 28px; background: #9FD8FF; color: #04192B; display: flex; align-items: center; justify-content: center; font-weight: 800; font-size: 20px">А</div>
+        <span style="font-size: 12.5px; font-weight: 600">Андрій</span>
+      </div>
+      <div style="display: flex; flex-direction: column; align-items: center; gap: 6px; width: 60px">
+        <div style="width: 56px; height: 56px; border-radius: 18px; background: #1A1A21; display: flex; align-items: center; justify-content: center">
+          <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#C9BDFF" stroke-width="2" stroke-linecap="round"><circle cx="9" cy="9" r="3.2"></circle><circle cx="17" cy="10" r="2.5"></circle><path d="M3.5 19a5.5 5.5 0 0 1 11 0M15 15.5a4.5 4.5 0 0 1 6 3.5"></path></svg>
+        </div>
+        <span style="font-size: 12.5px; font-weight: 600">Робота</span>
+      </div>
+      <div style="display: flex; flex-direction: column; align-items: center; gap: 6px; width: 60px">
+        <div style="width: 56px; height: 56px; border-radius: 28px; border: 1.5px dashed #3A3A46; box-sizing: border-box; display: flex; align-items: center; justify-content: center">
+          <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#8F8D9A" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"></path></svg>
+        </div>
+        <span style="font-size: 12.5px; font-weight: 600; color: #8F8D9A">Новий</span>
+      </div>
+    </div>
+  </section>
+
+  <nav aria-label="Розділи" style="position: absolute; left: 50%; bottom: 24px; transform: translateX(-50%); display: flex; gap: 4px; padding: 6px; border-radius: 30px; background: #1A1A21; border: 1px solid #262630">
+    <button aria-label="Сьогодні" style="width: 52px; height: 46px; border-radius: 23px; border: 0; padding: 0; background: #F1F0F5; display: flex; align-items: center; justify-content: center">
+      <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#0C0C10" stroke-width="2.2" stroke-linecap="round"><rect x="4" y="4" width="7" height="7" rx="2"></rect><rect x="13" y="4" width="7" height="7" rx="2"></rect><rect x="4" y="13" width="16" height="7" rx="2"></rect></svg>
+    </button>
+    <button aria-label="Чати" style="width: 52px; height: 46px; border-radius: 23px; border: 0; padding: 0; background: transparent; display: flex; align-items: center; justify-content: center">
+      <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#8F8D9A" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H9l-5 4z"></path></svg>
+    </button>
+    <button aria-label="Дзвінки" style="width: 52px; height: 46px; border-radius: 23px; border: 0; padding: 0; background: transparent; display: flex; align-items: center; justify-content: center">
+      <svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="#8F8D9A" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2z"></path></svg>
+    </button>
+    <button aria-label="Я" style="width: 52px; height: 46px; border-radius: 23px; border: 0; padding: 0; background: transparent; display: flex; align-items: center; justify-content: center">
+      <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#8F8D9A" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="8" r="4"></circle><path d="M4 21a8 8 0 0 1 16 0"></path></svg>
+    </button>
+  </nav>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

@@ -84,6 +84,7 @@ Claude Code підхоплює цей файл через `CLAUDE.md`; Codex, Ge
 | `design/play/` | Графіка й промовідео для Google Play (`render.ps1`, `video.ps1`) |
 | `tools/hooks/` | Хуки Claude Code (див. правило «Нічого не губити») |
 | `tools/diag/` | Звіт про помилки, падіння й відгуки з телефонів + Play vitals (`report.py`) |
+| `tools/shots/` | Знімки екранів з емулятора (стилі × екрани, тестові дані) для перевірки вигляду: `shots.sh` |
 | `tools/genai/` | Генерація графіки у Vertex AI / Gemini (`gen.py`), аркуш для вибору (`sheet.py`), збирання значка (`icon.py`); ключі — docs/SECRETS.md |
 | `releases/` | Старі APK і файли mapping R8 (не в git) |
 | `publish.ps1` | Випуск сайтової версії (лише на «публікуй») |

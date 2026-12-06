@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<title>Під пальцем — розмова</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Unbounded:wght@500;600;700&amp;family=Onest:wght@400;500;600&amp;display=swap">
+<style>
+body{margin:0}
+a{color:#C6F432}a:hover{color:#fff}
+button{font-family:inherit;cursor:pointer}
+</style>
+</helmet>
+<div style="width: 390px; height: 844px; box-sizing: border-box; position: relative; overflow: hidden; background: #000; font-family: Onest, sans-serif; color: #F2F2F0; display: flex; flex-direction: column">
+
+  <main style="flex-grow: 1; display: flex; flex-direction: column; justify-content: flex-end; gap: 6px; padding: 56px 14px 14px">
+    <span style="align-self: center; font-size: 12px; color: #6F6F6A; padding-bottom: 8px">Сьогодні</span>
+    <div style="align-self: flex-start; max-width: 270px; padding: 11px 15px; border-radius: 20px; background: #161615; font-size: 15.5px; line-height: 21px; opacity: 0.6">Привіт! Як день?</div>
+    <div style="align-self: flex-end; max-width: 270px; padding: 11px 15px; border-radius: 20px; background: #2A2A27; font-size: 15.5px; line-height: 21px; opacity: 0.7">Нормально, на роботі завал</div>
+    <div style="align-self: flex-start; max-width: 270px; padding: 11px 15px; border-radius: 20px; background: #161615; font-size: 15.5px; line-height: 21px; margin-top: 8px">Купиш хліба по дорозі?</div>
+    <div style="align-self: flex-start; max-width: 270px; padding: 11px 15px; border-radius: 20px; background: #161615; font-size: 15.5px; line-height: 21px">І молока, якщо буде</div>
+    <div style="align-self: flex-end; display: flex; flex-direction: column; align-items: flex-end; gap: 4px; margin-top: 8px">
+      <div style="max-width: 270px; padding: 11px 15px; border-radius: 20px; background: #C6F432; color: #0A0A00; font-size: 15.5px; line-height: 21px; font-weight: 500">Так, візьму. Буду о 19:00</div>
+      <span style="font-size: 11.5px; color: #6F6F6A">20:21 · прочитано</span>
+    </div>
+    <div style="align-self: flex-start; display: flex; align-items: center; gap: 12px; margin-top: 8px; padding: 8px 16px 8px 8px; border-radius: 24px; background: #161615">
+      <button aria-label="Слухати голосове" style="width: 38px; height: 38px; border-radius: 19px; border: 0; padding: 0; background: #C6F432; display: flex; align-items: center; justify-content: center">
+        <svg aria-hidden="true" width="12" height="12" viewBox="0 0 24 24"><path d="M7 4l13 8-13 8z" fill="#000"></path></svg>
+      </button>
+      <div aria-hidden="true" style="display: flex; align-items: center; gap: 2.5px; height: 24px">
+        <sc-for list="{{wave}}" as="h" hint-placeholder-count="22"><div style="width: 3px; border-radius: 2px; background: {{h.c}}; height: {{h.px}}"></div></sc-for>
+      </div>
+      <span style="font-size: 12px; color: #8E8E89">0:14</span>
+    </div>
+  </main>
+
+  <section aria-label="Пульт розмови" style="margin: 0 8px 22px; padding: 10px; border-radius: 34px; background: #121211; border: 1px solid #1F1F1D; display: flex; flex-direction: column; gap: 10px">
+    <div style="display: flex; align-items: center; gap: 10px; padding: 2px 2px 0 4px">
+      <a href="ThumbHome.dc.html" aria-label="До чатів" style="width: 40px; height: 40px; border-radius: 20px; background: #1C1C1A; display: flex; align-items: center; justify-content: center; flex-shrink: 0">
+        <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#F2F2F0" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"></path></svg>
+      </a>
+      <div style="width: 40px; height: 40px; border-radius: 20px; background: linear-gradient(150deg, #FFB199, #E0566A); display: flex; align-items: center; justify-content: center; font-weight: 600; color: #2A0E14; flex-shrink: 0">О</div>
+      <div style="flex-grow: 1; min-width: 0; display: flex; flex-direction: column">
+        <span style="font-family: Unbounded, sans-serif; font-weight: 600; font-size: 15px">Оксана</span>
+        <span style="font-size: 12.5px; color: #C6F432">друкує…</span>
+      </div>
+      <button aria-label="Дзвінок" style="width: 40px; height: 40px; border-radius: 20px; border: 0; padding: 0; background: #1C1C1A; display: flex; align-items: center; justify-content: center">
+        <svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="#F2F2F0" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2z"></path></svg>
+      </button>
+      <button aria-label="Ще" style="width: 40px; height: 40px; border-radius: 20px; border: 0; padding: 0; background: #1C1C1A; display: flex; align-items: center; justify-content: center">
+        <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="#F2F2F0"><circle cx="5" cy="12" r="1.8"></circle><circle cx="12" cy="12" r="1.8"></circle><circle cx="19" cy="12" r="1.8"></circle></svg>
+      </button>
+    </div>
+    <div style="display: flex; gap: 6px; overflow: hidden">
+      <span style="height: 34px; padding: 0 13px; border-radius: 17px; background: #1C1C1A; display: flex; align-items: center; gap: 6px; font-size: 13px; color: #D6D6D1; white-space: nowrap">
+        <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#C6F432" stroke-width="2" stroke-linecap="round"><rect x="4" y="5" width="16" height="14" rx="3"></rect><circle cx="9" cy="10" r="1.6"></circle><path d="M20 16l-5-4-7 7"></path></svg>Фото</span>
+      <span style="height: 34px; padding: 0 13px; border-radius: 17px; background: #1C1C1A; display: flex; align-items: center; gap: 6px; font-size: 13px; color: #D6D6D1; white-space: nowrap">
+        <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#C6F432" stroke-width="2"><circle cx="12" cy="12" r="8"></circle><circle cx="12" cy="12" r="3"></circle></svg>Кружечок</span>
+      <span style="height: 34px; padding: 0 13px; border-radius: 17px; background: #1C1C1A; display: flex; align-items: center; gap: 6px; font-size: 13px; color: #D6D6D1; white-space: nowrap">
+        <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#C6F432" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21z"></path><circle cx="12" cy="9.5" r="2.5"></circle></svg>Де я</span>
+      <span style="height: 34px; padding: 0 13px; border-radius: 17px; background: #1C1C1A; display: flex; align-items: center; gap: 6px; font-size: 13px; color: #D6D6D1; white-space: nowrap">
+        <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#C6F432" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l2.2 5.6L20 9l-4.5 3.8L17 19l-5-3.2L7 19l1.5-6.2L4 9l5.8-.4z"></path></svg>ШІ</span>
+    </div>
+    <div style="display: flex; align-items: center; gap: 8px">
+      <label for="msgT" style="position: absolute; left: -9999px">Повідомлення</label>
+      <input id="msgT" placeholder="Повідомлення" style="flex-grow: 1; min-width: 0; height: 54px; box-sizing: border-box; border-radius: 27px; border: 0; background: #1C1C1A; color: #F2F2F0; padding: 0 20px; font-family: Onest, sans-serif; font-size: 16px; outline: none">
+      <button aria-label="Записати голосове" style="width: 54px; height: 54px; border-radius: 27px; border: 0; padding: 0; background: #C6F432; display: flex; align-items: center; justify-content: center; flex-shrink: 0">
+        <svg aria-hidden="true" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="2.2" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"></rect><path d="M5 11a7 7 0 0 0 14 0M12 18v3"></path></svg>
+      </button>
+    </div>
+  </section>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const hs = [6, 12, 18, 10, 22, 14, 8, 20, 16, 9, 13, 19, 11, 7, 15, 10, 6, 12, 8, 5, 9, 6];
+    return { wave: hs.map((h, i) => ({ px: h + 'px', c: i < 8 ? '#C6F432' : 'rgba(242,242,240,0.28)' })) };
+  }
+}
+</script>
+</body>
+</html>
