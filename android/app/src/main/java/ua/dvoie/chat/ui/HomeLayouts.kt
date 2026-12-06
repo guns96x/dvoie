@@ -75,8 +75,8 @@ internal fun LayoutHome(
     val caller = rememberCaller(rows)
     when (LocalChat.current.layout) {
         Layout.PEOPLE -> PeopleHome(nav, rows, isTyping, isOnline, onMe, caller)
-        Layout.THUMB -> ThumbHome(nav, rows, isTyping, isOnline, onAi)
-        Layout.MOMENTS -> MomentsHome(nav, rows, isTyping, isOnline, onMe)
+        Layout.THUMB -> ThumbHome(nav, rows, isTyping, isOnline, onAi, caller)
+        Layout.MOMENTS -> MomentsHome(nav, rows, isTyping, isOnline, onMe, caller)
         Layout.CLASSIC -> {}
     }
 }
@@ -116,6 +116,20 @@ private fun Badge(n: Int, bg: Color, fg: Color) {
     if (n <= 0) return
     Box(Modifier.height(22.dp).widthIn(min = 22.dp).clip(CircleShape).background(bg).padding(horizontal = 6.dp), contentAlignment = Alignment.Center) {
         Text(if (n > 99) "99+" else n.toString(), color = fg, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+    }
+}
+
+/** Дзвінки просто з рядка чату — відео й голосовий (у групах — ні: там лічильник і час, як і було). */
+@Composable
+private fun RowTail(r: ChatRow, call: (String, Boolean) -> Unit, bg: Color, fg: Color, badgeBg: Color, badgeFg: Color, timeColor: Color) {
+    if (r.chat.isGroup) {
+        if (r.unread > 0) Badge(r.unread, badgeBg, badgeFg) else Text(listTimeLabel(r), fontSize = 12.sp, color = timeColor)
+        return
+    }
+    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (r.unread > 0) Badge(r.unread, badgeBg, badgeFg)
+        RoundIcon(Lu.Video, L("Відеодзвінок"), bg, fg, 38) { call(r.chat.chatId, true) }
+        RoundIcon(Lu.Phone, L("Дзвінок"), bg, fg, 38) { call(r.chat.chatId, false) }
     }
 }
 
@@ -175,7 +189,7 @@ private fun PeopleHome(
             hero?.let { h -> item(key = "hero:" + h.chat.chatId) { PeopleHero(h, isTyping(h.chat.chatId), isOnline(h.chat.peerUid), nav, call) } }
             // решта людей — рядками-картками (квадратні плитки власнику не подобаються: великі й порожні)
             items(rest, key = { "row:" + it.chat.chatId }) { r ->
-                PeopleRow(r, isTyping(r.chat.chatId)) { nav.navigate("chat/${r.chat.chatId}") }
+                PeopleRow(r, isTyping(r.chat.chatId), call) { nav.navigate("chat/${r.chat.chatId}") }
             }
             // людей мало — замість порожнечі запрошення додати ще когось
             if (rows.isNotEmpty() && rest.size < 5) item(key = "invite") {
@@ -284,7 +298,7 @@ private fun PeopleHero(r: ChatRow, typing: Boolean, online: Boolean, nav: NavCon
 private fun listTimeLabel(r: ChatRow) = r.lastTs?.let { listTime(it) } ?: ""
 
 @Composable
-private fun PeopleRow(r: ChatRow, typing: Boolean, onClick: () -> Unit) {
+private fun PeopleRow(r: ChatRow, typing: Boolean, call: (String, Boolean) -> Unit, onClick: () -> Unit) {
     val c = LocalChat.current
     val display = LocalDisplayFont.current
     Row(Modifier.fillMaxWidth().height(70.dp).clip(RoundedCornerShape(24.dp)).background(c.card).dvClickable(pressed = 0.97f, onClick = onClick)
@@ -296,7 +310,7 @@ private fun PeopleRow(r: ChatRow, typing: Boolean, onClick: () -> Unit) {
             Text(rowPreview(r, typing), fontSize = 13.sp, color = if (typing) c.online else c.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         Spacer(Modifier.width(8.dp))
-        if (r.unread > 0) Badge(r.unread, c.bubbleOut, c.textOut) else Text(listTimeLabel(r), fontSize = 12.sp, color = c.secondary)
+        RowTail(r, call, Color.White.copy(alpha = 0.08f), c.text, c.bubbleOut, c.textOut, c.secondary)
     }
 }
 
@@ -305,7 +319,7 @@ private fun PeopleRow(r: ChatRow, typing: Boolean, onClick: () -> Unit) {
 // =====================================================================
 
 @Composable
-private fun ThumbHome(nav: NavController, rows: List<ChatRow>, isTyping: (String) -> Boolean, isOnline: (String) -> Boolean, onAi: () -> Unit) {
+private fun ThumbHome(nav: NavController, rows: List<ChatRow>, isTyping: (String) -> Boolean, isOnline: (String) -> Boolean, onAi: () -> Unit, call: (String, Boolean) -> Unit) {
     val c = LocalChat.current
     val display = LocalDisplayFont.current
     val writing = rows.firstOrNull { isTyping(it.chat.chatId) }
@@ -351,7 +365,7 @@ private fun ThumbHome(nav: NavController, rows: List<ChatRow>, isTyping: (String
                         Text(rowPreview(r, t), fontSize = 13.5.sp, color = if (t) c.accent else Color(0xFF8E8E89), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                     Spacer(Modifier.width(8.dp))
-                    if (r.unread > 0) Badge(r.unread, c.accent, Color.Black) else Text(listTimeLabel(r), fontSize = 12.sp, color = Color(0xFF6F6F6A))
+                    RowTail(r, call, Color(0xFF1C1C1A), c.text, c.accent, Color.Black, Color(0xFF6F6F6A))
                 }
             }
         }
@@ -395,7 +409,7 @@ private val Peach = Color(0xFFFFC9A8)
 private val Mint = Color(0xFFA8EBCF)
 
 @Composable
-private fun MomentsHome(nav: NavController, rows: List<ChatRow>, isTyping: (String) -> Boolean, isOnline: (String) -> Boolean, onMe: () -> Unit) {
+private fun MomentsHome(nav: NavController, rows: List<ChatRow>, isTyping: (String) -> Boolean, isOnline: (String) -> Boolean, onMe: () -> Unit, call: (String, Boolean) -> Unit) {
     val c = LocalChat.current
     val display = LocalDisplayFont.current
     // власник: «просто список чатів» — без плиток, великої картки й смужок; усі розмови рядками
@@ -429,7 +443,7 @@ private fun MomentsHome(nav: NavController, rows: List<ChatRow>, isTyping: (Stri
                             maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                     Spacer(Modifier.width(8.dp))
-                    if (r.unread > 0) Badge(r.unread, Peach, Color(0xFF2E1606)) else Text(listTimeLabel(r), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = c.secondary)
+                    RowTail(r, call, Color(0xFF22222B), c.text, Peach, Color(0xFF2E1606), c.secondary)
                 }
             }
             if (rows.isNotEmpty()) item(key = "new") {
