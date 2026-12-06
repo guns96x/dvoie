@@ -10,6 +10,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.Text
@@ -338,7 +339,8 @@ class DebugDrawerActivity : ComponentActivity() {
                     val nav = androidx.navigation.compose.rememberNavController()
                     val start = intent.getStringExtra("start")
                     LaunchedEffect(start) { if (start != null) { delay(300); nav.navigate(start) } }
-                    androidx.navigation.compose.NavHost(nav, startDestination = "chats", enterTransition = { ua.dvoie.chat.ui.NavFx.enter }, exitTransition = { ua.dvoie.chat.ui.NavFx.exit }, popEnterTransition = { ua.dvoie.chat.ui.NavFx.popEnter }, popExitTransition = { ua.dvoie.chat.ui.NavFx.popExit }) {
+                    androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.fillMaxSize()) {
+                    androidx.navigation.compose.NavHost(nav, startDestination = "chats", modifier = androidx.compose.ui.Modifier.padding(bottom = ua.dvoie.chat.ui.ThumbDock.pad.value), enterTransition = { ua.dvoie.chat.ui.NavFx.enter }, exitTransition = { ua.dvoie.chat.ui.NavFx.exit }, popEnterTransition = { ua.dvoie.chat.ui.NavFx.popEnter }, popExitTransition = { ua.dvoie.chat.ui.NavFx.popExit }) {
                         composable("chats") { ua.dvoie.chat.ui.ChatListScreen(nav) }
                         composable("settings") { ua.dvoie.chat.ui.SettingsScreen(nav) }
                         composable("notes") { ua.dvoie.chat.ui.NotesScreen(nav) }
@@ -352,6 +354,8 @@ class DebugDrawerActivity : ComponentActivity() {
                         composable("appearance") { ua.dvoie.chat.ui.AppearanceScreen(nav) }
                         composable("seal") { ua.dvoie.chat.ui.SealScreen(nav) }
                         composable("security") { ua.dvoie.chat.ui.SecurityScreen(nav) }
+                    }
+                    ua.dvoie.chat.ui.ThumbDockBar(androidx.compose.ui.Modifier.align(androidx.compose.ui.Alignment.BottomCenter))
                     }
                     val gen by ua.dvoie.chat.data.Repo.dbGen.collectAsState()
                     LaunchedEffect(gen) { if (gen > 0) runCatching { nav.navigate("chats") { popUpTo(0) } } }

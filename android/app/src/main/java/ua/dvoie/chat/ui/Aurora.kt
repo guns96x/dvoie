@@ -230,7 +230,8 @@ fun Modifier.glass(shape: Shape = RoundedCornerShape(24.dp), strong: Boolean = f
 }
 
 /** Нерухомий фон «Аврора» для другорядних екранів (налаштування, нотатки, профіль). */
-fun Modifier.auroraStatic(c: ChatColors): Modifier = this.background(Aurora.base(c)).drawBehind {
+fun Modifier.auroraStatic(c: ChatColors): Modifier = if (c.layout != Layout.CLASSIC) this.background(Aurora.base(c))   // нові розкладки — рівне тло, без плям
+else this.background(Aurora.base(c)).drawBehind {
     val art = Aurora.art(c)?.let { Wallpapers.get(it) }
     if (art != null) with(Wallpapers) { drawCover(art) }
     val cols = Aurora.blobs(c)
