@@ -398,19 +398,8 @@ private val Mint = Color(0xFFA8EBCF)
 private fun MomentsHome(nav: NavController, rows: List<ChatRow>, isTyping: (String) -> Boolean, isOnline: (String) -> Boolean, onMe: () -> Unit) {
     val c = LocalChat.current
     val display = LocalDisplayFont.current
-    val hero = remember(rows) { rows.firstOrNull { !it.chat.isGroup } ?: rows.firstOrNull() }
-    val second = remember(rows, hero) { rows.firstOrNull { it !== hero } }
-    val others = remember(rows, hero, second) { rows.filter { it !== hero && it !== second } }
-    // спільне з головною людиною: перший список покупок і найближче нагадування
-    var notes by remember { mutableStateOf<List<Shared.Item>>(emptyList()) }
-    val pairId = hero?.takeIf { !it.chat.isGroup }?.chat?.chatId
-    DisposableEffect(pairId) {
-        val reg = pairId?.let { id -> runCatching { Shared.listenNotes(id) { notes = it } }.getOrNull() }
-        onDispose { reg?.remove() }
-    }
-    val list = notes.firstOrNull { it.kind == "list" }
-    val now = System.currentTimeMillis()
-    val reminder = notes.filter { it.data.optLong("at") > now }.minByOrNull { it.data.optLong("at") }
+    // власник: «просто список чатів» — без плиток, великої картки й смужок; усі розмови рядками
+    val others = rows
     val hour = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
     Box(Modifier.fillMaxSize().statusBarsPadding()) {
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 10.dp,
@@ -427,111 +416,30 @@ private fun MomentsHome(nav: NavController, rows: List<ChatRow>, isTyping: (Stri
                 }
             }
             if (rows.isEmpty()) item(key = "empty") { HomeEmpty(nav) }
-            hero?.let { h ->
-                item(key = "hero") {
-                    val t = isTyping(h.chat.chatId)
-                    Column(Modifier.fillMaxWidth().height(196.dp).clip(RoundedCornerShape(28.dp)).background(Lavender)
-                        .dvClickable(pressed = 0.98f) { nav.navigate("chat/${h.chat.chatId}") }.padding(16.dp), verticalArrangement = Arrangement.SpaceBetween) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Avatar(h.chat.peerName, h.chat.peerPhoto, seedOf(h), 44.dp)
-                            Spacer(Modifier.width(10.dp))
-                            Column(Modifier.weight(1f)) {
-                                Text(h.chat.peerName, fontWeight = FontWeight.ExtraBold, fontSize = 17.sp, color = Color(0xFF17122E), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text(if (t) L("друкує…") else if (isOnline(h.chat.peerUid)) L("у мережі") else listTimeLabel(h),
-                                    fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFF4A3F86))
-                            }
-                            Badge(h.unread, Color(0xFF17122E), Lavender)
-                        }
-                        Text("«" + rowPreview(h, false) + "»", fontWeight = FontWeight.Bold, fontSize = 21.sp, lineHeight = 27.sp, letterSpacing = (-0.3).sp,
-                            color = Color(0xFF17122E), maxLines = 2, overflow = TextOverflow.Ellipsis)
-                        Text(listTimeLabel(h) + " · " + L("відповісти") + " →", fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFF4A3F86))
-                    }
-                }
-            }
-            if (hero != null) item(key = "tiles") {
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    // друга людина — темна плитка
-                    if (second != null) Column(Modifier.weight(1f).height(150.dp).clip(RoundedCornerShape(26.dp)).background(Color(0xFF16161C))
-                        .dvClickable(pressed = 0.96f) { nav.navigate("chat/${second.chat.chatId}") }.padding(14.dp), verticalArrangement = Arrangement.SpaceBetween) {
-                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                            Avatar(second.chat.peerName, second.chat.peerPhoto, seedOf(second), 38.dp, online = isOnline(second.chat.peerUid))
-                            Spacer(Modifier.weight(1f))
-                            Badge(second.unread, Peach, Color(0xFF2E1606))
-                        }
-                        Column {
-                            Text(firstName(second), fontWeight = FontWeight.ExtraBold, fontSize = 15.sp, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(rowPreview(second, isTyping(second.chat.chatId)), fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = c.secondary,
-                                maxLines = 2, overflow = TextOverflow.Ellipsis)
-                        }
-                    } else Spacer(Modifier.weight(1f))
-                    // покупки — персикова плитка (спільний список із головною людиною)
-                    Column(Modifier.weight(1f).height(150.dp).clip(RoundedCornerShape(26.dp)).background(Peach)
-                        .dvClickable(pressed = 0.96f) { nav.navigate("notes") }.padding(14.dp), verticalArrangement = Arrangement.SpaceBetween) {
-                        Text(list?.data?.optString("title")?.ifBlank { null } ?: L("Покупки"), fontWeight = FontWeight.ExtraBold, fontSize = 15.sp, color = Color(0xFF2E1606),
-                            maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        val arr = list?.data?.optJSONArray("items")
-                        if (arr == null || arr.length() == 0) Text(L("Спільний список — додайте першу річ"), fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFF6B3A1E))
-                        else Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            for (i in 0 until minOf(3, arr.length())) {
-                                val o = arr.optJSONObject(i) ?: continue
-                                val done = o.optBoolean("d")
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Box(Modifier.size(16.dp).clip(RoundedCornerShape(5.dp)).then(if (done) Modifier.background(Color(0xFF2E1606))
-                                        else Modifier.border(2.dp, Color(0xFF2E1606), RoundedCornerShape(5.dp))))
-                                    Spacer(Modifier.width(8.dp))
-                                    Text(o.optString("t"), fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFF2E1606).copy(alpha = if (done) 0.45f else 1f),
-                                        textDecoration = if (done) androidx.compose.ui.text.style.TextDecoration.LineThrough else null, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-            if (hero != null) item(key = "plan") {
-                // найближче нагадування — м'ятна смужка; немає — запрошення щось запланувати
-                Row(Modifier.fillMaxWidth().height(74.dp).clip(RoundedCornerShape(24.dp)).background(Mint)
-                    .dvClickable(pressed = 0.97f) { nav.navigate("notes") }.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Lu.Calendar, null, tint = Color(0xFF062619), modifier = Modifier.size(22.dp))
+            // розмови — рядками-картками, унизу — «Нова розмова»
+            items(others, key = { "o" + it.chat.chatId }) { r ->
+                val typing = isTyping(r.chat.chatId)
+                Row(Modifier.fillMaxWidth().height(68.dp).clip(RoundedCornerShape(22.dp)).background(Color(0xFF16161C))
+                    .dvClickable(pressed = 0.97f) { nav.navigate("chat/${r.chat.chatId}") }.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Avatar(r.chat.peerName, r.chat.peerPhoto, seedOf(r), 44.dp, online = isOnline(r.chat.peerUid))
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
-                        Text(reminder?.data?.optString("text")?.ifBlank { null } ?: reminder?.data?.optString("title")?.ifBlank { null } ?: L("Запланувати щось разом"),
-                            fontWeight = FontWeight.ExtraBold, fontSize = 15.sp, color = Color(0xFF062619), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(if (reminder != null) L("нагадаю обом") else L("нагадування для вас обох"), fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFF2A5A45))
+                        Text(r.chat.peerName, fontWeight = FontWeight.ExtraBold, fontSize = 15.sp, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(rowPreview(r, typing), fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = if (typing) Mint else c.secondary,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
-                    reminder?.let {
-                        val mins = ((it.data.optLong("at") - now) / 60_000L).coerceAtLeast(0)
-                        Text(if (mins < 60) L("{0} хв", mins) else if (mins < 48 * 60) L("{0} год", mins / 60) else L("{0} дн", mins / 1440),
-                            fontWeight = FontWeight.ExtraBold, fontSize = 20.sp, color = Color(0xFF062619))
-                    }
+                    Spacer(Modifier.width(8.dp))
+                    if (r.unread > 0) Badge(r.unread, Peach, Color(0xFF2E1606)) else Text(listTimeLabel(r), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = c.secondary)
                 }
             }
-            if (others.isNotEmpty() || rows.isNotEmpty()) item(key = "others") {
-                Column(Modifier.padding(top = 4.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(L("Інші"), fontSize = 13.sp, fontWeight = FontWeight.Bold, color = c.secondary, modifier = Modifier.padding(start = 6.dp))
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp), contentPadding = PaddingValues(horizontal = 6.dp)) {
-                        items(others, key = { "o" + it.chat.chatId }) { r ->
-                            Column(Modifier.width(62.dp).clip(RoundedCornerShape(14.dp)).clickable { nav.navigate("chat/${r.chat.chatId}") },
-                                horizontalAlignment = Alignment.CenterHorizontally) {
-                                Box {
-                                    Avatar(r.chat.peerName, r.chat.peerPhoto, seedOf(r), 56.dp, online = isOnline(r.chat.peerUid))
-                                    if (r.unread > 0) Box(Modifier.align(Alignment.TopEnd).offset(x = 4.dp, y = (-4).dp).clip(CircleShape).background(c.bg).padding(2.dp)) {
-                                        Badge(r.unread, Peach, Color(0xFF2E1606))
-                                    }
-                                }
-                                Spacer(Modifier.height(6.dp))
-                                Text(firstName(r), fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            }
-                        }
-                        item(key = "new") {
-                            Column(Modifier.width(62.dp).clip(RoundedCornerShape(14.dp)).clickable { nav.navigate("search") }, horizontalAlignment = Alignment.CenterHorizontally) {
-                                Box(Modifier.size(56.dp).clip(CircleShape).border(1.5.dp, Color(0xFF3A3A46), CircleShape), contentAlignment = Alignment.Center) {
-                                    Icon(Lu.Plus, null, tint = c.secondary, modifier = Modifier.size(20.dp))
-                                }
-                                Spacer(Modifier.height(6.dp))
-                                Text(L("Новий"), fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = c.secondary)
-                            }
-                        }
+            if (rows.isNotEmpty()) item(key = "new") {
+                Row(Modifier.fillMaxWidth().height(60.dp).clip(RoundedCornerShape(22.dp)).border(1.5.dp, Color(0xFF2A2A34), RoundedCornerShape(22.dp))
+                    .dvClickable(pressed = 0.97f) { nav.navigate("search") }.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(36.dp).clip(CircleShape).background(c.accent.copy(alpha = 0.16f)), contentAlignment = Alignment.Center) {
+                        Icon(Lu.Plus, null, tint = c.accent, modifier = Modifier.size(18.dp))
                     }
+                    Spacer(Modifier.width(12.dp))
+                    Text(L("Нова розмова"), fontWeight = FontWeight.Bold, fontSize = 14.5.sp, color = c.text)
                 }
             }
         }
