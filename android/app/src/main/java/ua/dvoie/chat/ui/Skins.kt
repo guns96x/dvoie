@@ -18,7 +18,7 @@ import ua.dvoie.chat.R
  * CLASSIC — звичний список і чат; PEOPLE — «Люди» (живі картки людей, розмова як простір людини);
  * THUMB — «Під пальцем» (усе керування внизу); MOMENTS — «Моменти» (плитки й розмова, зібрана в моменти).
  */
-enum class Layout { CLASSIC, PEOPLE, THUMB, MOMENTS }
+enum class Layout { CLASSIC, PEOPLE, THUMB, MOMENTS, GEMINI }
 
 /** Фактура фону стилю (генерується в коді — без картинок у застосунку). */
 enum class Texture { GRAIN, LEATHER, BRUSHED, CANVAS, GRID, PAPER, NONE }
@@ -216,6 +216,27 @@ object Skins {
     )
 
     // «Люди» (06.12.2026): теплий чорний, кораловий акцент; її слова — текстом без бульбашок, мої — коралові пігулки
+    // «Нитка» — стиль, придуманий і написаний Gemini 4 Carbon (tools/genai/ask.py, design/briefs/ui_carbon_code.md); вигляд — ui/GeminiUi.kt
+    private val gemini = ChatColors(
+        dark = false,
+        header = Color(0xFFF5EFE6), onHeader = Color(0xFF1F1916),
+        bg = Color(0xFFF5EFE6), wallpaper = listOf(Color(0xFFF5EFE6), Color(0xFFEDE4D7), Color(0xFFF5EFE6)),
+        bubbleOut = Color(0xFFB84A2E), outGradient = listOf(Color(0xFFC25336), Color(0xFFA63E24)),
+        bubbleIn = Color(0xFFFFFCF7),
+        text = Color(0xFF1F1916), textOut = Color(0xFFFFFBF7),
+        metaOut = Color(0xCCFFFBF7), metaIn = Color(0xFF786B61),
+        accent = Color(0xFFB84A2E), accent2 = Color(0xFF3E6B52), accentOut = Color(0xFFFFFBF7),
+        secondary = Color(0xFF75685E), divider = Color(0xFFE2D8C9),
+        list = Color(0xFFF5EFE6), card = Color(0xFFFFFCF7), inputBar = Color(0xFFFFFCF7),
+        chip = Color(0x141F1916), online = Color(0xFF3E6B52),
+        look = Look(
+            base = Color(0xFFF5EFE6), glassFill = Color(0xCCFFFCF7), glassStrong = Color(0xF5FFFCF7),
+            glassLine = Color(0xFFE2D8C9), shadow = Color(0x1A1F1916),
+            blobs = listOf(Color(0xFFE8D5C4), Color(0xFFD9E2D8), Color(0xFFF2DFCE)), blobAlpha = 0f,
+            texture = Texture.NONE, animated = false, corner = 20f, layout = Layout.GEMINI,
+        ),
+    )
+
     private val people = ChatColors(
         dark = true,
         header = Color(0xFF050506), onHeader = Color(0xFFF4F1EE),
@@ -307,6 +328,8 @@ object Skins {
             listOf(Color(0xFF000000), Color(0xFF161615), Color(0xFFC6F432), Color(0xFF9BD11E)), { SkinFonts.Unbounded }),
         Skin("moments", L("Моменти"), L("Плитки й розмова моментами"), moments, { SkinFonts.Manrope }, "LauncherAurora", false,
             listOf(Color(0xFF0C0C10), Color(0xFF16161C), Color(0xFFC9BDFF), Color(0xFFFFC9A8)), { SkinFonts.Manrope }),
+        Skin("gemini", L("Нитка"), L("Теплий папір, нитка часу й живі цитати близьких"), gemini, { SkinFonts.Geologica }, "LauncherAurora", false,
+            listOf(Color(0xFFF5EFE6), Color(0xFFFFFCF7), Color(0xFFB84A2E), Color(0xFF3E6B52)), { SkinFonts.Geologica }),
         Skin("glow", L("Сяйво"), L("Справжній чорний і сяйво — для AMOLED"), glow, { null }, "LauncherAurora", false,
             listOf(Color(0xFF06060A), Color(0xFF1A1A22), Color(0xFF6A7BFF), Color(0xFF00C6FF))),
         Skin("bourbon", L("Бурбон"), L("Темна шкіра, бурштин і золото"), bourbon, { SkinFonts.Lora }, "LauncherBourbon", true,

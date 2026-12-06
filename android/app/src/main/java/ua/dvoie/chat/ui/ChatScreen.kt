@@ -998,6 +998,15 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
                         BuzzHearts(hearts)
                     }
                 }
+            } else if (lay == Layout.GEMINI) {
+                // «Нитка» (Gemini 4 Carbon): шапка з ui/GeminiUi.kt
+                Box {
+                    GeminiChatHead(ch?.peerName ?: "", ch?.peerPhoto, if (isGroup) chatId else ch?.peerUid ?: chatId, isGroup,
+                        status = { if (stKey.isNotEmpty()) Status(stKey) }, onBack = { nav.back() }, onCall = { startCall(it) },
+                        onMore = { Haptic.tick(hv); expanded = !expanded },
+                        onTitleTap = { if (isGroup) { Haptic.tick(hv); expanded = !expanded } else bscope.launch { tapper.tap() } })
+                    BuzzHearts(hearts)
+                }
             } else if (lay == Layout.MOMENTS) {
                 // «Моменти»: тихий рядок — назад, людина, дзвінок
                 Row(Modifier.fillMaxWidth().background(c.bg).statusBarsPadding().padding(start = 14.dp, end = 14.dp, top = 6.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
