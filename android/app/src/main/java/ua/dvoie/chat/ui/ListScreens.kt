@@ -657,13 +657,13 @@ fun SettingsScreen(nav: NavController, section: String? = null) {
             // ---- Головна: профіль і категорії (як у Telegram) ----
             ProfileHeader(meP?.name ?: profile?.name ?: "", if (profile != null) "@${profile!!.username}" else "", meP?.photos.orEmpty(), user?.uid ?: "",
                 editable = true, progress = progress, showBack = false) { nav.back() }
-            SettingsGroup(null) {
+            SettingsGroup(null, cards = true) {
                 SettingsItem(androidx.compose.material.icons.Icons.Rounded.Person, L("Акаунт"), L("Профіль, шифрування, вихід"), Color(0xFF7C5CFF)) { nav.navigate("settings/account") }
                 SettingsItem(androidx.compose.material.icons.Icons.Rounded.NotificationsActive, L("Сповіщення і звуки"), L("Мелодії, звуки в чаті, вібрація"), Color(0xFFF2B33D)) { nav.navigate("settings/notif") }
                 SettingsItem(androidx.compose.material.icons.Icons.Rounded.Palette, L("Теми й кольори"), themeSub, Color(0xFF5B6CFF)) { nav.navigate("appearance") }
                 SettingsItem(androidx.compose.material.icons.Icons.Rounded.Shield, L("Конфіденційність і безпека"), if (AppLock.enabled.value) L("Код-пароль увімкнено") else L("Код-пароль, відбиток, скріншоти"), Color(0xFF3A8DFF), divider = false) { nav.navigate("security") }
             }
-            SettingsGroup(null) {
+            SettingsGroup(null, cards = true) {
                 ToggleItem(androidx.compose.material.icons.Icons.Rounded.DataSaverOn, L("Економія трафіку"), L("Менші фото й відео, легші голосові"),
                     Prefs.lowData.value, Color(0xFF12A97A)) { Prefs.setLowData(it); Haptic.tick(view) }
                 RowDivider()
@@ -672,7 +672,7 @@ fun SettingsScreen(nav: NavController, section: String? = null) {
                 SettingsItem(androidx.compose.material.icons.Icons.Rounded.Bedtime, L("Тихий режим"), Quiet.label(), Color(0xFF6C5CE7)) { nav.navigate("settings/quiet") }
                 SettingsItem(androidx.compose.material.icons.Icons.Rounded.Backup, L("Резервна копія"), ua.dvoie.chat.data.Backup.summary(), Color(0xFF3A8DFF), divider = false) { nav.navigate("settings/backup") }
             }
-            SettingsGroup(null) {
+            SettingsGroup(null, cards = true) {
                 SettingsItem(androidx.compose.material.icons.Icons.Rounded.GraphicEq, L("Зараз грає"), L("Ділитися музикою та іграми"), Color(0xFFE5508C)) { nav.navigate("settings/activity") }
                 SettingsItem(androidx.compose.material.icons.Icons.Rounded.Lightbulb, L("Ідеї та помилки"), L("Що покращити, чого бракує, що зламалось"), Color(0xFFF2B33D)) { nav.navigate("settings/feedback") }
                 SettingsItem(androidx.compose.material.icons.Icons.Rounded.SystemUpdate, L("Застосунок"), L("Версія {0} · оновлення, журнал помилок", ua.dvoie.chat.data.Updater.currentName), Color(0xFF14B8A6), divider = false) { nav.navigate("settings/app") }
@@ -850,13 +850,19 @@ private fun CheckRow(ok: Boolean, text: String, action: String, onFix: () -> Uni
     }
 }
 
+/** Пункти групи — окремими картками (головна налаштувань у «Сяйві», як у концепті B). */
+internal val LocalItemCards = androidx.compose.runtime.staticCompositionLocalOf { false }
+
+/** [cards] — у стилях із розкладкою «Сяйва» кожен пункт стає окремою скляною карткою (лише для груп із самих SettingsItem/ToggleItem). */
 @Composable
-internal fun SettingsGroup(title: String?, content: @Composable ColumnScope.() -> Unit) {
+internal fun SettingsGroup(title: String?, cards: Boolean = false, content: @Composable ColumnScope.() -> Unit) {
     val c = LocalChat.current
     if (title != null) Text(title.uppercase(), color = c.secondary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.6.sp,
         modifier = Modifier.padding(start = 30.dp, top = 12.dp, bottom = 5.dp))
     else Spacer(Modifier.height(8.dp))
-    Column(Modifier.padding(horizontal = 14.dp).fillMaxWidth().glass(RoundedCornerShape(20.dp), strong = true, depth = 12.dp)
+    if (cards && c.look?.aura == true) androidx.compose.runtime.CompositionLocalProvider(LocalItemCards provides true) {
+        Column(Modifier.padding(horizontal = 14.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp), content = content)
+    } else Column(Modifier.padding(horizontal = 14.dp).fillMaxWidth().glass(RoundedCornerShape(20.dp), strong = true, depth = 12.dp)
         .then(if (c.neon) Modifier.border(1.dp, Brush.linearGradient(c.outGradient.map { it.copy(alpha = 0.32f) }), RoundedCornerShape(20.dp)) else Modifier), content = content)
 }
 
@@ -901,6 +907,7 @@ internal fun IconTile(icon: androidx.compose.ui.graphics.vector.ImageVector, tin
 
 @Composable
 internal fun RowDivider() {
+    if (LocalItemCards.current) return
     Box(Modifier.padding(start = 56.dp).fillMaxWidth().height(0.6.dp).background(LocalChat.current.divider))
 }
 
@@ -908,7 +915,9 @@ internal fun RowDivider() {
 internal fun ToggleItem(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, sub: String, value: Boolean, tint: Color, onChange: (Boolean) -> Unit) {
     val c = LocalChat.current
     // щільно: перемикач без обов'язкової «зони дотику» 48 dp (дотик і так ловить увесь рядок), підпис — один рядок
-    Row(Modifier.fillMaxWidth().dvClickable(pressed = 0.985f) { onChange(!value) }.padding(start = 14.dp, end = 10.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+    val card = LocalItemCards.current
+    Row(Modifier.fillMaxWidth().then(if (card) Modifier.glass(RoundedCornerShape(18.dp), strong = true, depth = 8.dp) else Modifier)
+        .dvClickable(pressed = 0.985f) { onChange(!value) }.padding(start = 14.dp, end = 10.dp, top = if (card) 12.dp else 8.dp, bottom = if (card) 12.dp else 8.dp), verticalAlignment = Alignment.CenterVertically) {
         IconTile(icon, tint)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
@@ -928,7 +937,9 @@ internal fun SettingsItem(
     chevron: Boolean = true, divider: Boolean = true, onClick: () -> Unit,
 ) {
     val c = LocalChat.current
-    Row(Modifier.fillMaxWidth().dvClickable(pressed = 0.985f, onClick = onClick).padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+    val card = LocalItemCards.current
+    Row(Modifier.fillMaxWidth().then(if (card) Modifier.glass(RoundedCornerShape(18.dp), strong = true, depth = 8.dp) else Modifier)
+        .dvClickable(pressed = 0.985f, onClick = onClick).padding(horizontal = 14.dp, vertical = if (card) 12.dp else 8.dp), verticalAlignment = Alignment.CenterVertically) {
         IconTile(icon, tint)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
@@ -937,7 +948,7 @@ internal fun SettingsItem(
         }
         if (chevron) Icon(Lu.ChevronRight, null, tint = c.secondary.copy(alpha = 0.55f), modifier = Modifier.size(18.dp))
     }
-    if (divider) RowDivider()
+    if (divider && !card) RowDivider()
 }
 
 @Composable

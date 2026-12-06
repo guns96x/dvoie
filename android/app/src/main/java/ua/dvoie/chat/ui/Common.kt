@@ -152,6 +152,7 @@ fun DvoieTheme(content: @Composable () -> Unit) {
     // «Збери свій стиль»: бульбашки, кнопки, шрифт — з інших стилів (основа — фон і панелі вибраного)
     val mixed = Mix.apply(base)
     val c = Looks.apply(mixed)
+    NeonFill.color = c.neonFill
     val font = Mix.font(skin) ?: Onest
     val display = Mix.display(skin) ?: font
     val type = if (font == Onest && display == Onest) DvoieType else skinTypes.getOrPut(font to display) { typeOf(font, display) }

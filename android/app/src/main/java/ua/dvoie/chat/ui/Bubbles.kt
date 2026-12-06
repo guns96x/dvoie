@@ -425,6 +425,8 @@ fun Bubble(
                 Modifier.onSizeChanged { bubbleW = it.width }.widthIn(max = 318.dp).then(
                     // Бульбашки «висять» над фоном: вихідні — з кольоровою тінню, вхідні — з м'якою
                     if (out && neon) Modifier.softShadow(shape, 12.dp, c.outGradient.first().copy(alpha = 0.5f))
+                    // залиті вихідні в стилях «Сяйва» (Бурбон, Тактичний) — світяться сильніше, як у концепті B
+                    else if (out && c.look?.aura == true) Modifier.softShadow(shape, 14.dp, c.outGradient.first().copy(alpha = 0.45f))
                     else if (out) Modifier.softShadow(shape, 8.dp, c.accent.copy(alpha = 0.32f))
                     else if (c.dark) Modifier.softShadow(shape, 6.dp, Aurora.shadow(c))
                     else Modifier.softShadow(shape, 4.dp, Aurora.shadow(c))).clip(shape)

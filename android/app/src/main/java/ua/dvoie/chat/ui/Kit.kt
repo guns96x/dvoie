@@ -172,7 +172,15 @@ val ChatColors.bubbleCorner: Float get() = cornerOverride ?: look?.corner ?: 17f
  * Неонова поверхня: світіння назовні, темне скло, ледь підсвічене зсередини кольорами обідка, і сам обідок-градієнт.
  * [glow] = 0 — без світіння (дрібні елементи в списках, щоб не «шуміло»).
  */
-fun Modifier.neonSurface(shape: Shape, colors: List<Color>, glow: Dp = 10.dp, stroke: Dp = 1.5.dp, fill: Color = Color(0xF00C0F1C), inner: Float = 0.16f): Modifier =
+/** Темне скло під неоновим обідком — відтінку поточної теми (ставить [DvoieTheme]). */
+object NeonFill { @Volatile var color = Color(0xF00C0F1C) }
+
+/** Скло неонових поверхонь для палітри: основа теми, ледь світліша й підфарбована серединою градієнта. */
+val ChatColors.neonFill: Color get() = look?.base?.let {
+    androidx.compose.ui.graphics.lerp(androidx.compose.ui.graphics.lerp(it, Color.White, 0.03f), outGradient[outGradient.size / 2], 0.07f).copy(alpha = 0.94f)
+} ?: Color(0xF00C0F1C)
+
+fun Modifier.neonSurface(shape: Shape, colors: List<Color>, glow: Dp = 10.dp, stroke: Dp = 1.5.dp, fill: Color = NeonFill.color, inner: Float = 0.16f): Modifier =
     (if (glow > 0.dp) this.softShadow(shape, glow, colors[colors.size / 2].copy(alpha = 0.5f)) else this)
         .clip(shape).background(fill)
         .background(Brush.horizontalGradient(colors.map { it.copy(alpha = inner) }))
