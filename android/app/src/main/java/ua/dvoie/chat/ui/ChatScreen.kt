@@ -805,7 +805,12 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
         Column(
             Modifier.align(Alignment.TopCenter).fillMaxWidth().onSizeChanged { topH = it.height }
                 // м'яке згасання стрічки під шапкою
-                .background(Brush.verticalGradient(0f to edge, 0.66f to edge.copy(alpha = 0.95f), 0.84f to edge.copy(alpha = 0.6f), 1f to edge.copy(alpha = 0f)))
+                .then(if (c.look?.aura == true) Modifier.drawBehind {
+                    // «Сяйво» (концепт B): чорне затемнення сягає нижче шапки — стрічка не просвічує біля капсули
+                    val h = size.height + 64.dp.toPx(); val k = size.height / h
+                    drawRect(Brush.verticalGradient(0f to edge, k * 0.8f to edge, k to edge.copy(alpha = 0.8f), 1f to edge.copy(alpha = 0f), endY = h),
+                        size = androidx.compose.ui.geometry.Size(size.width, h))
+                } else Modifier.background(Brush.verticalGradient(0f to edge, 0.66f to edge.copy(alpha = 0.95f), 0.84f to edge.copy(alpha = 0.6f), 1f to edge.copy(alpha = 0f))))
         ) {
         // ---- Верхня панель ----
         if (selecting) {

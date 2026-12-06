@@ -364,10 +364,13 @@ fun Bubble(
             horizontalAlignment = if (out) Alignment.End else Alignment.Start
         ) {
             if (group != null && !out && groupTop) SenderName(m.sender)
-            val shape = BubbleShape(out, tail, groupTop, c.bubbleCorner)
+            val aura = c.look?.aura == true
+            // у стилях «Сяйва» — без хвостика, круглі пігулки, як у концепті B
+            val shape = BubbleShape(out, tail && !aura, groupTop, c.bubbleCorner)
             // «Сяйво»: у текстових час і галочки не в кожній бульбашці, а під останньою в групі (і там, де є що сказати)
             val timeBelow = c.look?.aura == true && m.type == "text" && !m.once && !bigEmoji && m.openAt <= System.currentTimeMillis()
             val neon = c.neonOut
+            val glassIn = !out && (neon || aura)   // вхідні — рідке скло з тонким обідком
             var bubbleW by remember(m.id) { androidx.compose.runtime.mutableIntStateOf(0) }   // для місця печатки
             val view = LocalView.current
             val click = if (selecting) Modifier.combinedClickable(onClick = { Haptic.tick(view); onToggleSelect() }, onLongClick = { Haptic.tick(view); onToggleSelect() })
@@ -426,18 +429,18 @@ fun Bubble(
                     // Бульбашки «висять» над фоном: вихідні — з кольоровою тінню, вхідні — з м'якою
                     if (out && neon) Modifier.softShadow(shape, 12.dp, c.outGradient.first().copy(alpha = 0.5f))
                     // залиті вихідні в стилях «Сяйва» (Бурбон, Тактичний) — світяться сильніше, як у концепті B
-                    else if (out && c.look?.aura == true) Modifier.softShadow(shape, 14.dp, c.outGradient.first().copy(alpha = 0.45f))
+                    else if (out && aura) Modifier.softShadow(shape, 18.dp, c.outGradient.first().copy(alpha = 0.38f)).softShadow(shape, 22.dp, c.outGradient.last().copy(alpha = 0.24f))
                     else if (out) Modifier.softShadow(shape, 8.dp, c.accent.copy(alpha = 0.32f))
                     else if (c.dark) Modifier.softShadow(shape, 6.dp, Aurora.shadow(c))
                     else Modifier.softShadow(shape, 4.dp, Aurora.shadow(c))).clip(shape)
                     .then(if (out && neon) Modifier.neonSurface(shape, c.outGradient, 0.dp, 1.6.dp)
                     // вхідні в «Сяйві» — рідке скло: світліший блик згори й тонкий обідок по всьому краю
-                    else if (neon) Modifier.background(c.bubbleIn).background(Brush.verticalGradient(0f to Color.White.copy(alpha = 0.10f), 0.55f to Color.Transparent))
+                    else if (glassIn) Modifier.background(c.bubbleIn).background(Brush.verticalGradient(0f to Color.White.copy(alpha = 0.10f), 0.55f to Color.Transparent))
                         .border(1.dp, Brush.verticalGradient(0f to Color.White.copy(alpha = 0.26f), 1f to Color.White.copy(alpha = 0.06f)), shape)
                     else if (out) Modifier.background(c.outBrush) else Modifier.background(c.bubbleIn))
                     // світло згори: легкий відблиск і тонкий блик по верхньому краю — бульбашка об'ємна, а не пласка
-                    .then(if (neon) Modifier else Modifier.background(Brush.verticalGradient(0f to Color.White.copy(alpha = if (out) 0.13f else if (c.dark) 0.05f else 0f), 0.6f to Color.Transparent)))
-                    .then(if (!neon && (out || c.dark)) Modifier.border(0.8.dp, Brush.verticalGradient(0f to Color.White.copy(alpha = if (out) 0.28f else 0.16f), 0.45f to Color.Transparent), shape) else Modifier)
+                    .then(if (neon || glassIn) Modifier else Modifier.background(Brush.verticalGradient(0f to Color.White.copy(alpha = if (out) 0.13f else if (c.dark) 0.05f else 0f), 0.6f to Color.Transparent)))
+                    .then(if (!neon && !glassIn && (out || c.dark)) Modifier.border(0.8.dp, Brush.verticalGradient(0f to Color.White.copy(alpha = if (out) 0.28f else 0.16f), 0.45f to Color.Transparent), shape) else Modifier)
                     .then(click)
                     .padding(start = if (out) 0.dp else TAIL, end = if (out) TAIL else 0.dp)
             ) {
