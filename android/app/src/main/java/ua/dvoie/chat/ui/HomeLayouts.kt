@@ -173,15 +173,8 @@ private fun PeopleHome(
             }
             if (rows.isEmpty()) item(key = "empty") { HomeEmpty(nav) }
             hero?.let { h -> item(key = "hero:" + h.chat.chatId) { PeopleHero(h, isTyping(h.chat.chatId), isOnline(h.chat.peerUid), nav, call) } }
-            rest.take(2).takeIf { it.isNotEmpty() }?.let { pair ->
-                item(key = "pair") {
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        pair.forEach { r -> PeopleTile(r, isTyping(r.chat.chatId), Modifier.weight(1f)) { nav.navigate("chat/${r.chat.chatId}") } }
-                        if (pair.size == 1) Spacer(Modifier.weight(1f))
-                    }
-                }
-            }
-            items(rest.drop(2), key = { "row:" + it.chat.chatId }) { r ->
+            // решта людей — рядками-картками (квадратні плитки власнику не подобаються: великі й порожні)
+            items(rest, key = { "row:" + it.chat.chatId }) { r ->
                 PeopleRow(r, isTyping(r.chat.chatId)) { nav.navigate("chat/${r.chat.chatId}") }
             }
             // людей мало — замість порожнечі запрошення додати ще когось
@@ -289,24 +282,6 @@ private fun PeopleHero(r: ChatRow, typing: Boolean, online: Boolean, nav: NavCon
 }
 
 private fun listTimeLabel(r: ChatRow) = r.lastTs?.let { listTime(it) } ?: ""
-
-@Composable
-private fun PeopleTile(r: ChatRow, typing: Boolean, modifier: Modifier, onClick: () -> Unit) {
-    val c = LocalChat.current
-    val display = LocalDisplayFont.current
-    Column(modifier.height(148.dp).clip(RoundedCornerShape(26.dp)).background(c.card).dvClickable(pressed = 0.96f, onClick = onClick).padding(14.dp),
-        verticalArrangement = Arrangement.SpaceBetween) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Avatar(r.chat.peerName, r.chat.peerPhoto, seedOf(r), 40.dp)
-            Spacer(Modifier.weight(1f))
-            if (r.unread > 0) Badge(r.unread, c.bubbleOut, c.textOut) else Text(listTimeLabel(r), fontSize = 12.sp, color = c.secondary)
-        }
-        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Text(firstName(r), fontFamily = display, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(rowPreview(r, typing), fontSize = 13.sp, lineHeight = 17.sp, color = if (typing) c.online else c.secondary, maxLines = 2, overflow = TextOverflow.Ellipsis)
-        }
-    }
-}
 
 @Composable
 private fun PeopleRow(r: ChatRow, typing: Boolean, onClick: () -> Unit) {
