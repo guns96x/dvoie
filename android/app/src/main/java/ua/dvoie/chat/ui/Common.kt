@@ -217,6 +217,8 @@ private fun skinScheme(c: ChatColors): androidx.compose.material3.ColorScheme {
     )
 }
 
+internal fun avatarGradient(seed: String): List<Color> = avatarGradients[abs(seed.hashCode()) % avatarGradients.size]
+
 private val avatarGradients = listOf(
     listOf(Color(0xFFFF8A80), Color(0xFFFF5E9C)),
     listOf(Color(0xFFFFB86B), Color(0xFFFF7A59)),

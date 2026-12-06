@@ -228,6 +228,23 @@ fun Modifier.wallpaper(c: ChatColors): Modifier = this
         )
     }
 
+/** «Моменти»: підпис картки — частина дня й час, «ВЕЧІР · 20:17». */
+private fun momentLabel(ts: Long): String {
+    val h = java.util.Calendar.getInstance().apply { timeInMillis = ts }.get(java.util.Calendar.HOUR_OF_DAY)
+    val part = when (h) { in 5..10 -> L("Ранок"); in 11..15 -> L("День"); in 16..21 -> L("Вечір"); else -> L("Ніч") }
+    return part.uppercase() + " · " + timeOf(ts)
+}
+
+/** Кругла кнопка шапки нових розкладок: назад, дзвінки, «ще». */
+@Composable
+private fun HeadCircle(icon: androidx.compose.ui.graphics.vector.ImageVector, desc: String, size: androidx.compose.ui.unit.Dp = 44.dp,
+                       bg: Color = Color.White.copy(alpha = 0.08f), onClick: () -> Unit) {
+    val c = LocalChat.current
+    Box(Modifier.size(size).clip(CircleShape).background(bg).dvClickable(pressed = 0.9f) { onClick() }, contentAlignment = Alignment.Center) {
+        Icon(icon, desc, tint = c.text, modifier = Modifier.size(size * 0.43f))
+    }
+}
+
 @Composable
 fun TypingDots(color: Color, label: String = L("друкує"), size: androidx.compose.ui.unit.TextUnit = 13.sp) {
     val t = rememberInfiniteTransition(label = "dots")
@@ -688,7 +705,7 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
     AuroraBackground(Modifier.fillMaxSize(), variant = 1) {
     Box(Modifier.fillMaxSize().then(if (Looks.wall.intValue == 0 && Looks.myWall.intValue == 0) Modifier else Modifier.wallpaper(c))
         // візерунок — у будь-якому стилі, кольором його акценту
-        .then(if (Looks.pattern.intValue == 1 && c.look?.aura != true) Modifier.doodles(c.accent.copy(alpha = if (c.dark) 0.11f else 0.09f)) else Modifier)
+        .then(if (Looks.pattern.intValue == 1 && c.look?.aura != true && c.layout == Layout.CLASSIC) Modifier.doodles(c.accent.copy(alpha = if (c.dark) 0.11f else 0.09f)) else Modifier)
         .imePadding()) {
         // Повідомлення прокручуються ПІД шапкою й полем вводу, а ті розмивають їх — справжнє матове скло
         val hz = remember { HazeState() }
@@ -725,6 +742,16 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
                             newer.ts - m.ts > 5 * 60_000 || newer.sender != m.sender || newer.type == "sys"
                         // «Сяйво»: час — лише перед паузою (≥ 15 хв), у кінці розмови й під моїм останнім (там галочки)
                         val stamp = newer == null || !sameDay(newer.ts, m.ts) || newer.ts - m.ts >= 15 * 60_000 || m.id == lastOutId
+                        // «Моменти»: розмова — картки; новий момент після паузи ≥ 30 хв (чи нового дня), угорі — «ВЕЧІР · 20:17»
+                        val moments = c.layout == Layout.MOMENTS
+                        val momTop = older == null || !sameDay(older.ts, m.ts) || m.ts - older.ts >= 30 * 60_000 || older.type == "sys"
+                        val momEnd = newer == null || !sameDay(newer.ts, m.ts) || newer.ts - m.ts >= 30 * 60_000 || newer.type == "sys"
+                        val momShape = RoundedCornerShape(if (momTop) 26.dp else 0.dp, if (momTop) 26.dp else 0.dp, if (momEnd) 26.dp else 0.dp, if (momEnd) 26.dp else 0.dp)
+                        Column(if (!moments || m.type == "sys") Modifier else Modifier.padding(start = 6.dp, end = 6.dp, bottom = if (momEnd) 10.dp else 0.dp)
+                            .clip(momShape).background(c.card)
+                            .padding(start = 6.dp, end = 6.dp, top = if (momTop) 12.dp else 0.dp, bottom = if (momEnd) 8.dp else 0.dp)) {
+                        if (moments && m.type != "sys" && momTop) Text(momentLabel(m.ts), color = c.secondary, fontSize = 12.sp, fontWeight = FontWeight.Bold,
+                            letterSpacing = 0.3.sp, modifier = Modifier.padding(start = 10.dp, bottom = 2.dp))
                         if (m.type == "sys") SysLine(m.text ?: "") else
                         androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalViewConfiguration provides fastTaps) { Bubble(
                             m = m, reply = m.replyTo?.let { byId[it] },
@@ -748,6 +775,7 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
                             selected = m.id in selected,
                             onToggleSelect = { if (m.id in selected) selected.remove(m.id) else selected.add(m.id) },
                         ) }
+                        }
                     }
                 }
             }
@@ -922,6 +950,72 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
             val fd = floatingDay
             // «Сяйво»: окрема кругла «назад» зліва, по центру — компактна капсула: аватар у неоновому кільці, ім'я, статус під ним
             val auraHead = c.look?.aura == true
+            val lay = c.layout
+            val stFs = if (auraHead) 11.5.sp else 13.sp
+            @Composable fun Status(k: String) {
+                when {
+                    k.startsWith("d:") -> Text(k.drop(2).lowercase(), color = c.text.copy(alpha = 0.8f), fontSize = stFs, maxLines = 1)
+                    k.startsWith("b:") -> TypingDots(if (auraHead || lay != Layout.CLASSIC) c.online else if (c.look == null && c.dark) Color(0xFF5FF3EC) else c.accent,
+                        (if (isGroup) memberName(gMembers.firstOrNull { it.uid == typingWho[chatId] }) + " " else "") + activityLabel(k.drop(2)), stFs)
+                    k == "g" -> Text(L("учасників: {0}", gMembers.size), color = c.secondary, fontSize = stFs, maxLines = 1)
+                    pr != null -> Text(lastSeenText(online, pr.lastSeen),
+                        color = if (online) c.online else c.secondary, fontSize = stFs, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    else -> Spacer(Modifier.width(1.dp))
+                }
+            }
+            val stKey = when { showFloat && fd != null -> "d:" + fd; peerBusy != null -> "b:" + peerBusy; isGroup -> "g"; pr != null -> "s"; else -> "" }
+            val tapHead = Modifier.pointerInput(chatId) { detectTapGestures(onTap = {
+                if (isGroup) { Haptic.tick(hv); expanded = !expanded } else bscope.launch { tapper.tap() }
+            }) }
+            if (lay == Layout.THUMB) Spacer(Modifier.fillMaxWidth().background(c.bg).statusBarsPadding().height(4.dp))   // шапка — у пульті внизу
+            else if (lay == Layout.PEOPLE) {
+                // «Люди»: розмова — простір людини: велике ім'я, сяйво її кольору, дзвінки під рукою
+                val ag = avatarGradient(if (isGroup) chatId else ch?.peerUid ?: chatId)
+                val display = LocalDisplayFont.current
+                Column(Modifier.fillMaxWidth().background(Brush.verticalGradient(0.75f to c.bg, 1f to c.bg.copy(alpha = 0f))).drawBehind {
+                    drawRect(Brush.radialGradient(listOf(ag.last().copy(alpha = 0.42f), ag.first().copy(alpha = 0.14f), Color.Transparent),
+                        center = androidx.compose.ui.geometry.Offset(size.width * 0.8f, 0f), radius = size.width * 0.95f))
+                }.statusBarsPadding().padding(start = 18.dp, end = 18.dp, top = 6.dp, bottom = 12.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        HeadCircle(Lu.ChevronLeft, L("Назад")) { nav.back() }
+                        Spacer(Modifier.weight(1f))
+                        if (!isGroup) {
+                            HeadCircle(Lu.Video, L("Відеодзвінок")) { startCall(true) }
+                            Spacer(Modifier.width(8.dp))
+                            HeadCircle(Lu.Phone, L("Дзвінок")) { startCall(false) }
+                            Spacer(Modifier.width(8.dp))
+                        }
+                        HeadCircle(Lu.EllipsisVertical, L("Ще")) { Haptic.tick(hv); expanded = !expanded }
+                    }
+                    Spacer(Modifier.height(12.dp))
+                    Box(tapHead) {
+                        Column {
+                            Text(ch?.peerName ?: "", color = c.text, fontFamily = display, fontWeight = FontWeight.Bold, fontSize = 38.sp, lineHeight = 42.sp,
+                                letterSpacing = (-1).sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            if (stKey.isNotEmpty()) androidx.compose.animation.AnimatedContent(stKey,
+                                transitionSpec = { fadeIn(tween(160)) togetherWith fadeOut(tween(120)) }, label = "st") { Status(it) }
+                        }
+                        BuzzHearts(hearts)
+                    }
+                }
+            } else if (lay == Layout.MOMENTS) {
+                // «Моменти»: тихий рядок — назад, людина, дзвінок
+                Row(Modifier.fillMaxWidth().background(c.bg).statusBarsPadding().padding(start = 14.dp, end = 14.dp, top = 6.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    HeadCircle(Lu.ChevronLeft, L("Назад"), bg = c.inputBar) { nav.back() }
+                    Spacer(Modifier.width(10.dp))
+                    Row(Modifier.weight(1f).then(tapHead), verticalAlignment = Alignment.CenterVertically) {
+                        Box { Avatar(ch?.peerName ?: "", ch?.peerPhoto, if (isGroup) chatId else ch?.peerUid ?: "", 40.dp); BuzzHearts(hearts) }
+                        Spacer(Modifier.width(10.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(ch?.peerName ?: "", color = c.text, fontWeight = FontWeight.ExtraBold, fontSize = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            if (stKey.isNotEmpty()) androidx.compose.animation.AnimatedContent(stKey,
+                                transitionSpec = { fadeIn(tween(160)) togetherWith fadeOut(tween(120)) }, label = "st") { Status(it) }
+                        }
+                    }
+                    if (!isGroup) { HeadCircle(Lu.Phone, L("Дзвінок"), bg = c.inputBar) { startCall(false) }; Spacer(Modifier.width(8.dp)) }
+                    HeadCircle(Lu.EllipsisVertical, L("Ще"), bg = c.inputBar) { Haptic.tick(hv); expanded = !expanded }
+                }
+            } else
             Column(Modifier.fillMaxWidth().statusBarsPadding().padding(top = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 Box(Modifier.fillMaxWidth().padding(horizontal = if (auraHead) 12.dp else 0.dp), contentAlignment = Alignment.Center) {
                 if (auraHead) Box(Modifier.align(Alignment.CenterStart).size(40.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.05f))
@@ -964,18 +1058,6 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
                             BuzzHearts(hearts)
                         }
                         Spacer(Modifier.width(9.dp))
-                        @Composable fun Status(k: String) {
-                            when {
-                                k.startsWith("d:") -> Text(k.drop(2).lowercase(), color = c.text.copy(alpha = 0.8f), fontSize = if (auraHead) 11.5.sp else 13.sp, maxLines = 1)
-                                k.startsWith("b:") -> TypingDots(if (auraHead) c.online else if (c.look == null && c.dark) Color(0xFF5FF3EC) else c.accent,
-                                    (if (isGroup) memberName(gMembers.firstOrNull { it.uid == typingWho[chatId] }) + " " else "") + activityLabel(k.drop(2)), if (auraHead) 11.5.sp else 13.sp)
-                                k == "g" -> Text(L("учасників: {0}", gMembers.size), color = c.secondary, fontSize = if (auraHead) 11.5.sp else 13.sp, maxLines = 1)
-                                pr != null -> Text(lastSeenText(online, pr.lastSeen),
-                                    color = if (online) c.online else c.secondary, fontSize = if (auraHead) 11.5.sp else 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                else -> Spacer(Modifier.width(1.dp))
-                            }
-                        }
-                        val stKey = when { showFloat && fd != null -> "d:" + fd; peerBusy != null -> "b:" + peerBusy; isGroup -> "g"; pr != null -> "s"; else -> "" }
                         if (auraHead) Column(Modifier.widthIn(max = 170.dp), verticalArrangement = Arrangement.Center) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text(ch?.peerName ?: "", color = c.text, fontWeight = FontWeight.Bold, fontSize = 14.5.sp,
@@ -1284,6 +1366,32 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
             onActivity = { Repo.activity(chatId, it) },
             onLocation = { locSheet = true },
             onEditImage = { editImage = it },
+            // «Під пальцем»: шапка розмови — у пульті, над полем вводу
+            pultHead = if (c.layout != Layout.THUMB) null else ({
+                val display = LocalDisplayFont.current
+                val online = pr?.online == true
+                Row(Modifier.fillMaxWidth().padding(start = 2.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    HeadCircle(Lu.ChevronLeft, L("До чатів"), 40.dp, c.inputBar) { nav.back() }
+                    Spacer(Modifier.width(10.dp))
+                    Row(Modifier.weight(1f).clip(RoundedCornerShape(20.dp)).clickable { expanded = !expanded }, verticalAlignment = Alignment.CenterVertically) {
+                        Avatar(ch?.peerName ?: "", ch?.peerPhoto, if (isGroup) chatId else ch?.peerUid ?: "", 40.dp)
+                        Spacer(Modifier.width(10.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(ch?.peerName ?: "", color = c.text, fontFamily = display, fontWeight = FontWeight.SemiBold, fontSize = 15.sp,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            when {
+                                peerBusy != null -> TypingDots(c.accent, activityLabel(peerBusy), 12.5.sp)
+                                isGroup -> Text(L("учасників: {0}", gMembers.size), color = c.secondary, fontSize = 12.5.sp, maxLines = 1)
+                                pr != null -> Text(lastSeenText(online, pr.lastSeen), color = if (online) c.accent else c.secondary, fontSize = 12.5.sp,
+                                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                        }
+                    }
+                    if (!isGroup) { Spacer(Modifier.width(8.dp)); HeadCircle(Lu.Phone, L("Дзвінок"), 40.dp, c.inputBar) { startCall(false) } }
+                    Spacer(Modifier.width(8.dp))
+                    HeadCircle(Lu.Ellipsis, L("Ще"), 40.dp, c.inputBar) { expanded = !expanded }
+                }
+            }),
         )
         }
         }
@@ -1755,6 +1863,8 @@ private fun InputBar(
     onAiJump: (String) -> Unit = {},
     onLater: () -> Unit = {},
     onMediaLater: (List<android.net.Uri>) -> Unit = {},
+    /** «Під пальцем»: шапка розмови (назад, людина, дзвінок) — у пульті над полем вводу. */
+    pultHead: (@Composable () -> Unit)? = null,
 ) {
     val ctx = LocalContext.current
     val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current
@@ -1944,7 +2054,10 @@ private fun InputBar(
     }
 
     Column(Modifier.fillMaxWidth().then(if (emojiOpen) Modifier else Modifier.navigationBarsPadding())) {
-        Column(Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, bottom = 8.dp, top = 4.dp)) {
+        Column(Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, bottom = 8.dp, top = 4.dp)
+            .then(if (pultHead != null) Modifier.clip(RoundedCornerShape(34.dp)).background(c.card)
+                .border(1.dp, Color.White.copy(alpha = 0.07f), RoundedCornerShape(34.dp)).padding(10.dp) else Modifier)) {
+            pultHead?.invoke()
             AnimatedVisibility(hint) {
                 Text(
                     L("Утримуйте мікрофон, щоб записати. Потягніть угору — запис без рук."),
@@ -2019,7 +2132,9 @@ private fun InputBar(
             androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth()) {
                 val fullW = maxWidth
                 // «Сяйво»: одна капсула — «＋» зліва, поле, кнопка надсилання/мікрофона всередині капсули праворуч
-                val auraIn = c.look?.aura == true
+                // нові розкладки («Люди», «Під пальцем», «Моменти») — та сама одна капсула, але пласка й без світіння
+                val flatIn = c.layout != Layout.CLASSIC
+                val auraIn = c.look?.aura == true || flatIn
                 val btn = if (auraIn) 44.dp else 56.dp
                 val inset = if (auraIn) 4.dp else 0.dp
                 var fieldFocused by remember { mutableStateOf(false) }
@@ -2030,7 +2145,9 @@ private fun InputBar(
                     Modifier.align(Alignment.BottomStart).padding(end = if (auraIn) 0.dp else 66.dp).fillMaxWidth()
                         .graphicsLayer { alpha = (1f - recOpen * 2.2f).coerceIn(0f, 1f) }
                         .aiGlow(aiMode || aiBusy != null, when { aiRec -> AiPhase.LISTEN; aiBusy != null -> AiPhase.THINK; else -> AiPhase.IDLE }, aiLevel)
-                        .then(if (auraIn) Modifier.clip(RoundedCornerShape(26.dp)).background(Color(0xD90E0E16))
+                        .then(if (flatIn) Modifier.clip(RoundedCornerShape(26.dp)).background(c.inputBar)
+                            .border(1.dp, Color.White.copy(alpha = 0.06f), RoundedCornerShape(26.dp))
+                        else if (auraIn) Modifier.clip(RoundedCornerShape(26.dp)).background(Color(0xD90E0E16))
                             .background(Brush.verticalGradient(0f to Color.White.copy(alpha = 0.05f), 0.5f to Color.Transparent))
                             .border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(26.dp))
                         else Modifier.glass(RoundedCornerShape(26.dp), strong = !c.dark, depth = 12.dp))
@@ -2231,7 +2348,8 @@ private fun InputBar(
                         Modifier.size(btn).scale(btnScale)
                             .drawBehind { if (recOpen < 0.05f && !auraIn) drawCircle(c.accent.copy(alpha = 0.16f), radius = size.minDimension / 2 + 6.dp.toPx()) }
                             // «Сяйво»: головна дія — єдине залите градієнтом місце з рожевим світінням (як у концепті)
-                            .then(if (auraIn) Modifier.softShadow(CircleShape, 14.dp, c.accent2.copy(alpha = 0.6f)).clip(CircleShape)
+                            .then(if (flatIn) Modifier.clip(CircleShape).background(c.outBrush)
+                            else if (auraIn) Modifier.softShadow(CircleShape, 14.dp, c.accent2.copy(alpha = 0.6f)).clip(CircleShape)
                                 .background(Brush.linearGradient(listOf(c.outGradient.first(), c.outGradient.last())))
                             else Modifier.softShadow(CircleShape, 14.dp, c.accent.copy(alpha = 0.55f)).brandFill(CircleShape, c))
                             .then(
@@ -2356,15 +2474,16 @@ private fun InputBar(
                             transitionSpec = { (scaleIn(spring(0.6f, 500f)) + fadeIn()) togetherWith (scaleOut() + fadeOut()) },
                             label = "btn"
                         ) { s ->
+                            val onBtn = if (flatIn) c.textOut else Color.White
                             when (s) {
-                                2 -> Icon(Lu.Check, L("Зберегти"), tint = Color.White)
+                                2 -> Icon(Lu.Check, L("Зберегти"), tint = onBtn)
                                 4 -> Box(Modifier.size(30.dp)) {
-                                    Icon(Lu.Mic, L("Затисніть і скажіть, що зробити"), tint = Color.White, modifier = Modifier.size(24.dp).align(Alignment.Center))
-                                    Icon(androidx.compose.material.icons.Icons.Rounded.AutoAwesome, null, tint = Color.White, modifier = Modifier.size(12.dp).align(Alignment.TopEnd))
+                                    Icon(Lu.Mic, L("Затисніть і скажіть, що зробити"), tint = onBtn, modifier = Modifier.size(24.dp).align(Alignment.Center))
+                                    Icon(androidx.compose.material.icons.Icons.Rounded.AutoAwesome, null, tint = onBtn, modifier = Modifier.size(12.dp).align(Alignment.TopEnd))
                                 }
-                                5 -> Icon(androidx.compose.material.icons.Icons.Rounded.AutoAwesome, L("Виконати"), tint = Color.White, modifier = Modifier.size(24.dp))
-                                1 -> Icon(Lu.SendHorizontal, L("Надіслати"), tint = Color.White, modifier = Modifier.size(24.dp).offset(x = 1.dp))
-                                else -> Icon(if (videoMode) Lu.Video else Lu.Mic, if (videoMode) L("Кружечок") else L("Голосове"), tint = Color.White, modifier = Modifier.size(24.dp))
+                                5 -> Icon(androidx.compose.material.icons.Icons.Rounded.AutoAwesome, L("Виконати"), tint = onBtn, modifier = Modifier.size(24.dp))
+                                1 -> Icon(Lu.SendHorizontal, L("Надіслати"), tint = onBtn, modifier = Modifier.size(24.dp).offset(x = 1.dp))
+                                else -> Icon(if (videoMode) Lu.Video else Lu.Mic, if (videoMode) L("Кружечок") else L("Голосове"), tint = onBtn, modifier = Modifier.size(24.dp))
                             }
                         }
                     }

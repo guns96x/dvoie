@@ -203,6 +203,12 @@ fun ChatListScreen(nav: NavController) {
         }
     }, onInsert = null) { aiAll = false }
     AuroraBackground(Modifier.fillMaxSize()) {
+        // Стилі з власною будовою («Люди», «Під пальцем», «Моменти») — своя головна; «Дзвінки» — звичні
+        if (c.layout != Layout.CLASSIC && tab == 0) {
+            val now = System.currentTimeMillis()
+            LayoutHome(nav, rows, isTyping = { now - (typing[it] ?: 0) < 6000 }, isOnline = { presence[it]?.online == true },
+                onMe = { dscope.launch { drawer.open() } }, onAi = { aiAll = true })
+        } else
         Column(Modifier.fillMaxSize().statusBarsPadding()) {
             val meP by Repo.me.collectAsState()
             // Шапка: моя аватарка (меню з функціями), заголовок, новий чат
@@ -439,7 +445,14 @@ private fun CallsTab(nav: NavController) {
 private fun ChatRowItem(r: ChatRow, typing: Boolean, online: Boolean, onClick: () -> Unit) {
     val c = LocalChat.current
     val draft = r.chat.draft?.takeIf { it.isNotBlank() && !typing }
-    val preview = when {
+    val preview = rowPreview(r, typing)
+    ChatRowBody(r, typing, online, draft, preview, onClick)
+}
+
+/** Короткий підпис останнього повідомлення для списку й карток головної. */
+internal fun rowPreview(r: ChatRow, typing: Boolean): String {
+    val draft = r.chat.draft?.takeIf { it.isNotBlank() && !typing }
+    return when {
         typing -> L("друкує…")
         (r.lastOpenAt ?: 0L) > System.currentTimeMillis() -> L("📦 Капсула часу")
         draft != null -> draft
@@ -457,6 +470,11 @@ private fun ChatRowItem(r: ChatRow, typing: Boolean, online: Boolean, onClick: (
         r.lastType == "file" -> L("Файл · {0}", r.lastFile ?: "")
         else -> r.lastText?.let { RichText.plain(it) } ?: ""
     }
+}
+
+@Composable
+private fun ChatRowBody(r: ChatRow, typing: Boolean, online: Boolean, draft: String?, preview: String, onClick: () -> Unit) {
+    val c = LocalChat.current
     // група: «Оксана: текст»; хто друкує — на ім'я
     val group = r.chat.isGroup
     val gMembers = remember(r.chat.members) { if (group) ua.dvoie.chat.data.Groups.members(r.chat) else emptyList() }

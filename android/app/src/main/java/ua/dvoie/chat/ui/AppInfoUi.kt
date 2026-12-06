@@ -108,7 +108,7 @@ private val licenses = listOf(
     "Coil" to "Apache-2.0", "Lottie" to "Apache-2.0 · Airbnb", "Haze" to "Apache-2.0 · Chris Banes",
     "osmdroid" to L("Apache-2.0 · дані карт © учасники OpenStreetMap (ODbL)"),
     "Lucide Icons" to "ISC", "Material Symbols" to "Apache-2.0 · Google",
-    L("Шрифти Onest, Lora, Playfair Display, Oswald, Exo 2, IBM Plex Mono") to "SIL Open Font License 1.1",
+    L("Шрифти Onest, Lora, Playfair Display, Oswald, Exo 2, IBM Plex Mono, Geologica, Unbounded, Manrope") to "SIL Open Font License 1.1",
     "Emoji2, EmojiPicker" to "Apache-2.0",
     L("GIF і стікери — KLIPY") to L("за умовами KLIPY API"),
     L("Помічник ШІ — Google Gemini API") to L("за умовами Google (ключ користувача)"),

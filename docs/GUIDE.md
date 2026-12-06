@@ -237,6 +237,13 @@ Android 13+ запам'ятовує тему заставки `Theme.Dvoie.Black
 (`auraHead`); поле вводу — одна капсула, кнопка надсилання всередині (`auraIn`, `btn`/`inset`, запис розтягується в межах капсули);
 час у текстових — під бульбашкою для останньої в групі чи з особливим станом (`timeBelow`, `MetaRow(readColor)`); реакції — пігулка на
 куточку бульбашки (`auraR`, зсув через `layout`); голосові — біла кнопка, хвиля `c.accent`. Розкладка йде з основою, у `Mix` не змішується.
+**Розкладки інтерфейсу** (`Layout` у `Skins.kt`: `Look.layout`, `ChatColors.layout` у `Kit.kt`): CLASSIC — звичайна; три стилі
+змінюють саму будову екранів (еталон — канвас «нові підходи», файли `*.dc.html`): **«Люди»** (`people`, PEOPLE), **«Під пальцем»** (`thumb`, THUMB),
+**«Моменти»** (`moments`, MOMENTS). Головна — `ui/HomeLayouts.kt` (`LayoutHome` викликає `ChatListScreen` на вкладці «Чати» замість списку;
+`PeopleHome`/`ThumbHome`/`MomentsHome`). Чат (`ChatScreen.kt`): шапки PEOPLE/MOMENTS (`HeadCircle`), у THUMB шапка — `pultHead` усередині `InputBar`;
+MOMENTS групує повідомлення в картки (`momentLabel`, пауза ≥ 30 хв); `Bubbles.kt`: `flat` — пласкі пігулки без тіней, `plainIn` — вхідний текст без бульбашки
+(PEOPLE — шрифтом стилю 19sp з підписом «Ім'я · час»). Поле вводу в нових розкладках — пласка капсула з кнопкою кольору вихідних (`flatIn`).
+Емулятор: `--es skin people|thumb|moments`.
 **Збери свій стиль** (`Mix` у `Skins.kt`, UI — `MixSection` у `Looks.kt`): основа — вибраний стиль (фон, панелі, фактура), окремі елементи
 з інших стилів: бульбашки (`neonOutOverride`, `cornerOverride` у `ChatColors`), кнопки й рамки (`neonUiOverride`), шрифт, значок (`AppIcon.wanted`).
 Ключі `mix:<основа>:<елемент>` у prefs "looks". Застосовується в `DvoieTheme` до `Looks.apply`. Тому неон перевіряйте лише через
