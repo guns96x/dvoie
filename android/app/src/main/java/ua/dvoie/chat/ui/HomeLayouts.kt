@@ -443,7 +443,8 @@ private fun MomentsHome(nav: NavController, rows: List<ChatRow>, isTyping: (Stri
                 }
             }
         }
-        // Плаваюча панель: Сьогодні · Дзвінки · Нотатки · Я
+        // Плаваюча панель: Сьогодні · Дзвінки · Нотатки · Я; під нею список згасає у фон
+        Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(130.dp).background(Brush.verticalGradient(listOf(c.bg.copy(alpha = 0f), c.bg.copy(alpha = 0.92f), c.bg))))
         Row(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 14.dp).clip(RoundedCornerShape(30.dp))
             .background(Color(0xFF1A1A21)).border(1.dp, Color(0xFF262630), RoundedCornerShape(30.dp)).padding(6.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             @Composable fun Nav(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, on: Boolean, go: () -> Unit) {
