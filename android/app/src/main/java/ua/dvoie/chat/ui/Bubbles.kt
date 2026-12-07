@@ -255,8 +255,9 @@ fun MetaRow(m: Msg, color: Color) {
         Text(timeOf(m.ts), color = color, fontSize = 12.sp)
         if (m.fromMe) {
             Spacer(Modifier.width(3.dp))
-            // ✓ — надіслано, ✓✓ — доставлено на телефон, ✓✓ бірюзові — прочитано.
-            Ticks(m.status, if (m.status == 3) (if (LocalChat.current.look != null) color.copy(alpha = 1f) else Color(0xFF5FF3EC)) else color.copy(alpha = color.alpha * 0.85f), 17)
+            // ✓ — надіслано, ✓✓ — доставлено на телефон, ✓✓ яскраві — прочитано. Бірюзові на фіолетовій бульбашці
+            // ледь читались (аудит 07.12): прочитане — повний колір підпису, решта — приглушено.
+            Ticks(m.status, if (m.status == 3) color.copy(alpha = 1f) else color.copy(alpha = color.alpha * 0.6f), 17)
         }
     }
 }

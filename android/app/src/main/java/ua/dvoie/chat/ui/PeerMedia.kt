@@ -90,14 +90,14 @@ fun LazyListScope.peerMediaTab(tab: Int, d: PeerMediaData, nav: NavController, c
         }
         1 -> items(d.files.size) { i ->
             val m = d.files[i]
-            RowItem(Lu.File, m.fileName ?: L("Файл"), sizeText(m.fileSize) + " · " + dayLabel(m.ts).lowercase() + " · " + (if (m.fromMe) L("ви") else peerName)) {
+            RowItem(Lu.File, m.fileName ?: L("Файл"), sizeText(m.fileSize) + " · " + dayLower(dayLabel(m.ts)) + " · " + (if (m.fromMe) L("ви") else peerName)) {
                 openMedia(ctx, nav, m)
             }
         }
         2 -> items(d.links.size) { i ->
             val (url, m) = d.links[i]
             RowItem(Lu.Link, url.removePrefix("https://").removePrefix("http://").removePrefix("www."),
-                dayLabel(m.ts).lowercase() + " · " + (if (m.fromMe) L("ви") else peerName)) {
+                dayLower(dayLabel(m.ts)) + " · " + (if (m.fromMe) L("ви") else peerName)) {
                 runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(if (url.startsWith("http")) url else "https://$url")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
             }
         }
@@ -106,7 +106,7 @@ fun LazyListScope.peerMediaTab(tab: Int, d: PeerMediaData, nav: NavController, c
             val st = ua.dvoie.chat.media.AudioPlayer.state.value
             val playing = st.id == m.id && st.playing
             RowItem(if (playing) Lu.PauseFill else Lu.PlayFill, (if (m.fromMe) L("Ви") else peerName) + " · " + durText(m.durationMs),
-                dayLabel(m.ts).lowercase() + L(" о ") + timeOf(m.ts), round = true) {
+                dayLower(dayLabel(m.ts)) + L(" о ") + timeOf(m.ts), round = true) {
                 m.localPath?.let { ua.dvoie.chat.media.AudioPlayer.toggle(m.id, it, if (m.fromMe) L("Ви") else peerName, m.chatId) }
             }
         }

@@ -200,7 +200,7 @@ fun BackupSettings() {
                 Spacer(Modifier.height(8.dp))
                 if (st is Backup.State.Done) Text((st as Backup.State.Done).message, color = Color(0xFF2BB673), fontSize = 13.sp)
                 else if (err != null) Text(L("Остання спроба не вдалась: {0}", err), color = Color(0xFFE5484D), fontSize = 13.sp)
-                if (last > 0) Text(L("Остання копія: {0} о {1} · {2}", dayLabel(last).lowercase(), timeOf(last), Backup.human(Backup.lastSize(ctx))), color = c.secondary, fontSize = 13.sp)
+                if (last > 0) Text(L("Остання копія: {0} о {1} · {2}", dayLower(dayLabel(last)), timeOf(last), Backup.human(Backup.lastSize(ctx))), color = c.secondary, fontSize = 13.sp)
             }
         }
     }

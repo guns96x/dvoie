@@ -340,6 +340,6 @@ private fun ToggleRow(icon: ImageVector, tint: Color, title: String, sub: String
         }
         Switch(value, onChange, colors = SwitchDefaults.colors(
             checkedThumbColor = Color.White, checkedTrackColor = c.accent, checkedBorderColor = Color.Transparent,
-            uncheckedThumbColor = Color.White, uncheckedTrackColor = c.divider, uncheckedBorderColor = Color.Transparent))
+            uncheckedThumbColor = Color.White, uncheckedTrackColor = c.secondary.copy(alpha = 0.32f), uncheckedBorderColor = c.secondary.copy(alpha = 0.5f)))
     }
 }

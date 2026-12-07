@@ -137,7 +137,7 @@ fun AssistantSheet(chatId: String?, peerName: String, onJump: (String) -> Unit, 
                 items(found, key = { it.id }) { m ->
                     Column(Modifier.fillMaxWidth().padding(vertical = 3.dp).clip(RoundedCornerShape(14.dp)).background(c.list)
                         .clickable { onDismiss(); onJump(m.id) }.padding(horizontal = 12.dp, vertical = 8.dp)) {
-                        Text((if (m.fromMe) L("Ви → ") else "") + (names[m.chatId] ?: L("Чат")) + " · " + dayLabel(m.ts).lowercase() + " " + timeOf(m.ts),
+                        Text((if (m.fromMe) L("Ви → ") else "") + (names[m.chatId] ?: L("Чат")) + " · " + dayLower(dayLabel(m.ts)) + " " + timeOf(m.ts),
                             color = c.accent, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
                         Text((m.text ?: m.transcript ?: m.fileName ?: if (m.type == "image") L("📷 Фото") else m.type).take(160), color = c.text, fontSize = 14.sp, maxLines = 2)
                     }

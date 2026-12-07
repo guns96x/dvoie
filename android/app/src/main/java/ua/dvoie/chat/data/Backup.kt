@@ -115,7 +115,7 @@ object Backup {
         val d = dest(ctx)
         if (d == Dest.NONE) return L("Вимкнено")
         val sched = when (schedule(ctx)) { 1 -> L("щодня"); 2 -> L("щотижня"); else -> L("вручну") }
-        val last = lastOk(ctx).takeIf { it > 0 }?.let { L(" · остання {0}", ua.dvoie.chat.ui.dayLabel(it).lowercase()) } ?: ""
+        val last = lastOk(ctx).takeIf { it > 0 }?.let { L(" · остання {0}", ua.dvoie.chat.ui.dayLower(ua.dvoie.chat.ui.dayLabel(it))) } ?: ""
         return "${d.title} · $sched$last"
     }
 

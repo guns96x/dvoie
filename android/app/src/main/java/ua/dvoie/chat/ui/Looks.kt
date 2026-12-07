@@ -350,7 +350,7 @@ private fun PreviewBubble(t: String, out: Boolean) {
             Text(t, color = if (out) c.textOut else c.text, fontSize = 15.sp, modifier = Modifier.weight(1f, fill = false))
             Spacer(Modifier.width(6.dp))
             Text("21:30", color = if (out) c.metaOut else c.metaIn, fontSize = 11.sp, maxLines = 1, softWrap = false)
-            if (out) Icon(Lu.CheckCheck, null, tint = Color(0xFF5FF3EC), modifier = Modifier.padding(start = 2.dp).size(15.dp))
+            if (out) Icon(Lu.CheckCheck, null, tint = c.metaOut.copy(alpha = 1f), modifier = Modifier.padding(start = 2.dp).size(15.dp))
         }
     }
 }

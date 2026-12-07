@@ -12,6 +12,8 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.composed
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.runtime.mutableStateOf
@@ -251,3 +253,19 @@ object NavFx {
     val popEnter = enter
     val popExit = exit
 }
+
+/**
+ * Вміст згасає донизу — під плаваючою нижньою панеллю нічого не просвічує крізь скло (аудит 07.12, docs/UI.md).
+ * [clear] — висота знизу, де вмісту вже не видно (панель + системна смуга), [fade] — довжина переходу над нею.
+ * Застосовувати до самого списку, без фону: фон на ньому теж згас би.
+ */
+fun androidx.compose.ui.Modifier.fadeBottom(clear: androidx.compose.ui.unit.Dp, fade: androidx.compose.ui.unit.Dp = 36.dp): androidx.compose.ui.Modifier =
+    this.graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen }
+        .drawWithContent {
+            drawContent()
+            val end = size.height - clear.toPx()
+            val start = end - fade.toPx()
+            drawRect(androidx.compose.ui.graphics.Brush.verticalGradient(
+                0f to androidx.compose.ui.graphics.Color.Black, 1f to androidx.compose.ui.graphics.Color.Transparent,
+                startY = start, endY = end), blendMode = androidx.compose.ui.graphics.BlendMode.DstIn)
+        }

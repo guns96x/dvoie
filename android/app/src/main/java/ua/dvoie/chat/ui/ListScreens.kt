@@ -269,7 +269,7 @@ fun ChatListScreen(nav: NavController) {
             }
             // Список просто на фоні, без рамки; меню — окрема плаваюча капсула над списком
             Box(Modifier.weight(1f).fillMaxWidth()) {
-                Box(Modifier.fillMaxSize()) {
+                Box(Modifier.fillMaxSize().fadeBottom(WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 62.dp)) {
                     if (tab == 1) CallsTab(nav)
                     else if (rows.isEmpty()) {
                         Column(
@@ -661,9 +661,11 @@ fun SettingsScreen(nav: NavController, section: String? = null) {
         if (!scroll.isScrollInProgress && section == null && v in 1 until range.toInt())
             scroll.animateScrollTo(if (v > range / 2) range.toInt() else 0, androidx.compose.animation.core.spring(dampingRatio = 0.9f, stiffness = 300f))
     }
-    Box(Modifier.fillMaxSize()) {
+    Box(Modifier.fillMaxSize().auroraStatic(c)) {
     val density = androidx.compose.ui.platform.LocalDensity.current
-    Column(Modifier.fillMaxSize().then(Modifier.onSizeChanged { viewH = it.height }).auroraStatic(c).verticalScroll(scroll)
+    Column(Modifier.fillMaxSize().then(Modifier.onSizeChanged { viewH = it.height })
+        .then(if (section == null) Modifier.fadeBottom(WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 62.dp) else Modifier)
+        .verticalScroll(scroll)
         .then(if (section == null && viewH > 0) Modifier.heightIn(min = with(density) { (viewH + range).toDp() }) else Modifier)) {
         if (section == null) {
             // ---- Головна: профіль і категорії (як у Telegram) ----
@@ -782,7 +784,7 @@ fun SettingsScreen(nav: NavController, section: String? = null) {
     if (section != null) PinnedBackBar(when (section) { "account" -> L("Акаунт"); "notif" -> L("Сповіщення і звуки"); "activity" -> L("Зараз грає"); "quiet" -> L("Тихий режим"); "feedback" -> L("Ідеї та помилки"); "licenses" -> L("Ліцензії"); "voice" -> L("Помічник ШІ"); "backup" -> L("Резервна копія"); else -> L("Застосунок") },
         { 1f }, { nav.back() }, Modifier.align(Alignment.TopCenter))
     if (section == null) {
-        PinnedBackBar(meP?.name ?: profile?.name ?: L("Налаштування"), progress, { nav.back() }, Modifier.align(Alignment.TopCenter))
+        PinnedBackBar(meP?.name ?: profile?.name ?: L("Налаштування"), progress, null, Modifier.align(Alignment.TopCenter))
         AppDock(nav, 3, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 12.dp))
     }
     }
@@ -876,6 +878,19 @@ internal fun IconTile(icon: androidx.compose.ui.graphics.vector.ImageVector, tin
     // Сучасна плитка: заповнений гліф на «сквірклі» з глибоким діагональним градієнтом,
     // м'яким відблиском згори і легкою кольоровою тінню (як в iOS / One UI)
     val shape = RoundedCornerShape(9.dp)
+    val c = LocalChat.current
+    val look = c.look
+    if (look != null) {
+        // У стилях плитки — у тонах стилю (кольір вихідних бульбашок з ледь помітним відтінком пункту), а не яскраві
+        // «як в iOS», що випадали з «Бурбону» чи «Нічної варти» (аудит 07.12); у «Простій» — рівні, без відблисків
+        val t = androidx.compose.ui.graphics.lerp(c.bubbleOut, tint, 0.18f)
+        Box(Modifier.size(30.dp).clip(shape)
+            .then(if (look.flat) Modifier.background(t) else Modifier.background(Brush.linearGradient(listOf(androidx.compose.ui.graphics.lerp(t, Color.White, 0.18f), t))))
+            , contentAlignment = Alignment.Center) {
+            Icon(icon, null, tint = c.textOut, modifier = Modifier.size(17.dp))
+        }
+        return
+    }
     Box(Modifier.size(30.dp).softShadow(shape, 6.dp, tint.copy(alpha = 0.35f)).clip(shape)
         .background(Brush.linearGradient(listOf(androidx.compose.ui.graphics.lerp(tint, Color.White, 0.28f), tint, androidx.compose.ui.graphics.lerp(tint, Color.Black, 0.22f))))
         .background(Brush.verticalGradient(0f to Color.White.copy(alpha = 0.22f), 0.45f to Color.Transparent))
@@ -905,7 +920,7 @@ internal fun ToggleItem(icon: androidx.compose.ui.graphics.vector.ImageVector, t
         androidx.compose.runtime.CompositionLocalProvider(androidx.compose.material3.LocalMinimumInteractiveComponentSize provides 0.dp) {
         Switch(value, onChange, modifier = Modifier.graphicsLayer { scaleX = 0.82f; scaleY = 0.82f }, colors = SwitchDefaults.colors(
             checkedThumbColor = Color.White, checkedTrackColor = c.accent, checkedBorderColor = Color.Transparent,
-            uncheckedThumbColor = Color.White, uncheckedTrackColor = c.divider, uncheckedBorderColor = Color.Transparent))
+            uncheckedThumbColor = Color.White, uncheckedTrackColor = c.secondary.copy(alpha = 0.32f), uncheckedBorderColor = c.secondary.copy(alpha = 0.5f)))
         }
     }
 }

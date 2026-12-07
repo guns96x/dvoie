@@ -299,8 +299,12 @@ private fun HeaderAction(icon: androidx.compose.ui.graphics.vector.ImageVector, 
 @Composable
 private fun UnreadDivider() {
     val c = LocalChat.current
-    Box(Modifier.fillMaxWidth().padding(horizontal = 40.dp, vertical = 8.dp).glass(RoundedCornerShape(14.dp)).padding(vertical = 6.dp), contentAlignment = Alignment.Center) {
-        Text(L("Непрочитані повідомлення"), color = c.accent, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+    // Тонка лінія кольором акценту, як роздільник дати — капсула з рамкою виглядала як кнопка (аудит 07.12)
+    Row(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+        val line = c.accent.copy(alpha = 0.45f)
+        Box(Modifier.weight(1f).height(1.dp).background(Brush.horizontalGradient(listOf(Color.Transparent, line))))
+        Text(L("Непрочитані повідомлення"), color = c.accent, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 12.dp))
+        Box(Modifier.weight(1f).height(1.dp).background(Brush.horizontalGradient(listOf(line, Color.Transparent))))
     }
 }
 
@@ -350,7 +354,7 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
     var laterMedia by remember { mutableStateOf<List<android.net.Uri>?>(null) }   // вибрані фото, які відкладаємо
     fun laterToast(at: Long) {
         Toast.makeText(ctx, if (at == -1L) L("Надішлеться, щойно {0} буде в мережі", chat?.peerName ?: L("співрозмовник"))
-            else L("Заплановано на {0} о {1}", dayLabel(at).lowercase(), timeOf(at)), Toast.LENGTH_SHORT).show()
+            else L("Заплановано на {0} о {1}", dayLower(dayLabel(at)), timeOf(at)), Toast.LENGTH_SHORT).show()
     }
     /** Час для медіа, що надсилається зараз: якщо «Пізніше» взведено — забираємо його (діє на одне повідомлення). */
     fun takeArmed(): Long = armedAt.also { if (it != 0L) { armedAt = 0L; laterToast(it) } }
@@ -502,7 +506,7 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
             val who = if (rm.fromMe) L("Ви") else ch?.peerName ?: L("Співрозмовник")
             val body = (rm.text ?: rm.transcript)?.takeIf { rm.type == "text" || rm.transcript != null } ?: ua.dvoie.chat.push.Notifier.preview(rm)
             ua.dvoie.chat.data.Reminders.remindMsg(ctx, chatId, rm.id, at, "$who: ${body.take(300)}")
-            Toast.makeText(ctx, L("Нагадаю {0} о {1}", dayLabel(at).lowercase(), timeOf(at)), Toast.LENGTH_SHORT).show()
+            Toast.makeText(ctx, L("Нагадаю {0} о {1}", dayLower(dayLabel(at)), timeOf(at)), Toast.LENGTH_SHORT).show()
             remindFor = null
         }
     }
@@ -957,7 +961,7 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
                             modifier = Modifier.widthIn(max = 170.dp)
                         ) { k ->
                             when {
-                                k.startsWith("d:") -> Text(k.drop(2).lowercase(), color = c.text.copy(alpha = 0.8f), fontSize = 13.sp, maxLines = 1)
+                                k.startsWith("d:") -> Text(dayLower(k.drop(2)), color = c.text.copy(alpha = 0.8f), fontSize = 13.sp, maxLines = 1)
                                 k.startsWith("b:") -> TypingDots(if (c.look == null && c.dark) Color(0xFF5FF3EC) else c.accent,
                                     (if (isGroup) memberName(gMembers.firstOrNull { it.uid == typingWho[chatId] }) + " " else "") + activityLabel(k.drop(2)), 13.sp)
                                 k == "g" -> Text(L("учасників: {0}", gMembers.size), color = c.secondary, fontSize = 13.sp, maxLines = 1)
@@ -1159,7 +1163,7 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
                 Column(Modifier.weight(1f)) {
                     Text(
                         L("Наступне піде ") + if (shownAt == -1L) L("коли {0} буде в мережі", ch?.peerName ?: L("співрозмовник"))
-                            else L("{0} о {1}", dayLabel(shownAt).lowercase(), timeOf(shownAt)),
+                            else L("{0} о {1}", dayLower(dayLabel(shownAt)), timeOf(shownAt)),
                         color = c.text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis
                     )
                     Text(L("Текст, голосове, кружечок, фото чи файл"), color = c.secondary, fontSize = 12.sp, maxLines = 1)
@@ -1302,7 +1306,8 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
                                 HeaderAction(Lu.Video, L("Відео")) { expanded = false; startCall(true) }
                             }
                             HeaderAction(Lu.Search, L("Пошук")) { expanded = false; searching = true }
-                            HeaderAction(Lu.BellOff, if (muted) L("Увімкнути") else L("Тихо"), primary = muted) {
+                            // значок — поточний стан (дзвоник / перекреслений і підсвічений), підпис — дія (аудит 07.12)
+                            HeaderAction(if (muted) Lu.BellOff else Lu.Bell, if (muted) L("Увімкнути") else L("Тихо"), primary = muted) {
                                 if (muted) Prefs.setMute(chatId, 0) else muteMenu = true
                             }
                             Box {
@@ -1448,7 +1453,7 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
     menuFor?.let { m ->
         ModalBottomSheet(onDismissRequest = { menuFor = null }, containerColor = c.card) {
             if (m.fromMe && m.status >= 1) {
-                val readLine = if (m.status == 3 && m.readAt > 0) L("✓✓  Прочитано ") + (if (sameDay(m.readAt, System.currentTimeMillis())) L("о ") + timeOf(m.readAt) else dayLabel(m.readAt).lowercase() + L(" о ") + timeOf(m.readAt))
+                val readLine = if (m.status == 3 && m.readAt > 0) L("✓✓  Прочитано ") + (if (sameDay(m.readAt, System.currentTimeMillis())) L("о ") + timeOf(m.readAt) else dayLower(dayLabel(m.readAt)) + L(" о ") + timeOf(m.readAt))
                     else if (m.status == 3) L("✓✓  Прочитано") else if (m.status == 2) L("✓✓  Доставлено, ще не прочитано") else L("✓  Надіслано о ") + timeOf(m.ts)
                 Text(readLine, color = if (m.status == 3) c.accent else c.secondary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.fillMaxWidth().padding(start = 24.dp, bottom = 10.dp))
@@ -1498,7 +1503,7 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
             if (m.fromMe && m.status == 0 && m.sendAt != 0L) {
                 Text(
                     if (m.sendAt == -1L) L("⏰  Надішлеться, коли {0} буде в мережі", ch?.peerName ?: L("співрозмовник"))
-                    else L("⏰  Заплановано на {0} о {1}", dayLabel(m.sendAt).lowercase(), timeOf(m.sendAt)),
+                    else L("⏰  Заплановано на {0} о {1}", dayLower(dayLabel(m.sendAt)), timeOf(m.sendAt)),
                     color = c.accent, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.fillMaxWidth().padding(start = 24.dp, bottom = 10.dp)
                 )

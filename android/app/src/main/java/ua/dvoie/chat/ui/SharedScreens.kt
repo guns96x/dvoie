@@ -1,5 +1,8 @@
 package ua.dvoie.chat.ui
 
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.WindowInsets
 import ua.dvoie.chat.L
 
 import android.Manifest
@@ -136,7 +139,7 @@ fun NotesScreen(nav: NavController) {
             if (chatId == null) {
                 Text(L("Спершу почніть чат — спільний простір з'явиться для вас обох."), color = c.secondary, modifier = Modifier.padding(24.dp)); return@Column
             }
-            LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 170.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            LazyColumn(Modifier.fillMaxSize().fadeBottom(WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 62.dp), contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 170.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 item {
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         items(kinds.size) { i ->
@@ -241,7 +244,7 @@ private fun NoteCard(it: Shared.Item, peerName: String, onEdit: () -> Unit, onTo
                     }
                 }
                 val at = d.optLong("at")
-                if (at > 0) Text("⏰ " + (if (at < System.currentTimeMillis()) L("Було ") else L("Нагадаю ")) + dayLabel(at).lowercase() + L(" о ") + timeOf(at),
+                if (at > 0) Text("⏰ " + (if (at < System.currentTimeMillis()) L("Було ") else L("Нагадаю ")) + dayLower(dayLabel(at)) + L(" о ") + timeOf(at),
                     color = if (at < System.currentTimeMillis()) c.secondary else c.accent, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.padding(top = 4.dp))
             }
@@ -250,7 +253,7 @@ private fun NoteCard(it: Shared.Item, peerName: String, onEdit: () -> Unit, onTo
                 Text((if (at < System.currentTimeMillis()) L("Було ") else "") + dayLabel(at) + L(" о ") + timeOf(at), color = if (at < System.currentTimeMillis()) c.secondary else c.accent, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
             }
         }
-        Text((if (it.mine) L("Ви") else peerName) + " · " + dayLabel(it.ts).lowercase(), color = c.secondary, fontSize = 11.sp, modifier = Modifier.padding(top = 6.dp))
+        Text((if (it.mine) L("Ви") else peerName) + " · " + dayLower(dayLabel(it.ts)), color = c.secondary, fontSize = 11.sp, modifier = Modifier.padding(top = 6.dp))
     }
     if (ask) AlertDialog(onDismissRequest = { ask = false }, containerColor = c.card, title = { Text(L("Видалити для обох?")) },
         confirmButton = { TextButton({ ask = false; onDelete() }) { Text(L("Видалити"), color = MaterialTheme.colorScheme.error) } },
@@ -327,7 +330,7 @@ private fun NoteEditor(kind: String, item: Shared.Item?, onDismiss: () -> Unit, 
                                     }.padding(horizontal = 10.dp, vertical = 6.dp))
                                 }
                             }
-                            Text(L("Коли: ") + dayLabel(at).lowercase() + L(" о ") + timeOf(at) + "  ✎", color = c.accent, fontWeight = FontWeight.SemiBold,
+                            Text(L("Коли: ") + dayLower(dayLabel(at)) + L(" о ") + timeOf(at) + "  ✎", color = c.accent, fontWeight = FontWeight.SemiBold,
                                 modifier = Modifier.clickable { pickTime = true }.padding(vertical = 6.dp))
                         }
                     }
@@ -342,7 +345,7 @@ private fun NoteEditor(kind: String, item: Shared.Item?, onDismiss: () -> Unit, 
                                 }.padding(horizontal = 10.dp, vertical = 6.dp))
                             }
                         }
-                        Text(L("Коли: ") + dayLabel(at).lowercase() + L(" о ") + timeOf(at), color = c.accent, fontWeight = FontWeight.SemiBold,
+                        Text(L("Коли: ") + dayLower(dayLabel(at)) + L(" о ") + timeOf(at), color = c.accent, fontWeight = FontWeight.SemiBold,
                             modifier = Modifier.clickable { pickTime = true }.padding(vertical = 6.dp))
                     }
                 }

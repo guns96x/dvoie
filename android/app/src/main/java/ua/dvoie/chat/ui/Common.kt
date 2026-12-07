@@ -244,9 +244,15 @@ fun Avatar(name: String, photo: String?, seed: String, size: Dp, modifier: Modif
 }
 
 private val hm = SimpleDateFormat("HH:mm", Locale.getDefault())
-private val dm = SimpleDateFormat("d MMM", Locale("uk"))
-private val dmy = SimpleDateFormat("d MMMM yyyy", Locale("uk"))
-private val dmFull = SimpleDateFormat("d MMMM", Locale("uk"))
+/** Дати — мовою застосунку (раніше завжди українською: англомовний бачив «5 грудня», «сб»). */
+private val fmts = HashMap<String, SimpleDateFormat>()
+private fun fmtDate(pattern: String, ts: Long): String = synchronized(fmts) {
+    val lang = ua.dvoie.chat.I18n.lang
+    fmts.getOrPut("$lang|$pattern") { SimpleDateFormat(pattern, Locale(lang)) }.format(Date(ts))
+}
+
+/** День посеред речення: «сьогодні», «5 грудня»; англійською назви місяців лишаються з великої («5 December»). */
+fun dayLower(s: String): String = if (ua.dvoie.chat.I18n.lang == "uk") s.lowercase() else s.replaceFirstChar { it.lowercase() }
 
 fun timeOf(ts: Long): String = hm.format(Date(ts))
 
@@ -260,8 +266,8 @@ fun listTime(ts: Long): String {
     val now = System.currentTimeMillis()
     return when {
         sameDay(ts, now) -> timeOf(ts)
-        now - ts < 6 * 86_400_000L -> SimpleDateFormat("EE", Locale("uk")).format(Date(ts))
-        else -> dm.format(Date(ts))
+        now - ts < 6 * 86_400_000L -> fmtDate("EE", ts)
+        else -> fmtDate("d MMM", ts)
     }
 }
 
@@ -271,8 +277,8 @@ fun dayLabel(ts: Long): String {
         sameDay(ts, now) -> L("Сьогодні")
         sameDay(ts, now - 86_400_000L) -> L("Вчора")
         Calendar.getInstance().apply { timeInMillis = ts }.get(Calendar.YEAR) ==
-            Calendar.getInstance().get(Calendar.YEAR) -> dmFull.format(Date(ts))
-        else -> dmy.format(Date(ts))
+            Calendar.getInstance().get(Calendar.YEAR) -> fmtDate("d MMMM", ts)
+        else -> fmtDate("d MMMM yyyy", ts)
     }
 }
 
@@ -281,7 +287,7 @@ fun lastSeenText(online: Boolean, lastSeen: Long): String = when {
     lastSeen == 0L -> L("був(ла) давно")
     sameDay(lastSeen, System.currentTimeMillis()) -> L("був(ла) о {0}", timeOf(lastSeen))
     sameDay(lastSeen, System.currentTimeMillis() - 86_400_000L) -> L("був(ла) вчора о {0}", timeOf(lastSeen))
-    else -> L("був(ла) {0}", dm.format(Date(lastSeen)))
+    else -> L("був(ла) {0}", fmtDate("d MMM", lastSeen))
 }
 
 fun durText(ms: Long): String {

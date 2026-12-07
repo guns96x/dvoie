@@ -213,17 +213,20 @@ fun collapseOf(scrolledPx: Int, rangePx: Float): Float = (scrolledPx / rangePx).
  * з'являється м'який фон та ім'я поруч зі стрілкою.
  */
 @Composable
-fun PinnedBackBar(title: String, progress: () -> Float, onBack: () -> Unit, modifier: Modifier = Modifier) {
+fun PinnedBackBar(title: String, progress: () -> Float, onBack: (() -> Unit)?, modifier: Modifier = Modifier) {
     val c = LocalChat.current
     val base = Aurora.base(c)
     Box(modifier.fillMaxWidth()) {
         Box(Modifier.matchParentSize().graphicsLayer { alpha = ((progress() - 0.7f) / 0.3f).coerceIn(0f, 1f) }
             .background(Brush.verticalGradient(listOf(base, base.copy(alpha = 0.92f), base.copy(alpha = 0f)))))
         Row(Modifier.statusBarsPadding().padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(40.dp).glass(CircleShape, depth = 8.dp).clickable(onClick = onBack), contentAlignment = Alignment.Center) {
-                Icon(Lu.ChevronLeft, L("Назад"), tint = c.text, modifier = Modifier.size(22.dp))
-            }
-            Spacer(Modifier.width(12.dp))
+            // null — екран-вкладка нижньої панелі (Налаштування): «Назад» там зайве (аудит 07.12)
+            if (onBack != null) {
+                Box(Modifier.size(40.dp).glass(CircleShape, depth = 8.dp).clickable(onClick = onBack), contentAlignment = Alignment.Center) {
+                    Icon(Lu.ChevronLeft, L("Назад"), tint = c.text, modifier = Modifier.size(22.dp))
+                }
+                Spacer(Modifier.width(12.dp))
+            } else Box(Modifier.height(40.dp).padding(start = 8.dp))
             Text(title, color = c.text, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, fontFamily = LocalDisplayFont.current,
                 modifier = Modifier.graphicsLayer { alpha = ((progress() - 0.8f) / 0.2f).coerceIn(0f, 1f) })
         }

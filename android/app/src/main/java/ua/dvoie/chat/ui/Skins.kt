@@ -33,6 +33,8 @@ data class Look(
     val animated: Boolean = true,
     /** Радіус кутів бульбашок, dp. */
     val corner: Float = 17f,
+    /** Рівні кольори без відблисків і градієнтів (стиль «Проста»). */
+    val flat: Boolean = false,
 )
 
 @OptIn(androidx.compose.ui.text.ExperimentalTextApi::class)
@@ -191,9 +193,33 @@ object Skins {
         ),
     )
 
+    /** «Проста»: рівні кольори без сяйва, скла, фактури й тіней — спокійно й чітко (аудит 07.12, docs/UI.md). */
+    private val simple = ChatColors(
+        dark = true,
+        header = Color(0xFF1D1838), onHeader = Color(0xFFEEEAFC),
+        bg = Color(0xFF1D1838), wallpaper = listOf(Color(0xFF1D1838), Color(0xFF1D1838), Color(0xFF1D1838)),
+        bubbleOut = Color(0xFF7C5CFF), outGradient = listOf(Color(0xFF7C5CFF), Color(0xFF7C5CFF)),
+        bubbleIn = Color(0xFF3A3460),
+        text = Color(0xFFEEEAFC), textOut = Color.White,
+        metaOut = Color(0xCCFFFFFF), metaIn = Color(0xFFA59FC7),
+        accent = Color(0xFFB8A6FF), accent2 = Color(0xFF7C5CFF), accentOut = Color.White,
+        secondary = Color(0xFFA59FC7), divider = Color(0xFF3A3460),
+        list = Color(0xFF1D1838), card = Color(0xFF2C2650), inputBar = Color(0xFF2C2650),
+        chip = Color(0x33B8A6FF), online = Color(0xFF4ADE80),
+        look = Look(
+            base = Color(0xFF1D1838), glassFill = Color(0xFF2C2650), glassStrong = Color(0xFF2C2650),
+            glassLine = Color(0x14FFFFFF), shadow = Color(0x00000000),
+            blobs = listOf(Color(0xFF1D1838), Color(0xFF1D1838), Color(0xFF1D1838)), blobAlpha = 0f,
+            texture = Texture.NONE, animated = false, corner = 16f, flat = true,
+        ),
+    )
+
     val all = listOf(
         Skin("aurora", L("Аврора"), L("Бузкове сяйво й скло"), null, { null }, "LauncherAurora", false,
             listOf(Color(0xFF1C1836), Color(0xFF2E2850), Color(0xFF7C5CFF), Color(0xFF9D88FF))),
+        // іконка на робочому столі — та сама, що в «Аврори» (окремої поки немає)
+        Skin("simple", L("Проста"), L("Рівні кольори, без сяйва й скла"), simple, { null }, "LauncherAurora", false,
+            listOf(Color(0xFF1D1838), Color(0xFF3A3460), Color(0xFF7C5CFF), Color(0xFFB8A6FF))),
         Skin("bourbon", L("Бурбон"), L("Темна шкіра, бурштин і золото"), bourbon, { SkinFonts.Lora }, "LauncherBourbon", true,
             listOf(Color(0xFF1A120B), Color(0xFF33231A), Color(0xFFB8741E), Color(0xFFE0A34A)), { SkinFonts.Playfair }),
         Skin("iron", L("Залізо"), L("Сталь, хром і помаранчевий"), iron, { null }, "LauncherIron", true,
