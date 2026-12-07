@@ -1054,6 +1054,15 @@ object Repo {
      */
     internal suspend fun deliverOnce(m0: Msg): Boolean {
         var m = m0
+        // «Писати можуть лише адміни», а я не адмін: інакше в мене ✓, а в інших повідомлення мовчки відкидається
+        // (відповідь зі сповіщення, пряме «Поділитися», відкладене до зміни правила) — одразу «!» (ревю 07.12)
+        if (Groups.isGroupId(m0.chatId) && !Groups.canWrite(dao.chat(m0.chatId), uid)) {
+            if (foreground) withContext(Dispatchers.Main) {
+                android.widget.Toast.makeText(app, L("Писати можуть лише адміни"), android.widget.Toast.LENGTH_LONG).show()
+            }
+            runCatching { dao.setStatus(m0.id, -1) }
+            return false
+        }
         return try {
             val f = m.localPath?.let { File(it) }
             val needsFile = f != null && m.remotePath == null && m.type in MEDIA_TYPES
@@ -1163,7 +1172,16 @@ object Repo {
     /** Важке відео стискаємо до 720p (як Telegram) — у робітнику, тож переживе закриття застосунку. */
     internal suspend fun prepareVideo(m0: Msg): Msg {
         var m = m0
-        if (m.localPath == null || m.localPath!!.endsWith("_c.mp4") || m.remotePath != null) return m
+        if (m.localPath == null || m.remotePath != null) return m
+        if (m.localPath!!.endsWith("_c.mp4")) {
+            // Уже стиснене. Повтор після перерваного другого проходу (систему зупинила задачу) — доганяємо з того, що є,
+            // інакше лишиться «Файл завеликий» (ревю 07.12). Результат другого проходу (_f_c.mp4) не чіпаємо.
+            val p = m.localPath!!
+            if (m.type != "video" || p.endsWith("_f_c.mp4")) return m
+            val r = fitVideo(m, p, m.width, m.height)
+            if (r.localPath != p) File(p).delete()
+            return r
+        }
             // Відео стискаємо до 720p, якщо воно важке (як Telegram): у 5–20 разів менше трафіку й очікування.
         if (m.type == "video") {
             val bitrate = if (m.durationMs > 0) m.fileSize * 8_000L / m.durationMs else Long.MAX_VALUE
@@ -1178,7 +1196,9 @@ object Repo {
                 Metrics.timing("compress_video", System.currentTimeMillis() - tc, mapOf("ok" to ok, "in" to m.fileSize, "out" to out.length(),
                     "dur" to m.durationMs, "w" to m.width, "h" to m.height, "inKbps" to bitrate / 1000))
                 if (ok && out.length() in 1 until m.fileSize) {
-                    // Оригінал лишаємо до кінця: він може знадобитися для другого проходу (fitVideo)
+                    // Оригінал лишаємо, лише якщо стиснене все ще завелике — для другого проходу (fitVideo);
+                    // інакше видаляємо одразу: якщо систему зупинять посеред роботи, він не лишиться сиротою (ревю 07.12)
+                    if (out.length() < MAX_UPLOAD) File(m.localPath!!).delete()
                     val meta = runCatching { Media.videoMeta(out) }.getOrNull()
                     m = m.copy(localPath = out.path, mime = "video/mp4", fileSize = out.length(),
                         width = meta?.w ?: m.width, height = meta?.h ?: m.height)
@@ -1193,7 +1213,7 @@ object Repo {
                     dao.update(m)
                 } else out.delete()
             }
-            m = fitVideo(m, m0.localPath!!)
+            m = fitVideo(m, m0.localPath!!, m0.width, m0.height)
             // Оригінал більше не потрібен, якщо замість нього є стиснений файл
             if (m.localPath != m0.localPath) File(m0.localPath!!).delete()
         }
@@ -1205,7 +1225,7 @@ object Repo {
      * стискаємо з бітрейтом, розрахованим під ~190 МБ. Джерело — оригінал, якщо він ще є.
      * Не вийшло вкластися — лишаємо як є, deliverOnce покаже «Файл завеликий».
      */
-    private suspend fun fitVideo(m0: Msg, origPath: String): Msg {
+    private suspend fun fitVideo(m0: Msg, origPath: String, origW: Int, origH: Int): Msg {
         var m = m0
         val cur = File(m.localPath ?: return m)
         val orig = File(origPath)
@@ -1217,11 +1237,13 @@ object Repo {
         if (kbps < 250) return m // надто довге: навіть мінімальна якість не вкладається
         val side = if (kbps < 500) 360 else 480
         val src = if (orig.exists()) orig else cur
+        // розміри джерела: compressVideo рахує з них масштаб
+        val (sw, sh) = if (src == orig) origW to origH else m.width to m.height
         val out = File(Media.dir(app), "${m.id}_f_c.mp4")
         setProgress(m.id, 0.5f)
         val t = System.currentTimeMillis()
         val ok = runCatching {
-            Media.compressVideo(app, src, out, m.width, m.height, { p -> setProgress(m.id, 0.5f + p * 0.5f) }, side, (kbps * 1000).toInt())
+            Media.compressVideo(app, src, out, sw, sh, { p -> setProgress(m.id, 0.5f + p * 0.5f) }, side, (kbps * 1000).toInt())
         }.getOrDefault(false)
         val fits = ok && out.length() in 1 until MAX_UPLOAD
         Metrics.timing("compress_video_fit", System.currentTimeMillis() - t, mapOf("ok" to fits, "in" to src.length(), "out" to out.length(),
