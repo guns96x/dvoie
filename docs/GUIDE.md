@@ -237,25 +237,9 @@ Android 13+ запам'ятовує тему заставки `Theme.Dvoie.Black
 (`auraHead`); поле вводу — одна капсула, кнопка надсилання всередині (`auraIn`, `btn`/`inset`, запис розтягується в межах капсули);
 час у текстових — під бульбашкою для останньої в групі чи з особливим станом (`timeBelow`, `MetaRow(readColor)`); реакції — пігулка на
 куточку бульбашки (`auraR`, зсув через `layout`); голосові — біла кнопка, хвиля `c.accent`. Розкладка йде з основою, у `Mix` не змішується.
-**Розкладки інтерфейсу** (`Layout` у `Skins.kt`: `Look.layout`, `ChatColors.layout` у `Kit.kt`): CLASSIC — звичайна; три стилі
-змінюють будову **всіх** екранів (правило власника: «інтерфейс = усе», docs/DECISIONS.md): **«Люди»** (`people`, PEOPLE), **«Під пальцем»**
-(`thumb`, THUMB), **«Моменти»** (`moments`, MOMENTS). Макети — `design/concepts/layouts/*.dc.html` (відкривати в браузері; канвас-артефакт
-«нові підходи» в claude.ai). Що де:
-- Головна — `ui/HomeLayouts.kt` (`LayoutHome` замість списку на вкладці «Чати» в `ChatListScreen`): PEOPLE — рядок дата · «що зараз»,
-  велика картка першої людини (колір людини + велика літера, «Відповісти», відео, дзвінок), решта — рядки; THUMB — заголовок «хто пише»,
-  список унизу, пульт (пошук, ✨, «＋», Чати/Дзвінки/Нотатки/Я); MOMENTS — «Сьогодні» + просто список чатів + плаваюча панель.
-  У рядках 1:1 — кнопки відео й голосового дзвінка (`RowTail`, `rememberCaller`). Квадратні плитки власник забракував — не повертати.
-- Вкладка «Дзвінки» в нових розкладках — `TopBar` + `CallsTab` (картки); класична `AppDock` у нових розкладках не показується.
-- Спільні деталі (через них стиль іде на всі екрани): `glass()` (`Aurora.kt`) — пласка картка `c.card`; `auroraStatic` — рівне тло;
-  `TopBar` → `LayoutTopBar` (PEOPLE/MOMENTS: кругла «назад», великий заголовок; THUMB: лише заголовок, «назад» і дії — у нижньому
-  пульті `ThumbDockBar`, реєстрація `ThumbDockRegister`, `ThumbDock.pad` піднімає NavHost у `MainActivity` і `DebugDrawerActivity`);
-  `SettingsGroup`/`IconTile`/`RowDivider` (`ListScreens.kt`); `DvButton`/`DvGlassButton`/поля/`DvSheet`/`DvAlertDialog` (`Kit.kt`);
-  `Avatar` (одна темна літера на кольорі людини); `ProfileHeader`/`PinnedBackBar` (`Profile.kt`); `Drawer.kt`; екран дзвінка (`CallUi.kt`: `flatUi`, `callGlow`).
-- Чат (`ChatScreen.kt`): шапки PEOPLE/MOMENTS (`HeadCircle`), у THUMB шапка — `pultHead` усередині `InputBar`; MOMENTS групує повідомлення
-  в картки (`momentLabel`, пауза ≥ 30 хв); `Bubbles.kt`: `flat` — пласкі пігулки, `plainIn` — вхідний текст без бульбашки
-  (PEOPLE — шрифтом стилю 19sp з «Ім'я · час»); поле вводу — пласка капсула з кнопкою кольору вихідних (`flatIn`).
-- Прев'ю повідомлення-посилання — `🔗 сайт` (`shortLink` у `ListScreens.kt`).
-- Знімки для перевірки: `bash tools/shots/shots.sh "people thumb moments" "chats chat/a_b settings notes appearance"` → `design/gen/shots_*.png`.
+**Розкладки інтерфейсу «Люди», «Під пальцем», «Моменти»** (06.12.2026) — прибрано за рішенням власника (docs/DECISIONS.md); код —
+в історії git (коміти 5c147fd…92f3170, revert — «Прибрано три розкладки»), макети — `design/concepts/layouts/`. Знімки стилів з емулятора:
+`bash tools/shots/shots.sh "glow aurora" "chats chat/a_b settings notes appearance"` → `design/gen/shots_*.png`.
 **Збери свій стиль** (`Mix` у `Skins.kt`, UI — `MixSection` у `Looks.kt`): основа — вибраний стиль (фон, панелі, фактура), окремі елементи
 з інших стилів: бульбашки (`neonOutOverride`, `cornerOverride` у `ChatColors`), кнопки й рамки (`neonUiOverride`), шрифт, значок (`AppIcon.wanted`).
 Ключі `mix:<основа>:<елемент>` у prefs "looks". Застосовується в `DvoieTheme` до `Looks.apply`. Тому неон перевіряйте лише через

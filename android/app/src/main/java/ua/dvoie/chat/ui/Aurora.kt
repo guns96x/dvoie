@@ -200,9 +200,6 @@ fun AuroraBackground(modifier: Modifier = Modifier, variant: Int = 0, content: @
 fun Modifier.glass(shape: Shape = RoundedCornerShape(24.dp), strong: Boolean = false, depth: Dp = 0.dp, opaque: Boolean = false): Modifier {
     val c = LocalChat.current
     val hz = LocalHaze.current
-    // нові розкладки («Люди», «Під пальцем», «Моменти»): не скло, а пласка щільна картка з ледь видимим краєм, без тіней
-    if (c.layout != Layout.CLASSIC)
-        return this.clip(shape).background(if (strong || opaque) c.card else c.card.copy(alpha = 0.94f)).border(1.dp, Color.White.copy(alpha = 0.06f), shape)
     val fill = (if (strong) Aurora.glassStrong(c) else Aurora.glassFill(c)).let { if (opaque) it.copy(alpha = 1f) else it }
     // «Сяйво»: замість білого блику — ледь світна неонова нитка по всьому периметру (як у налаштуваннях)
     val rim = if (c.neon) Brush.linearGradient(c.outGradient.map { it.copy(alpha = 0.30f) })
@@ -230,8 +227,7 @@ fun Modifier.glass(shape: Shape = RoundedCornerShape(24.dp), strong: Boolean = f
 }
 
 /** Нерухомий фон «Аврора» для другорядних екранів (налаштування, нотатки, профіль). */
-fun Modifier.auroraStatic(c: ChatColors): Modifier = if (c.layout != Layout.CLASSIC) this.background(Aurora.base(c))   // нові розкладки — рівне тло, без плям
-else this.background(Aurora.base(c)).drawBehind {
+fun Modifier.auroraStatic(c: ChatColors): Modifier = this.background(Aurora.base(c)).drawBehind {
     val art = Aurora.art(c)?.let { Wallpapers.get(it) }
     if (art != null) with(Wallpapers) { drawCover(art) }
     val cols = Aurora.blobs(c)

@@ -72,8 +72,7 @@ fun AppDrawer(onClose: () -> Unit = {}, onNavigate: (String) -> Unit) {
                     }
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
-                        Text(meP?.name ?: me?.displayName ?: "", color = c.text, fontSize = if (c.layout != Layout.CLASSIC) 19.sp else 17.sp, fontWeight = FontWeight.SemiBold,
-                            fontFamily = if (c.layout != Layout.CLASSIC) LocalDisplayFont.current else null,
+                        Text(meP?.name ?: me?.displayName ?: "", color = c.text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold,
                             maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(me?.email ?: "", color = c.secondary, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
@@ -83,9 +82,8 @@ fun AppDrawer(onClose: () -> Unit = {}, onNavigate: (String) -> Unit) {
                 }
             }
 
-            if (c.layout == Layout.CLASSIC) Text(L("ІНСТРУМЕНТИ"), color = c.secondary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.6.sp,
+            Text(L("ІНСТРУМЕНТИ"), color = c.secondary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.6.sp,
                 modifier = Modifier.padding(start = 24.dp, top = 18.dp, bottom = 6.dp))
-            else Spacer(Modifier.height(14.dp))
             DrawerItem(Lu.StickyNote, L("Спільне"), L("Нотатки, покупки, нагадування"),
                 listOf(Color(0xFFFFB86B), Color(0xFFFF7A59))) { onNavigate("notes") }
             DrawerItem(Lu.Gift, L("Список бажань"), L("Ідеї подарунків, таємне бронювання"),
@@ -110,20 +108,17 @@ fun AppDrawer(onClose: () -> Unit = {}, onNavigate: (String) -> Unit) {
 @Composable
 private fun DrawerItem(icon: ImageVector, title: String, sub: String, g: List<Color>, onClick: () -> Unit) {
     val c = LocalChat.current
-    val flat = c.layout != Layout.CLASSIC
     Row(
-        Modifier.padding(horizontal = 10.dp, vertical = if (flat) 4.dp else 0.dp).fillMaxWidth()
-            .then(if (flat) Modifier.clip(RoundedCornerShape(22.dp)).background(c.card) else Modifier.clip(RoundedCornerShape(16.dp)))
-            .clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = if (flat) 14.dp else 10.dp),
+        Modifier.padding(horizontal = 10.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp)).clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        if (flat) IconTile(icon, g.last())
-        else Box(Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)).background(Brush.linearGradient(g)), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)).background(Brush.linearGradient(g)), contentAlignment = Alignment.Center) {
             Icon(icon, null, tint = Color.White, modifier = Modifier.size(22.dp))
         }
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
-            Text(title, color = c.text, fontSize = 16.sp, fontWeight = if (flat) FontWeight.SemiBold else FontWeight.Medium, fontFamily = if (flat) LocalDisplayFont.current else null)
+            Text(title, color = c.text, fontSize = 16.sp, fontWeight = FontWeight.Medium)
             Text(sub, color = c.secondary, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }

@@ -89,7 +89,6 @@ import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
@@ -180,7 +179,7 @@ fun isEmojiOnly(t: String?): Boolean {
 
 /** Текст + час: час стає в кінець останнього рядка, якщо влазить (як у Telegram). */
 @Composable
-fun TextWithMeta(text: AnnotatedString, color: Color, spoilers: List<IntRange> = emptyList(), style: TextStyle = TextStyle(fontSize = 16.sp, lineHeight = 21.sp), meta: @Composable () -> Unit) {
+fun TextWithMeta(text: AnnotatedString, color: Color, spoilers: List<IntRange> = emptyList(), meta: @Composable () -> Unit) {
     val holder = remember { arrayOfNulls<TextLayoutResult>(1) }
     val gap = with(LocalDensity.current) { 8.dp.roundToPx() }
     var revealed by remember(text) { mutableStateOf(false) }
@@ -193,7 +192,7 @@ fun TextWithMeta(text: AnnotatedString, color: Color, spoilers: List<IntRange> =
     val inf = androidx.compose.animation.core.rememberInfiniteTransition(label = "dust")
     val tick by inf.animateFloat(0f, 1f, androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(1600)), label = "t")
     Layout(content = {
-        Text(shown, color = color, style = androidx.compose.material3.LocalTextStyle.current.merge(style), onTextLayout = { holder[0] = it },
+        Text(shown, color = color, fontSize = 16.sp, lineHeight = 21.sp, onTextLayout = { holder[0] = it },
             modifier = if (spoilers.isEmpty()) Modifier else Modifier
                 .pointerInput(spoilers) { detectTapGestures { o -> val l = holder[0] ?: return@detectTapGestures; val off = l.getOffsetForPosition(o); if (spoilers.any { off in it }) revealed = !revealed } }
                 .drawWithContent {
@@ -368,19 +367,12 @@ fun Bubble(
         ) {
             if (group != null && !out && groupTop) SenderName(m.sender)
             val aura = c.look?.aura == true
-            // нові розкладки («Люди», «Під пальцем», «Моменти») — пласкі пігулки без тіней і бліків
-            val lay = c.layout
-            val flat = lay != Layout.CLASSIC
-            // у стилях «Сяйва» й нових розкладках — без хвостика, круглі пігулки, як у концепті B
-            val shape = BubbleShape(out, tail && !aura && !flat, groupTop, c.bubbleCorner)
+            // у стилях «Сяйва» — без хвостика, круглі пігулки, як у концепті B
+            val shape = BubbleShape(out, tail && !aura, groupTop, c.bubbleCorner)
             // «Сяйво»: у текстових час і галочки не в кожній бульбашці, а під останньою в групі (і там, де є що сказати)
-            val timeBelow = (aura || flat) && (m.type == "text" || (m.type == "voice" && m.text == null)) && !m.once && !bigEmoji && m.openAt <= System.currentTimeMillis()
-            // «Люди» й «Моменти»: вхідний текст — без бульбашки, просто слова людини (у «Людях» — крупно, шрифтом стилю)
-            val plainIn = !out && (lay == Layout.PEOPLE || lay == Layout.MOMENTS) && m.type == "text" && !m.once && m.openAt <= System.currentTimeMillis()
-            val neon = c.neonOut && !flat
-            val glassIn = !out && (neon || aura) && !flat   // вхідні — рідке скло з тонким обідком
-            if (plainIn && lay == Layout.PEOPLE && groupTop && group == null)
-                Text(peerName.substringBefore(' ') + " · " + timeOf(m.ts), color = c.secondary, fontSize = 11.5.sp, modifier = Modifier.padding(start = 16.dp, bottom = 3.dp))
+            val timeBelow = c.look?.aura == true && (m.type == "text" || (m.type == "voice" && m.text == null)) && !m.once && !bigEmoji && m.openAt <= System.currentTimeMillis()
+            val neon = c.neonOut
+            val glassIn = !out && (neon || aura)   // вхідні — рідке скло з тонким обідком
             var peek by remember(m.id) { mutableStateOf(false) }
             var bubbleW by remember(m.id) { androidx.compose.runtime.mutableIntStateOf(0) }   // для місця печатки
             val view = LocalView.current
@@ -438,22 +430,20 @@ fun Bubble(
             } else Box(
                 Modifier.onSizeChanged { bubbleW = it.width }.widthIn(max = 318.dp).then(
                     // Бульбашки «висять» над фоном: вихідні — з кольоровою тінню, вхідні — з м'якою
-                    if (plainIn || flat) Modifier
-                    else if (out && neon) Modifier.softShadow(shape, 12.dp, c.outGradient.first().copy(alpha = 0.5f))
+                    if (out && neon) Modifier.softShadow(shape, 12.dp, c.outGradient.first().copy(alpha = 0.5f))
                     // залиті вихідні в стилях «Сяйва» (Бурбон, Тактичний) — світяться сильніше, як у концепті B
                     else if (out && aura) Modifier.softShadow(shape, 18.dp, c.outGradient.first().copy(alpha = 0.38f)).softShadow(shape, 22.dp, c.outGradient.last().copy(alpha = 0.24f))
                     else if (out) Modifier.softShadow(shape, 8.dp, c.accent.copy(alpha = 0.32f))
                     else if (c.dark) Modifier.softShadow(shape, 6.dp, Aurora.shadow(c))
                     else Modifier.softShadow(shape, 4.dp, Aurora.shadow(c))).clip(shape)
-                    .then(if (plainIn) Modifier
-                    else if (out && neon) Modifier.neonSurface(shape, c.outGradient, 0.dp, 1.6.dp)
+                    .then(if (out && neon) Modifier.neonSurface(shape, c.outGradient, 0.dp, 1.6.dp)
                     // вхідні в «Сяйві» — рідке скло: світліший блик згори й тонкий обідок по всьому краю
                     else if (glassIn) Modifier.background(c.bubbleIn).background(Brush.verticalGradient(0f to Color.White.copy(alpha = 0.10f), 0.55f to Color.Transparent))
                         .border(1.dp, Brush.verticalGradient(0f to Color.White.copy(alpha = 0.26f), 1f to Color.White.copy(alpha = 0.06f)), shape)
                     else if (out) Modifier.background(c.outBrush) else Modifier.background(c.bubbleIn))
                     // світло згори: легкий відблиск і тонкий блик по верхньому краю — бульбашка об'ємна, а не пласка
-                    .then(if (neon || glassIn || flat) Modifier else Modifier.background(Brush.verticalGradient(0f to Color.White.copy(alpha = if (out) 0.13f else if (c.dark) 0.05f else 0f), 0.6f to Color.Transparent)))
-                    .then(if (!neon && !glassIn && !flat && (out || c.dark)) Modifier.border(0.8.dp, Brush.verticalGradient(0f to Color.White.copy(alpha = if (out) 0.28f else 0.16f), 0.45f to Color.Transparent), shape) else Modifier)
+                    .then(if (neon || glassIn) Modifier else Modifier.background(Brush.verticalGradient(0f to Color.White.copy(alpha = if (out) 0.13f else if (c.dark) 0.05f else 0f), 0.6f to Color.Transparent)))
+                    .then(if (!neon && !glassIn && (out || c.dark)) Modifier.border(0.8.dp, Brush.verticalGradient(0f to Color.White.copy(alpha = if (out) 0.28f else 0.16f), 0.45f to Color.Transparent), shape) else Modifier)
                     .then(click)
                     .padding(start = if (out) 0.dp else TAIL, end = if (out) TAIL else 0.dp)
             ) {
@@ -474,16 +464,12 @@ fun Bubble(
                     }
                     when {
                         m.openAt > System.currentTimeMillis() -> CapsuleContent(m, out, meta) { MetaRow(m, meta) }
-                        m.text != null && m.type !in setOf("call", "location", "live") -> Box(if (plainIn) Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                            else if ((aura || flat) && m.type == "text") Modifier.padding(horizontal = if (flat) 15.dp else 14.dp, vertical = if (flat) 10.5.dp else 9.5.dp) else Modifier.padding(start = 10.dp, end = 9.dp, top = 6.dp, bottom = 6.dp)) {
+                        m.text != null && m.type !in setOf("call", "location", "live") -> Box(if (aura && m.type == "text") Modifier.padding(horizontal = 14.dp, vertical = 9.5.dp) else Modifier.padding(start = 10.dp, end = 9.dp, top = 6.dp, bottom = 6.dp)) {
                             Column {
                                 // ✨ є переклад — показуємо його на місці тексту (перемикач «оригінал» — нижче)
                                 val shown = if (m.translation != null && ua.dvoie.chat.ai.Gemini.showOriginal[m.id] != true) m.translation else m.text
                                 val rich = remember(shown, out) { RichText.render(shown, accent, (if (out) c.textOut else c.accent).copy(alpha = 0.14f)) }
-                                if (plainIn) TextWithMeta(rich.text, c.text, rich.spoilers,
-                                    if (lay == Layout.PEOPLE) TextStyle(fontFamily = LocalDisplayFont.current, fontSize = 19.sp, lineHeight = 25.sp)
-                                    else TextStyle(fontWeight = FontWeight.SemiBold, fontSize = 16.sp, lineHeight = 22.sp)) { Spacer(Modifier.size(0.dp)) }
-                                else TextWithMeta(rich.text, if (out) c.textOut else c.text, rich.spoilers) { if (timeBelow) Spacer(Modifier.size(0.dp)) else MetaRow(m, meta) }
+                                TextWithMeta(rich.text, if (out) c.textOut else c.text, rich.spoilers) { if (timeBelow) Spacer(Modifier.size(0.dp)) else MetaRow(m, meta) }
                                 AiTranslateRow(m, out, meta)
                                 ua.dvoie.chat.data.LinkPreview.parse(m.preview)?.let { LinkCard(it, out) }
                             }

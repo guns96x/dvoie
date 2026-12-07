@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
 # Знімки екранів застосунку з емулятора для перевірки вигляду (стилі × екрани) → design/gen/shots_<стиль>.png
 #
-#   bash tools/shots/shots.sh "people thumb moments" "chats chat/a_b settings notes appearance"
-#   KEEP=1 bash tools/shots/shots.sh thumb settings      # не вимикати емулятор після знімків
+#   bash tools/shots/shots.sh "glow aurora" "chats chat/a_b settings notes appearance"
+#   KEEP=1 bash tools/shots/shots.sh glow settings      # не вимикати емулятор після знімків
 #
-# Стилі — id із ui/Skins.kt (people, thumb, moments, glow, aurora…); екрани — маршрути NavHost у
+# Стилі — id із ui/Skins.kt (glow, aurora, bourbon…); екрани — маршрути NavHost у
 # DebugDrawerActivity (chats, chat/a_b, settings, settings/<розділ>, notes, appearance, search, security…).
 # Дані тестові (--ez fake true), реальний Firestore не чіпається. Потрібні: emulator/adb у PATH, AVD pixel36, uv.
 set -e
-SKINS=${1:-"people thumb moments"}
+SKINS=${1:-"glow aurora"}
 ROUTES=${2:-"chats chat/a_b settings notes appearance"}
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 OUT="$ROOT/design/gen"; mkdir -p "$OUT"

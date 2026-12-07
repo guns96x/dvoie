@@ -13,13 +13,6 @@ import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
 import ua.dvoie.chat.R
 
-/**
- * Будова інтерфейсу стилю (06.12.2026, полотно «Dvoie — новий підхід до інтерфейсу»):
- * CLASSIC — звичний список і чат; PEOPLE — «Люди» (живі картки людей, розмова як простір людини);
- * THUMB — «Під пальцем» (усе керування внизу); MOMENTS — «Моменти» (плитки й розмова, зібрана в моменти).
- */
-enum class Layout { CLASSIC, PEOPLE, THUMB, MOMENTS }
-
 /** Фактура фону стилю (генерується в коді — без картинок у застосунку). */
 enum class Texture { GRAIN, LEATHER, BRUSHED, CANVAS, GRID, PAPER, NONE }
 
@@ -46,8 +39,6 @@ data class Look(
     val aura: Boolean = false,
     /** Вихідні — темне скло з неоновим градієнтним контуром і світінням (а не суцільна заливка). */
     val outline: Boolean = false,
-    /** Будова головної й чату (див. [Layout]). */
-    val layout: Layout = Layout.CLASSIC,
 )
 
 @OptIn(androidx.compose.ui.text.ExperimentalTextApi::class)
@@ -61,9 +52,6 @@ object SkinFonts {
     val Playfair by lazy { variable(R.font.playfair, listOf(400, 500, 600, 700, 800)) }
     val Oswald by lazy { variable(R.font.oswald, listOf(300, 400, 500, 600, 700)) }
     val Exo by lazy { variable(R.font.exo2, listOf(300, 400, 500, 600, 700, 800)) }
-    val Geologica by lazy { variable(R.font.geologica, listOf(400, 500, 600, 700)) }
-    val Unbounded by lazy { variable(R.font.unbounded, listOf(400, 500, 600, 700)) }
-    val Manrope by lazy { variable(R.font.manrope, listOf(400, 500, 600, 700, 800)) }
     val PlexMono by lazy {
         FontFamily(Font(R.font.plexmono_regular, FontWeight.Normal), Font(R.font.plexmono_semibold, FontWeight.SemiBold))
     }
@@ -215,69 +203,6 @@ object Skins {
         ),
     )
 
-    // «Люди» (06.12.2026): теплий чорний, кораловий акцент; її слова — текстом без бульбашок, мої — коралові пігулки
-    private val people = ChatColors(
-        dark = true,
-        header = Color(0xFF050506), onHeader = Color(0xFFF4F1EE),
-        bg = Color(0xFF050506), wallpaper = listOf(Color(0xFF050506), Color(0xFF050506), Color(0xFF050506)),
-        bubbleOut = Color(0xFFFF7A5C), outGradient = listOf(Color(0xFFFF7A5C), Color(0xFFFF7A5C)),
-        bubbleIn = Color(0xFF141416),
-        text = Color(0xFFF4F1EE), textOut = Color(0xFF1A0B06),
-        metaOut = Color(0xB31A0B06), metaIn = Color(0xFFA39C97),
-        accent = Color(0xFFFF8A70), accent2 = Color(0xFFFFB199), accentOut = Color(0xFF1A0B06),
-        secondary = Color(0xFFA39C97), divider = Color(0xFF1C1C1F),
-        list = Color(0xFF050506), card = Color(0xFF121214), inputBar = Color(0xFF18181B),
-        chip = Color(0x14FFFFFF), online = Color(0xFF7FE3B0),
-        look = Look(
-            base = Color(0xFF050506), glassFill = Color(0x12FFFFFF), glassStrong = Color(0xF2141416),
-            glassLine = Color(0x14FFFFFF), shadow = Color(0xCC000000),
-            blobs = listOf(Color(0xFF7A3A4A), Color(0xFF3A1822), Color(0xFFFF7A5C)), blobAlpha = 0f,
-            texture = Texture.NONE, animated = false, corner = 22f, layout = Layout.PEOPLE,
-        ),
-    )
-
-    // «Під пальцем»: чистий чорний і лайм; шапка розмови — у пульті внизу разом із полем вводу
-    private val thumb = ChatColors(
-        dark = true,
-        header = Color(0xFF000000), onHeader = Color(0xFFF2F2F0),
-        bg = Color(0xFF000000), wallpaper = listOf(Color(0xFF000000), Color(0xFF000000), Color(0xFF000000)),
-        bubbleOut = Color(0xFFC6F432), outGradient = listOf(Color(0xFFC6F432), Color(0xFFC6F432)),
-        bubbleIn = Color(0xFF161615),
-        text = Color(0xFFF2F2F0), textOut = Color(0xFF0A0A00),
-        metaOut = Color(0xB30A0A00), metaIn = Color(0xFF8E8E89),
-        accent = Color(0xFFC6F432), accent2 = Color(0xFF9BD11E), accentOut = Color(0xFF000000),
-        secondary = Color(0xFF8E8E89), divider = Color(0xFF1A1A19),
-        list = Color(0xFF000000), card = Color(0xFF121211), inputBar = Color(0xFF1C1C1A),
-        chip = Color(0x14FFFFFF), online = Color(0xFFC6F432),
-        look = Look(
-            base = Color(0xFF000000), glassFill = Color(0x10FFFFFF), glassStrong = Color(0xF2121211),
-            glassLine = Color(0x1FFFFFFF), shadow = Color(0xCC000000),
-            blobs = listOf(Color(0xFFC6F432), Color(0xFF9BD11E), Color(0xFF3A4A10)), blobAlpha = 0f,
-            texture = Texture.NONE, animated = false, corner = 20f, layout = Layout.THUMB,
-        ),
-    )
-
-    // «Моменти»: графіт і пастельні плитки (лаванда, персик, м'ята); розмова — картками-моментами
-    private val moments = ChatColors(
-        dark = true,
-        header = Color(0xFF0C0C10), onHeader = Color(0xFFF1F0F5),
-        bg = Color(0xFF0C0C10), wallpaper = listOf(Color(0xFF0C0C10), Color(0xFF0C0C10), Color(0xFF0C0C10)),
-        bubbleOut = Color(0xFFC9BDFF), outGradient = listOf(Color(0xFFC9BDFF), Color(0xFFC9BDFF)),
-        bubbleIn = Color(0xFF16161C),
-        text = Color(0xFFF1F0F5), textOut = Color(0xFF17122E),
-        metaOut = Color(0xB317122E), metaIn = Color(0xFF8F8D9A),
-        accent = Color(0xFFC9BDFF), accent2 = Color(0xFFA8EBCF), accentOut = Color(0xFF17122E),
-        secondary = Color(0xFF8F8D9A), divider = Color(0xFF1F1F27),
-        list = Color(0xFF0C0C10), card = Color(0xFF16161C), inputBar = Color(0xFF1A1A21),
-        chip = Color(0x14FFFFFF), online = Color(0xFFA8EBCF),
-        look = Look(
-            base = Color(0xFF0C0C10), glassFill = Color(0x12FFFFFF), glassStrong = Color(0xF21A1A21),
-            glassLine = Color(0x1FFFFFFF), shadow = Color(0xCC000000),
-            blobs = listOf(Color(0xFFC9BDFF), Color(0xFFFFC9A8), Color(0xFFA8EBCF)), blobAlpha = 0f,
-            texture = Texture.NONE, animated = false, corner = 18f, layout = Layout.MOMENTS,
-        ),
-    )
-
     private val paper = ChatColors(
         dark = false,
         header = Color(0xFFF3EFE6), onHeader = Color(0xFF141414),
@@ -301,12 +226,6 @@ object Skins {
     val all = listOf(
         Skin("aurora", L("Аврора"), L("Бузкове сяйво й скло"), null, { null }, "LauncherAurora", false,
             listOf(Color(0xFF1C1836), Color(0xFF2E2850), Color(0xFF7C5CFF), Color(0xFF9D88FF))),
-        Skin("people", L("Люди"), L("Живі картки людей замість списку"), people, { null }, "LauncherAurora", false,
-            listOf(Color(0xFF050506), Color(0xFF141416), Color(0xFFFF7A5C), Color(0xFFFFB199)), { SkinFonts.Geologica }),
-        Skin("thumb", L("Під пальцем"), L("Усе керування внизу, під пальцем"), thumb, { null }, "LauncherAurora", false,
-            listOf(Color(0xFF000000), Color(0xFF161615), Color(0xFFC6F432), Color(0xFF9BD11E)), { SkinFonts.Unbounded }),
-        Skin("moments", L("Моменти"), L("Плитки й розмова моментами"), moments, { SkinFonts.Manrope }, "LauncherAurora", false,
-            listOf(Color(0xFF0C0C10), Color(0xFF16161C), Color(0xFFC9BDFF), Color(0xFFFFC9A8)), { SkinFonts.Manrope }),
         Skin("glow", L("Сяйво"), L("Справжній чорний і сяйво — для AMOLED"), glow, { null }, "LauncherAurora", false,
             listOf(Color(0xFF06060A), Color(0xFF1A1A22), Color(0xFF6A7BFF), Color(0xFF00C6FF))),
         Skin("bourbon", L("Бурбон"), L("Темна шкіра, бурштин і золото"), bourbon, { SkinFonts.Lora }, "LauncherBourbon", true,

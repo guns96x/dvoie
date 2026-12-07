@@ -13,7 +13,6 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.mutableStateOf
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.NavHost
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
@@ -66,8 +65,6 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
                 // Короткі надійні переходи (без «прогнозованого» жесту назад, який інколи застрягав посередині
                 // й лишав фіолетовий фон чату над списком; зсув на зворотному переході сіпався).
                 NavHost(nav, startDestination = start,
-                    // «Під пальцем»: керування другорядних екранів — у пульті внизу, екран над ним
-                    modifier = androidx.compose.ui.Modifier.padding(bottom = ua.dvoie.chat.ui.ThumbDock.pad.value),
                     enterTransition = { ua.dvoie.chat.ui.NavFx.enter },
                     exitTransition = { ua.dvoie.chat.ui.NavFx.exit },
                     popEnterTransition = { ua.dvoie.chat.ui.NavFx.popEnter },
@@ -96,7 +93,6 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
                     composable("wishes") { ua.dvoie.chat.ui.WishesScreen(nav) }
                     composable("map/{id}") { ua.dvoie.chat.geo.MapScreen(nav, it.arguments!!.getString("id")!!) }
                 }
-                ua.dvoie.chat.ui.ThumbDockBar(androidx.compose.ui.Modifier.align(androidx.compose.ui.Alignment.BottomCenter))
                 // Код під примусом / основний код перемкнули базу — заново відкриваємо список, щоб усе перечиталось з неї
                 val gen by Repo.dbGen.collectAsState()
                 androidx.compose.runtime.LaunchedEffect(gen) { if (gen > 0) runCatching { nav.navigate("chats") { popUpTo(0) } } }

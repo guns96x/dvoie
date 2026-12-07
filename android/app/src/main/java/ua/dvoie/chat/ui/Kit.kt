@@ -123,15 +123,11 @@ fun DvButton(
     val view = LocalView.current
     val base = if (danger) Color(0xFFE5484D) else c.accent
     val second = if (danger) Color(0xFFB4232A) else c.accent2
-    val flat = c.layout != Layout.CLASSIC
-    val on = if (danger) Color.White else if (flat) c.textOut else c.accentOut.takeIf { it != Color.Unspecified } ?: Color.White
+    val on = if (danger) Color.White else c.accentOut.takeIf { it != Color.Unspecified } ?: Color.White
     val glow = if (enabled) 14.dp else 0.dp
-    val shape = if (flat) RoundedCornerShape(50) else shape
     Row(
         modifier.pressScale(src, 0.965f).graphicsLayer { alpha = if (enabled) 1f else 0.45f }
-            // нові розкладки — суцільна пігулка кольору вихідних, без бліків і світіння
-            .then(if (flat) Modifier.clip(shape).background(if (danger) androidx.compose.ui.graphics.SolidColor(base) else c.outBrush)
-            else if (c.neon && !danger) Modifier.neonSurface(shape, c.outGradient, glow, 1.8.dp, inner = 0.22f)
+            .then(if (c.neon && !danger) Modifier.neonSurface(shape, c.outGradient, glow, 1.8.dp, inner = 0.22f)
             else Modifier.softShadow(shape, glow, base.copy(alpha = 0.45f)).clip(shape)
             .background(Brush.linearGradient(listOf(lerp(base, Color.White, 0.12f), base, second)))
             .background(Brush.verticalGradient(0f to Color.White.copy(alpha = 0.22f), 0.5f to Color.Transparent))
@@ -152,16 +148,14 @@ fun DvGlassButton(onClick: () -> Unit, modifier: Modifier = Modifier, enabled: B
     val c = LocalChat.current
     val src = remember { MutableInteractionSource() }
     val view = LocalView.current
-    val flat = c.layout != Layout.CLASSIC
-    val shape = if (flat) RoundedCornerShape(50) else RoundedCornerShape(18.dp)
+    val shape = RoundedCornerShape(18.dp)
     Row(
-        modifier.pressScale(src, 0.965f).graphicsLayer { alpha = if (enabled) 1f else 0.45f }
-            .then(if (flat) Modifier.clip(shape).background(c.inputBar) else Modifier.glass(shape, strong = true, depth = 8.dp))
+        modifier.pressScale(src, 0.965f).graphicsLayer { alpha = if (enabled) 1f else 0.45f }.glass(shape, strong = true, depth = 8.dp)
             .clickable(src, ripple(color = c.accent), enabled = enabled) { Haptic.tick(view); onClick() }
             .defaultMinSize(minHeight = 50.dp).padding(horizontal = 22.dp, vertical = 12.dp),
         horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically,
     ) {
-        CompositionLocalProvider(LocalContentColor provides if (flat) c.text else c.accent) {
+        CompositionLocalProvider(LocalContentColor provides c.accent) {
             ProvideTextStyle(TextStyle(fontWeight = FontWeight.SemiBold, fontSize = 16.sp)) { content() }
         }
     }
@@ -169,8 +163,6 @@ fun DvGlassButton(onClick: () -> Unit, modifier: Modifier = Modifier, enabled: B
 
 /** Стиль із неоновими контурами («Сяйво»): кнопки, плитки, лічильники — темне скло з градієнтним обідком, що світиться. */
 val ChatColors.neon: Boolean get() = neonUiOverride ?: (look?.outline == true)
-/** Будова інтерфейсу стилю: «Люди», «Під пальцем», «Моменти» чи звична. */
-val ChatColors.layout: Layout get() = look?.layout ?: Layout.CLASSIC
 /** Вихідні бульбашки — неонові (темне скло з градієнтним обідком), а не заливка. */
 val ChatColors.neonOut: Boolean get() = neonOutOverride ?: (look?.outline == true)
 /** Радіус кутів бульбашок, dp. */
@@ -266,8 +258,7 @@ fun DvAlertDialog(
                 }
                 if (title != null) Box(Modifier.padding(end = 10.dp, bottom = 10.dp)) {
                     CompositionLocalProvider(LocalContentColor provides c.text) {
-                        ProvideTextStyle(TextStyle(fontSize = if (c.layout != Layout.CLASSIC) 23.sp else 21.sp, lineHeight = 27.sp, fontWeight = if (c.layout != Layout.CLASSIC) FontWeight.Bold else FontWeight.SemiBold,
-                            color = c.text, fontFamily = if (c.layout != Layout.CLASSIC) LocalDisplayFont.current else null)) { title() }
+                        ProvideTextStyle(TextStyle(fontSize = 21.sp, lineHeight = 26.sp, fontWeight = FontWeight.SemiBold, color = c.text)) { title() }
                     }
                 }
                 if (text != null) Box(Modifier.weight(1f, fill = false).padding(end = 10.dp)) {
@@ -289,10 +280,9 @@ fun DvAlertDialog(
 @Composable
 private fun fieldColors(): androidx.compose.material3.TextFieldColors {
     val c = LocalChat.current
-    val flat = c.layout != Layout.CLASSIC
-    val fill = if (flat) c.inputBar else if (c.dark) Color.White.copy(alpha = 0.06f) else Color.White.copy(alpha = 0.7f)
+    val fill = if (c.dark) Color.White.copy(alpha = 0.06f) else Color.White.copy(alpha = 0.7f)
     return OutlinedTextFieldDefaults.colors(
-        focusedBorderColor = c.accent, unfocusedBorderColor = if (flat) Color.Transparent else c.divider, disabledBorderColor = c.divider.copy(alpha = 0.5f),
+        focusedBorderColor = c.accent, unfocusedBorderColor = c.divider, disabledBorderColor = c.divider.copy(alpha = 0.5f),
         errorBorderColor = Color(0xFFE5484D),
         focusedContainerColor = fill, unfocusedContainerColor = fill, disabledContainerColor = fill,
         cursorColor = c.accent, focusedTextColor = c.text, unfocusedTextColor = c.text,
@@ -355,14 +345,13 @@ fun DvSheet(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val c = LocalChat.current
-    val flat = c.layout != Layout.CLASSIC
-    val sheetShape = RoundedCornerShape(topStart = if (flat) 34.dp else 30.dp, topEnd = if (flat) 34.dp else 30.dp)
+    val sheetShape = RoundedCornerShape(topStart = 30.dp, topEnd = 30.dp)
     ModalBottomSheet(
         onDismissRequest, sheetState = sheetState,
         // «Сяйво»: тонкий неоновий обідок по верхньому краю, що тане донизу
         modifier = if (c.neon) Modifier.border(1.dp, Brush.verticalGradient(0f to c.accent.copy(alpha = 0.85f), 1f to Color.Transparent, startY = 0f, endY = 220f), sheetShape) else Modifier,
         shape = sheetShape,
-        containerColor = if (flat) c.card else Aurora.glassStrong(c).copy(alpha = 1f),
+        containerColor = Aurora.glassStrong(c).copy(alpha = 1f),
         scrimColor = Color.Black.copy(alpha = 0.42f),
         dragHandle = {
             Box(Modifier.padding(top = 10.dp, bottom = 6.dp).size(width = 40.dp, height = 5.dp).clip(CircleShape)
