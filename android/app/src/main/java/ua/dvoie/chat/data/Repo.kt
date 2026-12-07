@@ -1178,8 +1178,13 @@ object Repo {
             // інакше лишиться «Файл завеликий» (ревю 07.12). Результат другого проходу (_f_c.mp4) не чіпаємо.
             val p = m.localPath!!
             if (m.type != "video" || p.endsWith("_f_c.mp4")) return m
-            val r = fitVideo(m, p, m.width, m.height)
+            // Оригінал ($id.<розширення>) лишається, коли перше стиснення дало завелике: другий прохід — з нього (якісніше),
+            // а потім прибираємо в будь-якому разі, щоб не лишився сиротою на сотні МБ
+            val orig = Media.dir(app).listFiles { f -> f.name.startsWith("${m.id}.") }?.firstOrNull()
+            val om = orig?.let { runCatching { Media.videoMeta(it) }.getOrNull() }
+            val r = if (orig != null && om != null) fitVideo(m, orig.path, om.w, om.h) else fitVideo(m, p, m.width, m.height)
             if (r.localPath != p) File(p).delete()
+            if (orig != null && r.localPath != orig.path) orig.delete()
             return r
         }
             // Відео стискаємо до 720p, якщо воно важке (як Telegram): у 5–20 разів менше трафіку й очікування.

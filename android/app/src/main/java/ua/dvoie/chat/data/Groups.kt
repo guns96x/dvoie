@@ -494,7 +494,7 @@ object Groups {
                     role = myRole, addedBy = if (stranger) from else c.addedBy, peerPhoto = photo ?: c.peerPhoto,
                     adminsOnly = if (j.has("ao")) j.optBoolean("ao") else c.adminsOnly))
                 if (j.has("ttl")) {
-                    val ms = j.optLong("ttl", 0L)
+                    val ms = j.optLong("ttl", 0L).coerceAtLeast(0L)
                     if (ua.dvoie.chat.ui.ChatSafety.ttlOf(gid) != ms) {
                         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) { ua.dvoie.chat.ui.ChatSafety.applyTtl(gid, ms) }
                         runCatching { Repo.purgeExpired() }

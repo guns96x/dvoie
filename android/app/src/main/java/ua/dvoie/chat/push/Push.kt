@@ -303,7 +303,8 @@ object Notifier {
             .setLargeIcon(avatar(ctx, chat))
             .setStyle(style)
             .setContentIntent(open)
-            .addAction(replyAction)
+            // «Писати можуть лише адміни», а я ні — без «Відповісти» (відповідь однаково не пішла б)
+            .apply { if (ua.dvoie.chat.data.Groups.canWrite(chat, Repo.uid)) addAction(replyAction) }
             .addAction(readAction)
             .setAutoCancel(true)
             .setCategory(NotificationCompat.CATEGORY_MESSAGE)
