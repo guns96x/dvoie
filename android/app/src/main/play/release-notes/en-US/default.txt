@@ -1,2 +1,3 @@
 Group rules: "only admins can write" and an auto-delete timer.
 Long videos are now compressed to fit into 200 MB.
+Fixed a rare crash on first sign-in.
