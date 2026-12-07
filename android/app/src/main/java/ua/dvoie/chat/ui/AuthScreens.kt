@@ -53,6 +53,7 @@ import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import com.google.firebase.Firebase
 import com.google.firebase.auth.GoogleAuthProvider
 import com.google.firebase.auth.auth
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 import ua.dvoie.chat.R
@@ -124,6 +125,9 @@ fun BootScreen(nav: NavController) {
     val c = LocalChat.current
     LaunchedEffect(Unit) {
         val p = runCatching { Repo.myProfile() }.getOrNull()
+        // runCatching ковтає й скасування: екран уже пішов (перестворення, інший перехід) — не навігуємо з «мертвої»
+        // корутини, інакше Navigation падає «State must be at least CREATED» (ревю 07.12, OnePlus 8 Pro)
+        ensureActive()
         if (p != null && p.username.isNotEmpty()) {
             Repo.profileReady = true
             Repo.startSync()
