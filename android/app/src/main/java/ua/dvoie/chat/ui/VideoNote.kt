@@ -15,7 +15,6 @@ import android.app.Activity
 import android.content.Context
 import android.graphics.Matrix
 import android.graphics.SurfaceTexture
-import android.media.MediaPlayer
 import android.view.Surface
 import android.view.TextureView
 import android.view.WindowManager
@@ -541,36 +540,77 @@ private fun centerCrop(tv: TextureView, vw: Int, vh: Int) {
 val LocalListScrolling = androidx.compose.runtime.staticCompositionLocalOf<androidx.compose.runtime.State<Boolean>> { mutableStateOf(false) }
 
 /**
- * Беззвучне прев'ю кружечка. MediaPlayer створюється, готується й звільняється в одному фоновому потоці:
- * setDataSource/prepare/release на головному давали ривки під час гортання чату з кружечками.
+ * Беззвучне прев'ю кружечка на Media3 ExoPlayer із пулу [PreviewPool]: декодери й буфери переживають гортання
+ * (плеєр повертається в пул, а не створюється заново на кожен кружечок). Усе — у власному фоновому потоці плеєрів:
+ * готування й звільнення на головному давали ривки під час гортання чату з кружечками.
  */
 class RoundPreview(private val tv: TextureView) {
-    private var mp: MediaPlayer? = null
+    private var p: androidx.media3.exoplayer.ExoPlayer? = null
+    private var lis: androidx.media3.common.Player.Listener? = null
     @Volatile private var dead = false
 
-    fun start(path: String, sf: Surface) = bg.execute {
-        if (dead) return@execute
-        val p = MediaPlayer()
-        val ok = runCatching {
-            p.setDataSource(path); p.setSurface(sf); p.isLooping = true; p.setVolume(0f, 0f)
-            p.setOnVideoSizeChangedListener { _, vw, vh -> tv.post { centerCrop(tv, vw, vh) } }
-            p.prepare()
-        }.isSuccess
-        if (dead || !ok) { runCatching { p.release() }; return@execute }
-        mp = p
-        runCatching { p.start() }
-    }
+    fun start(path: String, sf: Surface) { PreviewPool.h.post {
+        if (dead) return@post
+        val pl = PreviewPool.take() ?: return@post          // усі плеєри зайняті — лишається перший кадр
+        val l = object : androidx.media3.common.Player.Listener {
+            override fun onVideoSizeChanged(v: androidx.media3.common.VideoSize) {
+                val w = v.width; val hh = v.height; tv.post { centerCrop(tv, w, hh) }
+            }
+        }
+        runCatching {
+            pl.addListener(l)
+            pl.setVideoSurface(sf)
+            val uri = if (path.startsWith("/")) android.net.Uri.fromFile(java.io.File(path)) else android.net.Uri.parse(path)
+            pl.setMediaItem(androidx.media3.common.MediaItem.fromUri(uri))
+            pl.prepare(); pl.playWhenReady = true
+        }.onFailure { pl.removeListener(l); PreviewPool.give(pl); return@post }
+        p = pl; lis = l
+    } }
 
-    /** Зупинити й звільнити (повторний виклик безпечний); st — поверхня, яку звільнити вже після плеєра. */
+    /** Зупинити й повернути плеєр у пул (повторний виклик безпечний); st — поверхня, яку звільнити вже після плеєра. */
     fun release(st: SurfaceTexture?) {
         dead = true
-        bg.execute {
-            mp?.let { runCatching { it.release() } }; mp = null
+        PreviewPool.h.post {
+            p?.let { pl -> lis?.let(pl::removeListener); PreviewPool.give(pl) }
+            p = null; lis = null
             st?.let { runCatching { it.release() } }
         }
     }
+}
 
-    companion object { private val bg = java.util.concurrent.Executors.newSingleThreadExecutor { r -> Thread(r, "round-preview") } }
+/**
+ * Пул беззвучних ExoPlayer для прев'ю кружечків: не більше [MAX] одночасно (на екрані рідко більше двох кружечків),
+ * без звукової доріжки й аудіофокусу, по колу. Усі виклики — лише в потоці [h]; простоюючі звільняються за хвилину.
+ */
+object PreviewPool {
+    private const val MAX = 3
+    private val thread = android.os.HandlerThread("round-preview").apply { start() }
+    val h = android.os.Handler(thread.looper)
+    private val idle = ArrayDeque<androidx.media3.exoplayer.ExoPlayer>()
+    private var made = 0
+    private val trim = Runnable { while (idle.isNotEmpty()) { runCatching { idle.removeFirst().release() }; made-- } }
+
+    fun take(): androidx.media3.exoplayer.ExoPlayer? {
+        h.removeCallbacks(trim)
+        idle.removeFirstOrNull()?.let { return it }
+        if (made >= MAX) return null
+        made++
+        return androidx.media3.exoplayer.ExoPlayer.Builder(ua.dvoie.chat.data.Repo.app)
+            .setLooper(thread.looper)
+            .build().apply {
+                volume = 0f
+                repeatMode = androidx.media3.common.Player.REPEAT_MODE_ONE
+                trackSelectionParameters = trackSelectionParameters.buildUpon()
+                    .setTrackTypeDisabled(androidx.media3.common.C.TRACK_TYPE_AUDIO, true).build()
+            }
+    }
+
+    fun give(p: androidx.media3.exoplayer.ExoPlayer) {
+        runCatching { p.stop(); p.clearMediaItems(); p.clearVideoSurface() }
+            .onFailure { runCatching { p.release() }; made--; return }
+        idle.addLast(p)
+        h.removeCallbacks(trim); h.postDelayed(trim, 60_000)
+    }
 }
 
 object RoundFrames {
