@@ -35,13 +35,11 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -171,7 +169,7 @@ fun NotesScreen(nav: NavController) {
         AppDock(nav, 2, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 12.dp))
     }
 
-    if (addMenu) ModalBottomSheet(onDismissRequest = { addMenu = false }, containerColor = c.card) {
+    if (addMenu) GlassSheet(onDismissRequest = { addMenu = false }, containerColor = c.card) {
         AddRow(Lu.StickyNote, L("Нотатка"), L("Текст для вас обох"), listOf(Color(0xFFFFB86B), Color(0xFFFF7A59))) { addMenu = false; editing = "note" to null }
         AddRow(Lu.ShoppingCart, L("Список покупок"), L("Відмічайте куплене — бачать обоє"), listOf(Color(0xFF6EE7A8), Color(0xFF2BB673))) { addMenu = false; editing = "list" to null }
         AddRow(Lu.AlarmClock, L("Нагадування"), L("Сповіщення прийде вам обом у вказаний час"), listOf(Color(0xFF6FD6FF), Color(0xFF3A8DFF))) { addMenu = false; editing = "reminder" to null }
@@ -244,7 +242,7 @@ private fun NoteCard(it: Shared.Item, peerName: String, onEdit: () -> Unit, onTo
         }
         Text((if (it.mine) L("Ви") else peerName) + " · " + dayLower(dayLabel(it.ts)), color = c.secondary, fontSize = 11.sp, modifier = Modifier.padding(top = 6.dp))
     }
-    if (ask) AlertDialog(onDismissRequest = { ask = false }, containerColor = c.card, title = { Text(L("Видалити для обох?")) },
+    if (ask) GlassDialog(onDismissRequest = { ask = false }, containerColor = c.card, title = { Text(L("Видалити для обох?")) },
         confirmButton = { TextButton({ ask = false; onDelete() }) { Text(L("Видалити"), color = MaterialTheme.colorScheme.error) } },
         dismissButton = { TextButton({ ask = false }) { Text(L("Скасувати")) } })
 }
@@ -266,7 +264,7 @@ private fun NoteEditor(kind: String, item: Shared.Item?, onDismiss: () -> Unit, 
     var at by remember { mutableStateOf(d?.optLong("at")?.takeIf { it > 0 } ?: (System.currentTimeMillis() + 3600_000L)) }
     var pickTime by remember { mutableStateOf(false) }
     var listRemind by remember { mutableStateOf(kind == "list" && (d?.optLong("at") ?: 0L) > 0) }
-    AlertDialog(
+    GlassDialog(
         onDismissRequest = onDismiss, containerColor = c.card,
         title = { Text(when (kind) { "list" -> L("Список покупок"); "reminder" -> L("Нагадування"); else -> L("Нотатка") }) },
         text = {
@@ -361,7 +359,7 @@ private fun NoteEditor(kind: String, item: Shared.Item?, onDismiss: () -> Unit, 
         val cal = Calendar.getInstance().apply { timeInMillis = at }
         val tp = androidx.compose.material3.rememberTimePickerState(cal.get(Calendar.HOUR_OF_DAY), cal.get(Calendar.MINUTE), is24Hour = true)
         var dayOff by remember { mutableIntStateOf(0) }
-        AlertDialog(
+        GlassDialog(
             onDismissRequest = { pickTime = false }, containerColor = c.card, title = { Text(L("Час нагадування")) },
             text = {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -466,7 +464,7 @@ fun WishesScreen(nav: NavController) {
         var l by remember { mutableStateOf(d?.optString("l") ?: "") }
         var pr by remember { mutableStateOf(d?.optString("pr") ?: "") }
         var star by remember { mutableStateOf(d?.optBoolean("star") ?: false) }
-        AlertDialog(
+        GlassDialog(
             onDismissRequest = { edit = null }, containerColor = c.card,
             title = { Text(if (w == null) L("Нове бажання") else L("Бажання")) },
             text = {

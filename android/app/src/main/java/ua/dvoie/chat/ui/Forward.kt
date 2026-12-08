@@ -13,7 +13,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -47,7 +46,7 @@ fun ForwardDialog(fromChatId: String, count: Int, onDismiss: () -> Unit, onPick:
         ua.dvoie.chat.data.Groups.canSendTo(r.chat) &&
             (q.isBlank() || r.chat.peerName.contains(q.trim(), true) || r.chat.peerUsername.contains(q.trim().removePrefix("@"), true))
     }
-    AlertDialog(
+    GlassDialog(
         onDismissRequest = onDismiss, containerColor = c.card,
         title = { Text(if (count == 1) L("Переслати в…") else L("Переслати {0} повідомл. в…", count)) },
         text = {

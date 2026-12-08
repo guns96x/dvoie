@@ -30,7 +30,6 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -109,7 +108,7 @@ fun ProfileHeader(
 
     val canExpand = photos.isNotEmpty()
     val photoMenu: @Composable () -> Unit = {
-        DropdownMenu(menu, { menu = false }, containerColor = c.card) {
+        GlassMenu(menu, { menu = false }, containerColor = c.card) {
             DropdownMenuItem(text = { Text(L("Зробити фото")) }, leadingIcon = { Icon(Lu.Camera, null, tint = c.accent) },
                 onClick = { menu = false; shoot() })
             DropdownMenuItem(text = { Text(L("Вибрати з галереї")) }, leadingIcon = { Icon(Lu.Images, null, tint = c.accent) },

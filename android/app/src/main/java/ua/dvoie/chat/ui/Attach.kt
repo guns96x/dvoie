@@ -41,7 +41,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -152,7 +151,7 @@ fun AttachSheet(onDismiss: () -> Unit, onMedia: (List<Uri>) -> Unit, onFile: () 
     }
     LaunchedEffect(access) { if (access) items = Gallery.recent(ctx) }
 
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = c.card) {
+    GlassSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = c.card) {
         Column(Modifier.fillMaxWidth().navigationBarsPadding()) {
             // Android 14: дано доступ лише до вибраних фото — пропонуємо змінити.
             val partial = android.os.Build.VERSION.SDK_INT >= 34 && access &&

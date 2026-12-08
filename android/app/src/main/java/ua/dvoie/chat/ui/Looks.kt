@@ -25,7 +25,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
@@ -365,7 +364,7 @@ private fun CustomRow(title: String, value: Int, onClick: () -> Unit) {
 private fun ColorPickDialog(title: String, key: String, onClose: () -> Unit) {
     val c = LocalChat.current
     val view = LocalView.current
-    AlertDialog(
+    GlassDialog(
         onDismissRequest = onClose, containerColor = c.card,
         title = { Text(title) },
         text = {

@@ -28,7 +28,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
@@ -231,14 +230,14 @@ fun BackupSettings() {
     }
     if (hourDialog) {
         val tp = androidx.compose.material3.rememberTimePickerState(Backup.hour(ctx), 0, is24Hour = true)
-        AlertDialog(onDismissRequest = { hourDialog = false }, containerColor = c.card,
+        GlassDialog(onDismissRequest = { hourDialog = false }, containerColor = c.card,
             title = { Text(L("О котрій робити копію")) },
             text = { androidx.compose.material3.TimePicker(tp) },
             confirmButton = { TextButton({ Backup.setOptions(ctx, hour = tp.hour); hourDialog = false }) { Text(L("Готово")) } },
             dismissButton = { TextButton({ hourDialog = false }) { Text(L("Скасувати")) } })
     }
     copies?.takeIf { it.isNotEmpty() }?.let { list ->
-        AlertDialog(onDismissRequest = { copies = null }, containerColor = c.card,
+        GlassDialog(onDismissRequest = { copies = null }, containerColor = c.card,
             title = { Text(L("Яку копію відновити?")) },
             text = {
                 LazyColumn(Modifier.heightIn(max = 380.dp)) {
@@ -306,7 +305,7 @@ private fun PasswordDialog(confirm: Boolean, title: String, onDismiss: () -> Uni
     var a by remember { mutableStateOf("") }
     var b by remember { mutableStateOf("") }
     val ok = a.length >= 6 && (!confirm || a == b)
-    AlertDialog(onDismissRequest = onDismiss, containerColor = c.card,
+    GlassDialog(onDismissRequest = onDismiss, containerColor = c.card,
         title = { Text(title) },
         text = {
             Column {

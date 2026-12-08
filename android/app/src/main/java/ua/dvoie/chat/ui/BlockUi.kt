@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.RadioButton
@@ -67,7 +66,7 @@ fun BlockReportRows(chatId: String, peerUid: String, peerName: String) {
 fun BlockAskDialog(peerUid: String, peerName: String, onDismiss: () -> Unit) {
     val c = LocalChat.current
     val ctx = LocalContext.current
-    AlertDialog(onDismissRequest = onDismiss, containerColor = c.card,
+    GlassDialog(onDismissRequest = onDismiss, containerColor = c.card,
         title = { Text(L("Заблокувати {0}?", peerName)) },
         text = { Text(L("Повідомлення й дзвінки від цієї людини не приходитимуть. Вона про це не дізнається. Розблокувати можна тут же."), color = c.secondary) },
         confirmButton = { TextButton({ onDismiss(); Blocks.set(peerUid, true); Toast.makeText(ctx, L("{0} заблоковано", peerName), Toast.LENGTH_SHORT).show() }) {
@@ -86,7 +85,7 @@ fun ReportDialog(chatId: String, peerUid: String, peerName: String, onDismiss: (
     var evidence by remember { mutableStateOf(false) }
     var alsoBlock by remember { mutableStateOf(true) }
     var busy by remember { mutableStateOf(false) }
-    AlertDialog(onDismissRequest = { if (!busy) onDismiss() }, containerColor = c.card,
+    GlassDialog(onDismissRequest = { if (!busy) onDismiss() }, containerColor = c.card,
         title = { Text(L("Скарга на {0}", peerName)) },
         text = {
             Column {

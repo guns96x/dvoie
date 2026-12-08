@@ -39,6 +39,7 @@ Claude Code підхоплює цей файл через `CLAUDE.md`; Codex, Ge
 - Нове поле в `Msg` → міграція Room у `data/Db.kt` (додати в `ALL_MIGRATIONS`; нова схема з'явиться в `android/app/schemas` — комітити;
   перевірка переходу — у `androidTest/.../MigrationTest.kt`) (+ поля в `Backup.msgJson/msgFrom`, якщо треба в копіях).
 - Фонові корутини — через `safeScope` (`data/Safety.kt`).
+- Діалог / спливне меню / нижня панель — `GlassDialog` / `GlassMenu` / `GlassSheet` (`ui/GlassUi.kt`), не Material-ові `AlertDialog` / `DropdownMenu` / `ModalBottomSheet`.
 - Рядки інтерфейсу — лише через `L("…")` (українська — ключ; підстановки `L("Чат з {0}", name)`). Новий рядок → переклад у
   `app/src/main/assets/i18n/en.json` (і в інші словники там): `cd android; py -I tools\i18n.py missing` покаже, чого бракує.
 

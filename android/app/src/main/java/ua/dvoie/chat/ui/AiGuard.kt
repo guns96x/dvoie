@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.Text
@@ -90,7 +89,7 @@ fun rememberAiGuard(chatId: String?): (AiUse, Boolean, () -> Unit) -> Unit {
 @Composable
 private fun AiConsentDialog(use: AiUse, onDismiss: () -> Unit, onOk: () -> Unit) {
     val c = LocalChat.current
-    AlertDialog(
+    GlassDialog(
         onDismissRequest = onDismiss, containerColor = c.card,
         title = { Text("✨ ${use.title}") },
         text = {
@@ -146,7 +145,7 @@ fun AiReportLink(kind: String, excerpt: String, color: Color) {
     Text(L("Поскаржитися на відповідь ШІ"), color = color, fontSize = 12.sp,
         modifier = Modifier.clip(androidx.compose.foundation.shape.RoundedCornerShape(8.dp)).clickable { ask = true }
             .padding(horizontal = 2.dp, vertical = 4.dp))
-    if (ask) androidx.compose.material3.AlertDialog(
+    if (ask) GlassDialog(
         onDismissRequest = { ask = false }, containerColor = c.card,
         title = { Text(L("Поскаржитися на відповідь ШІ?")) },
         text = { Text(L("Якщо відповідь образлива, небезпечна чи недоречна — повідомте нас. Надішлемо лише цей фрагмент, без вашого листування."), color = c.secondary) },

@@ -34,7 +34,6 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FloatingActionButton
@@ -286,7 +285,7 @@ fun ChatListScreen(nav: NavController) {
     }
 
     if (askBattery) {
-        AlertDialog(
+        GlassDialog(
             onDismissRequest = { askBattery = false },
             containerColor = c.card,
             title = { Text(L("Миттєві сповіщення")) },
@@ -767,7 +766,7 @@ fun SettingsScreen(nav: NavController, section: String? = null) {
     if (checkNotif) NotifCheckDialog { checkNotif = false }
     if (showErrors) ErrorsDialog { showErrors = false }
     if (showLang) LanguageDialog { showLang = false }
-    if (confirmOut) {        AlertDialog(
+    if (confirmOut) {        GlassDialog(
             onDismissRequest = { confirmOut = false },
             title = { Text(L("Вийти з акаунта?")) },
             text = { Text(L("Усі повідомлення й медіа на цьому телефоні буде видалено. Відновити їх не вийде.")) },
@@ -796,7 +795,7 @@ private fun NotifCheckDialog(onClose: () -> Unit) {
     }
     val brand = android.os.Build.MANUFACTURER.lowercase()
     val aggressive = listOf("xiaomi", "redmi", "poco", "huawei", "honor", "oppo", "vivo", "realme", "oneplus", "samsung", "meizu").any { it in brand }
-    AlertDialog(
+    GlassDialog(
         onDismissRequest = onClose,
         containerColor = c.card,
         title = { Text(L("Перевірка сповіщень")) },
@@ -1027,7 +1026,7 @@ private fun ErrorsDialog(onClose: () -> Unit) {
     val errs by androidx.compose.runtime.produceState<List<Triple<Long, String, String>>?>(null) {
         value = runCatching { Repo.recentErrors() }.getOrDefault(emptyList())
     }
-    AlertDialog(
+    GlassDialog(
         onDismissRequest = onClose, containerColor = c.card,
         title = { Text(L("Журнал помилок")) },
         text = {
@@ -1062,7 +1061,7 @@ private fun LanguageDialog(onClose: () -> Unit) {
     val c = LocalChat.current
     val langs = remember { ua.dvoie.chat.I18n.available(ctx) }
     val cur = ua.dvoie.chat.I18n.choice.value
-    AlertDialog(
+    GlassDialog(
         onDismissRequest = onClose, containerColor = c.card,
         title = { Text("Мова · Language") },
         text = {

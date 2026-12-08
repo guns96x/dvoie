@@ -223,7 +223,7 @@ fun GroupInfoScreen(nav: NavController, chatId: String) {
                             .clickable { photoMenu = true }, contentAlignment = Alignment.Center) {
                             Icon(Lu.Camera, L("Фото групи"), tint = Color.White, modifier = Modifier.size(16.dp))
                         }
-                        DropdownMenu(photoMenu, { photoMenu = false }, containerColor = c.card) {
+                        GlassMenu(photoMenu, { photoMenu = false }, containerColor = c.card) {
                             DropdownMenuItem({ Text(L("Вибрати фото"), color = c.text) }, {
                                 photoMenu = false
                                 pickPhoto.launch(androidx.activity.result.PickVisualMediaRequest(androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia.ImageOnly))
@@ -294,7 +294,7 @@ fun GroupInfoScreen(nav: NavController, chatId: String) {
                             "admin" -> Text(L("адмін"), color = c.accent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                         }
                     }
-                    DropdownMenu(memberMenu?.uid == m.uid, { memberMenu = null }, containerColor = c.card) {
+                    GlassMenu(memberMenu?.uid == m.uid, { memberMenu = null }, containerColor = c.card) {
                         DropdownMenuItem(text = { Text(L("Написати")) }, leadingIcon = { Icon(Lu.MessageCircle, null) }, onClick = {
                             memberMenu = null
                             act {
@@ -337,7 +337,7 @@ fun GroupInfoScreen(nav: NavController, chatId: String) {
         }
     }
 
-    if (ttlDlg) androidx.compose.material3.AlertDialog(
+    if (ttlDlg) GlassDialog(
         onDismissRequest = { ttlDlg = false },
         title = { Text(L("Автовидалення")) },
         text = {
@@ -380,7 +380,7 @@ fun GroupInfoScreen(nav: NavController, chatId: String) {
 private fun AddMembersSheet(exclude: Set<String>, onDismiss: () -> Unit, onAdd: (List<Repo.Profile>) -> Unit) {
     val c = LocalChat.current
     val picked = remember { mutableStateListOf<Repo.Profile>() }
-    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = c.card) {
+    GlassSheet(onDismissRequest = onDismiss, containerColor = c.card) {
         Text(L("Додати учасників"), color = c.text, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 20.dp))
         PeoplePicker(exclude, picked, Modifier.fillMaxWidth().height(440.dp))
         Button({ onAdd(picked.toList()) }, enabled = picked.isNotEmpty(), modifier = Modifier.fillMaxWidth().padding(16.dp).height(48.dp)) {
@@ -394,7 +394,7 @@ private fun AddMembersSheet(exclude: Set<String>, onDismiss: () -> Unit, onAdd: 
 private fun TextAskDialog(title: String, initial: String, max: Int, hint: String? = null, onDismiss: () -> Unit, onOk: (String) -> Unit) {
     val c = LocalChat.current
     var t by remember { mutableStateOf(initial) }
-    AlertDialog(onDismissRequest = onDismiss, containerColor = c.card,
+    GlassDialog(onDismissRequest = onDismiss, containerColor = c.card,
         title = { Text(title) },
         text = {
             Column {
@@ -409,7 +409,7 @@ private fun TextAskDialog(title: String, initial: String, max: Int, hint: String
 @Composable
 private fun ConfirmDialog(title: String, text: String, ok: String, onDismiss: () -> Unit, onOk: () -> Unit) {
     val c = LocalChat.current
-    AlertDialog(onDismissRequest = onDismiss, containerColor = c.card,
+    GlassDialog(onDismissRequest = onDismiss, containerColor = c.card,
         title = { Text(title) }, text = { Text(text, color = c.secondary, fontSize = 14.sp) },
         confirmButton = { TextButton(onOk) { Text(ok, color = MaterialTheme.colorScheme.error) } },
         dismissButton = { TextButton(onDismiss) { Text(L("Скасувати")) } })
@@ -484,7 +484,7 @@ fun GroupReadDialog(chatId: String, ts: Long, onDismiss: () -> Unit) {
     val members = Groups.members(chat).filter { it.uid != me }
     val r = reads[chatId].orEmpty()
     val (read, not) = members.partition { (r[it.uid] ?: 0L) >= ts }
-    AlertDialog(onDismissRequest = onDismiss, containerColor = c.card,
+    GlassDialog(onDismissRequest = onDismiss, containerColor = c.card,
         title = { Text(L("Прочитали {0} з {1}", read.size, members.size)) },
         text = {
             Column(Modifier.heightIn(max = 400.dp).verticalScrollCompat()) {

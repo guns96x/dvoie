@@ -25,7 +25,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -160,7 +159,7 @@ fun ChatSoundsDialog(chatId: String, peerName: String, onDismiss: () -> Unit) {
     val ctx = LocalContext.current
     val c = LocalChat.current
     remember(chatId) { Sounds.rememberName(ctx, chatId, peerName); 0 }
-    AlertDialog(
+    GlassDialog(
         onDismissRequest = onDismiss, containerColor = c.card,
         title = { Text(L("Звуки для {0}", peerName)) },
         text = {

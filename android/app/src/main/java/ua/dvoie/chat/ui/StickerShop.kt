@@ -26,7 +26,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -170,7 +169,7 @@ fun StickerShop(onDismiss: () -> Unit, onLink: () -> Unit, onInstalled: (Sticker
         }
     }
 
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = c.card) {
+    GlassSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = c.card) {
         Column(Modifier.fillMaxWidth().fillMaxHeight(0.92f)) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(L("Стікери"), fontSize = 24.sp, fontWeight = FontWeight.ExtraBold, color = c.text, modifier = Modifier.weight(1f))
@@ -315,7 +314,7 @@ fun PackSheet(name: String, onDismiss: () -> Unit, onSend: (Klipy.Item) -> Unit)
     LaunchedEffect(name) {
         if (pack == null) runCatching { StickerStore.fetchPack(name) }.onSuccess { pack = it }.onFailure { error = it.message ?: L("Не вдалося завантажити пакет") }
     }
-    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = c.card) {
+    GlassSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = c.card) {
         Column(Modifier.fillMaxWidth().fillMaxHeight(0.75f)) {
             Text(pack?.title ?: L("Пакет стікерів"), fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = c.text,
                 modifier = Modifier.padding(horizontal = 20.dp))

@@ -34,7 +34,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -253,7 +252,7 @@ fun SealScreen(nav: NavController) {
     if (asking) {
         var prompt by remember { mutableStateOf("") }
         var style by remember { mutableIntStateOf(0) }
-        AlertDialog(
+        GlassDialog(
             onDismissRequest = { if (!busy) { asking = false; generated = null } }, containerColor = c.card,
             title = { Text(L("Печатка від Gemini")) },
             text = {

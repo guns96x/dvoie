@@ -21,7 +21,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -194,7 +193,7 @@ fun CapsuleDialog(onDismiss: () -> Unit, onPick: (Long) -> Unit) {
         Triple(it.get(Calendar.YEAR), it.get(Calendar.MONTH), it.get(Calendar.DAY_OF_MONTH))
     }
     when (step) {
-        0 -> AlertDialog(
+        0 -> GlassDialog(
             onDismissRequest = onDismiss, containerColor = c.card,
             title = { Text(L("Коли відкрити капсулу?")) },
             text = {
@@ -246,7 +245,7 @@ fun CapsuleDialog(onDismiss: () -> Unit, onPick: (Long) -> Unit) {
             val tp = androidx.compose.material3.rememberTimePickerState(if (isToday) (now.get(Calendar.HOUR_OF_DAY) + 1) % 24 else 9, if (isToday) now.get(Calendar.MINUTE) else 0, is24Hour = true)
             fun ts() = Calendar.getInstance().apply { set(d.first, d.second, d.third, tp.hour, tp.minute, 0); set(Calendar.MILLISECOND, 0) }.timeInMillis
             val past = ts() <= System.currentTimeMillis()
-            AlertDialog(
+            GlassDialog(
                 onDismissRequest = onDismiss, containerColor = c.card,
                 title = { Text(L("О котрій відкрити?")) },
                 text = {

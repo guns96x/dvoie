@@ -30,7 +30,6 @@ import androidx.compose.foundation.lazy.staggeredgrid.rememberLazyStaggeredGridS
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
@@ -425,7 +424,7 @@ private fun StickerTab(onPick: (Klipy.Item) -> Unit) {
         var link by remember { mutableStateOf("") }
         var busy by remember { mutableStateOf(false) }
         var err by remember { mutableStateOf<String?>(null) }
-        AlertDialog(
+        GlassDialog(
             onDismissRequest = { if (!busy) adding = false },
             containerColor = c.card,
             title = { Text(L("Додати пакет стікерів")) },
@@ -472,7 +471,7 @@ private fun StickerTab(onPick: (Klipy.Item) -> Unit) {
         )
     }
     removing?.let { p ->
-        AlertDialog(
+        GlassDialog(
             onDismissRequest = { removing = null },
             containerColor = c.card,
             title = { Text(L("Пакет «{0}»", p.title)) },

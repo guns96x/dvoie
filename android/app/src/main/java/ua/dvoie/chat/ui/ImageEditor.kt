@@ -31,7 +31,6 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -354,7 +353,7 @@ fun ImageEditor(src: Any, onCancel: () -> Unit, onDone: (File) -> Unit) {
             }
         }
 
-        if (discardAsk) AlertDialog(
+        if (discardAsk) GlassDialog(
             onDismissRequest = { discardAsk = false },
             title = { Text(L("Скасувати зміни?")) },
             text = { Text(L("Правки на зображенні не збережуться.")) },
@@ -363,7 +362,7 @@ fun ImageEditor(src: Any, onCancel: () -> Unit, onDone: (File) -> Unit) {
         )
         if (textAsk) {
             var t by remember { mutableStateOf("") }
-            AlertDialog(
+            GlassDialog(
                 onDismissRequest = { textAsk = false },
                 title = { Text(L("Текст на зображенні")) },
                 text = { OutlinedTextField(t, { t = it }, singleLine = false, maxLines = 3, placeholder = { Text(L("Наприклад: тут")) }) },

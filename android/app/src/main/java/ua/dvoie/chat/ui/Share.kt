@@ -21,7 +21,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -179,7 +178,7 @@ fun ShareDialog(nav: NavController) {
         if (files > 0) add(L("{0} файл", files) + if (files in 2..4) L("и") else if (files > 4) L("ів") else "")
         if (s.text != null) add(L("текст"))
     }.joinToString(", ")
-    AlertDialog(
+    GlassDialog(
         onDismissRequest = { MainActivity.pendingShare.value = null }, containerColor = c.card,
         title = { Text(L("Надіслати: {0}", what)) },
         text = {

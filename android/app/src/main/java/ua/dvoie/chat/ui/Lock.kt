@@ -334,7 +334,7 @@ fun SecurityScreen(nav: NavController) {
             onDone = { settingWipe = false }, onCancel = { settingWipe = false })
         return
     }
-    if (wipeAsk) androidx.compose.material3.AlertDialog(
+    if (wipeAsk) GlassDialog(
         onDismissRequest = { wipeAsk = false },
         title = { Text(L("Стерти всю переписку?")) },
         text = { Text(L("На цьому телефоні зникнуть усі повідомлення, фото, відео, голосові й чернетки. Відновити не можна. Акаунт і контакти лишаються.")) },

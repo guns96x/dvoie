@@ -29,7 +29,6 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.gestures.detectTapGestures
 import android.Manifest
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.draw.alpha
@@ -109,7 +108,6 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -479,7 +477,7 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
     readInfo?.let { rm -> GroupReadDialog(chatId, rm.ts) { readInfo = null } }
     aiFor?.let { am -> AiMessageSheet(am, ch?.peerName ?: "", onReply = { t -> replyTo = am; editing = null; input = t }) { aiFor = null } }
     summary?.let { s ->
-        androidx.compose.material3.AlertDialog(onDismissRequest = { summary = null }, containerColor = c.card,
+        GlassDialog(onDismissRequest = { summary = null }, containerColor = c.card,
             title = { Text(L("✨ Коротко про непрочитане")) },
             text = {
                 if (s == "…") Row(verticalAlignment = Alignment.CenterVertically) {
@@ -514,7 +512,7 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
         onceLife.lifecycle.addObserver(obs)
         onDispose { onceLife.lifecycle.removeObserver(obs) }
     }
-    if (ttlDlg) androidx.compose.material3.AlertDialog(
+    if (ttlDlg) GlassDialog(
         onDismissRequest = { ttlDlg = false },
         title = { Text(L("Автовидалення")) },
         text = {
@@ -1310,10 +1308,7 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
                                 HeaderAction(Lu.Ellipsis, L("Ще")) { chatMenu = true }
                         // Меню «Ще» — у стилі застосунку: заокруглене, з тонкою світлою рамкою скла й м'якою тінню,
                         // групи розділені, небезпечне — окремо внизу (аудит 08.12: стандартне меню «нікуди не вписувалось»)
-                        DropdownMenu(chatMenu, { chatMenu = false }, containerColor = c.card,
-                            shape = Rd.l, shadowElevation = 18.dp, tonalElevation = 0.dp,
-                            offset = androidx.compose.ui.unit.DpOffset(0.dp, 6.dp),
-                            border = androidx.compose.foundation.BorderStroke(0.8.dp, (c.look?.glassLine ?: if (c.dark) Color.White.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.06f)))) {
+                        GlassMenu(chatMenu, { chatMenu = false }) {
                           MaterialTheme(typography = MaterialTheme.typography.copy(labelLarge = MaterialTheme.typography.labelLarge.copy(fontSize = 15.sp))) {
                             // «Одноразове» — тепер у довгому дотику на «Надіслати» (08.12)
                             if (!isGroup) DropdownMenuItem(text = { Text(L("Автовидалення") + ChatSafety.ttlOf(chatId).let { if (it > 0) ": " + ChatSafety.label(it) else "" }) },
@@ -1378,7 +1373,7 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
         PackSheet(name, onDismiss = { packSheet = null }) { g -> Repo.sendGif(chatId, g.url, g.w, g.h, true, replyTo?.id, g.pack, sendAt = takeArmed()); replyTo = null }
     }
     if (muteMenu) {
-        AlertDialog(
+        GlassDialog(
             onDismissRequest = { muteMenu = false }, containerColor = c.card,
             title = { Text(L("Вимкнути сповіщення")) },
             text = {
@@ -1396,7 +1391,7 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
     }
     if (clearAsk) {
         var both by remember { mutableStateOf(false) }
-        AlertDialog(
+        GlassDialog(
             onDismissRequest = { clearAsk = false }, containerColor = c.card,
             title = { Text(L("Очистити історію?")) },
             text = {
@@ -1422,7 +1417,7 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
     }
     if (deleteSelected) {
         var both by remember { mutableStateOf(true) }
-        AlertDialog(
+        GlassDialog(
             onDismissRequest = { deleteSelected = false },
             containerColor = c.card,
             title = { Text(L("Видалити {0} повідомл.?", selected.size)) },
@@ -1443,7 +1438,7 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
     }
 
     menuFor?.let { m ->
-        ModalBottomSheet(onDismissRequest = { menuFor = null }, containerColor = c.card) {
+        GlassSheet(onDismissRequest = { menuFor = null }, containerColor = c.card) {
             if (m.fromMe && m.status >= 1) {
                 val readLine = if (m.status == 3 && m.readAt > 0) L("✓✓  Прочитано ") + (if (sameDay(m.readAt, System.currentTimeMillis())) L("о ") + timeOf(m.readAt) else dayLower(dayLabel(m.readAt)) + L(" о ") + timeOf(m.readAt))
                     else if (m.status == 3) L("✓✓  Прочитано") else if (m.status == 2) L("✓✓  Доставлено, ще не прочитано") else L("✓  Надіслано о ") + timeOf(m.ts)
@@ -1502,14 +1497,14 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
                 MenuItem(Lu.SendHorizontal, L("Надіслати зараз")) { Repo.sendNow(m); menuFor = null }
                 MenuItem(Lu.TrashTwo, L("Скасувати відправку"), danger = true) { Repo.cancelScheduled(m); menuFor = null }
                 Spacer(Modifier.height(28.dp))
-                return@ModalBottomSheet
+                return@GlassSheet
             }
             // Одноразове: ні копіювати, ні пересилати, ні зберігати — лише відкрити (дотиком) або видалити
             if (m.once) {
                 if (m.fromMe && m.status == -1) MenuItem(Lu.RefreshCw, L("Надіслати ще раз")) { Repo.retry(m); menuFor = null }
                 MenuItem(Lu.TrashTwo, L("Видалити"), danger = true) { deleteFor = m; menuFor = null }
                 Spacer(Modifier.height(28.dp))
-                return@ModalBottomSheet
+                return@GlassSheet
             }
             // Не надіслалось («!»): тап по кружечку/відео керує плеєром, тож повтор має бути й тут
             if (m.fromMe && m.status == -1) MenuItem(Lu.RefreshCw, L("Надіслати ще раз")) { Repo.retry(m); menuFor = null }
@@ -1580,7 +1575,7 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
         // У групі для всіх — своє, а чуже — лише адмін (інші телефони приймають «del» тільки від автора чи адміна)
         val group = ch?.isGroup == true
         val canAll = !group || m.fromMe || ch?.role == "owner" || ch?.role == "admin"
-        AlertDialog(
+        GlassDialog(
             onDismissRequest = { deleteFor = null },
             containerColor = c.card,
             title = { Text(L("Видалити повідомлення?")) },
@@ -2295,7 +2290,7 @@ private fun InputBar(
     }
 
     if (sendMenu) {
-        ModalBottomSheet(onDismissRequest = { sendMenu = false }, containerColor = c.card) {
+        GlassSheet(onDismissRequest = { sendMenu = false }, containerColor = c.card) {
             SendOption(Lu.Siren, L("Терміново"), L("Пробʼє тихий режим і беззвучний чат")) { sendMenu = false; onSendUrgent() }
             SendOption(Lu.BellOff, L("Надіслати без звуку"), L("Сповіщення прийде тихо")) { sendMenu = false; onSendWith(true, 0L, 0L) }
             SendOption(Lu.Flame, L("Одноразове"), L("Розмите, відкриється один раз і зітреться в обох")) { sendMenu = false; oncePick = true }
@@ -2328,7 +2323,7 @@ private fun LaterSheet(peerName: String, onDismiss: () -> Unit, onPick: (Long) -
     val c = LocalChat.current
     var schedule by remember { mutableStateOf(false) }
     val who = peerName.ifBlank { L("співрозмовник") }
-    if (!schedule) ModalBottomSheet(onDismissRequest = onDismiss, containerColor = c.card) {
+    if (!schedule) GlassSheet(onDismissRequest = onDismiss, containerColor = c.card) {
         SendOption(Lu.Clock, L("У свій час"), L("Сьогодні ввечері, завтра зранку чи коли скажете")) { schedule = true }
         SendOption(Lu.Radio, L("Коли {0} буде в мережі", who), L("Чекатиме, доки {0} з'явиться — і одразу піде", who)) { onPick(-1L) }
         Spacer(Modifier.height(28.dp))
@@ -2364,7 +2359,7 @@ private fun SendOption(icon: androidx.compose.ui.graphics.vector.ImageVector, ti
 @Composable
 private fun OncePicker(onDismiss: () -> Unit, onPick: (Int) -> Unit) {
     val c = LocalChat.current
-    AlertDialog(
+    GlassDialog(
         onDismissRequest = onDismiss, containerColor = c.card,
         icon = { Icon(Lu.Flame, null, tint = Color(0xFFFF8A4C)) },
         title = { Text(L("Одноразове")) },
@@ -2400,7 +2395,7 @@ private fun ScheduleDialog(onDismiss: () -> Unit, title: String = L("Коли н
         set(java.util.Calendar.SECOND, 0); set(java.util.Calendar.MILLISECOND, 0)
     }.timeInMillis
     if (!custom) {
-        AlertDialog(
+        GlassDialog(
             onDismissRequest = onDismiss, containerColor = c.card,
             title = { Text(title) },
             text = {
@@ -2423,7 +2418,7 @@ private fun ScheduleDialog(onDismiss: () -> Unit, title: String = L("Коли н
         )
     } else {
         val tp = androidx.compose.material3.rememberTimePickerState(now.get(java.util.Calendar.HOUR_OF_DAY), (now.get(java.util.Calendar.MINUTE) / 5 + 1) * 5 % 60, is24Hour = true)
-        AlertDialog(
+        GlassDialog(
             onDismissRequest = onDismiss, containerColor = c.card,
             title = { Text(L("Свій час")) },
             text = {
@@ -2458,7 +2453,7 @@ private fun ScheduleDialog(onDismiss: () -> Unit, title: String = L("Коли н
 private fun PinnedSheet(items: List<Msg>, onDismiss: () -> Unit, onOpen: (String) -> Unit, onUnpin: (String) -> Unit, onUnpinAll: () -> Unit) {
     val c = LocalChat.current
     var ask by remember { mutableStateOf<String?>(null) } // id або "*" — усі
-    androidx.compose.material3.ModalBottomSheet(onDismissRequest = onDismiss, containerColor = c.card) {
+    GlassSheet(onDismissRequest = onDismiss, containerColor = c.card) {
         Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(Lu.Pin, null, tint = c.accent, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(8.dp))
@@ -2485,7 +2480,7 @@ private fun PinnedSheet(items: List<Msg>, onDismiss: () -> Unit, onOpen: (String
         Spacer(Modifier.navigationBarsPadding().height(16.dp))
     }
     ask?.let { id ->
-        androidx.compose.material3.AlertDialog(
+        GlassDialog(
             onDismissRequest = { ask = null }, containerColor = c.card,
             title = { Text(if (id == "*") L("Відкріпити всі ({0})?", items.size) else L("Відкріпити повідомлення?")) },
             text = { Text(L("Його буде відкріплено і в співрозмовника."), color = c.secondary, fontSize = 14.sp) },

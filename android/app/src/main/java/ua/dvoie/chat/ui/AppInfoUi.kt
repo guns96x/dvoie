@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -150,7 +149,7 @@ fun DeleteAccountDialog(onDismiss: () -> Unit, onDone: () -> Unit) {
     val c = LocalChat.current
     val scope = rememberCoroutineScope()
     var busy by remember { mutableStateOf(false) }
-    AlertDialog(onDismissRequest = { if (!busy) onDismiss() }, containerColor = c.card,
+    GlassDialog(onDismissRequest = { if (!busy) onDismiss() }, containerColor = c.card,
         title = { Text(L("Видалити акаунт?")) },
         text = {
             Text(L("Переписка на цьому телефоні зітреться одразу. Профіль, нікнейм і службові дані на сервері видалимо протягом 30 днів. ") +

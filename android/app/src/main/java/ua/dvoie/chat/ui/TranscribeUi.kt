@@ -22,7 +22,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
@@ -106,7 +105,7 @@ fun GeminiKeyDialog(onDismiss: () -> Unit, onSaved: () -> Unit) {
     fun clip(): String? = runCatching {
         (ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).primaryClip?.getItemAt(0)?.coerceToText(ctx)?.toString()?.trim()
     }.getOrNull()?.takeIf { it.startsWith("AIza") }
-    AlertDialog(
+    GlassDialog(
         onDismissRequest = { if (!busy) onDismiss() }, containerColor = c.card,
         title = { Text(L("✨ Помічник ШІ")) },
         text = {
@@ -218,7 +217,7 @@ fun OcrDialog(m: Msg, onDismiss: () -> Unit) {
     androidx.compose.runtime.LaunchedEffect(m.id) {
         runCatching { ua.dvoie.chat.ai.Gemini.ocr(ctx, m.localPath!!) }.onSuccess { res = it }.onFailure { err = it.message ?: L("Не вдалося") }
     }
-    AlertDialog(
+    GlassDialog(
         onDismissRequest = onDismiss, containerColor = c.card,
         title = { Text(L("✨ Текст із фото")) },
         text = {
