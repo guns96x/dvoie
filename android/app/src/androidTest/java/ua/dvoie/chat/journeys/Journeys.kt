@@ -1,0 +1,97 @@
+package ua.dvoie.chat.journeys
+
+import android.content.Intent
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.isFocused
+import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
+import androidx.lifecycle.Lifecycle
+import androidx.test.core.app.ActivityScenario
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import ua.dvoie.chat.MainActivity
+import ua.dvoie.chat.journeys.J.hasDesc
+import ua.dvoie.chat.journeys.J.t
+import ua.dvoie.chat.journeys.J.waitDesc
+import ua.dvoie.chat.journeys.J.waitText
+import ua.dvoie.chat.ui.Skins
+
+/**
+ * Журні-тести: головні шляхи людини в застосунку, як руками. Без фанатизму — лише те, що ламати найдорожче.
+ * Нова помітна функція → новий журні тут (docs/TESTING.md → «QA»). Запуск: `bash tools/qa.sh` (або `--ui`).
+ */
+@RunWith(AndroidJUnit4::class)
+class Journeys {
+    @get:Rule val rule = createEmptyComposeRule()
+
+    /** Звичайний запуск застосунку не падає (як падіння при першому вході в 2.14.0): за 6 с активність жива. */
+    @Test fun appStarts() {
+        val ctx = InstrumentationRegistry.getInstrumentation().targetContext
+        ActivityScenario.launch<MainActivity>(Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)).use { s ->
+            Thread.sleep(6_000)
+            assertTrue("MainActivity закрилась або впала", s.state.isAtLeast(Lifecycle.State.RESUMED))
+        }
+    }
+
+    /** Список чатів → чат → написати → повідомлення в стрічці. */
+    @Test fun openChatAndSend() {
+        J.launchFake().use {
+            rule.waitText("Оксана").performClick()
+            rule.waitText("Чекаю")                       // остання з тестових реплік
+            val msg = "Журні ${System.currentTimeMillis() % 100000}"
+            rule.onNode(hasSetTextAction()).performTextInput(msg)
+            rule.waitDesc(t("Надіслати")).performClick()
+            rule.waitText(msg)
+            rule.waitUntil(J.WAIT) { rule.onAllNodes(hasSetTextAction()).fetchSemanticsNodes()
+                .all { n -> n.config.getOrNull(SemanticsProperties.EditableText)?.text.isNullOrEmpty() } }
+        }
+    }
+
+    /** «Налаштування» з нижньої панелі: вкладка без «Назад», звідти — «Теми й кольори». */
+    @Test fun settingsTab() {
+        J.launchFake().use {
+            rule.waitDesc(t("Налаштування")).performClick()
+            val themes = rule.waitText(t("Теми й кольори"))
+            assertFalse("у вкладці «Налаштування» не має бути «Назад»", rule.hasDesc(t("Назад")))
+            themes.performClick()
+            rule.waitText(t("Проста"))
+            assertTrue("з «Тем і кольорів» має бути «Назад»", rule.hasDesc(t("Назад")))
+        }
+    }
+
+    /** Вибір стилю «Проста» справді вмикає його (і повертаємо як було). */
+    @Test fun pickSimpleStyle() {
+        val before = Skins.current.value.id
+        try {
+            J.launchFake("start" to "appearance").use {
+                rule.waitText(t("Проста")).performClick()
+                rule.waitUntil(J.WAIT) { Skins.current.value.id == "simple" }
+                assertEquals("simple", Skins.current.value.id)
+            }
+        } finally {
+            InstrumentationRegistry.getInstrumentation().runOnMainSync { Skins.set(before) }
+        }
+    }
+
+    /** Пошук у чаті (шапка → «Пошук») знаходить повідомлення: лічильник «1/1». Пошук зі списку чатів — це люди на сервері. */
+    @Test fun searchInChat() {
+        J.launchFake().use {
+            rule.waitText("Оксана").performClick()
+            rule.waitText("Чекаю")
+            rule.waitDesc(t("Розгорнути")).performClick()
+            rule.waitText(t("Пошук")).performClick()
+            rule.waitUntil(J.WAIT) { rule.onAllNodes(hasSetTextAction() and isFocused()).fetchSemanticsNodes().isNotEmpty() }
+            rule.onNode(hasSetTextAction() and isFocused()).performTextInput("хліба")
+            rule.waitText("1/1")
+        }
+    }
+}

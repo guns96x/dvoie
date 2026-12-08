@@ -229,9 +229,9 @@ object Music {
      */
     fun normalize(title: String, artist: String): Pair<String, String> {
         var a = artist.replace(Regex("(?i)\\s*-\\s*topic$"), "").replace(Regex("(?i)vevo$"), "")
-            .replace(Regex(L("(?i)\\s*(official|офіційний|official channel)$")), "").trim()
+            .replace(Regex("(?i)\\s*(official|офіційний|official channel)$"), "").trim()
         var t = title
-            .replace(Regex(L("(?i)\\s*[(\\[][^)\\]]*(official|video|audio|lyric|clip|кліп|клип|прем'єра|премьера|visuali[sz]er|\\bhd\\b|4k|\\bmv\\b|remaster)[^)\\]]*[)\\]]")), "")
+            .replace(Regex("(?i)\\s*[(\\[][^)\\]]*(official|video|audio|lyric|clip|кліп|клип|прем'єра|премьера|visuali[sz]er|\\bhd\\b|4k|\\bmv\\b|remaster)[^)\\]]*[)\\]]"), "")
             .replace(Regex("\\s*[|｜].*$"), "")
             .replace(Regex("(?i)\\s*#\\w+"), "")
             .trim()

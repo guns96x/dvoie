@@ -29,6 +29,8 @@ android {
         targetSdk = 36
         versionCode = 62
         versionName = "2.14.1"
+        // Журні-тести інтерфейсу на емуляторі (app/src/androidTest, docs/TESTING.md → «QA»)
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("String", "KLIPY_KEY", "\"${keys.getProperty("KLIPY_KEY", "")}\"")
         // Плитки карт для Play (geo/Geo.kt). Порожньо — OpenStreetMap, як раніше.
         buildConfigField("String", "MAPTILER_KEY", "\"${keys.getProperty("MAPTILER_KEY", "")}\"")
@@ -51,8 +53,10 @@ android {
         }
     }
 
+    // Без keystore.properties (CI на GitHub) — release не підписується, debug — стандартним ключем
+    val hasKs = ks.getProperty("storeFile") != null
     signingConfigs {
-        create("release") {
+        if (hasKs) create("release") {
             storeFile = file(ks.getProperty("storeFile"))
             storePassword = ks.getProperty("storePassword")
             keyAlias = ks.getProperty("keyAlias")
@@ -63,10 +67,10 @@ android {
     buildTypes {
         release {
             isMinifyEnabled = false
-            signingConfig = signingConfigs.getByName("release")
+            if (hasKs) signingConfig = signingConfigs.getByName("release")
         }
         debug {
-            signingConfig = signingConfigs.getByName("release")
+            if (hasKs) signingConfig = signingConfigs.getByName("release")
             ndk { abiFilters += listOf("x86_64") }
         }
         // Збірка для Google Play: без самооновлення й дозволів, які Play не пропускає (маніфест — src/play).
@@ -155,6 +159,12 @@ dependencies {
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.signal:libsignal-client:0.86.5")
     testImplementation("org.json:json:20240303") // справжній org.json у юніт-тестах (в android.jar — заглушки)
+    // Журні-тести інтерфейсу (androidTest): Compose UI test + раннер AndroidX
+    androidTestImplementation(platform("androidx.compose:compose-bom:2025.06.01"))
+    androidTestImplementation("androidx.compose.ui:ui-test-junit4")
+    androidTestImplementation("androidx.test.ext:junit:1.2.1")
+    androidTestImplementation("androidx.test:runner:1.6.2")
+    debugImplementation("androidx.compose.ui:ui-test-manifest")
     implementation("androidx.media3:media3-transformer:1.5.1")
     implementation("androidx.media3:media3-effect:1.5.1")
     implementation("androidx.media3:media3-common:1.5.1")

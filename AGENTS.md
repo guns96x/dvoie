@@ -46,6 +46,8 @@ Claude Code підхоплює цей файл через `CLAUDE.md`; Codex, Ge
 - Перевірка: `cd android; .\gradlew.bat :app:compileDebugKotlin`, далі емулятор `pixel36` + `DebugDrawerActivity` (прапорці — у GUIDE).
 - Наскрізно (листування, групи, правила сервера) — локальний сервер і `tools/e2e/all.sh`, див. **docs/TESTING.md**. Наприкінці все зупинити.
 - Версія для Google Play — тип збірки `play` (`:app:bundlePlay`), див. docs/PLAY.md.
+- **Перед публікацією — `bash tools/qa.sh`** (юніт + збірка + переклади + журні інтерфейсу на емуляторі), має бути зелене.
+  Нова помітна функція → короткий журні-тест у `app/src/androidTest/.../journeys/Journeys.kt` (docs/TESTING.md → «QA»).
 
 **Нічого не губити (правило бази знань)**
 - Завершену роботу **одразу комітьте** (локально). Хуки `.claude/settings.json` → `tools/hooks/` нагадують про це:

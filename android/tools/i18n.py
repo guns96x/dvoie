@@ -4,6 +4,7 @@
   py -I tools\\i18n.py scan    — знайти рядки з кирилицею, ще не обгорнуті в L(); пише tools\\i18n_keys.json
   py -I tools\\i18n.py apply   — обгорнути їх: "Текст" → L("Текст"), "Чат з $name" → L("Чат з {0}", name)
   py -I tools\\i18n.py missing — ключі з коду, яких ще немає в en.json (для перекладу)
+  py -I tools\\i18n.py check   — те саме без запису файла; код виходу 1, якщо бракує (tools/qa.sh)
 
 Ключ словника — сам український рядок (як він є під час виконання). Коментарі, сирі рядки \"\"\"…\"\"\", const val,
 анотації й рядки всередині ${…} не чіпаємо.
@@ -174,6 +175,18 @@ if __name__ == "__main__":
         print("рядків:", len(k))
     elif mode == "apply":
         apply()
+    elif mode == "check":
+        # те саме, що missing, але без запису файла; код виходу 1, якщо чогось бракує (tools/qa.sh)
+        have = json.load(open(DICT, encoding="utf-8")) if os.path.exists(DICT) else {}
+        miss = {}
+        for p in files():
+            t = open(p, encoding="utf-8").read()
+            for m in re.finditer(r'\bL\("((?:[^"\\\n]|\\.)*)"', t):
+                key = unescape(m.group(1))
+                if CYR.search(key) and key not in have: miss.setdefault(key, os.path.relpath(p, SRC))
+        for key, f in miss.items(): print(f"{f}: {key}")
+        print("без перекладу:", len(miss))
+        sys.exit(1 if miss else 0)
     elif mode == "missing":
         have = json.load(open(DICT, encoding="utf-8")) if os.path.exists(DICT) else {}
         k = scan_all = {}
