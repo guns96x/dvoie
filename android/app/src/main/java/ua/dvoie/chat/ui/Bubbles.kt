@@ -420,7 +420,7 @@ fun Bubble(
             } else Box(
                 Modifier.onSizeChanged { bubbleW = it.width }.widthIn(max = 318.dp).then(
                     // Бульбашки «висять» над фоном: вихідні — з кольоровою тінню, вхідні — з м'якою
-                    if (out) Modifier.softShadow(shape, 8.dp, c.accent.copy(alpha = 0.32f))
+                    if (out) Modifier.softShadow(shape, if (c.dark) 8.dp else 5.dp, Aurora.glow(c, 0.32f))
                     else if (c.dark) Modifier.softShadow(shape, 6.dp, Aurora.shadow(c))
                     else Modifier.softShadow(shape, 4.dp, Aurora.shadow(c))).clip(shape)
                     .then(if (out) Modifier.background(c.outBrush) else Modifier.background(c.bubbleIn))

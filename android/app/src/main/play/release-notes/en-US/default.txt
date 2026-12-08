@@ -1,3 +1,3 @@
-New "Simple" style: flat colors, no glow or glass.
-Dates now follow the app language; lists no longer show through the bottom bar.
-Clearer read ticks, unread divider and switches.
+Smoother scrolling in chats with video messages.
+New "Simple" style: flat colors, no glow or glass; softer shadows and transitions.
+Dates follow the app language; clearer read ticks, unread divider and switches.

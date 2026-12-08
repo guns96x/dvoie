@@ -72,6 +72,8 @@ android {
         debug {
             if (hasKs) signingConfig = signingConfigs.getByName("release")
             ndk { abiFilters += listOf("x86_64") }
+            // Заміри плавності (docs/GUIDE.md → «Плавність»): -Pperf — debug без налагодження, ART оптимізує як у релізі
+            if (project.hasProperty("perf")) isDebuggable = false
         }
         // Збірка для Google Play: без самооновлення й дозволів, які Play не пропускає (маніфест — src/play).
         // .\gradlew.bat :app:bundlePlay → app/build/outputs/bundle/play/app-play.aab. Ключ підпису той самий.

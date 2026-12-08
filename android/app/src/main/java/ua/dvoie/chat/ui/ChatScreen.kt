@@ -287,7 +287,7 @@ private fun HeaderAction(icon: androidx.compose.ui.graphics.vector.ImageVector, 
     Column(Modifier.width(58.dp).clickable(src, null, onClick = onClick), horizontalAlignment = Alignment.CenterHorizontally) {
         Box(
             Modifier.size(48.dp).graphicsLayer { scaleX = press; scaleY = press }
-                .then(if (primary) Modifier.softShadow(CircleShape, 12.dp, c.accent.copy(alpha = 0.5f)).clip(CircleShape).background(c.brand) else Modifier.glass(CircleShape, depth = 6.dp))
+                .then(if (primary) Modifier.softShadow(CircleShape, 12.dp, Aurora.glow(c, 0.5f)).clip(CircleShape).background(c.brand) else Modifier.glass(CircleShape, depth = 6.dp))
                 .clip(CircleShape).indication(src, androidx.compose.material3.ripple()),
             contentAlignment = Alignment.Center
         ) { Icon(icon, label, tint = if (primary) Color.White else c.text, modifier = Modifier.size(20.dp)) }
@@ -703,7 +703,9 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
         val topPad = with(dens) { topH.toDp() }
         val botPad = with(dens) { botH.toDp() }
         // ---- Повідомлення ----
+        val listScrolling = remember { androidx.compose.runtime.derivedStateOf { listState.isScrollInProgress } }
         Box(Modifier.fillMaxSize().hazeSource(hz)) {
+          androidx.compose.runtime.CompositionLocalProvider(LocalListScrolling provides listScrolling) {
             LazyColumn(
                 state = listState, reverseLayout = true, modifier = Modifier.fillMaxSize(),
                 flingBehavior = rememberCalmFling(),
@@ -715,7 +717,8 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
                 itemsIndexed(msgs, key = { _, m -> m.id }, contentType = { _, m -> m.type }) { i, m ->
                     val older = msgs.getOrNull(i + 1)
                     val newer = msgs.getOrNull(i - 1)
-                    Column(Modifier.animateItem(fadeInSpec = spring(stiffness = 300f), placementSpec = spring(dampingRatio = 0.8f, stiffness = 380f))) {
+                    Column(Modifier.animateItem(fadeInSpec = spring(stiffness = 300f), placementSpec = spring(dampingRatio = 0.8f, stiffness = 380f))
+                        .riseIn(i == 0 && System.currentTimeMillis() - m.ts < 3_000)) {
                         if (older == null) EncryptionNotice()
                         if (older == null || !sameDay(older.ts, m.ts)) DateChip(dayLabel(m.ts))
                         if (m.id == unreadAnchor) UnreadDivider()
@@ -747,6 +750,7 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
                     }
                 }
             }
+          }
             // Плаваюча дата
             if (rawMsgsOrNull != null && msgs.isEmpty() && ch != null) {
                 Column(
@@ -2083,7 +2087,7 @@ private fun InputBar(
                                     }
                                 }
                             }
-                            .softShadow(RoundedCornerShape(28.dp), 10.dp, c.accent.copy(alpha = 0.45f))
+                            .softShadow(RoundedCornerShape(28.dp), 10.dp, Aurora.glow(c, 0.45f))
                             .clip(RoundedCornerShape(28.dp)).background(c.brand)
                             .clickable(interactionSource = null, indication = null) {}
                     ) {
@@ -2140,8 +2144,8 @@ private fun InputBar(
                     }
                     Box(
                         Modifier.size(56.dp).scale(btnScale)
-                            .drawBehind { if (recOpen < 0.05f) drawCircle(c.accent.copy(alpha = 0.16f), radius = size.minDimension / 2 + 6.dp.toPx()) }
-                            .softShadow(CircleShape, 14.dp, c.accent.copy(alpha = 0.55f))
+                            .drawBehind { if (recOpen < 0.05f) drawCircle(c.accent.copy(alpha = if (c.dark) 0.16f else 0.08f), radius = size.minDimension / 2 + 6.dp.toPx()) }
+                            .softShadow(CircleShape, if (c.dark) 14.dp else 10.dp, Aurora.glow(c, 0.55f))
                             .clip(CircleShape).background(c.brand)
                             .then(
                                 if (aiMode) Modifier.pointerInput(aiMode, text) {

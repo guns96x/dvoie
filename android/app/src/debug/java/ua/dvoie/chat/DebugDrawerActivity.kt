@@ -202,6 +202,12 @@ class DebugDrawerActivity : ComponentActivity() {
                     }
                     dao.insert(ua.dvoie.chat.data.Msg("L$i", "a_b", me, "image", null, ts, 3, localPath = f.path, width = 1200, height = 900,
                         thumb = java.io.File(dir, "p$i.th").readText(), seen = true))
+                } else if (i % 12 == 9) {
+                    // кружечки — як у живих чатах (кожен видимий має прев'ю-відтворення; заміри плавності, GUIDE → «Плавність»)
+                    val rv = java.io.File(dir, "round.mp4")
+                    if (!rv.exists() || rv.length() < 1000) runCatching { makeTestVideo(rv) }
+                    dao.insert(ua.dvoie.chat.data.Msg("L$i", "a_b", me, "round", null, ts, 3, localPath = rv.path, mime = "video/mp4",
+                        width = 480, height = 480, durationMs = 6000, seen = true, played = true))
                 } else dao.insert(ua.dvoie.chat.data.Msg("L$i", "a_b", me, "text", "Повідомлення №$i — трохи тексту, щоб стрічка була схожа на справжню", ts, 3, seen = true))
             }
         }
@@ -333,7 +339,7 @@ class DebugDrawerActivity : ComponentActivity() {
                     val nav = androidx.navigation.compose.rememberNavController()
                     val start = intent.getStringExtra("start")
                     LaunchedEffect(start) { if (start != null) { delay(300); nav.navigate(start) } }
-                    androidx.navigation.compose.NavHost(nav, startDestination = "chats", enterTransition = { ua.dvoie.chat.ui.NavFx.enter }, exitTransition = { ua.dvoie.chat.ui.NavFx.exit }, popEnterTransition = { ua.dvoie.chat.ui.NavFx.popEnter }, popExitTransition = { ua.dvoie.chat.ui.NavFx.popExit }) {
+                    androidx.navigation.compose.NavHost(nav, startDestination = "chats", enterTransition = { ua.dvoie.chat.ui.NavFx.enterOf(this) }, exitTransition = { ua.dvoie.chat.ui.NavFx.exit }, popEnterTransition = { ua.dvoie.chat.ui.NavFx.popEnter }, popExitTransition = { ua.dvoie.chat.ui.NavFx.popExit }) {
                         composable("chats") { ua.dvoie.chat.ui.ChatListScreen(nav) }
                         composable("settings") { ua.dvoie.chat.ui.SettingsScreen(nav) }
                         composable("notes") { ua.dvoie.chat.ui.NotesScreen(nav) }

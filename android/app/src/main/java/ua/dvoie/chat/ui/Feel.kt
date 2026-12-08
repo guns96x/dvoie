@@ -248,10 +248,18 @@ fun androidx.compose.ui.Modifier.springClick(shape: androidx.compose.ui.graphics
 
 /** Переходи між екранами: коротке проявлення (зсув назад на слабких телефонах сіпався — прибрали). */
 object NavFx {
-    val enter = androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(200))
+    private val ease = androidx.compose.animation.core.CubicBezierEasing(0.2f, 0f, 0f, 1f)   // «підкреслене» сповільнення Material 3
+    // Вперед — згасання з ледь помітним виїздом справа (1/20 ширини), щоб відчувалось «глибше».
+    // Назад і між вкладками — лише згасання: зсув на зворотному переході раніше сіпався.
+    val enter = androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(220, easing = ease)) +
+        androidx.compose.animation.slideInHorizontally(androidx.compose.animation.core.tween(300, easing = ease)) { it / 20 }
     val exit = androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(150))
-    val popEnter = enter
+    val popEnter = androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(200))
     val popExit = exit
+    private val tabs = setOf("chats", "notes", "settings")
+    /** Для NavHost: перемикання вкладок нижньої панелі — без зсуву. */
+    fun enterOf(s: androidx.compose.animation.AnimatedContentTransitionScope<androidx.navigation.NavBackStackEntry>) =
+        if (s.initialState.destination.route in tabs && s.targetState.destination.route in tabs) popEnter else enter
 }
 
 /**
@@ -269,3 +277,17 @@ fun androidx.compose.ui.Modifier.fadeBottom(clear: androidx.compose.ui.unit.Dp, 
                 0f to androidx.compose.ui.graphics.Color.Black, 1f to androidx.compose.ui.graphics.Color.Transparent,
                 startY = start, endY = end), blendMode = androidx.compose.ui.graphics.BlendMode.DstIn)
         }
+
+/**
+ * Нове повідомлення ледь помітно «підпливає» знизу (10 dp, пружно) — разом зі згасанням від animateItem.
+ * [on] — лише для щойно надісланого/отриманого (старі під час гортання не анімуються).
+ */
+@androidx.compose.runtime.Composable
+fun androidx.compose.ui.Modifier.riseIn(on: Boolean): androidx.compose.ui.Modifier {
+    if (!on) return this
+    val a = androidx.compose.runtime.remember { androidx.compose.animation.core.Animatable(0f) }
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        a.animateTo(1f, androidx.compose.animation.core.spring(dampingRatio = 0.85f, stiffness = 420f))
+    }
+    return this.graphicsLayer { translationY = (1f - a.value) * 10.dp.toPx() }
+}

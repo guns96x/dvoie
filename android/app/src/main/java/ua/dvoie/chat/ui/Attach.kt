@@ -256,7 +256,7 @@ fun AttachSheet(onDismiss: () -> Unit, onMedia: (List<Uri>) -> Unit, onFile: () 
                         contentAlignment = Alignment.Center
                     ) { Icon(Lu.Clock, L("Надіслати пізніше"), tint = c.accent, modifier = Modifier.size(22.dp)) }
                     Row(
-                        Modifier.weight(1f).height(52.dp).softShadow(RoundedCornerShape(26.dp), 10.dp, c.accent.copy(alpha = 0.4f))
+                        Modifier.weight(1f).height(52.dp).softShadow(RoundedCornerShape(26.dp), 10.dp, Aurora.glow(c, 0.4f))
                             .clip(RoundedCornerShape(26.dp)).background(c.brand)
                             .clickable { Haptic.confirm(view); onMedia(picked.toList()); onDismiss() },
                         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center

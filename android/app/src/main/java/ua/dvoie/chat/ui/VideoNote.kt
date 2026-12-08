@@ -94,6 +94,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.LifecycleOwner
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import ua.dvoie.chat.media.AudioPlayer
 import ua.dvoie.chat.media.Media
 import java.io.File
@@ -428,8 +429,14 @@ fun RoundVideo(
     val active = rs.id == id
 
     // Під час швидкого гортання не створюємо плеєр для кожного кружечка, що пролітає повз.
+    // І не запускаємо новий, поки список ще гортається: прев'ю стартує, щойно стрічка зупинилась (плавність, GUIDE).
     var settled by remember(path) { mutableStateOf(false) }
-    LaunchedEffect(path) { delay(400); settled = true }
+    val scrolling = LocalListScrolling.current
+    LaunchedEffect(path) {
+        delay(400)
+        androidx.compose.runtime.snapshotFlow { scrolling.value }.first { !it }
+        settled = true
+    }
     // Заготовка — чіткий перший кадр (з кешу, витягується один раз у фоні), а не розмита мініатюра:
     // поки запускається відео, видно вже саме відео, без «мила» і чорного блимання
     var frame by remember(id) { mutableStateOf(RoundFrames.peek(id)) }
@@ -444,12 +451,12 @@ fun RoundVideo(
         } else {
             // Окрема поверхня для «живого» відтворення і для беззвучного прев'ю — перемикаємо цілим вікном
             androidx.compose.runtime.key(active) {
-                val preview = remember { arrayOfNulls<MediaPlayer>(1) }
+                val preview = remember { arrayOfNulls<RoundPreview>(1) }
                 val surf = remember { arrayOfNulls<Surface>(1) }
                 var shown by remember { mutableStateOf(false) }   // перший кадр відео вже на екрані
                 DisposableEffect(Unit) {
                     onDispose {
-                        preview[0]?.release(); preview[0] = null
+                        preview[0]?.release(null)
                         if (active) ua.dvoie.chat.media.RoundPlayer.detach(id)
                     }
                 }
@@ -464,23 +471,15 @@ fun RoundVideo(
                                         ua.dvoie.chat.media.RoundPlayer.videoSize().let { (vw, vh) -> post { centerCrop(this@apply, vw, vh) } }
                                         return
                                     }
-                                    val mp = MediaPlayer()
-                                    runCatching {
-                                        mp.setDataSource(path)
-                                        mp.setSurface(sf)
-                                        mp.isLooping = true
-                                        mp.setVolume(0f, 0f)
-                                        mp.setOnVideoSizeChangedListener { _, vw, vh -> centerCrop(this@apply, vw, vh) }
-                                        mp.setOnPreparedListener { it.start() }
-                                        mp.prepareAsync()
-                                        preview[0] = mp
-                                    }
+                                    preview[0] = RoundPreview(this@apply).also { it.start(path, sf) }
                                 }
                                 override fun onSurfaceTextureSizeChanged(st: SurfaceTexture, w: Int, h: Int) {}
                                 override fun onSurfaceTextureDestroyed(st: SurfaceTexture): Boolean {
-                                    preview[0]?.release(); preview[0] = null
-                                    if (active) ua.dvoie.chat.media.RoundPlayer.detach(id)
-                                    return true
+                                    if (active) { ua.dvoie.chat.media.RoundPlayer.detach(id); return true }
+                                    // поверхню звільняємо після плеєра (у його фоновому потоці), щоб декодер не писав у знищену
+                                    val p = preview[0]
+                                    if (p == null) return true
+                                    p.release(st); return false
                                 }
                                 override fun onSurfaceTextureUpdated(st: SurfaceTexture) { if (!shown) post { shown = true } }
                             }
@@ -501,7 +500,7 @@ fun RoundVideo(
                         .clickable {
                             if (active) ua.dvoie.chat.media.RoundPlayer.toggle()
                             else {
-                                preview[0]?.release(); preview[0] = null
+                                preview[0]?.release(null)
                                 ua.dvoie.chat.media.RoundPlayer.play(id, path, chatId, title, null, onPlay)  // картинку підхопить нове вікно (attach)
                             }
                         }
@@ -547,6 +546,42 @@ private fun centerCrop(tv: TextureView, vw: Int, vh: Int) {
  * Перші кадри кружечків: пам'ять (LRU) + файл у кеші. Витягуємо один раз у фоні (MediaMetadataRetriever),
  * далі показуємо миттєво — і під час гортання, і поки стартує відео.
  */
+/** Чи гортається зараз список (кружечки не запускають нових прев'ю, поки стрічка рухається). */
+val LocalListScrolling = androidx.compose.runtime.staticCompositionLocalOf<androidx.compose.runtime.State<Boolean>> { mutableStateOf(false) }
+
+/**
+ * Беззвучне прев'ю кружечка. MediaPlayer створюється, готується й звільняється в одному фоновому потоці:
+ * setDataSource/prepare/release на головному давали ривки під час гортання чату з кружечками.
+ */
+class RoundPreview(private val tv: TextureView) {
+    private var mp: MediaPlayer? = null
+    @Volatile private var dead = false
+
+    fun start(path: String, sf: Surface) = bg.execute {
+        if (dead) return@execute
+        val p = MediaPlayer()
+        val ok = runCatching {
+            p.setDataSource(path); p.setSurface(sf); p.isLooping = true; p.setVolume(0f, 0f)
+            p.setOnVideoSizeChangedListener { _, vw, vh -> tv.post { centerCrop(tv, vw, vh) } }
+            p.prepare()
+        }.isSuccess
+        if (dead || !ok) { runCatching { p.release() }; return@execute }
+        mp = p
+        runCatching { p.start() }
+    }
+
+    /** Зупинити й звільнити (повторний виклик безпечний); st — поверхня, яку звільнити вже після плеєра. */
+    fun release(st: SurfaceTexture?) {
+        dead = true
+        bg.execute {
+            mp?.let { runCatching { it.release() } }; mp = null
+            st?.let { runCatching { it.release() } }
+        }
+    }
+
+    companion object { private val bg = java.util.concurrent.Executors.newSingleThreadExecutor { r -> Thread(r, "round-preview") } }
+}
+
 object RoundFrames {
     private val mem = android.util.LruCache<String, androidx.compose.ui.graphics.ImageBitmap>(40)
     fun peek(id: String) = mem.get(id)

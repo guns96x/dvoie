@@ -38,7 +38,8 @@ class Journeys {
         val ctx = InstrumentationRegistry.getInstrumentation().targetContext
         ActivityScenario.launch<MainActivity>(Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)).use { s ->
             Thread.sleep(6_000)
-            assertTrue("MainActivity закрилась або впала", s.state.isAtLeast(Lifecycle.State.RESUMED))
+            // STARTED, а не RESUMED: поверх може бути системний запит дозволу (сповіщення) — це не падіння
+            assertTrue("MainActivity закрилась або впала", s.state.isAtLeast(Lifecycle.State.STARTED))
         }
     }
 

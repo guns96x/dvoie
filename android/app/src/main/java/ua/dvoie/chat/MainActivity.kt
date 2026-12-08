@@ -64,7 +64,7 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
                 // Короткі надійні переходи (без «прогнозованого» жесту назад, який інколи застрягав посередині
                 // й лишав фіолетовий фон чату над списком; зсув на зворотному переході сіпався).
                 NavHost(nav, startDestination = start,
-                    enterTransition = { ua.dvoie.chat.ui.NavFx.enter },
+                    enterTransition = { ua.dvoie.chat.ui.NavFx.enterOf(this) },
                     exitTransition = { ua.dvoie.chat.ui.NavFx.exit },
                     popEnterTransition = { ua.dvoie.chat.ui.NavFx.popEnter },
                     popExitTransition = { ua.dvoie.chat.ui.NavFx.popExit },

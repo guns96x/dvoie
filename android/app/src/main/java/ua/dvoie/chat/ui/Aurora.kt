@@ -60,6 +60,15 @@ object Aurora {
     fun glassLine(c: ChatColors) = c.look?.glassLine ?: if (c.dark) Color(0x24FFFFFF) else Color(0xB3FFFFFF)
     /** Колір тіні під склом: глибока ніч у темній темі, приглушений фіолет у світлій. */
     fun shadow(c: ChatColors) = c.look?.shadow ?: if (c.dark) Color(0x99050311) else Color(0x402A1F6B)
+    /**
+     * Тінь під кольоровим елементом (своя бульбашка, кнопка надсилання): у темних темах — м'яке сяйво акценту,
+     * у світлих — звичайна нейтральна тінь (кольорове «сяйво» на світлому тлі виглядало брудною плямою), у рівних — жодної.
+     */
+    fun glow(c: ChatColors, a: Float): Color = when {
+        c.look?.flat == true -> Color.Transparent
+        c.dark -> c.accent.copy(alpha = a)
+        else -> shadow(c).let { it.copy(alpha = it.alpha * 0.85f) }
+    }
     /** Кольори плям: фіолет теми, трояндовий, бірюзовий — три різні «температури» дають глибину. */
     fun blobs(c: ChatColors): List<Color> = c.look?.blobs ?:
         if (c.dark) listOf(lerp(c.accent, Color(0xFF5A35F0), 0.5f), lerp(c.accent2, Color(0xFFD45AC4), 0.45f), Color(0xFF1FA3C2))
@@ -297,7 +306,7 @@ object Textures {
  * а внутрішня частина вирізана.
  */
 fun Modifier.softShadow(shape: Shape, depth: Dp, color: Color): Modifier =
-    if (depth <= 0.dp || android.os.Build.VERSION.SDK_INT < 28 || Aurora.noShadow) this   // до Android 9 розмиття на GPU не працює
+    if (depth <= 0.dp || color.alpha == 0f || android.os.Build.VERSION.SDK_INT < 28 || Aurora.noShadow) this   // до Android 9 розмиття на GPU не працює
     else this.drawWithCache {
         val ap = androidx.compose.ui.graphics.Path().apply { addOutline(shape.createOutline(size, layoutDirection, this@drawWithCache)) }.asAndroidPath()
         val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {

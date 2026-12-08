@@ -27,11 +27,12 @@ step "Переклади (усі L(\"…\") є в en.json)"
 if [ $FAST = 0 ] && [ $rc = 0 ]; then
   step "Журні інтерфейсу (емулятор)"
   if [ "$(adb get-state 2>/dev/null)" != "device" ]; then
-    echo "немає пристрою adb — пропущено (емулятор: emulator -avd pixel36)"; summary+="  SKIP  журні (немає емулятора)"$'\n'
+    echo "немає пристрою adb — пропущено (емулятор: emulator -avd pixel36 -gpu host)"; summary+="  SKIP  журні (немає емулятора)"$'\n'
   else
     adb shell input keyevent KEYCODE_WAKEUP >/dev/null; adb shell wm dismiss-keyguard >/dev/null 2>&1
     O=android/app/build/outputs/apk
     adb install -r -t "$O/debug/app-debug.apk" >/dev/null && adb install -r -t "$O/androidTest/debug/app-debug-androidTest.apk" >/dev/null
+    for perm in POST_NOTIFICATIONS CAMERA RECORD_AUDIO; do adb shell pm grant ua.dvoie.chat android.permission.$perm 2>/dev/null; done
     out=$(adb shell am instrument -w --user 0 -e class ua.dvoie.chat.journeys.Journeys \
       ua.dvoie.chat.test/androidx.test.runner.AndroidJUnitRunner 2>&1 | tr -d '\r')
     echo "$out" | grep -E "^(OK|FAILURES|Tests run|[0-9]+\) |Time:)|AssertionError|Exception:" | head -40
