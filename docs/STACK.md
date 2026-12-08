@@ -8,7 +8,7 @@
 |---|---|---|
 | Мова | **Kotlin 2.4**, корутини | увесь код застосунку |
 | Інтерфейс | **Jetpack Compose** (BOM 2026.12, Compose 1.13) + Material 3, Navigation Compose | екрани, анімації |
-| Ефекти | Haze (матове скло), Lottie (анімації), Emoji2 picker, спільні переходи Compose | стилі, наліпки, емодзі |
+| Ефекти | Haze (матове скло), Lottie (анімації), Emoji2 picker | стилі, наліпки, емодзі |
 | Швидкість | Baseline Profile (`baseline-prof.txt`) + profileinstaller | старт і перше гортання без «холодного» коду |
 | Збірка | Gradle 9.9 (AGP 9.5, Kotlin вбудований), KSP 2.3, compileSdk 37.1, targetSdk 36 (від Android 8 / API 26) | збірки `debug`, `release` (сайт), `play` (Google Play) |
 | Публікація | Gradle Play Publisher (`com.github.triplet.play`) | випуск у Play через API |
@@ -74,7 +74,7 @@
 | 2 | Прев'ю кружечків **MediaPlayer → Media3 ExoPlayer** (пул) | плеєри не створюються на кожен кружечок; плавність гортання — та сама (заміри в межах шуму) |
 | 3 | Свої **GlassDialog / GlassMenu / GlassSheet** | 49 діалогів, 14 панелей, 4 меню в склі стилю |
 | 4 | **Material Icons → Lucide** | `material-icons-extended` прибрано |
-| 5 | **Свіжий інструментарій** + спільні переходи + прогнозований «назад» | AGP 9.5, Kotlin 2.4, Compose BOM 2026.12; аватар зі списку в шапку чату |
+| 5 | **Свіжий інструментарій** + прогнозований «назад» | AGP 9.5, Kotlin 2.4, Compose BOM 2026.12; спільні переходи (аватар у шапку) спробували — власник відмовився, прибрано |
 | 6 | **osmdroid → MapLibre** | векторні мапи в кольорах теми; логотип і підписи MapTiler/OSM; 16 КБ-сторінки — так |
 | 7 | **Room: схеми + тест міграцій** | `android/app/schemas`, `MigrationTest` у `qa.sh` |
 | 8 | Firebase BOM 35.2, Coil 3.7 | підтримка й безпека |

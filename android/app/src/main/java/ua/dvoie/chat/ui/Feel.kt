@@ -251,13 +251,11 @@ fun androidx.compose.ui.Modifier.springClick(shape: androidx.compose.ui.graphics
 
 /** Переходи між екранами: коротке проявлення (зсув назад на слабких телефонах сіпався — прибрали). */
 object NavFx {
-    private val ease = androidx.compose.animation.core.CubicBezierEasing(0.2f, 0f, 0f, 1f)   // «підкреслене» сповільнення Material 3
-    // Вперед — згасання з ледь помітним виїздом справа (1/20 ширини), щоб відчувалось «глибше».
-    // Назад і між вкладками — лише згасання: зсув на зворотному переході раніше сіпався.
-    val enter = androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(220, easing = ease)) +
-        androidx.compose.animation.slideInHorizontally(androidx.compose.animation.core.tween(300, easing = ease)) { it / 20 }
-    val exit = androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(150))
-    val popEnter = androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(200))
+    // Лише коротке згасання в обидва боки (08.12, власник: виїзди й «перельоти» нервують і забирають час).
+    // Довше 120 мс не робити — екран має з'являтися майже одразу.
+    val enter = androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(120))
+    val exit = androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(90))
+    val popEnter = enter
     val popExit = exit
     private val tabs = setOf("chats", "notes", "settings")
     /** Для NavHost: перемикання вкладок нижньої панелі — без зсуву. */
@@ -318,37 +316,8 @@ object Rd {
 }
 
 /**
- * Спільні переходи (shared elements): аватар зі списку чатів «перелітає» в шапку чату, фото з бульбашки — у переглядач.
- * NavHost обгорнутий у SharedTransitionLayout (LocalShared), кожен екран — у `screen(...)` (LocalNavScope).
- * Поза навігацією (прев'ю, діалоги) модифікатор нічого не робить.
+ * Маршрут навігації. Спільні переходи (аватар «перелітав» зі списку в шапку чату) прибрано 08.12 — власнику вони
+ * заважали й забирали час (docs/DECISIONS.md); не повертати.
  */
-val LocalShared = androidx.compose.runtime.staticCompositionLocalOf<androidx.compose.animation.SharedTransitionScope?> { null }
-val LocalNavScope = androidx.compose.runtime.staticCompositionLocalOf<androidx.compose.animation.AnimatedVisibilityScope?> { null }
-
-@Composable
-fun Modifier.shared(key: String): Modifier {
-    val s = LocalShared.current ?: return this
-    val a = LocalNavScope.current ?: return this
-    return with(s) {
-        this@shared.sharedBounds(
-            rememberSharedContentState(key), a,
-            enter = androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(0)),
-            exit = androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(0)),
-            resizeMode = androidx.compose.animation.SharedTransitionScope.ResizeMode.scaleToBounds(),
-        )
-    }
-}
-
-/** Маршрут навігації, що дає екрану свою AnimatedVisibilityScope для спільних переходів. */
 fun androidx.navigation.NavGraphBuilder.screen(route: String, content: @Composable (androidx.navigation.NavBackStackEntry) -> Unit) =
-    composable(route) { e ->
-        androidx.compose.runtime.CompositionLocalProvider(LocalNavScope provides this) { content(e) }
-    }
-
-/** NavHost у SharedTransitionLayout — для `Modifier.shared`. */
-@Composable
-fun SharedNav(content: @Composable () -> Unit) {
-    androidx.compose.animation.SharedTransitionLayout {
-        androidx.compose.runtime.CompositionLocalProvider(LocalShared provides this) { content() }
-    }
-}
+    composable(route) { e -> content(e) }

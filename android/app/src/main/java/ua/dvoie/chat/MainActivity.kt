@@ -61,9 +61,9 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
                 androidx.compose.runtime.LaunchedEffect(ua.dvoie.chat.ui.AppLock.enabled.value, ua.dvoie.chat.ui.AppLock.noScreenshots.value) { ua.dvoie.chat.ui.AppLock.applyWindow(this@MainActivity) }
                 androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.fillMaxSize()) {
                 val nav = rememberNavController()
-                // Короткі переходи + спільні елементи (аватар список → шапка чату, SharedNav/Modifier.shared у Feel.kt).
+                // Переходи — коротке згасання (NavFx у Feel.kt); «перелітання» аватара прибрано 08.12 на прохання власника.
                 // Прогнозований «назад» увімкнено 08.12 (navigation 2.10): у 2.9 інколи застрягав посередині.
-                ua.dvoie.chat.ui.SharedNav { NavHost(nav, startDestination = start,
+                NavHost(nav, startDestination = start,
                     enterTransition = { ua.dvoie.chat.ui.NavFx.enterOf(this) },
                     exitTransition = { ua.dvoie.chat.ui.NavFx.exit },
                     popEnterTransition = { ua.dvoie.chat.ui.NavFx.popEnter },
@@ -91,7 +91,7 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
                     screen("seal") { ua.dvoie.chat.ui.SealScreen(nav) }
                     screen("wishes") { ua.dvoie.chat.ui.WishesScreen(nav) }
                     screen("map/{id}") { ua.dvoie.chat.geo.MapScreen(nav, it.arguments!!.getString("id")!!) }
-                } }
+                }
                 // Код під примусом / основний код перемкнули базу — заново відкриваємо список, щоб усе перечиталось з неї
                 val gen by Repo.dbGen.collectAsState()
                 androidx.compose.runtime.LaunchedEffect(gen) { if (gen > 0) runCatching { nav.navigate("chats") { popUpTo(0) } } }

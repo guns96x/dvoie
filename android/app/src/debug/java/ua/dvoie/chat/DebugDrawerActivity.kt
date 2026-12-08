@@ -349,7 +349,7 @@ class DebugDrawerActivity : ComponentActivity() {
                     val nav = androidx.navigation.compose.rememberNavController()
                     val start = intent.getStringExtra("start")
                     LaunchedEffect(start) { if (start != null) { delay(300); nav.navigate(start) } }
-                    ua.dvoie.chat.ui.SharedNav { androidx.navigation.compose.NavHost(nav, startDestination = "chats", enterTransition = { ua.dvoie.chat.ui.NavFx.enterOf(this) }, exitTransition = { ua.dvoie.chat.ui.NavFx.exit }, popEnterTransition = { ua.dvoie.chat.ui.NavFx.popEnter }, popExitTransition = { ua.dvoie.chat.ui.NavFx.popExit }) {
+                    androidx.navigation.compose.NavHost(nav, startDestination = "chats", enterTransition = { ua.dvoie.chat.ui.NavFx.enterOf(this) }, exitTransition = { ua.dvoie.chat.ui.NavFx.exit }, popEnterTransition = { ua.dvoie.chat.ui.NavFx.popEnter }, popExitTransition = { ua.dvoie.chat.ui.NavFx.popExit }) {
                         screen("chats") { ua.dvoie.chat.ui.ChatListScreen(nav) }
                         screen("settings") { ua.dvoie.chat.ui.SettingsScreen(nav) }
                         screen("notes") { ua.dvoie.chat.ui.NotesScreen(nav) }
@@ -364,7 +364,7 @@ class DebugDrawerActivity : ComponentActivity() {
                         screen("seal") { ua.dvoie.chat.ui.SealScreen(nav) }
                         screen("security") { ua.dvoie.chat.ui.SecurityScreen(nav) }
                         screen("map/{id}") { ua.dvoie.chat.geo.MapScreen(nav, it.arguments!!.getString("id")!!) }
-                    } }
+                    }
                     val gen by ua.dvoie.chat.data.Repo.dbGen.collectAsState()
                     LaunchedEffect(gen) { if (gen > 0) runCatching { nav.navigate("chats") { popUpTo(0) } } }
                     if (ua.dvoie.chat.ui.AppLock.locked.value) ua.dvoie.chat.ui.LockScreen()

@@ -457,11 +457,11 @@ private fun ChatRowItem(r: ChatRow, typing: Boolean, online: Boolean, onClick: (
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (group) Box(Modifier.size(52.dp)) {
-            Avatar(r.chat.peerName, r.chat.peerPhoto, r.chat.chatId, 52.dp, Modifier.shared("av:" + r.chat.chatId))
+            Avatar(r.chat.peerName, r.chat.peerPhoto, r.chat.chatId, 52.dp)
             Box(Modifier.align(Alignment.BottomEnd).size(20.dp).clip(CircleShape).background(c.card), contentAlignment = Alignment.Center) {
                 Icon(Lu.Users, null, tint = c.accent, modifier = Modifier.size(12.dp))
             }
-        } else Avatar(r.chat.peerName, r.chat.peerPhoto, r.chat.peerUid, 52.dp, Modifier.shared("av:" + r.chat.chatId), online = online)
+        } else Avatar(r.chat.peerName, r.chat.peerPhoto, r.chat.peerUid, 52.dp, online = online)
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
