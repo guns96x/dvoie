@@ -199,7 +199,7 @@ private fun OnceBlurred(m: Msg, out: Boolean, accent: Color, text: Color, meta: 
         val ratio = if (m.width > 0 && m.height > 0) (m.width / m.height.toFloat()).coerceIn(0.6f, 1.8f) else 1f
         Box(Modifier.width(230.dp).aspectRatio(ratio).padding(2.dp).clip(Rd.m).background(accent.copy(alpha = 0.22f))
             .clearAndSetSemantics { contentDescription = label }) {
-            if (canBlur) coil.compose.AsyncImage(File(m.localPath!!), null, Modifier.fillMaxSize().blur(36.dp), contentScale = ContentScale.Crop)
+            if (canBlur) coil3.compose.AsyncImage(File(m.localPath!!), null, Modifier.fillMaxSize().blur(36.dp), contentScale = ContentScale.Crop)
             Box(Modifier.align(Alignment.Center)) { chip(true) }
             Box(Modifier.align(Alignment.BottomEnd).padding(end = 8.dp, bottom = 6.dp)) { MetaRow(m, Color.White) }
         }
@@ -233,7 +233,7 @@ private fun OnceShown(m: Msg, openedAt: Long, out: Boolean, accent: Color, text:
     if (m.type == "image") {
         val ratio = if (m.width > 0 && m.height > 0) (m.width / m.height.toFloat()).coerceIn(0.5f, 2f) else 1f
         Box(Modifier.width(260.dp).aspectRatio(ratio).padding(2.dp).clip(Rd.m)) {
-            coil.compose.AsyncImage(File(m.localPath!!), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            coil3.compose.AsyncImage(File(m.localPath!!), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
             Box(Modifier.align(Alignment.TopEnd).padding(6.dp)) { OnceTimerChip(m, left, Color.White, Color.Black.copy(alpha = 0.45f)) }
             Box(Modifier.align(Alignment.BottomEnd).padding(end = 8.dp, bottom = 6.dp)) { MetaRow(m, Color.White) }
         }
@@ -273,9 +273,9 @@ fun OnceViewer(m: Msg, onClose: () -> Unit) {
             Box(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(top = 56.dp), contentAlignment = Alignment.Center) {
                 when (m.type) {
                     "image" -> m.localPath?.let { p ->
-                        coil.compose.AsyncImage(File(p), null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
+                        coil3.compose.AsyncImage(File(p), null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
                     }
-                    "gif" -> coil.compose.AsyncImage(m.localPath?.let { File(it) } ?: m.remotePath, null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
+                    "gif" -> coil3.compose.AsyncImage(m.localPath?.let { File(it) } ?: m.remotePath, null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
                     "sticker" -> StickerImage(m.remotePath, Modifier.size(260.dp))
                     "video", "round" -> m.localPath?.let { OnceVideo(it, round = m.type == "round") }
                     "voice" -> m.localPath?.let { OnceVoice(it, m.durationMs) }

@@ -39,9 +39,11 @@ import androidx.core.content.pm.ShortcutInfoCompat
 import androidx.core.content.pm.ShortcutManagerCompat
 import androidx.core.graphics.drawable.IconCompat
 import androidx.navigation.NavController
-import coil.imageLoader
-import coil.request.ImageRequest
-import coil.request.SuccessResult
+import coil3.imageLoader
+import coil3.request.ImageRequest
+import coil3.request.SuccessResult
+import coil3.request.allowHardware
+import coil3.toBitmap
 import ua.dvoie.chat.MainActivity
 import ua.dvoie.chat.R
 import ua.dvoie.chat.data.Chat
@@ -64,7 +66,7 @@ object Shortcuts {
         val bmp = c.peerPhoto?.let { url ->
             runCatching {
                 val r = ctx.imageLoader.execute(ImageRequest.Builder(ctx).data(url).size(192).allowHardware(false).build())
-                ((r as? SuccessResult)?.drawable as? android.graphics.drawable.BitmapDrawable)?.bitmap
+                (r as? SuccessResult)?.image?.toBitmap()
             }.getOrNull()
         }
         return bmp?.let { IconCompat.createWithBitmap(circle(it)) } ?: IconCompat.createWithResource(ctx, R.mipmap.ic_launcher)

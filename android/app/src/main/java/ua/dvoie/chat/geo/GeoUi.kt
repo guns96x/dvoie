@@ -1,5 +1,7 @@
 package ua.dvoie.chat.geo
 
+import coil3.request.crossfade
+import coil3.network.httpHeaders
 import ua.dvoie.chat.ui.Rd
 
 import ua.dvoie.chat.L
@@ -250,10 +252,10 @@ fun StaticMap(lat: Double, lng: Double, pin: Color, modifier: Modifier = Modifie
         for (x in x0..x1) for (y in y0..y1) {
             if (y < 0 || y >= n) continue
             val xx = ((x % n) + n) % n
-            coil.compose.AsyncImage(
-                model = coil.request.ImageRequest.Builder(ctx)
+            coil3.compose.AsyncImage(
+                model = coil3.request.ImageRequest.Builder(ctx)
                     .data("https://tile.openstreetmap.org/$zoom/$xx/$y.png")
-                    .addHeader("User-Agent", "Dvoie/" + ua.dvoie.chat.BuildConfig.VERSION_NAME + " (Android; ua.dvoie.chat)")
+                    .httpHeaders(coil3.network.NetworkHeaders.Builder().set("User-Agent", "Dvoie/" + ua.dvoie.chat.BuildConfig.VERSION_NAME + " (Android; ua.dvoie.chat)").build())
                     .crossfade(true).build(),
                 contentDescription = null,
                 modifier = Modifier.offset(x = w / 2 + t * (x - tx).toFloat(), y = h / 2 + t * (y - ty).toFloat()).size(t),

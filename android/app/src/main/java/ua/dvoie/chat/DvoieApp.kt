@@ -1,18 +1,21 @@
 package ua.dvoie.chat
 
 import android.app.Application
-import coil.ImageLoader
+import coil3.ImageLoader
+import coil3.PlatformContext
+import coil3.SingletonImageLoader
+import coil3.request.crossfade
+import okio.Path.Companion.toOkioPath
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.firestore
 import com.google.firebase.storage.storage
 import kotlinx.coroutines.launch
-import coil.ImageLoaderFactory
-import coil.decode.VideoFrameDecoder
+import coil3.video.VideoFrameDecoder
 import ua.dvoie.chat.crypto.Crypto
 import ua.dvoie.chat.data.Repo
 import ua.dvoie.chat.push.Notifier
 
-class DvoieApp : Application(), ImageLoaderFactory {
+class DvoieApp : Application(), SingletonImageLoader.Factory {
     companion object {
         /** Застосунок працює з локальним сервером (лише debug). */
         var emu = false; private set
@@ -60,13 +63,13 @@ class DvoieApp : Application(), ImageLoaderFactory {
         ua.dvoie.chat.data.BackOnline.init(this)
     }
 
-    override fun newImageLoader(): ImageLoader =
-        ImageLoader.Builder(this)
+    override fun newImageLoader(context: PlatformContext): ImageLoader =
+        ImageLoader.Builder(context)
             .components {
                 add(VideoFrameDecoder.Factory())
-                if (android.os.Build.VERSION.SDK_INT >= 28) add(coil.decode.ImageDecoderDecoder.Factory()) else add(coil.decode.GifDecoder.Factory())
+                if (android.os.Build.VERSION.SDK_INT >= 28) add(coil3.gif.AnimatedImageDecoder.Factory()) else add(coil3.gif.GifDecoder.Factory())
             }
             .crossfade(true)
-            .diskCache { coil.disk.DiskCache.Builder().directory(cacheDir.resolve("image_cache")).maxSizeBytes(300L * 1024 * 1024).build() }
+            .diskCache { coil3.disk.DiskCache.Builder().directory(cacheDir.resolve("image_cache").toOkioPath()).maxSizeBytes(300L * 1024 * 1024).build() }
             .build()
 }

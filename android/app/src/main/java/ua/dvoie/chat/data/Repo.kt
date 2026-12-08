@@ -216,7 +216,7 @@ object Repo {
         runCatching { ua.dvoie.chat.media.AudioPlayer.pause() }
         ua.dvoie.chat.ui.MediaPrefetch.clear()
         android.os.Handler(android.os.Looper.getMainLooper()).post {
-            runCatching { coil.Coil.imageLoader(app).memoryCache?.clear() }
+            runCatching { coil3.SingletonImageLoader.get(app).memoryCache?.clear() }
             runCatching { androidx.core.app.NotificationManagerCompat.from(app).cancelAll() }
         }
     }
@@ -271,11 +271,11 @@ object Repo {
         dao.clearDrafts()
         Media.dir(app).deleteRecursively()
         // кеш картинок чистимо через сам завантажувач (він тримає папку відкритою), решту кешу — повністю
-        runCatching { coil.Coil.imageLoader(app).diskCache?.clear() }
+        runCatching { coil3.SingletonImageLoader.get(app).diskCache?.clear() }
         app.cacheDir.listFiles()?.filter { it.name != "image_cache" }?.forEach { runCatching { it.deleteRecursively() } }
         ua.dvoie.chat.ui.MediaPrefetch.clear()
         withContext(Dispatchers.Main) {
-            runCatching { coil.Coil.imageLoader(app).memoryCache?.clear() }
+            runCatching { coil3.SingletonImageLoader.get(app).memoryCache?.clear() }
             runCatching { androidx.core.app.NotificationManagerCompat.from(app).cancelAll() }
         }
     }

@@ -25,8 +25,10 @@ import androidx.core.app.RemoteInput
 import androidx.core.content.ContextCompat
 import androidx.core.graphics.drawable.IconCompat
 import androidx.core.graphics.drawable.toBitmap
-import coil.imageLoader
-import coil.request.ImageRequest
+import coil3.imageLoader
+import coil3.request.ImageRequest
+import coil3.request.allowHardware
+import coil3.toBitmap
 import com.google.firebase.messaging.FirebaseMessagingService
 import com.google.firebase.messaging.RemoteMessage
 import kotlinx.coroutines.launch
@@ -201,7 +203,7 @@ object Notifier {
         chat.peerPhoto?.let { url ->
             val bmp = runCatching {
                 ctx.imageLoader.execute(ImageRequest.Builder(ctx).data(url).size(size).allowHardware(false).build())
-                    .drawable?.toBitmap(size, size)
+                    .image?.toBitmap(size, size)
             }.getOrNull()
             if (bmp != null) return circle(bmp)
         }
