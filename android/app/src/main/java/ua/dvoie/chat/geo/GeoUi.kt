@@ -29,6 +29,8 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -60,8 +62,6 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.navigation.NavController
 import kotlinx.coroutines.delay
-import org.osmdroid.util.GeoPoint
-import org.osmdroid.views.MapView
 import ua.dvoie.chat.data.Msg
 import ua.dvoie.chat.data.Repo
 import ua.dvoie.chat.ui.Haptic
@@ -88,12 +88,7 @@ fun LocationSheet(chatId: String, onDismiss: () -> Unit) {
             Box(Modifier.fillMaxWidth().height(260.dp).padding(horizontal = 12.dp).clip(Rd.m).background(c.list)) {
                 val l = loc
                 if (l != null) {
-                    val accent = c.accent.toArgb()
-                    AndroidView(
-                        factory = { Geo.mapView(it, interactive = true).apply { controller.setCenter(GeoPoint(l.latitude, l.longitude)) } },
-                        update = { m -> Geo.mark(m, "me", l.latitude, l.longitude, accent, L("Ви")) },
-                        modifier = Modifier.fillMaxSize()
-                    )
+                    GeoMap(l.latitude to l.longitude, listOf(MapPt(l.latitude, l.longitude, c.accent.toArgb())), Modifier.fillMaxSize())
                 } else Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     if (granted) CircularProgressIndicator(color = c.accent)
                     else Text(L("Потрібен доступ до геолокації"), color = c.secondary)
@@ -205,16 +200,12 @@ fun MapScreen(nav: NavController, msgId: String) {
     }
     val accent = c.accent.toArgb()
     Box(Modifier.fillMaxSize().background(c.list)) {
-        val holder = remember { arrayOfNulls<MapView>(1) }
-        AndroidView(
-            factory = { Geo.mapView(it, interactive = true).also { mv -> holder[0] = mv; (target ?: me?.let { l -> l.latitude to l.longitude })?.let { p -> mv.controller.setCenter(GeoPoint(p.first, p.second)) } } },
-            update = { mv ->
-                target?.let { Geo.mark(mv, "target", it.first, it.second, if (msg.type == "location") accent else 0xFF2ECC71.toInt(), null) }
-                me?.let { Geo.mark(mv, "me", it.latitude, it.longitude, 0xFF3A8DFF.toInt(), L("Ви")) }
-            },
-            modifier = Modifier.fillMaxSize()
+        val pts = listOfNotNull(
+            target?.let { MapPt(it.first, it.second, if (msg.type == "location") accent else 0xFF2ECC71.toInt()) },
+            me?.let { MapPt(it.latitude, it.longitude, 0xFF3A8DFF.toInt()) },
         )
-        DisposableEffect(Unit) { onDispose { holder[0]?.onDetach() } }
+        GeoMap(target ?: me?.let { l -> l.latitude to l.longitude }, pts, Modifier.fillMaxSize(), texture = false, bottomInset = androidx.compose.foundation.layout.WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding())
+        // підписи мапи — над системною смугою, у кутах (кнопка «Маршрут» — по центру)
         Row(Modifier.fillMaxWidth().statusBarsPadding().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.glass(CircleShape, strong = true, depth = 8.dp)) {
                 IconButton({ nav.back() }) { Icon(ua.dvoie.chat.ui.Lu.ChevronLeft, L("Назад"), tint = c.text) }
@@ -244,7 +235,8 @@ fun StaticMap(lat: Double, lng: Double, pin: Color, modifier: Modifier = Modifie
     val tx = (lng + 180.0) / 360.0 * n
     val latR = Math.toRadians(lat.coerceIn(-85.0, 85.0))
     val ty = (1.0 - kotlin.math.ln(kotlin.math.tan(latR) + 1.0 / kotlin.math.cos(latR)) / Math.PI) / 2.0 * n
-    androidx.compose.foundation.layout.BoxWithConstraints(modifier.clipToBounds().background(Color(0xFFF2EFE9))) {
+    val dark = LocalChat.current.dark
+    androidx.compose.foundation.layout.BoxWithConstraints(modifier.clipToBounds().background(if (dark) Color(0xFF1E2126) else Color(0xFFF2EFE9))) {
         val t = 128.dp
         val w = maxWidth; val h = maxHeight
         val x0 = kotlin.math.floor(tx - (w / t) / 2).toInt(); val x1 = kotlin.math.floor(tx + (w / t) / 2).toInt()
@@ -254,7 +246,7 @@ fun StaticMap(lat: Double, lng: Double, pin: Color, modifier: Modifier = Modifie
             val xx = ((x % n) + n) % n
             coil3.compose.AsyncImage(
                 model = coil3.request.ImageRequest.Builder(ctx)
-                    .data("https://tile.openstreetmap.org/$zoom/$xx/$y.png")
+                    .data(Geo.tile(zoom, xx, y, dark))
                     .httpHeaders(coil3.network.NetworkHeaders.Builder().set("User-Agent", "Dvoie/" + ua.dvoie.chat.BuildConfig.VERSION_NAME + " (Android; ua.dvoie.chat)").build())
                     .crossfade(true).build(),
                 contentDescription = null,
@@ -263,7 +255,107 @@ fun StaticMap(lat: Double, lng: Double, pin: Color, modifier: Modifier = Modifie
         }
         // Пін у центрі
         Box(Modifier.align(Alignment.Center).size(24.dp).clip(CircleShape).background(Color.White).padding(4.dp).clip(CircleShape).background(pin))
-        Text("© OpenStreetMap", color = Color(0xFF555555), fontSize = 8.sp,
-            modifier = Modifier.align(Alignment.BottomEnd).background(Color(0xB3FFFFFF)).padding(horizontal = 3.dp))
+        GeoAttribution(small = true)
+    }
+}
+
+/** Точка на мапі: кружок кольору [color] з білою облямівкою. */
+data class MapPt(val lat: Double, val lng: Double, val color: Int)
+
+/**
+ * Обов'язкові підписи на кожній мапі (умови MapTiler Free і ліцензія ODbL OpenStreetMap):
+ * ліворуч унизу — логотип MapTiler з посиланням, праворуч — «© MapTiler © учасники OpenStreetMap» (дотик — сторінка прав OSM).
+ */
+@Composable
+fun androidx.compose.foundation.layout.BoxScope.GeoAttribution(small: Boolean = false, bottom: androidx.compose.ui.unit.Dp = 0.dp) {
+    val ctx = LocalContext.current
+    fun open(url: String) { runCatching { ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url)).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) } }
+    if (Geo.maptiler) androidx.compose.foundation.Image(
+        androidx.compose.ui.res.painterResource(ua.dvoie.chat.R.drawable.maptiler_logo), "MapTiler",
+        Modifier.align(Alignment.BottomStart).padding(start = 6.dp, bottom = bottom + 4.dp).height(if (small) 13.dp else 18.dp)
+            .then(if (small) Modifier else Modifier.clickable { open("https://www.maptiler.com/") })
+    )
+    Text(if (Geo.maptiler) L("© MapTiler © учасники OpenStreetMap") else L("© учасники OpenStreetMap"),
+        color = Color(0xFF333333), fontSize = if (small) 7.sp else 10.sp, lineHeight = if (small) 8.sp else 12.sp,
+        modifier = Modifier.align(Alignment.BottomEnd)
+            .padding(end = if (small) 0.dp else 8.dp, bottom = bottom + if (small) 0.dp else 6.dp)
+            .background(Color(0xB3FFFFFF), if (small) RoundedCornerShape(topStart = 4.dp) else RoundedCornerShape(4.dp))
+            .then(if (small) Modifier else Modifier.clickable { open("https://www.openstreetmap.org/copyright") })
+            .padding(horizontal = 4.dp, vertical = 1.dp))
+}
+
+/**
+ * Векторна мапа MapLibre (стиль MapTiler, темний у темних темах). MapView — у режимі TextureView, щоб заокруглені кути
+ * й переходи екранів її обрізали; життєвий цикл — від екрана. Перша камера — на [center], далі користувач рухає сам.
+ */
+@Composable
+fun GeoMap(center: Pair<Double, Double>?, points: List<MapPt>, modifier: Modifier = Modifier, bottomInset: androidx.compose.ui.unit.Dp = 0.dp, texture: Boolean = true) {
+    val ctx = LocalContext.current
+    val dark = LocalChat.current.dark
+    val owner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    val view = remember {
+        org.maplibre.android.maps.MapView(ctx, org.maplibre.android.maps.MapLibreMapOptions.createFromAttributes(ctx)
+            .textureMode(texture).logoEnabled(false).attributionEnabled(false).compassEnabled(false)
+            .rotateGesturesEnabled(false).tiltGesturesEnabled(false)).also { it.onCreate(null) }
+    }
+    var map by remember { mutableStateOf<org.maplibre.android.maps.MapLibreMap?>(null) }
+    var style by remember { mutableStateOf<org.maplibre.android.maps.Style?>(null) }
+    DisposableEffect(owner) {
+        var started = false; var resumed = false
+        val obs = androidx.lifecycle.LifecycleEventObserver { _, e ->
+            when (e) {
+                androidx.lifecycle.Lifecycle.Event.ON_START -> { view.onStart(); started = true }
+                androidx.lifecycle.Lifecycle.Event.ON_RESUME -> { view.onResume(); resumed = true }
+                androidx.lifecycle.Lifecycle.Event.ON_PAUSE -> { view.onPause(); resumed = false }
+                androidx.lifecycle.Lifecycle.Event.ON_STOP -> { view.onStop(); started = false }
+                else -> {}
+            }
+        }
+        owner.lifecycle.addObserver(obs)
+        onDispose {
+            owner.lifecycle.removeObserver(obs)
+            if (resumed) view.onPause()
+            if (started) view.onStop()
+            view.onDestroy()
+        }
+    }
+    LaunchedEffect(Unit) { view.getMapAsync { m -> map = m } }
+    LaunchedEffect(map, dark) {
+        val m = map ?: return@LaunchedEffect
+        style = null
+        m.setStyle(Geo.style(dark)) { s ->
+            s.addSource(org.maplibre.android.style.sources.GeoJsonSource("pts"))
+            s.addLayer(org.maplibre.android.style.layers.CircleLayer("pts", "pts").withProperties(
+                org.maplibre.android.style.layers.PropertyFactory.circleRadius(9f),
+                org.maplibre.android.style.layers.PropertyFactory.circleColor(
+                    org.maplibre.android.style.expressions.Expression.toColor(org.maplibre.android.style.expressions.Expression.get("c"))),
+                org.maplibre.android.style.layers.PropertyFactory.circleStrokeColor(android.graphics.Color.WHITE),
+                org.maplibre.android.style.layers.PropertyFactory.circleStrokeWidth(3f),
+            ))
+            style = s
+        }
+    }
+    var centered by remember { mutableStateOf(false) }
+    LaunchedEffect(map, center) {
+        val m = map ?: return@LaunchedEffect
+        val p = center ?: return@LaunchedEffect
+        if (centered) return@LaunchedEffect
+        centered = true
+        m.cameraPosition = org.maplibre.android.camera.CameraPosition.Builder()
+            .target(org.maplibre.android.geometry.LatLng(p.first, p.second)).zoom(15.5).build()
+    }
+    LaunchedEffect(style, points) {
+        val s = style ?: return@LaunchedEffect
+        s.getSourceAs<org.maplibre.android.style.sources.GeoJsonSource>("pts")?.setGeoJson(
+            org.maplibre.geojson.FeatureCollection.fromFeatures(points.map { pt ->
+                org.maplibre.geojson.Feature.fromGeometry(org.maplibre.geojson.Point.fromLngLat(pt.lng, pt.lat)).also {
+                    it.addStringProperty("c", String.format(java.util.Locale.ROOT, "#%06X", 0xFFFFFF and pt.color))
+                }
+            })
+        )
+    }
+    Box(modifier) {
+        AndroidView({ view }, Modifier.fillMaxSize())
+        GeoAttribution(bottom = bottomInset)
     }
 }

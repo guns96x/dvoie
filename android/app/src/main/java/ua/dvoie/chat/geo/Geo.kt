@@ -9,7 +9,6 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
-import android.graphics.drawable.GradientDrawable
 import android.location.Location
 import android.net.Uri
 import android.os.IBinder
@@ -24,11 +23,6 @@ import com.google.android.gms.location.LocationServices
 import com.google.android.gms.location.Priority
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
-import org.osmdroid.config.Configuration
-import org.osmdroid.tileprovider.tilesource.TileSourceFactory
-import org.osmdroid.util.GeoPoint
-import org.osmdroid.views.MapView
-import org.osmdroid.views.overlay.Marker
 import ua.dvoie.chat.R
 import ua.dvoie.chat.data.Repo
 
@@ -37,11 +31,11 @@ object Geo {
     data class Live(val lat: Double, val lng: Double, val acc: Float, val ts: Long, val until: Long)
 
     fun init(ctx: Context) {
-        Configuration.getInstance().apply {
-            // сервер плиток OSM вимагає чесний ідентифікатор застосунку (політика використання tile.openstreetmap.org)
-            userAgentValue = ctx.packageName + "/" + ua.dvoie.chat.BuildConfig.VERSION_NAME
-            osmdroidBasePath = ctx.cacheDir.resolve("osm")
-            osmdroidTileCache = ctx.cacheDir.resolve("osm/tiles")
+        // MapLibre Native (BSD-2-Clause): векторна мапа; ініціалізація — до першої MapView
+        runCatching {
+            org.maplibre.android.MapLibre.getInstance(ctx)
+            // без докладного журналу запитів (у ньому — адреси плиток із ключем)
+            org.maplibre.android.log.Logger.setVerbosity(org.maplibre.android.log.Logger.WARN)
         }
     }
 
@@ -62,58 +56,27 @@ object Geo {
     }
 
     /**
-     * Плитки карти. Сервер OpenStreetMap забороняє інтенсивне використання застосунками, тож для Play — MapTiler
-     * (безкоштовний тариф): ключ MAPTILER_KEY у keys.properties. Без ключа — як раніше, OSM.
+     * Мапи — MapTiler Cloud (безкоштовний тариф, ключ MAPTILER_KEY у keys.properties): векторний стиль для MapLibre
+     * і растрові плитки для мініатюр у бульбашках, світлі й темні під тему. Сервер OpenStreetMap забороняє інтенсивне
+     * використання застосунками, тож OSM — лише запасний варіант без ключа (збірки розробника).
+     * Умови MapTiler Free: на кожній мапі — підпис «© MapTiler © учасники OpenStreetMap» і логотип MapTiler з посиланням
+     * (ліворуч унизу) — див. [GeoAttribution]; тариф Free — лише для некомерційного використання (docs/LEGAL.md).
      */
-    private val tiles by lazy {
-        val k = ua.dvoie.chat.BuildConfig.MAPTILER_KEY
-        if (k.isBlank()) TileSourceFactory.MAPNIK
-        else object : org.osmdroid.tileprovider.tilesource.OnlineTileSourceBase(
-            "MapTiler", 0, 20, 256, ".png", arrayOf("https://api.maptiler.com/maps/streets-v2/256/"),
-            L("© MapTiler © учасники OpenStreetMap")
-        ) {
-            override fun getTileURLString(index: Long): String {
-                val z = org.osmdroid.util.MapTileIndex.getZoom(index)
-                val x = org.osmdroid.util.MapTileIndex.getX(index)
-                val y = org.osmdroid.util.MapTileIndex.getY(index)
-                return "${baseUrl}$z/$x/$y.png?key=$k"
-            }
-        }
-    }
+    private val key get() = ua.dvoie.chat.BuildConfig.MAPTILER_KEY
+    val maptiler get() = key.isNotBlank()
 
-    /** MapView з маркерами. */
-    fun mapView(ctx: Context, interactive: Boolean): MapView = MapView(ctx).apply {
-        setTileSource(tiles)
-        setMultiTouchControls(interactive)
-        zoomController.setVisibility(org.osmdroid.views.CustomZoomButtonsController.Visibility.NEVER)
-        isClickable = interactive
-        if (!interactive) setOnTouchListener { _, _ -> true }
-        controller.setZoom(16.0)
-        // обов'язковий підпис даних карт (ліцензія ODbL OpenStreetMap)
-        overlays.add(org.osmdroid.views.overlay.CopyrightOverlay(ctx).apply { setTextSize(9) })
-    }
+    /** Стиль векторної мапи (URL або JSON для запасного растрового OSM). */
+    fun style(dark: Boolean): org.maplibre.android.maps.Style.Builder =
+        if (maptiler) org.maplibre.android.maps.Style.Builder()
+            .fromUri("https://api.maptiler.com/maps/${if (dark) "streets-v2-dark" else "streets-v2"}/style.json?key=$key")
+        else org.maplibre.android.maps.Style.Builder().fromJson(
+            """{"version":8,"sources":{"osm":{"type":"raster","tiles":["https://tile.openstreetmap.org/{z}/{x}/{y}.png"],"tileSize":256,"maxzoom":19,"attribution":"© OpenStreetMap contributors"}},"layers":[{"id":"osm","type":"raster","source":"osm"}]}"""
+        )
 
-    fun dot(color: Int, ringColor: Int, sizePx: Int) = GradientDrawable().apply {
-        shape = GradientDrawable.OVAL
-        setColor(color)
-        setStroke((sizePx / 6f).toInt().coerceAtLeast(3), ringColor)
-        setSize(sizePx, sizePx)
-    }
-
-    /** Поставити/оновити маркер на мапі. */
-    fun mark(map: MapView, key: String, lat: Double, lng: Double, color: Int, title: String?): Marker {
-        val existing = map.overlays.filterIsInstance<Marker>().firstOrNull { it.id == key }
-        val m = existing ?: Marker(map).also {
-            it.id = key
-            it.icon = dot(color, 0xFFFFFFFF.toInt(), (22 * map.resources.displayMetrics.density).toInt())
-            it.setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
-            it.title = title
-            map.overlays.add(it)
-        }
-        m.position = GeoPoint(lat, lng)
-        map.invalidate()
-        return m
-    }
+    /** Растрова плитка 256 px для мініатюри мапи. */
+    fun tile(z: Int, x: Int, y: Int, dark: Boolean): String =
+        if (maptiler) "https://api.maptiler.com/maps/${if (dark) "streets-v2-dark" else "streets-v2"}/256/$z/$x/$y.png?key=$key"
+        else "https://tile.openstreetmap.org/$z/$x/$y.png"
 }
 
 /** Фоновий сервіс «маячка»: поки активний, раз на ~10 с надсилає зашифровану позицію співрозмовнику. */

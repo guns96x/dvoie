@@ -14,6 +14,3 @@
 -keep class io.getstream.webrtc.** { *; }
 -dontwarn org.webrtc.**
 
-# osmdroid (карти): провайдери плиток і налаштування через рефлексію
--keep class org.osmdroid.** { *; }
--dontwarn org.osmdroid.**

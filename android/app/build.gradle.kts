@@ -156,7 +156,7 @@ dependencies {
     implementation("com.airbnb.android:lottie-compose:6.6.2")
     implementation("io.getstream:stream-webrtc-android:1.3.8")
     implementation("androidx.biometric:biometric:1.1.0")
-    implementation("org.osmdroid:osmdroid-android:6.1.20")
+    implementation("org.maplibre.gl:android-sdk:13.8.0")   // векторні мапи (BSD-2-Clause), стиль MapTiler
     implementation("com.google.android.gms:play-services-location:21.3.0")
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")
     implementation("dev.chrisbanes.haze:haze:1.6.10") // справжнє матове скло (розмиття того, що під панеллю)
