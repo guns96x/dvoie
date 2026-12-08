@@ -7,7 +7,6 @@ import kotlinx.coroutines.withContext
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.rounded.*
 import androidx.compose.animation.animateContentSize
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -29,28 +28,14 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.gestures.detectTapGestures
 import android.Manifest
-import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.NotificationsOff
-import androidx.compose.material.icons.filled.NotificationsActive
-import androidx.compose.material.icons.filled.Call
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.draw.alpha
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.material.icons.filled.Stop
-import androidx.compose.material.icons.filled.Pause
-import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material.icons.filled.Link
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Star
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
-import androidx.compose.material.icons.filled.Videocam
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -64,8 +49,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
-import androidx.compose.material.icons.filled.Keyboard
-import androidx.compose.material.icons.outlined.EmojiEmotions
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.focus.FocusRequester
@@ -126,27 +109,6 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.MusicNote
-import androidx.compose.material.icons.filled.AddHome
-import androidx.compose.material.icons.filled.StickyNote2
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.InsertDriveFile
-import androidx.compose.material.icons.automirrored.filled.Reply
-import androidx.compose.material.icons.automirrored.filled.Send
-import androidx.compose.material.icons.filled.AttachFile
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.ContentCopy
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Download
-import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.KeyboardArrowUp
-import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.Mic
-import androidx.compose.material.icons.filled.PhotoLibrary
-import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -1365,7 +1327,7 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
                                     android.widget.Toast.makeText(ctx, if (secureChat) L("Скріншоти в чаті дозволено") else L("Скріншоти в чаті заборонено для обох"), android.widget.Toast.LENGTH_SHORT).show()
                                 })
                             if (!isGroup) DropdownMenuItem(text = { Text(if (ChatSafety.noAiMine[chatId] == true) L("Дозволити ШІ для моїх повідомлень") else L("Заборонити ШІ для моїх повідомлень")) },
-                                leadingIcon = { Icon(androidx.compose.material.icons.Icons.Rounded.AutoAwesome, null, tint = c.accent) },
+                                leadingIcon = { Icon(Lu.Sparkles, null, tint = c.accent) },
                                 onClick = {
                                     chatMenu = false; expanded = false
                                     val on = ChatSafety.noAiMine[chatId] != true
@@ -1568,7 +1530,7 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
             // ✨ ШІ для цього повідомлення: готові дії за типом + «що зробити» своїми словами
             val aiAble = m.openAt <= System.currentTimeMillis() && m.type !in setOf("call", "sticker", "gif", "location", "live") &&
                 (!(m.text ?: m.transcript).isNullOrBlank() || (m.localPath != null && m.dl == 0 && m.type in setOf("image", "voice", "round", "video")))
-            if (aiAble) MenuItem(androidx.compose.material.icons.Icons.Rounded.AutoAwesome, L("ШІ…")) { aiFor = m; menuFor = null }
+            if (aiAble) MenuItem(Lu.Sparkles, L("ШІ…")) { aiFor = m; menuFor = null }
             if (m.type != "call" && m.openAt <= System.currentTimeMillis()) MenuItem(Lu.AlarmClock, L("Нагадати")) { remindFor = m; menuFor = null }
             if (m.fromMe && m.type == "text" && m.status >= 1) MenuItem(Lu.Pencil, L("Редагувати")) {
                 startEdit(m); menuFor = null
@@ -2308,9 +2270,9 @@ private fun InputBar(
                                 2 -> Icon(Lu.Check, L("Зберегти"), tint = Color.White)
                                 4 -> Box(Modifier.size(30.dp)) {
                                     Icon(Lu.Mic, L("Затисніть і скажіть, що зробити"), tint = Color.White, modifier = Modifier.size(24.dp).align(Alignment.Center))
-                                    Icon(androidx.compose.material.icons.Icons.Rounded.AutoAwesome, null, tint = Color.White, modifier = Modifier.size(12.dp).align(Alignment.TopEnd))
+                                    Icon(Lu.Sparkles, null, tint = Color.White, modifier = Modifier.size(12.dp).align(Alignment.TopEnd))
                                 }
-                                5 -> Icon(androidx.compose.material.icons.Icons.Rounded.AutoAwesome, L("Виконати"), tint = Color.White, modifier = Modifier.size(24.dp))
+                                5 -> Icon(Lu.Sparkles, L("Виконати"), tint = Color.White, modifier = Modifier.size(24.dp))
                                 1 -> Icon(Lu.SendHorizontal, L("Надіслати"), tint = Color.White, modifier = Modifier.size(24.dp).offset(x = 1.dp))
                                 else -> Icon(if (videoMode) Lu.Video else Lu.Mic, if (videoMode) L("Кружечок") else L("Голосове"), tint = Color.White, modifier = Modifier.size(24.dp))
                             }

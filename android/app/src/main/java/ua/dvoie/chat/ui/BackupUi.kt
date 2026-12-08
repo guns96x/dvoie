@@ -2,7 +2,6 @@ package ua.dvoie.chat.ui
 
 import ua.dvoie.chat.L
 
-import androidx.compose.material.icons.rounded.*
 import android.app.Activity
 import android.content.Intent
 import android.net.Uri
@@ -116,11 +115,11 @@ fun BackupSettings() {
         color = c.secondary, fontSize = 13.sp, lineHeight = 17.sp, modifier = Modifier.padding(start = 30.dp, end = 30.dp, top = 12.dp))
 
     SettingsGroup(L("Куди зберігати")) {
-        DestRow(androidx.compose.material.icons.Icons.Rounded.AddToDrive, L("Google Диск"), if (dest == Backup.Dest.GDRIVE) L("Підключено · папка «Dvoie — резервні копії»") else L("Ваш акаунт Google"), Color(0xFF2BB673),
+        DestRow(Lu.HardDriveUpload, L("Google Диск"), if (dest == Backup.Dest.GDRIVE) L("Підключено · папка «Dvoie — резервні копії»") else L("Ваш акаунт Google"), Color(0xFF2BB673),
             dest == Backup.Dest.GDRIVE) { connectDrive() }
         RowDivider()
         val dbx = BackupDest.Dropbox.available
-        DestRow(androidx.compose.material.icons.Icons.Rounded.Cloud, "Dropbox", when {
+        DestRow(Lu.Cloud, "Dropbox", when {
             !dbx -> L("Ще не налаштовано в цій версії")
             dest == Backup.Dest.DROPBOX -> L("Підключено · Apps/Dvoie")
             else -> L("Ваш акаунт Dropbox")
@@ -129,7 +128,7 @@ fun BackupSettings() {
                 .onFailure { toast(L("Немає браузера для входу в Dropbox")) }
         }
         RowDivider()
-        DestRow(androidx.compose.material.icons.Icons.Rounded.Folder, L("Папка"), if (dest == Backup.Dest.FOLDER) (Backup.folderLabel(ctx) ?: L("Вибрано")) else L("На телефоні, SD-карті чи в іншому хмарному застосунку"),
+        DestRow(Lu.Folder, L("Папка"), if (dest == Backup.Dest.FOLDER) (Backup.folderLabel(ctx) ?: L("Вибрано")) else L("На телефоні, SD-карті чи в іншому хмарному застосунку"),
             Color(0xFFF2B33D), dest == Backup.Dest.FOLDER) { folderPick.launch(null) }
         if (dest != Backup.Dest.NONE) {
             RowDivider()
@@ -142,7 +141,7 @@ fun BackupSettings() {
     }
 
     SettingsGroup(L("Параметри")) {
-        SettingsItem(androidx.compose.material.icons.Icons.Rounded.Key, if (Backup.hasPassword(ctx)) L("Змінити пароль") else L("Задати пароль"),
+        SettingsItem(Lu.KeyRound, if (Backup.hasPassword(ctx)) L("Змінити пароль") else L("Задати пароль"),
             if (Backup.hasPassword(ctx)) L("Нові копії шифруються ним. Старі — відкриваються старим") else L("Без нього копію не відкрити — запишіть у надійне місце"),
             Color(0xFF7C5CFF)) { pwDialog = true }
         Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -152,13 +151,13 @@ fun BackupSettings() {
         }
         if (Backup.schedule(ctx) > 0) {
             RowDivider()
-            SettingsItem(androidx.compose.material.icons.Icons.Rounded.Schedule, L("О котрій"), L("%02d:00 — коли телефон зазвичай на зарядці").format(Backup.hour(ctx)), Color(0xFF6C5CE7)) { hourDialog = true }
-            ToggleItem(androidx.compose.material.icons.Icons.Rounded.Wifi, L("Лише через Wi-Fi"), L("Не витрачати мобільний інтернет"), Backup.wifiOnly(ctx), Color(0xFF14B8A6)) {
+            SettingsItem(Lu.Clock, L("О котрій"), L("%02d:00 — коли телефон зазвичай на зарядці").format(Backup.hour(ctx)), Color(0xFF6C5CE7)) { hourDialog = true }
+            ToggleItem(Lu.Wifi, L("Лише через Wi-Fi"), L("Не витрачати мобільний інтернет"), Backup.wifiOnly(ctx), Color(0xFF14B8A6)) {
                 Backup.setOptions(ctx, wifi = it); Haptic.tick(view)
             }
             RowDivider()
         }
-        ToggleItem(androidx.compose.material.icons.Icons.Rounded.PhotoLibrary, L("З фото й відео"), L("Копія буде значно більшою"), Backup.withMedia(ctx), Color(0xFFE5508C)) {
+        ToggleItem(Lu.Images, L("З фото й відео"), L("Копія буде значно більшою"), Backup.withMedia(ctx), Color(0xFFE5508C)) {
             Backup.setOptions(ctx, media = it); Haptic.tick(view)
         }
         RowDivider()
@@ -206,7 +205,7 @@ fun BackupSettings() {
     }
 
     SettingsGroup(L("Відновлення")) {
-        SettingsItem(androidx.compose.material.icons.Icons.Rounded.Restore, L("Відновити з копії"), if (dest == Backup.Dest.NONE) L("Спершу підключіть сховище з копіями") else L("Вибрати копію в «{0}»", dest.title),
+        SettingsItem(Lu.History, L("Відновити з копії"), if (dest == Backup.Dest.NONE) L("Спершу підключіть сховище з копіями") else L("Вибрати копію в «{0}»", dest.title),
             Color(0xFF2BB673)) {
             val d = BackupDest.of(ctx) ?: return@SettingsItem
             loadingCopies = true
@@ -217,7 +216,7 @@ fun BackupSettings() {
                 loadingCopies = false
             }
         }
-        SettingsItem(androidx.compose.material.icons.Icons.Rounded.FolderOpen, L("Вибрати файл копії…"), L("Файл .dvb з будь-якого місця"), Color(0xFF8E8BA6), divider = false) {
+        SettingsItem(Lu.FolderOpen, L("Вибрати файл копії…"), L("Файл .dvb з будь-якого місця"), Color(0xFF8E8BA6), divider = false) {
             filePick.launch(arrayOf("*/*"))
         }
         if (loadingCopies) Box(Modifier.fillMaxWidth().padding(12.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(Modifier.size(24.dp)) }

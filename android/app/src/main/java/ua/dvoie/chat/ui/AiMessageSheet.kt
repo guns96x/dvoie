@@ -39,17 +39,6 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.ContentCopy
-import androidx.compose.material.icons.rounded.DocumentScanner
-import androidx.compose.material.icons.rounded.ImageSearch
-import androidx.compose.material.icons.rounded.Lightbulb
-import androidx.compose.material.icons.rounded.Lock
-import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.Reply
-import androidx.compose.material.icons.rounded.Subtitles
-import androidx.compose.material.icons.rounded.Summarize
-import androidx.compose.material.icons.rounded.Translate
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ModalBottomSheet
@@ -200,20 +189,20 @@ fun AiMessageSheet(m: Msg, peerName: String, onReply: (String) -> Unit, onDismis
                         }
                         Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                             result?.let { r ->
-                                Pill(Icons.Rounded.Reply, L("Відповісти цим"), primary = true) { onReply(r); onDismiss() }
-                                Pill(Icons.Rounded.ContentCopy, L("Копіювати")) {
+                                Pill(Lu.Reply, L("Відповісти цим"), primary = true) { onReply(r); onDismiss() }
+                                Pill(Lu.Copy, L("Копіювати")) {
                                     (ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("text", r))
                                     Toast.makeText(ctx, L("Скопійовано"), Toast.LENGTH_SHORT).show()
                                 }
                             }
-                            again?.let { a -> Pill(Icons.Rounded.Refresh, if (options != null) L("Інші") else L("Ще раз")) { a() } }
+                            again?.let { a -> Pill(Lu.RefreshCw, if (options != null) L("Інші") else L("Ще раз")) { a() } }
                         }
                     }
                 }
             }
 
             Row(Modifier.padding(top = 12.dp, bottom = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Rounded.Lock, null, tint = c.secondary, modifier = Modifier.size(13.dp))
+                Icon(Lu.Lock, null, tint = c.secondary, modifier = Modifier.size(13.dp))
                 Spacer(Modifier.width(6.dp))
                 Text(L("У Google іде лише це повідомлення й прохання — без наскрізного шифрування"), color = c.secondary, fontSize = 11.5.sp)
             }

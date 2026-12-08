@@ -5,7 +5,6 @@ import androidx.compose.ui.semantics.contentDescription
 import ua.dvoie.chat.L
 
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.material.icons.rounded.*
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.foundation.background
@@ -32,29 +31,9 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Palette
-import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.filled.Menu
-import androidx.compose.material.icons.filled.CardGiftcard
-import androidx.compose.material.icons.filled.StickyNote2
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.Logout
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.DoneAll
-import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.ErrorOutline
-import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.Person
-import androidx.compose.material.icons.filled.Schedule
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.VerifiedUser
-import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -76,17 +55,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.material.icons.filled.PhotoCamera
-import androidx.compose.material.icons.filled.NotificationsOff
-import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
-import androidx.compose.material.icons.filled.MusicNote
-import androidx.compose.material.icons.filled.Vibration
-import androidx.compose.material.icons.filled.DarkMode
-import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.foundation.layout.PaddingValues
@@ -676,24 +648,24 @@ fun SettingsScreen(nav: NavController, section: String? = null) {
             ProfileHeader(meP?.name ?: profile?.name ?: "", if (profile != null) "@${profile!!.username}" else "", meP?.photos.orEmpty(), user?.uid ?: "",
                 editable = true, progress = progress, showBack = false) { nav.back() }
             SettingsGroup(null) {
-                SettingsItem(androidx.compose.material.icons.Icons.Rounded.Person, L("Акаунт"), L("Профіль, шифрування, вихід"), Color(0xFF7C5CFF)) { nav.navigate("settings/account") }
-                SettingsItem(androidx.compose.material.icons.Icons.Rounded.NotificationsActive, L("Сповіщення і звуки"), L("Мелодії, звуки в чаті, вібрація"), Color(0xFFF2B33D)) { nav.navigate("settings/notif") }
-                SettingsItem(androidx.compose.material.icons.Icons.Rounded.Palette, L("Теми й кольори"), themeSub, Color(0xFF5B6CFF)) { nav.navigate("appearance") }
-                SettingsItem(androidx.compose.material.icons.Icons.Rounded.Shield, L("Конфіденційність і безпека"), if (AppLock.enabled.value) L("Код-пароль увімкнено") else L("Код-пароль, відбиток, скріншоти"), Color(0xFF3A8DFF), divider = false) { nav.navigate("security") }
+                SettingsItem(Lu.User, L("Акаунт"), L("Профіль, шифрування, вихід"), Color(0xFF7C5CFF)) { nav.navigate("settings/account") }
+                SettingsItem(Lu.BellRing, L("Сповіщення і звуки"), L("Мелодії, звуки в чаті, вібрація"), Color(0xFFF2B33D)) { nav.navigate("settings/notif") }
+                SettingsItem(Lu.Palette, L("Теми й кольори"), themeSub, Color(0xFF5B6CFF)) { nav.navigate("appearance") }
+                SettingsItem(Lu.Shield, L("Конфіденційність і безпека"), if (AppLock.enabled.value) L("Код-пароль увімкнено") else L("Код-пароль, відбиток, скріншоти"), Color(0xFF3A8DFF), divider = false) { nav.navigate("security") }
             }
             SettingsGroup(null) {
-                ToggleItem(androidx.compose.material.icons.Icons.Rounded.DataSaverOn, L("Економія трафіку"), L("Менші фото й відео, легші голосові"),
+                ToggleItem(Lu.Gauge, L("Економія трафіку"), L("Менші фото й відео, легші голосові"),
                     Prefs.lowData.value, Color(0xFF12A97A)) { Prefs.setLowData(it); Haptic.tick(view) }
                 RowDivider()
-                SettingsItem(androidx.compose.material.icons.Icons.Rounded.AutoAwesome, L("Помічник ШІ"),
+                SettingsItem(Lu.Sparkles, L("Помічник ШІ"),
                     if (ua.dvoie.chat.ai.Gemini.hasKey(LocalContext.current)) L("Gemini підключено") else L("Переклад, пошук, голос у текст"), Color(0xFF14B8A6)) { nav.navigate("settings/voice") }
-                SettingsItem(androidx.compose.material.icons.Icons.Rounded.Bedtime, L("Тихий режим"), Quiet.label(), Color(0xFF6C5CE7)) { nav.navigate("settings/quiet") }
-                SettingsItem(androidx.compose.material.icons.Icons.Rounded.Backup, L("Резервна копія"), ua.dvoie.chat.data.Backup.summary(), Color(0xFF3A8DFF), divider = false) { nav.navigate("settings/backup") }
+                SettingsItem(Lu.Moon, L("Тихий режим"), Quiet.label(), Color(0xFF6C5CE7)) { nav.navigate("settings/quiet") }
+                SettingsItem(Lu.CloudUpload, L("Резервна копія"), ua.dvoie.chat.data.Backup.summary(), Color(0xFF3A8DFF), divider = false) { nav.navigate("settings/backup") }
             }
             SettingsGroup(null) {
-                SettingsItem(androidx.compose.material.icons.Icons.Rounded.GraphicEq, L("Зараз грає"), L("Ділитися музикою та іграми"), Color(0xFFE5508C)) { nav.navigate("settings/activity") }
-                SettingsItem(androidx.compose.material.icons.Icons.Rounded.Lightbulb, L("Ідеї та помилки"), L("Що покращити, чого бракує, що зламалось"), Color(0xFFF2B33D)) { nav.navigate("settings/feedback") }
-                SettingsItem(androidx.compose.material.icons.Icons.Rounded.SystemUpdate, L("Застосунок"), L("Версія {0} · оновлення, журнал помилок", ua.dvoie.chat.data.Updater.currentName), Color(0xFF14B8A6), divider = false) { nav.navigate("settings/app") }
+                SettingsItem(Lu.AudioLines, L("Зараз грає"), L("Ділитися музикою та іграми"), Color(0xFFE5508C)) { nav.navigate("settings/activity") }
+                SettingsItem(Lu.Lightbulb, L("Ідеї та помилки"), L("Що покращити, чого бракує, що зламалось"), Color(0xFFF2B33D)) { nav.navigate("settings/feedback") }
+                SettingsItem(Lu.Download, L("Застосунок"), L("Версія {0} · оновлення, журнал помилок", ua.dvoie.chat.data.Updater.currentName), Color(0xFF14B8A6), divider = false) { nav.navigate("settings/app") }
             }
             footer()
         } else {
@@ -702,9 +674,9 @@ fun SettingsScreen(nav: NavController, section: String? = null) {
             when (section) {
                 "account" -> {
                     SettingsGroup(L("Профіль")) {
-                        SettingsItem(androidx.compose.material.icons.Icons.Rounded.ManageAccounts, L("Редагувати профіль"), user?.email ?: "", Color(0xFF7C5CFF)) { editing = true }
+                        SettingsItem(Lu.UserCog, L("Редагувати профіль"), user?.email ?: "", Color(0xFF7C5CFF)) { editing = true }
                         val fp = remember { Crypto.publicKeyB64().take(16).chunked(4).joinToString(" ") }
-                        SettingsItem(androidx.compose.material.icons.Icons.Rounded.EnhancedEncryption, L("Наскрізне шифрування"), L("Відбиток ключа: {0}", fp), Color(0xFF2BB673), chevron = false, divider = false) {}
+                        SettingsItem(Lu.LockKeyhole, L("Наскрізне шифрування"), L("Відбиток ключа: {0}", fp), Color(0xFF2BB673), chevron = false, divider = false) {}
                     }
                     SettingsGroup(null) {
                         Text(L("Вийти з акаунта"), color = MaterialTheme.colorScheme.error, fontSize = 16.sp, textAlign = TextAlign.Center,
@@ -722,26 +694,26 @@ fun SettingsScreen(nav: NavController, section: String? = null) {
                         SoundPickRow(Sounds.CALL, null, L("Мелодія дзвінків"), Color(0xFF2BB673))
                     }
                     SettingsGroup(L("У чаті")) {
-                        ToggleItem(androidx.compose.material.icons.Icons.Rounded.MusicNote, L("Звуки в чаті"), L("М'який звук при надсиланні й отриманні"), Prefs.sounds.value, Color(0xFFFF8A3D)) {
+                        ToggleItem(Lu.MusicTwo, L("Звуки в чаті"), L("М'який звук при надсиланні й отриманні"), Prefs.sounds.value, Color(0xFFFF8A3D)) {
                             Prefs.setSounds(it); Haptic.tick(view); if (it) SoundFx.receive()
                         }
                         RowDivider()
-                        ToggleItem(androidx.compose.material.icons.Icons.Rounded.Vibration, L("Вібровідгук"), L("Легкі тактильні відгуки на дії"), Prefs.haptics.value, Color(0xFFE5508C)) {
+                        ToggleItem(Lu.Vibrate, L("Вібровідгук"), L("Легкі тактильні відгуки на дії"), Prefs.haptics.value, Color(0xFFE5508C)) {
                             Prefs.setHaptics(it); Haptic.tick(view)
                         }
                     }
                     SettingsGroup(L("Близькі")) {
-                        ToggleItem(androidx.compose.material.icons.Icons.Rounded.SignalCellularAlt, L("Казати, що я знову на зв'язку"), L("Після 10+ год без інтернету"),
+                        ToggleItem(Lu.Signal, L("Казати, що я знову на зв'язку"), L("Після 10+ год без інтернету"),
                             ua.dvoie.chat.data.BackOnline.share.value, Color(0xFF2BB673)) { ua.dvoie.chat.data.BackOnline.setShare(ctx, it); Haptic.tick(view) }
                         RowDivider()
-                        ToggleItem(androidx.compose.material.icons.Icons.Rounded.NotificationsActive, L("Коли близькі повертаються"), L("Сповіщати після їхньої перерви"),
+                        ToggleItem(Lu.BellRing, L("Коли близькі повертаються"), L("Сповіщати після їхньої перерви"),
                             ua.dvoie.chat.data.BackOnline.notify.value, Color(0xFF14B8A6)) { ua.dvoie.chat.data.BackOnline.setNotify(ctx, it); Haptic.tick(view) }
                         RowDivider()
-                        ToggleItem(androidx.compose.material.icons.Icons.Rounded.PhotoLibrary, L("Спогади"), L("Що було цього дня рік тому — о 10:00"),
+                        ToggleItem(Lu.Images, L("Спогади"), L("Що було цього дня рік тому — о 10:00"),
                             Memories.on.value, Color(0xFFE0A84A)) { Memories.set(ctx, it); Haptic.tick(view) }
                     }
                     SettingsGroup(null) {
-                        SettingsItem(androidx.compose.material.icons.Icons.Rounded.Build, L("Перевірити сповіщення"), L("Знайти й виправити, чому не приходять"), Color(0xFFF2B33D), divider = false) { checkNotif = true }
+                        SettingsItem(Lu.Wrench, L("Перевірити сповіщення"), L("Знайти й виправити, чому не приходять"), Color(0xFFF2B33D), divider = false) { checkNotif = true }
                     }
                 }
                 "activity" -> SettingsGroup(L("Музика й ігри")) { ua.dvoie.chat.music.MusicSettingsRows() }
@@ -753,13 +725,13 @@ fun SettingsScreen(nav: NavController, section: String? = null) {
                 else -> {
                     SettingsGroup(null) {
                         // Назва пункту двома мовами — щоб знайти, навіть якщо інтерфейс незнайомою мовою
-                        SettingsItem(androidx.compose.material.icons.Icons.Rounded.Language, "Мова · Language",
+                        SettingsItem(Lu.Globe, "Мова · Language",
                             ua.dvoie.chat.I18n.choice.value.let { ch -> if (ch.isEmpty()) L("Як у системі") + " · " + (ua.dvoie.chat.I18n.names[ua.dvoie.chat.I18n.lang] ?: ua.dvoie.chat.I18n.lang) else ua.dvoie.chat.I18n.names[ch] ?: ch },
                             Color(0xFF3A8DFF)) { showLang = true }
                         RowDivider()
                         // У Google Play оновлює сам Play
                         if (!ua.dvoie.chat.BuildConfig.PLAY) SettingsItem(
-                            androidx.compose.material.icons.Icons.Rounded.SystemUpdate, L("Оновлення"),
+                            Lu.Download, L("Оновлення"),
                             L("Версія {0} · ", ua.dvoie.chat.data.Updater.currentName) + when (val s = ust) {
                                 is ua.dvoie.chat.data.Updater.State.Checking -> L("перевіряю…")
                                 is ua.dvoie.chat.data.Updater.State.UpToDate -> L("найновіша")
@@ -770,14 +742,14 @@ fun SettingsScreen(nav: NavController, section: String? = null) {
                                 else -> L("натисніть, щоб перевірити")
                             }, Color(0xFF14B8A6)
                         ) { updateAction(ctx, uscope, ust) }
-                        SettingsItem(androidx.compose.material.icons.Icons.Rounded.BugReport, L("Журнал помилок"), L("Що пішло не так — скріньте розробнику"), Color(0xFF8E8BA6)) { showErrors = true }
-                        ToggleItem(androidx.compose.material.icons.Icons.Rounded.Insights, L("Анонімна статистика"), L("Без вмісту переписки"),
+                        SettingsItem(Lu.Bug, L("Журнал помилок"), L("Що пішло не так — скріньте розробнику"), Color(0xFF8E8BA6)) { showErrors = true }
+                        ToggleItem(Lu.TrendingUp, L("Анонімна статистика"), L("Без вмісту переписки"),
                             ua.dvoie.chat.data.Metrics.enabled.value, Color(0xFF14B8A6)) { ua.dvoie.chat.data.Metrics.setEnabled(it) }
                         RowDivider()
-                        SettingsItem(androidx.compose.material.icons.Icons.Rounded.Gavel, L("Угода й конфіденційність"), L("Правила користування й обробка даних"), Color(0xFF7C5CFF)) {
+                        SettingsItem(Lu.Gavel, L("Угода й конфіденційність"), L("Правила користування й обробка даних"), Color(0xFF7C5CFF)) {
                             runCatching { ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("$SITE/terms.html"))) }
                         }
-                        SettingsItem(androidx.compose.material.icons.Icons.Rounded.Description, L("Ліцензії відкритого ПЗ"), L("Компоненти, з яких зроблено Dvoie"), Color(0xFF8E8BA6), divider = false) { nav.navigate("settings/licenses") }
+                        SettingsItem(Lu.FileText, L("Ліцензії відкритого ПЗ"), L("Компоненти, з яких зроблено Dvoie"), Color(0xFF8E8BA6), divider = false) { nav.navigate("settings/licenses") }
                     }
                     footer()
                 }

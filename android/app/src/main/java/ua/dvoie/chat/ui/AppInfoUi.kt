@@ -2,7 +2,6 @@ package ua.dvoie.chat.ui
 
 import ua.dvoie.chat.L
 
-import androidx.compose.material.icons.rounded.*
 import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
@@ -80,7 +79,7 @@ fun FeedbackSettings() {
                 inner()
             })
         RowDivider()
-        ToggleItem(androidx.compose.material.icons.Icons.Rounded.Build, L("Додати технічні дані"), L("Модель телефону, версія, остання помилка — без переписки"),
+        ToggleItem(Lu.Wrench, L("Додати технічні дані"), L("Модель телефону, версія, остання помилка — без переписки"),
             tech, Color(0xFF8E8BA6)) { tech = it }
     }
     SettingsGroup(null) {
@@ -138,7 +137,7 @@ fun LicensesSettings() {
         }
     }
     SettingsGroup(null) {
-        SettingsItem(androidx.compose.material.icons.Icons.Rounded.OpenInNew, L("Повні тексти ліцензій"), "$SITE/licenses.html", Color(0xFF3A8DFF), divider = false) {
+        SettingsItem(Lu.ExternalLink, L("Повні тексти ліцензій"), "$SITE/licenses.html", Color(0xFF3A8DFF), divider = false) {
             runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("$SITE/licenses.html"))) }
         }
     }

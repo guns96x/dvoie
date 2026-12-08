@@ -22,11 +22,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Delete
-import androidx.compose.material.icons.rounded.Key
-import androidx.compose.material.icons.rounded.OpenInNew
-import androidx.compose.material.icons.rounded.RecordVoiceOver
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -169,13 +164,13 @@ fun VoiceTextSettings() {
         L("Нічого не відбувається саме: лише коли ви натиснули."), color = c.secondary, fontSize = 13.sp, lineHeight = 17.sp,
         modifier = Modifier.padding(start = 30.dp, end = 30.dp, top = 12.dp))
     SettingsGroup(L("Ключ Gemini")) {
-        SettingsItem(if (has) Icons.Rounded.Key else Icons.Rounded.RecordVoiceOver, if (has) L("Підключено") else L("Підключити безкоштовно"),
+        SettingsItem(if (has) Lu.KeyRound else Lu.Speech, if (has) L("Підключено") else L("Підключити безкоштовно"),
             if (has) L("Ключ {0} · натисніть, щоб замінити", Gemini.keyHint(ctx)) else L("Хвилина в Google AI Studio — і готово"),
             Color(0xFF2BB673)) { dialog = true }
-        SettingsItem(Icons.Rounded.OpenInNew, L("Мої ключі в Google AI Studio"), L("Переглянути ліміти чи видалити ключ"), Color(0xFF3A8DFF), divider = has) {
+        SettingsItem(Lu.ExternalLink, L("Мої ключі в Google AI Studio"), L("Переглянути ліміти чи видалити ключ"), Color(0xFF3A8DFF), divider = has) {
             runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(Gemini.KEY_PAGE))) }
         }
-        if (has) SettingsItem(Icons.Rounded.Delete, L("Прибрати ключ з телефона"), L("Помічник вимкнеться"), Color(0xFFE5484D), chevron = false, divider = false) {
+        if (has) SettingsItem(Lu.Delete, L("Прибрати ключ з телефона"), L("Помічник вимкнеться"), Color(0xFFE5484D), chevron = false, divider = false) {
             Gemini.removeKey(ctx)
         }
     }
@@ -206,7 +201,7 @@ fun VoiceTextSettings() {
         @Suppress("UNUSED_EXPRESSION") skipTick
         if (AiPrefs.anySkipped(ctx)) {
             RowDivider()
-            SettingsItem(Icons.Rounded.Key, L("Показати попередження знову"), L("Перед наступним використанням кожної дії"), Color(0xFFF2B33D),
+            SettingsItem(Lu.KeyRound, L("Показати попередження знову"), L("Перед наступним використанням кожної дії"), Color(0xFFF2B33D),
                 chevron = false, divider = false) { AiPrefs.resetSkips(ctx); skipTick++ }
         }
     }

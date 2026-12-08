@@ -2,7 +2,6 @@ package ua.dvoie.chat.ui
 
 import ua.dvoie.chat.L
 
-import androidx.compose.material.icons.rounded.*
 import android.content.ComponentName
 import android.os.Build
 import androidx.compose.foundation.background
@@ -50,7 +49,7 @@ fun QuietSettings() {
 
     SettingsGroup(null) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconTile(androidx.compose.material.icons.Icons.Rounded.Bedtime, if (on) Color(0xFF6C5CE7) else Color(0xFF8E8BA6))
+            IconTile(Lu.Moon, if (on) Color(0xFF6C5CE7) else Color(0xFF8E8BA6))
             Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f)) {
                 Text(if (on) L("Тиша") else L("Звичайний режим"), fontSize = 16.sp, color = c.text, fontWeight = FontWeight.SemiBold)
@@ -70,13 +69,13 @@ fun QuietSettings() {
     }
 
     SettingsGroup(L("За розкладом")) {
-        ToggleItem(androidx.compose.material.icons.Icons.Rounded.Schedule, L("Вмикати за розкладом"), L("Напр. вночі чи на чергуванні"), Quiet.scheduleOn.value, Color(0xFF3A8DFF)) {
+        ToggleItem(Lu.Clock, L("Вмикати за розкладом"), L("Напр. вночі чи на чергуванні"), Quiet.scheduleOn.value, Color(0xFF3A8DFF)) {
             Quiet.setSchedule(ctx, on = it); Haptic.tick(view)
         }
         if (Quiet.scheduleOn.value) {
             RowDivider()
-            SettingsItem(androidx.compose.material.icons.Icons.Rounded.Bedtime, L("Початок"), Quiet.hm(Quiet.from.intValue), Color(0xFF6C5CE7)) { pick = 0 }
-            SettingsItem(androidx.compose.material.icons.Icons.Rounded.WbSunny, L("Кінець"), Quiet.hm(Quiet.to.intValue) + if (Quiet.to.intValue <= Quiet.from.intValue) L(" (наступного дня)") else "", Color(0xFFF2B33D)) { pick = 1 }
+            SettingsItem(Lu.Moon, L("Початок"), Quiet.hm(Quiet.from.intValue), Color(0xFF6C5CE7)) { pick = 0 }
+            SettingsItem(Lu.Sun, L("Кінець"), Quiet.hm(Quiet.to.intValue) + if (Quiet.to.intValue <= Quiet.from.intValue) L(" (наступного дня)") else "", Color(0xFFF2B33D)) { pick = 1 }
             Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                 listOf(L("Пн"), L("Вт"), L("Ср"), L("Чт"), L("Пт"), L("Сб"), L("Нд")).forEachIndexed { i, d ->
                     val sel = Quiet.days.intValue and (1 shl i) != 0
@@ -90,14 +89,14 @@ fun QuietSettings() {
     }
 
     SettingsGroup(L("Додатково")) {
-        ToggleItem(androidx.compose.material.icons.Icons.Rounded.Call, L("Дзвінки дзвонять"), if (Quiet.callsRing.value) L("У тиші дзвінок усе одно задзвонить") else L("У тиші — лише тихе сповіщення в шторці"),
+        ToggleItem(Lu.Phone, L("Дзвінки дзвонять"), if (Quiet.callsRing.value) L("У тиші дзвінок усе одно задзвонить") else L("У тиші — лише тихе сповіщення в шторці"),
             Quiet.callsRing.value, Color(0xFF2BB673)) { Quiet.setCallsRing(ctx, it); Haptic.tick(view) }
         RowDivider()
-        ToggleItem(androidx.compose.material.icons.Icons.Rounded.NotificationImportant, L("«Терміново» пробиває тишу"), if (Quiet.urgentPass.value) L("Позначене співрозмовником «Терміново» — гучно") else L("Навіть «Терміново» — тихо"),
+        ToggleItem(Lu.BellDot, L("«Терміново» пробиває тишу"), if (Quiet.urgentPass.value) L("Позначене співрозмовником «Терміново» — гучно") else L("Навіть «Терміново» — тихо"),
             Quiet.urgentPass.value, Color(0xFFFF5A5F)) { Quiet.setUrgentPass(ctx, it); Haptic.tick(view) }
         RowDivider()
         val canAsk = Build.VERSION.SDK_INT >= 33
-        SettingsItem(androidx.compose.material.icons.Icons.Rounded.AddCircle, L("Плитка в шторці"), if (canAsk) L("Додати перемикач «Тихий режим» у швидкі налаштування")
+        SettingsItem(Lu.CirclePlus, L("Плитка в шторці"), if (canAsk) L("Додати перемикач «Тихий режим» у швидкі налаштування")
             else L("Потягніть шторку → олівець → перетягніть «Тихий режим»"), Color(0xFF14B8A6), chevron = canAsk, divider = false) {
             if (canAsk) runCatching {
                 val sbm = ctx.getSystemService(android.app.StatusBarManager::class.java)

@@ -2,7 +2,6 @@ package ua.dvoie.chat.ui
 
 import ua.dvoie.chat.L
 
-import androidx.compose.material.icons.rounded.*
 import android.app.Activity
 import android.app.Notification
 import android.app.NotificationChannel
@@ -26,9 +25,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Call
-import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -148,7 +144,7 @@ fun SoundPickRow(kind: String, chatId: String?, title: String, tint: Color) {
     val sub = remember(tick) { Sounds.title(ctx, kind, chatId) }
     Row(Modifier.fillMaxWidth().clickable { launcher.launch(Sounds.pickerIntent(ctx, kind, chatId)) }.padding(horizontal = 14.dp, vertical = 11.dp),
         verticalAlignment = Alignment.CenterVertically) {
-        IconTile(if (kind == Sounds.CALL) androidx.compose.material.icons.Icons.Rounded.RingVolume else androidx.compose.material.icons.Icons.Rounded.NotificationsActive, tint)
+        IconTile(if (kind == Sounds.CALL) Lu.PhoneCall else Lu.BellRing, tint)
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
             Text(title, color = c.text, fontSize = 16.sp)
