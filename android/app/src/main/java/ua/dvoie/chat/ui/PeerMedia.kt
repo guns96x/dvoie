@@ -125,7 +125,7 @@ private fun openInChat(nav: NavController, m: Msg) {
 private fun RowItem(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, sub: String, round: Boolean = false, onClick: () -> Unit) {
     val c = LocalChat.current
     Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(44.dp).clip(if (round) CircleShape else RoundedCornerShape(12.dp)).background(c.brand), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(44.dp).clip(if (round) CircleShape else Rd.s).background(c.brand), contentAlignment = Alignment.Center) {
             Icon(icon, null, tint = Color.White)
         }
         Spacer(Modifier.width(12.dp))

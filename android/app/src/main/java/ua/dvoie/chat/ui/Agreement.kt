@@ -89,16 +89,16 @@ fun AgreementScreen() {
                 Link(L("Політика конфіденційності")) { open("privacy.html") }
             }
             Spacer(Modifier.height(18.dp))
-            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).clickable { stats = !stats }.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().clip(Rd.s).clickable { stats = !stats }.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Checkbox(stats, { stats = it }, colors = CheckboxDefaults.colors(checkedColor = c.accent))
                 Text(L("Допомагати покращувати Dvoie анонімною статистикою"), color = c.text, fontSize = 14.5.sp)
             }
-            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).clickable { agree = !agree }.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().clip(Rd.s).clickable { agree = !agree }.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Checkbox(agree, { agree = it }, colors = CheckboxDefaults.colors(checkedColor = c.accent))
                 Text(L("Мені є 16 років, я прочитав(ла) і приймаю Угоду користувача та Політику конфіденційності"), color = c.text, fontSize = 14.5.sp, lineHeight = 20.sp)
             }
             Spacer(Modifier.height(18.dp))
-            Box(Modifier.fillMaxWidth().height(52.dp).clip(RoundedCornerShape(26.dp)).background(if (agree) c.brand else SolidColor(c.list))
+            Box(Modifier.fillMaxWidth().height(52.dp).clip(Rd.l).background(if (agree) c.brand else SolidColor(c.list))
                 .clickable(enabled = agree) { ua.dvoie.chat.data.Metrics.setEnabled(stats); Agreement.accept(ctx) }, contentAlignment = Alignment.Center) {
                 Text(L("Приймаю й продовжую"), color = if (agree) Color.White else c.secondary, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
             }
@@ -111,5 +111,5 @@ fun AgreementScreen() {
 private fun Link(t: String, onClick: () -> Unit) {
     val c = LocalChat.current
     Text(t, color = c.accent, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
-        modifier = Modifier.clip(RoundedCornerShape(10.dp)).background(c.list).clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 8.dp))
+        modifier = Modifier.clip(Rd.s).background(c.list).clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 8.dp))
 }

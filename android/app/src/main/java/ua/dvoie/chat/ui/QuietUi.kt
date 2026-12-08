@@ -132,7 +132,7 @@ private fun Chip(label: String, sel: Boolean, modifier: Modifier = Modifier, dan
     Text(
         label, color = when { sel -> Color.White; danger -> Color(0xFFE5484D); else -> c.text }, fontSize = 13.sp,
         fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal, textAlign = TextAlign.Center, maxLines = 1,
-        modifier = modifier.clip(RoundedCornerShape(12.dp)).background(if (sel) c.brand else SolidColor(c.list))
+        modifier = modifier.clip(Rd.s).background(if (sel) c.brand else SolidColor(c.list))
             .clickable(onClick = onClick).padding(vertical = 9.dp)
     )
 }

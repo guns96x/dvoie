@@ -208,11 +208,11 @@ fun CapsuleDialog(onDismiss: () -> Unit, onPick: (Long) -> Unit) {
                         L("Через місяць") to dayAfter(Calendar.MONTH, 1),
                         L("Через рік") to dayAfter(Calendar.YEAR, 1),
                     ).forEach { (l, d) ->
-                        Text(l, color = c.text, fontSize = 16.sp, modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                        Text(l, color = c.text, fontSize = 16.sp, modifier = Modifier.fillMaxWidth().clip(Rd.s)
                             .clickable { day = d; step = 2 }.padding(vertical = 11.dp, horizontal = 4.dp))
                     }
                     Text(L("Обрати дату…"), color = c.accent, fontSize = 16.sp, fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable { step = 1 }.padding(vertical = 11.dp, horizontal = 4.dp))
+                        modifier = Modifier.fillMaxWidth().clip(Rd.s).clickable { step = 1 }.padding(vertical = 11.dp, horizontal = 4.dp))
                 }
             },
             confirmButton = {}, dismissButton = { TextButton(onDismiss) { Text(L("Скасувати")) } }

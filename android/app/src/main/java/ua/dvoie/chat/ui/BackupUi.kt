@@ -244,7 +244,7 @@ fun BackupSettings() {
             text = {
                 LazyColumn(Modifier.heightIn(max = 380.dp)) {
                     items(list, key = { it.id }) { r ->
-                        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable {
+                        Column(Modifier.fillMaxWidth().clip(Rd.s).clickable {
                             copies = null
                             val d = BackupDest.of(ctx) ?: return@clickable
                             restoreFrom = { d.open(r) }
@@ -298,7 +298,7 @@ private fun Pill(label: String, sel: Boolean, modifier: Modifier = Modifier, onC
     val c = LocalChat.current
     Text(label, color = if (sel) Color.White else c.text, fontSize = 14.sp, textAlign = TextAlign.Center,
         fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal,
-        modifier = modifier.clip(RoundedCornerShape(12.dp)).background(if (sel) c.brand else SolidColor(c.list)).clickable(onClick = onClick).padding(vertical = 9.dp))
+        modifier = modifier.clip(Rd.s).background(if (sel) c.brand else SolidColor(c.list)).clickable(onClick = onClick).padding(vertical = 9.dp))
 }
 
 @Composable

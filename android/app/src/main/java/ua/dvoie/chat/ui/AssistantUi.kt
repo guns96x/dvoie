@@ -102,7 +102,7 @@ fun AssistantSheet(chatId: String?, peerName: String, onJump: (String) -> Unit, 
             Text(L("По всіх чатах · через Google, без наскрізного шифрування"), color = c.secondary, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 20.dp))
             Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                 OutlinedTextField(input, { input = it }, Modifier.weight(1f), placeholder = { Text(L("Що знайти чи підрахувати?")) },
-                    singleLine = true, shape = RoundedCornerShape(22.dp),
+                    singleLine = true, shape = Rd.l,
                     keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Search),
                     keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = { if (input.isNotBlank()) ask(input.trim(), null) }))
                 Spacer(Modifier.width(6.dp))
@@ -116,7 +116,7 @@ fun AssistantSheet(chatId: String?, peerName: String, onJump: (String) -> Unit, 
                     Column {
                         listOf(L("Хто й коли надсилав мені адресу?"), L("Що мені писали про роботу цього тижня?"), L("Знайди номер накладної"),
                             L("Що я пообіцяв зробити і кому?")).forEach { ex ->
-                            Text(ex, color = c.accent, fontSize = 14.sp, modifier = Modifier.padding(vertical = 3.dp).clip(RoundedCornerShape(12.dp))
+                            Text(ex, color = c.accent, fontSize = 14.sp, modifier = Modifier.padding(vertical = 3.dp).clip(Rd.s)
                                 .background(c.list).clickable { input = ex; ask(ex, null) }.padding(horizontal = 12.dp, vertical = 8.dp))
                         }
                     }
@@ -135,7 +135,7 @@ fun AssistantSheet(chatId: String?, peerName: String, onJump: (String) -> Unit, 
                     }
                 } }
                 items(found, key = { it.id }) { m ->
-                    Column(Modifier.fillMaxWidth().padding(vertical = 3.dp).clip(RoundedCornerShape(14.dp)).background(c.list)
+                    Column(Modifier.fillMaxWidth().padding(vertical = 3.dp).clip(Rd.s).background(c.list)
                         .clickable { onDismiss(); onJump(m.id) }.padding(horizontal = 12.dp, vertical = 8.dp)) {
                         Text((if (m.fromMe) L("Ви → ") else "") + (names[m.chatId] ?: L("Чат")) + " · " + dayLower(dayLabel(m.ts)) + " " + timeOf(m.ts),
                             color = c.accent, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)

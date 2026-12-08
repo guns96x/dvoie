@@ -400,13 +400,13 @@ fun Bubble(
                         }
                         else -> Text(m.text!!, fontSize = 44.sp, lineHeight = 52.sp)
                     }
-                    if (m.type == "round" && m.transcript != null) Box(Modifier.padding(top = 4.dp).widthIn(max = 260.dp).clip(RoundedCornerShape(14.dp))
+                    if (m.type == "round" && m.transcript != null) Box(Modifier.padding(top = 4.dp).widthIn(max = 260.dp).clip(Rd.s)
                         .background(if (out) c.outBrush else androidx.compose.ui.graphics.SolidColor(c.bubbleIn)).padding(horizontal = 10.dp, vertical = 6.dp)) {
                         TranscriptText(m, if (out) c.textOut else c.text, onLong = longPress)
                     }
                     Row(verticalAlignment = Alignment.CenterVertically) {
                     if (m.type == "round" && !roundGone && canTranscribe(m)) { TranscribeButton(m, Color.White, c.scrim, 32.dp); Spacer(Modifier.width(6.dp)) }
-                    Row(Modifier.clip(RoundedCornerShape(10.dp)).background(c.scrim).padding(horizontal = 6.dp, vertical = 1.dp),
+                    Row(Modifier.clip(Rd.s).background(c.scrim).padding(horizontal = 6.dp, vertical = 1.dp),
                         verticalAlignment = Alignment.CenterVertically) {
                         // Кружечок ще не переглянуто: у вхідного — мною, у вихідного — співрозмовником.
                         if (m.type == "round" && !m.played) {
@@ -479,7 +479,7 @@ fun Bubble(
                 }
                 if (isMedia && m.text == null) {
                     Box(
-                        Modifier.align(Alignment.BottomEnd).padding(8.dp).clip(RoundedCornerShape(10.dp))
+                        Modifier.align(Alignment.BottomEnd).padding(8.dp).clip(Rd.s)
                             .background(LocalChat.current.scrim).padding(horizontal = 6.dp, vertical = 2.dp)
                     ) { MetaRow(m, Color.White) }
                 }
@@ -532,7 +532,7 @@ fun Bubble(
                         Text(
                             if (count > 1) "$e $count" else e, fontSize = 15.sp,
                             color = if (mine) Color.White else c.text,
-                            modifier = Modifier.padding(end = 4.dp).clip(RoundedCornerShape(14.dp))
+                            modifier = Modifier.padding(end = 4.dp).clip(Rd.s)
                                 .background(if (mine) c.accent else c.card)
                                 .clickable { Haptic.tick(swipeView); Repo.react(m, e) }
                                 .padding(horizontal = 9.dp, vertical = 3.dp)
@@ -551,7 +551,7 @@ private fun MediaContent(m: Msg) {
     val thumb = remember(m.id, m.thumb) { MediaPrefetch.thumb(m) }
     val req = remember(m.id, m.localPath, m.dl) { MediaPrefetch.request(ctx, m) }
     Box(
-        Modifier.width(270.dp).aspectRatio(ratio).clip(RoundedCornerShape(14.dp)).background(Color(0x22000000)),
+        Modifier.width(270.dp).aspectRatio(ratio).clip(Rd.s).background(Color(0x22000000)),
         contentAlignment = Alignment.Center
     ) {
         // Мініатюра — завжди одразу (з кешу), а повне фото/кадр відео проявляється поверх неї
@@ -874,7 +874,7 @@ private fun DownloadRetry(id: String) {
         if (id in lost) Text(
             L("Файл пошкоджено.\nПопросіть надіслати ще раз"), color = Color.White, fontSize = 12.sp,
             textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-            modifier = Modifier.padding(top = 6.dp).clip(RoundedCornerShape(10.dp)).background(LocalChat.current.scrim)
+            modifier = Modifier.padding(top = 6.dp).clip(Rd.s).background(LocalChat.current.scrim)
                 .padding(horizontal = 8.dp, vertical = 3.dp)
         )
     }

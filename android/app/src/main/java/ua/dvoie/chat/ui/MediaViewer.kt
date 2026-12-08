@@ -238,7 +238,7 @@ private fun VideoPage(path: String) {
         )
         hint?.let {
             androidx.compose.material3.Text(it, color = androidx.compose.ui.graphics.Color.White, fontSize = 18.sp,
-                modifier = Modifier.align(androidx.compose.ui.Alignment.Center).clip(androidx.compose.foundation.shape.RoundedCornerShape(14.dp))
+                modifier = Modifier.align(androidx.compose.ui.Alignment.Center).clip(ua.dvoie.chat.ui.Rd.s)
                     .background(androidx.compose.ui.graphics.Color(0x88000000)).padding(horizontal = 16.dp, vertical = 8.dp))
         }
         androidx.compose.animation.AnimatedVisibility(

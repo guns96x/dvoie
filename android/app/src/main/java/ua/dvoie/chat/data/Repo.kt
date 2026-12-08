@@ -1273,11 +1273,13 @@ object Repo {
     fun sendText(
         chatId: String, text: String, replyTo: String?,
         preview: String? = null, silent: Boolean = false, sendAt: Long = 0, openAt: Long = 0, urgent: Boolean = false,
+        once: Boolean = false,   // одне це повідомлення — одноразове (довгий дотик на «Надіслати»)
     ) = scope.launch {
         Metrics.count(if (urgent) "send_urgent" else if (openAt > 0) "send_capsule" else if (sendAt != 0L) "send_scheduled" else "send_text")
+        val isOnce = once || onceFor(chatId)
         val m = Msg(uuid(), chatId, true, "text", text.trim(), System.currentTimeMillis(), 0, replyTo,
-            preview = if (openAt > 0 || onceFor(chatId)) null else preview, silent = silent, sendAt = sendAt, openAt = openAt, urgent = urgent && !silent,
-            once = onceFor(chatId))
+            preview = if (openAt > 0 || isOnce) null else preview, silent = silent, sendAt = sendAt, openAt = openAt, urgent = urgent && !silent,
+            once = isOnce)
         dao.insert(m)
         saveDraft(chatId, "")
         ua.dvoie.chat.ui.Shortcuts.used(app, chatId)

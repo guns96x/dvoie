@@ -269,13 +269,13 @@ fun MediaPanel(onEmoji: (String) -> Unit, onGif: (Klipy.Item, Boolean) -> Unit) 
     Column(Modifier.fillMaxWidth().height(360.dp).background(c.card)) {
         // Компактні вкладки зверху: тонка смужка, щоб більше місця лишалось смайлам, GIF і стікерам.
         Row(Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 4.dp), horizontalArrangement = Arrangement.Center) {
-            Row(Modifier.clip(RoundedCornerShape(12.dp)).background(c.list).padding(2.dp)) {
+            Row(Modifier.clip(Rd.s).background(c.list).padding(2.dp)) {
                 listOf(L("Смайли"), "GIF", L("Стікери")).forEachIndexed { i, t ->
                     val sel = tab == i
                     Text(
                         t, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
                         color = if (sel) Color.White else c.secondary,
-                        modifier = Modifier.clip(RoundedCornerShape(10.dp))
+                        modifier = Modifier.clip(Rd.s)
                             .background(if (sel) c.brand else SolidColor(Color.Transparent))
                             .clickable { Haptic.tick(view); tab = i; panelPrefs.edit().putInt("panelTab", i).apply() }
                             .padding(horizontal = 12.dp, vertical = 3.dp)
@@ -310,7 +310,7 @@ private fun NoKey() {
 private fun SearchField(q: String, hint: String, onQ: (String) -> Unit) {
     val c = LocalChat.current
     Row(
-        Modifier.fillMaxWidth().padding(horizontal = 12.dp).clip(RoundedCornerShape(12.dp)).background(c.list)
+        Modifier.fillMaxWidth().padding(horizontal = 12.dp).clip(Rd.s).background(c.list)
             .padding(horizontal = 12.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -530,7 +530,7 @@ private fun LocalGrid(items: List<Klipy.Item>, columns: Int, kind: String, onPic
             StickerImage(
                 g.preview,
                 modifier = Modifier.fillMaxWidth().aspectRatio((g.w.toFloat() / g.h.coerceAtLeast(1)).coerceIn(0.5f, 2.5f))
-                    .clip(RoundedCornerShape(10.dp)).favClick(ctx, kind, g, view, onChanged) { Haptic.confirm(view); onPick(g) }
+                    .clip(Rd.s).favClick(ctx, kind, g, view, onChanged) { Haptic.confirm(view); onPick(g) }
             )
         }
     }
@@ -585,7 +585,7 @@ private fun KlipyGrid(kind: String, q: String, columns: Int, header: List<Klipy.
                                     AsyncImage(
                                         g.preview, null, contentScale = ContentScale.Crop,
                                         modifier = Modifier.height(90.dp).aspectRatio((g.w.toFloat() / g.h.coerceAtLeast(1)).coerceIn(0.5f, 2.5f))
-                                            .clip(RoundedCornerShape(10.dp)).favClick(ctx, kind, g, view) { Haptic.confirm(view); onPick(g) }
+                                            .clip(Rd.s).favClick(ctx, kind, g, view) { Haptic.confirm(view); onPick(g) }
                                     )
                                 }
                             }
@@ -601,7 +601,7 @@ private fun KlipyGrid(kind: String, q: String, columns: Int, header: List<Klipy.
                                     AsyncImage(
                                         g.preview, null, contentScale = ContentScale.Crop,
                                         modifier = Modifier.height(90.dp).aspectRatio((g.w.toFloat() / g.h.coerceAtLeast(1)).coerceIn(0.5f, 2.5f))
-                                            .clip(RoundedCornerShape(10.dp)).favClick(ctx, kind, g, view) { Haptic.confirm(view); onPick(g) }
+                                            .clip(Rd.s).favClick(ctx, kind, g, view) { Haptic.confirm(view); onPick(g) }
                                     )
                                 }
                             }
@@ -613,7 +613,7 @@ private fun KlipyGrid(kind: String, q: String, columns: Int, header: List<Klipy.
                     AsyncImage(
                         g.preview, null, contentScale = if (kind == "gifs") ContentScale.Crop else ContentScale.Fit,
                         modifier = Modifier.fillMaxWidth().aspectRatio((g.w.toFloat() / g.h.coerceAtLeast(1)).coerceIn(0.5f, 2.5f))
-                            .clip(RoundedCornerShape(10.dp))
+                            .clip(Rd.s)
                             .background(if (kind == "gifs") c.list else Color.Transparent)
                             .favClick(ctx, kind, g, view) { Haptic.confirm(view); onPick(g) }
                     )

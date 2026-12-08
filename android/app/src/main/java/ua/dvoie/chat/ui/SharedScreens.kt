@@ -145,7 +145,7 @@ fun NotesScreen(nav: NavController) {
                         items(kinds.size) { i ->
                             val sel = filter == i
                             Text(kinds[i].second, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = if (sel) Color.White else c.text,
-                                modifier = Modifier.clip(RoundedCornerShape(14.dp)).background(if (sel) c.brand else SolidColor(c.card))
+                                modifier = Modifier.clip(Rd.s).background(if (sel) c.brand else SolidColor(c.card))
                                     .clickable { Haptic.tick(view); filter = i }.padding(horizontal = 14.dp, vertical = 8.dp))
                         }
                     }
@@ -173,7 +173,7 @@ fun NotesScreen(nav: NavController) {
         }
         // ＋
         Box(
-            Modifier.align(Alignment.BottomEnd).navigationBarsPadding().padding(end = 22.dp, bottom = 96.dp).size(56.dp).clip(RoundedCornerShape(20.dp))
+            Modifier.align(Alignment.BottomEnd).navigationBarsPadding().padding(end = 22.dp, bottom = 96.dp).size(56.dp).clip(Rd.m)
                 .background(c.brand).clickable { addMenu = true },
             contentAlignment = Alignment.Center
         ) {
@@ -213,10 +213,10 @@ private fun NoteCard(it: Shared.Item, peerName: String, onEdit: () -> Unit, onTo
     val c = LocalChat.current
     var ask by remember { mutableStateOf(false) }
     val d = it.data
-    Column(Modifier.fillMaxWidth().glass(RoundedCornerShape(20.dp), strong = true, depth = 10.dp).clickable { onEdit() }
+    Column(Modifier.fillMaxWidth().glass(Rd.m, strong = true, depth = 10.dp).clickable { onEdit() }
         .padding(14.dp).animateContentSize()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(32.dp).clip(RoundedCornerShape(10.dp)).background(c.accent.copy(alpha = 0.16f)), contentAlignment = Alignment.Center) {
+            Box(Modifier.size(32.dp).clip(Rd.s).background(c.accent.copy(alpha = 0.16f)), contentAlignment = Alignment.Center) {
                 Icon(when (it.kind) { "list" -> Lu.ShoppingCart; "reminder" -> Lu.AlarmClock; else -> Lu.StickyNote }, null, tint = c.accent, modifier = Modifier.size(17.dp))
             }
             Spacer(Modifier.width(8.dp))
@@ -313,7 +313,7 @@ private fun NoteEditor(kind: String, item: Shared.Item?, onDismiss: () -> Unit, 
                             IconButton({ if (newItem.isNotBlank()) { list.add(newItem.trim() to false); newItem = "" } }) { Icon(Lu.Plus, L("Додати"), tint = c.accent) }
                         }
                         // ⏰ Нагадати обом, коли йти в магазин
-                        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable { listRemind = !listRemind }.padding(vertical = 4.dp),
+                        Row(Modifier.fillMaxWidth().clip(Rd.s).clickable { listRemind = !listRemind }.padding(vertical = 4.dp),
                             verticalAlignment = Alignment.CenterVertically) {
                             Icon(Lu.AlarmClock, null, tint = if (listRemind) c.accent else c.secondary, modifier = Modifier.size(22.dp))
                             Text(L("Нагадати обом"), color = c.text, modifier = Modifier.weight(1f).padding(start = 8.dp))
@@ -323,7 +323,7 @@ private fun NoteEditor(kind: String, item: Shared.Item?, onDismiss: () -> Unit, 
                         if (listRemind) {
                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 listOf(L("1 год") to 3600_000L, L("3 год") to 3 * 3600_000L, L("Завтра 9:00") to -1L).forEach { (l, dl) ->
-                                    Text(l, color = c.text, fontSize = 13.sp, modifier = Modifier.clip(RoundedCornerShape(10.dp)).background(c.list).clickable {
+                                    Text(l, color = c.text, fontSize = 13.sp, modifier = Modifier.clip(Rd.s).background(c.list).clickable {
                                         at = if (dl > 0) System.currentTimeMillis() + dl else Calendar.getInstance().apply {
                                             add(Calendar.DAY_OF_YEAR, 1); set(Calendar.HOUR_OF_DAY, 9); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0)
                                         }.timeInMillis
@@ -338,7 +338,7 @@ private fun NoteEditor(kind: String, item: Shared.Item?, onDismiss: () -> Unit, 
                         OutlinedTextField(text, { text = it }, placeholder = { Text(L("Про що нагадати")) }, modifier = Modifier.fillMaxWidth())
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             listOf(L("1 год") to 3600_000L, L("3 год") to 3 * 3600_000L, L("Завтра 9:00") to -1L).forEach { (l, dl) ->
-                                Text(l, color = c.text, fontSize = 13.sp, modifier = Modifier.clip(RoundedCornerShape(10.dp)).background(c.list).clickable {
+                                Text(l, color = c.text, fontSize = 13.sp, modifier = Modifier.clip(Rd.s).background(c.list).clickable {
                                     at = if (dl > 0) System.currentTimeMillis() + dl else Calendar.getInstance().apply {
                                         add(Calendar.DAY_OF_YEAR, 1); set(Calendar.HOUR_OF_DAY, 9); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0)
                                     }.timeInMillis
@@ -377,7 +377,7 @@ private fun NoteEditor(kind: String, item: Shared.Item?, onDismiss: () -> Unit, 
             text = {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Row { listOf(0 to L("Сьогодні"), 1 to L("Завтра"), 2 to L("Післязавтра")).forEach { (v, l) ->
-                        Text(l, color = if (dayOff == v) Color.White else c.text, fontSize = 13.sp, modifier = Modifier.padding(3.dp).clip(RoundedCornerShape(10.dp))
+                        Text(l, color = if (dayOff == v) Color.White else c.text, fontSize = 13.sp, modifier = Modifier.padding(3.dp).clip(Rd.s)
                             .background(if (dayOff == v) c.brand else SolidColor(c.list)).clickable { dayOff = v }.padding(horizontal = 10.dp, vertical = 6.dp))
                     } }
                     Spacer(Modifier.height(8.dp))
@@ -423,7 +423,7 @@ fun WishesScreen(nav: NavController) {
         Column(Modifier.fillMaxSize()) {
             SharedTopBar(L("Список бажань")) { nav.back() }
             if (chatId == null) { Text(L("Спершу почніть чат."), color = c.secondary, modifier = Modifier.padding(24.dp)); return@Column }
-            Row(Modifier.padding(12.dp).glass(RoundedCornerShape(16.dp), strong = true, depth = 8.dp).padding(3.dp)) {
+            Row(Modifier.padding(12.dp).glass(Rd.m, strong = true, depth = 8.dp).padding(3.dp)) {
                 listOf(L("Мої бажання"), L("Бажання {0}", pair.second)).forEachIndexed { i, l ->
                     val sel = tab == i
                     Text(l, color = if (sel) Color.White else c.secondary, fontWeight = FontWeight.SemiBold, fontSize = 14.sp,
@@ -440,7 +440,7 @@ fun WishesScreen(nav: NavController) {
                 if (shown.isEmpty()) item { Text(if (tab == 0) L("Ваш список порожній. Натисніть ＋.") else L("Тут поки порожньо."), color = c.secondary, modifier = Modifier.padding(20.dp)) }
                 items(shown, key = { it.id }) { w ->
                     val d = w.data
-                    Column(Modifier.fillMaxWidth().glass(RoundedCornerShape(20.dp), strong = true, depth = 10.dp).clickable(enabled = w.mine) { edit = true to w }.padding(14.dp)) {
+                    Column(Modifier.fillMaxWidth().glass(Rd.m, strong = true, depth = 10.dp).clickable(enabled = w.mine) { edit = true to w }.padding(14.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Box(Modifier.size(34.dp).clip(RoundedCornerShape(11.dp)).background((if (d.optBoolean("star")) Color(0xFFFF5C9C) else c.accent).copy(alpha = 0.16f)), contentAlignment = Alignment.Center) {
                                 Icon(if (d.optBoolean("star")) Lu.Heart else Lu.Gift, null, tint = if (d.optBoolean("star")) Color(0xFFFF5C9C) else c.accent, modifier = Modifier.size(18.dp))
@@ -456,7 +456,7 @@ fun WishesScreen(nav: NavController) {
                             Spacer(Modifier.height(8.dp))
                             Text(if (w.reservedByMe) L("✓ Ви подаруєте (таємно)") else L("Я подарую"),
                                 color = if (w.reservedByMe) c.online else Color.White, fontWeight = FontWeight.SemiBold, fontSize = 14.sp,
-                                modifier = Modifier.clip(RoundedCornerShape(12.dp)).background(if (w.reservedByMe) SolidColor(c.list) else c.brand)
+                                modifier = Modifier.clip(Rd.s).background(if (w.reservedByMe) SolidColor(c.list) else c.brand)
                                     .clickable { Haptic.confirm(view); scope.launch { runCatching { Shared.reserve(chatId, w.id, !w.reservedByMe) } } }
                                     .padding(horizontal = 14.dp, vertical = 8.dp))
                         }
@@ -465,7 +465,7 @@ fun WishesScreen(nav: NavController) {
             }
         }
         if (tab == 0 && chatId != null) Box(
-            Modifier.align(Alignment.BottomEnd).navigationBarsPadding().padding(22.dp).size(60.dp).clip(RoundedCornerShape(20.dp)).background(c.brand)
+            Modifier.align(Alignment.BottomEnd).navigationBarsPadding().padding(22.dp).size(60.dp).clip(Rd.m).background(c.brand)
                 .clickable { edit = true to null }, contentAlignment = Alignment.Center
         ) { Icon(Lu.Plus, L("Додати бажання"), tint = Color.White) }
     }

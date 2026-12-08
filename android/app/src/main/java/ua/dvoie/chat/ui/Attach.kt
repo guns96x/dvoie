@@ -15,6 +15,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -163,39 +164,24 @@ fun AttachSheet(onDismiss: () -> Unit, onMedia: (List<Uri>) -> Unit, onFile: () 
             val partial = android.os.Build.VERSION.SDK_INT >= 34 && access &&
                 ContextCompat.checkSelfPermission(ctx, Manifest.permission.READ_MEDIA_IMAGES) != PackageManager.PERMISSION_GRANTED
             if (partial) Row(
-                Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp).clip(RoundedCornerShape(12.dp)).background(c.list)
+                Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp).clip(Rd.s).background(c.list)
                     .clickable { perm.launch(Gallery.permissions()) }.padding(horizontal = 14.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(L("Видно лише вибрані вами фото"), color = c.secondary, fontSize = 13.sp, modifier = Modifier.weight(1f))
                 Text(L("Змінити"), color = c.accent, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
             }
-            Box(Modifier.heightIn(min = 140.dp, max = 470.dp)) {
-                if (!access && ua.dvoie.chat.BuildConfig.PLAY) {
-                    // Play: дві великі плитки — камера й системний вибір фото/відео
-                    Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        listOf(
-                            Triple(Lu.Camera, L("Камера")) { openCamera() },
-                            Triple(Lu.Images, L("Фото й відео")) { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)) },
-                        ).forEach { (icon, label, go) ->
-                            Column(
-                                Modifier.weight(1f).height(120.dp).clip(RoundedCornerShape(16.dp)).background(Brush.linearGradient(listOf(c.accent, c.accent2)))
-                                    .clickable { Haptic.tick(view); go() },
-                                horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center
-                            ) {
-                                Icon(icon, null, tint = Color.White, modifier = Modifier.size(34.dp))
-                                Spacer(Modifier.height(8.dp))
-                                Text(label, color = Color.White, fontWeight = FontWeight.SemiBold)
-                            }
-                        }
-                    }
-                } else if (!access) {
+            // Play без доступу до галереї (системний вибір фото): сітки немає — лише ряд дій нижче, «Камера» першою.
+            // Раніше тут були дві великі плитки, і «Фото й відео» дублювало «Галерею» в ряду (08.12).
+            val playPicker = !access && ua.dvoie.chat.BuildConfig.PLAY
+            if (!playPicker) Box(Modifier.heightIn(min = 140.dp, max = 470.dp)) {
+                if (!access) {
                     Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
                         Text(L("Покажу ваші останні фото й відео тут, щоб надсилати в один тап"), color = c.secondary, textAlign = TextAlign.Center)
                         Spacer(Modifier.height(12.dp))
                         Text(
                             L("Дозволити доступ до фото"), color = Color.White, fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier.clip(RoundedCornerShape(14.dp)).background(c.brand).clickable { perm.launch(Gallery.permissions()) }
+                            modifier = Modifier.clip(Rd.s).background(c.brand).clickable { perm.launch(Gallery.permissions()) }
                                 .padding(horizontal = 18.dp, vertical = 10.dp)
                         )
                     }
@@ -205,7 +191,7 @@ fun AttachSheet(onDismiss: () -> Unit, onMedia: (List<Uri>) -> Unit, onFile: () 
                 ) {
                     item {
                         Box(
-                            Modifier.aspectRatio(1f).clip(RoundedCornerShape(10.dp)).background(Brush.linearGradient(listOf(c.accent, c.accent2)))
+                            Modifier.aspectRatio(1f).clip(Rd.s).background(Brush.linearGradient(listOf(c.accent, c.accent2)))
                                 .clickable { Haptic.tick(view); openCamera() },
                             contentAlignment = Alignment.Center
                         ) { Icon(Lu.Camera, L("Камера"), tint = Color.White, modifier = Modifier.size(36.dp)) }
@@ -213,7 +199,7 @@ fun AttachSheet(onDismiss: () -> Unit, onMedia: (List<Uri>) -> Unit, onFile: () 
                     items(items, key = { it.uri.toString() }) { g ->
                         val n = picked.indexOf(g.uri)
                         val sc by androidx.compose.animation.core.animateFloatAsState(if (n >= 0) 0.86f else 1f, label = "pk")
-                        Box(Modifier.aspectRatio(1f).clip(RoundedCornerShape(10.dp)).background(c.list)
+                        Box(Modifier.aspectRatio(1f).clip(Rd.s).background(c.list)
                             .clickable {
                                 Haptic.tick(view)
                                 if (n >= 0) picked.remove(g.uri) else if (picked.size < 10) picked.add(g.uri)
@@ -256,8 +242,8 @@ fun AttachSheet(onDismiss: () -> Unit, onMedia: (List<Uri>) -> Unit, onFile: () 
                         contentAlignment = Alignment.Center
                     ) { Icon(Lu.Clock, L("Надіслати пізніше"), tint = c.accent, modifier = Modifier.size(22.dp)) }
                     Row(
-                        Modifier.weight(1f).height(52.dp).softShadow(RoundedCornerShape(26.dp), 10.dp, Aurora.glow(c, 0.4f))
-                            .clip(RoundedCornerShape(26.dp)).background(c.brand)
+                        Modifier.weight(1f).height(52.dp).softShadow(Rd.l, 10.dp, Aurora.glow(c, 0.4f))
+                            .clip(Rd.l).background(c.brand)
                             .clickable { Haptic.confirm(view); onMedia(picked.toList()); onDismiss() },
                         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center
                     ) {
@@ -266,30 +252,32 @@ fun AttachSheet(onDismiss: () -> Unit, onMedia: (List<Uri>) -> Unit, onFile: () 
                         Text(L("Надіслати · {0}", picked.size), color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
                     }
                 }
-            } else Row(Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 14.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
-                AttachAction(Lu.Images, L("Галерея"), listOf(Color(0xFF7C5CFF), Color(0xFFB45BF2))) {
+            } else Row(Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, top = if (playPicker) 18.dp else 10.dp, bottom = 14.dp)) {
+                if (playPicker) AttachAction(Lu.Camera, L("Камера")) { openCamera() }
+                AttachAction(Lu.Images, L("Галерея")) {
                     picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
                 }
-                AttachAction(Lu.File, L("Файл"), listOf(Color(0xFF3A8DFF), Color(0xFF6FD6FF))) { onDismiss(); onFile() }
-                AttachAction(Lu.MapPin, L("Геолокація"), listOf(Color(0xFF2BB673), Color(0xFF6EE7A8))) { onDismiss(); onLocation() }
-                if (onLater != null) AttachAction(Lu.Clock, L("Пізніше"), listOf(Color(0xFFFF8A3D), Color(0xFFFFC46B))) { onDismiss(); onLater() }
+                AttachAction(Lu.File, L("Файл")) { onDismiss(); onFile() }
+                AttachAction(Lu.MapPin, L("Геолокація")) { onDismiss(); onLocation() }
+                if (onLater != null) AttachAction(Lu.Clock, L("Пізніше")) { onDismiss(); onLater() }
             }
         }
     }
 }
 
+/** Дія панелі вкладень: однакові кружки в тонах теми (акцент на легкому тлі), а не різнокольорові «як в iOS» (08.12). */
 @Composable
-private fun AttachAction(icon: ImageVector, label: String, g: List<Color>, onClick: () -> Unit) {
+private fun RowScope.AttachAction(icon: ImageVector, label: String, onClick: () -> Unit) {
     val c = LocalChat.current
     val view = LocalView.current
     Column(
-        Modifier.clip(RoundedCornerShape(16.dp)).clickable { Haptic.tick(view); onClick() }.padding(horizontal = 10.dp, vertical = 6.dp),
+        Modifier.weight(1f).clip(Rd.m).clickable { Haptic.tick(view); onClick() }.padding(vertical = 6.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Box(Modifier.size(54.dp).clip(CircleShape).background(Brush.linearGradient(g)), contentAlignment = Alignment.Center) {
-            Icon(icon, null, tint = Color.White, modifier = Modifier.size(26.dp))
+        Box(Modifier.size(54.dp).clip(CircleShape).background(c.accent.copy(alpha = if (c.dark) 0.18f else 0.10f)), contentAlignment = Alignment.Center) {
+            Icon(icon, null, tint = c.accent, modifier = Modifier.size(25.dp))
         }
         Spacer(Modifier.height(6.dp))
-        Text(label, color = c.text, fontSize = 13.sp)
+        Text(label, color = c.text, fontSize = 12.5.sp, maxLines = 1)
     }
 }

@@ -291,3 +291,25 @@ fun androidx.compose.ui.Modifier.riseIn(on: Boolean): androidx.compose.ui.Modifi
     }
     return this.graphicsLayer { translationY = (1f - a.value) * 10.dp.toPx() }
 }
+
+/**
+ * Шкала заокруглень від стилю (`Look.corner`, типово 17): у «Тактичному» й «Залізі» — гостріше, в «Аврорі» — м'якше.
+ * s — дрібне (чіпи, плитки, поля), m — картки, рядки, медіа, l — панелі, діалоги, великі блоки.
+ * Замість 12+ випадкових радіусів (аудит docs/UI.md, розділ 3) — три; ними ж налаштовані Material-компоненти (DvoieTheme).
+ */
+object Rd {
+    private class Set3(val s: androidx.compose.foundation.shape.RoundedCornerShape, val m: androidx.compose.foundation.shape.RoundedCornerShape,
+                       val l: androidx.compose.foundation.shape.RoundedCornerShape)
+    private val sets = java.util.concurrent.ConcurrentHashMap<Float, Set3>()
+    private fun cur(): Set3 {
+        val k = Skins.current.value.colors?.look?.corner ?: 17f
+        return sets.getOrPut(k) {
+            Set3(androidx.compose.foundation.shape.RoundedCornerShape((k * 0.7f).coerceIn(4f, 12f).dp),
+                androidx.compose.foundation.shape.RoundedCornerShape(k.coerceIn(6f, 17f).dp),
+                androidx.compose.foundation.shape.RoundedCornerShape((k * 1.35f).coerceIn(8f, 24f).dp))
+        }
+    }
+    val s get() = cur().s
+    val m get() = cur().m
+    val l get() = cur().l
+}

@@ -236,7 +236,7 @@ fun SealScreen(nav: NavController) {
                     L("Затисніть повідомлення: печатка буде першою в рядку реакцій. Співрозмовник побачить її на бульбашці."),
                 color = c.secondary, fontSize = 13.sp, modifier = Modifier.padding(vertical = 16.dp, horizontal = 8.dp)
             )
-            Column(Modifier.fillMaxWidth().glass(RoundedCornerShape(18.dp), strong = true, depth = 8.dp)) {
+            Column(Modifier.fillMaxWidth().glass(Rd.m, strong = true, depth = 8.dp)) {
                 SealRow(Lu.Pencil, L("Намалювати пальцем")) { Haptic.tick(view); drawing = true }
                 SealRow(Lu.Image, L("Взяти з фото")) { Haptic.tick(view); pickPhoto.launch("image/*") }
                 SealRow(Lu.Star, L("Згенерувати через Gemini")) {
@@ -269,7 +269,7 @@ fun SealScreen(nav: NavController) {
                                 Seal.styles.forEachIndexed { i, (name, _) ->
                                     val sel = style == i
                                     Text(name, color = if (sel) Color.White else c.text, fontSize = 13.sp,
-                                        modifier = Modifier.clip(RoundedCornerShape(14.dp))
+                                        modifier = Modifier.clip(Rd.s)
                                             .background(if (sel) c.accent else c.accent.copy(alpha = 0.12f))
                                             .clickable { style = i }.padding(horizontal = 12.dp, vertical = 7.dp))
                                 }
@@ -330,8 +330,8 @@ private fun SealDrawPad(onDone: (Bitmap?) -> Unit) {
     val widthDp = 7.dp
 
     Column(Modifier.fillMaxWidth().padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Box(Modifier.fillMaxWidth().height(320.dp).clip(RoundedCornerShape(24.dp)).background(Color.White.copy(alpha = if (c.dark) 0.92f else 1f))
-            .border(1.dp, c.divider, RoundedCornerShape(24.dp))) {
+        Box(Modifier.fillMaxWidth().height(320.dp).clip(Rd.l).background(Color.White.copy(alpha = if (c.dark) 0.92f else 1f))
+            .border(1.dp, c.divider, Rd.l)) {
             Canvas(Modifier.fillMaxSize().onSizeChanged { area = it }.pointerInput(Unit) {
                 detectDragGestures(
                     onDragStart = { cur = listOf(it) },

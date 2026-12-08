@@ -188,7 +188,7 @@ fun ShareDialog(nav: NavController) {
                     modifier = Modifier.padding(bottom = 10.dp)) }
                 if (rows.isEmpty()) Text(L("Спершу увійдіть і почніть чат."), color = c.secondary)
                 rows.forEach { r ->
-                    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).clickable { go(r.chat.chatId) }
+                    Row(Modifier.fillMaxWidth().clip(Rd.s).clickable { go(r.chat.chatId) }
                         .background(c.list).padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
                         Avatar(r.chat.peerName, r.chat.peerPhoto, r.chat.peerUid, 40.dp)
                         Spacer(Modifier.width(12.dp))

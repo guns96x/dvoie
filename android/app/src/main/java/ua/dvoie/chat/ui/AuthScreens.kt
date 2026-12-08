@@ -110,7 +110,7 @@ fun SignInScreen(onDone: () -> Unit) {
                 },
                 enabled = !busy,
                 modifier = Modifier.fillMaxWidth().height(52.dp),
-                shape = RoundedCornerShape(12.dp),
+                shape = Rd.s,
                 colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color(0xFF1F1F1F)),
             ) {
                 if (busy) CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)
@@ -187,7 +187,7 @@ fun SetupScreen(first: Boolean, onDone: () -> Unit) {
             },
             enabled = !busy,
             modifier = Modifier.fillMaxWidth().height(52.dp),
-            shape = RoundedCornerShape(12.dp),
+            shape = Rd.s,
         ) {
             if (busy) CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp, color = Color.White)
             else Text(if (first) L("Продовжити") else L("Зберегти"), fontSize = 16.sp)

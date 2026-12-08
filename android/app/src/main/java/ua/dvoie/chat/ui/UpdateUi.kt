@@ -81,7 +81,7 @@ fun UpdateBanner() {
     val playUrl = play
     if (!ua.dvoie.chat.BuildConfig.PLAY && playUrl != null && !show) {
         Column(
-            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp).clip(RoundedCornerShape(20.dp))
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp).clip(Rd.m)
                 .background(c.brand).clickable {
                     Haptic.tick(view)
                     val market = android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("market://details?id=" + ctx.packageName))
@@ -113,7 +113,7 @@ fun UpdateBanner() {
             else -> "" to ""
         }
         Column(
-            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp).clip(RoundedCornerShape(20.dp))
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp).clip(Rd.m)
                 .background(c.brand).clickable { Haptic.tick(view); updateAction(ctx, scope, st) }.padding(14.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -127,7 +127,7 @@ fun UpdateBanner() {
                     Text(
                         when (st) { is Updater.State.Ready -> L("Встановити"); is Updater.State.Failed -> L("Ще раз"); else -> L("Оновити") },
                         color = c.accent, fontWeight = FontWeight.SemiBold, fontSize = 14.sp,
-                        modifier = Modifier.clip(RoundedCornerShape(12.dp)).background(Color.White).padding(horizontal = 12.dp, vertical = 7.dp)
+                        modifier = Modifier.clip(Rd.s).background(Color.White).padding(horizontal = 12.dp, vertical = 7.dp)
                     )
                 }
             }

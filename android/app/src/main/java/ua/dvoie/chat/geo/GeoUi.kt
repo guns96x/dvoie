@@ -1,5 +1,7 @@
 package ua.dvoie.chat.geo
 
+import ua.dvoie.chat.ui.Rd
+
 import ua.dvoie.chat.L
 
 import ua.dvoie.chat.ui.glass
@@ -88,7 +90,7 @@ fun LocationSheet(chatId: String, onDismiss: () -> Unit) {
     }
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = c.card) {
         Column(Modifier.fillMaxWidth().navigationBarsPadding()) {
-            Box(Modifier.fillMaxWidth().height(260.dp).padding(horizontal = 12.dp).clip(RoundedCornerShape(18.dp)).background(c.list)) {
+            Box(Modifier.fillMaxWidth().height(260.dp).padding(horizontal = 12.dp).clip(Rd.m).background(c.list)) {
                 val l = loc
                 if (l != null) {
                     val accent = c.accent.toArgb()
@@ -114,7 +116,7 @@ fun LocationSheet(chatId: String, onDismiss: () -> Unit) {
             Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf(15 to L("15 хв"), 60 to L("1 год"), 480 to L("8 год")).forEach { (min, label) ->
                     Text(label, color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 15.sp,
-                        modifier = Modifier.weight(1f).clip(RoundedCornerShape(14.dp)).background(c.brand).clickable(enabled = granted) {
+                        modifier = Modifier.weight(1f).clip(Rd.s).background(c.brand).clickable(enabled = granted) {
                             Haptic.confirm(view); Repo.startLive(chatId, min); onDismiss()
                             Toast.makeText(ctx, L("Маячок увімкнено на {0}", label), Toast.LENGTH_SHORT).show()
                         }.padding(vertical = 12.dp), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
@@ -166,7 +168,7 @@ fun LocationBubble(m: Msg, out: Boolean, onOpen: () -> Unit) {
     LaunchedEffect(isLive, out) { if (isLive && out && Geo.hasPermission(ctx)) mine = Geo.current(ctx) }
     val pt = point ?: mine?.let { it.latitude to it.longitude }
     Column(Modifier.width(260.dp)) {
-        Box(Modifier.fillMaxWidth().height(150.dp).clip(RoundedCornerShape(14.dp)).background(c.list).clickable(onClick = onOpen)) {
+        Box(Modifier.fillMaxWidth().height(150.dp).clip(Rd.s).background(c.list).clickable(onClick = onOpen)) {
             if (pt != null) {
                 StaticMap(pt.first, pt.second, if (isLive) Color(0xFF2ECC71) else c.accent, Modifier.fillMaxSize())
             } else Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -224,7 +226,7 @@ fun MapScreen(nav: NavController, msgId: String) {
             }
         }
         if (target != null) Row(
-            Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(20.dp).clip(RoundedCornerShape(18.dp)).background(c.brand)
+            Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(20.dp).clip(Rd.m).background(c.brand)
                 .clickable { Geo.route(ctx, target.first, target.second) }.padding(horizontal = 22.dp, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {

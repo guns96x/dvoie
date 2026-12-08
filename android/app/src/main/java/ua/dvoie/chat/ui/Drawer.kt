@@ -65,7 +65,7 @@ fun AppDrawer(onClose: () -> Unit = {}, onNavigate: (String) -> Unit) {
                     .padding(start = 14.dp, end = 12.dp, top = 14.dp, bottom = 10.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(Modifier.weight(1f).clip(RoundedCornerShape(14.dp)).clickable { onNavigate("settings") }.padding(4.dp),
+                Row(Modifier.weight(1f).clip(Rd.s).clickable { onNavigate("settings") }.padding(4.dp),
                     verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.clip(CircleShape).background(c.brand).padding(2.dp).clip(CircleShape).background(Aurora.base(c)).padding(2.dp)) {
                         Avatar(meP?.name ?: me?.displayName ?: "", meP?.photo, me?.uid ?: "", 48.dp)
@@ -109,11 +109,11 @@ fun AppDrawer(onClose: () -> Unit = {}, onNavigate: (String) -> Unit) {
 private fun DrawerItem(icon: ImageVector, title: String, sub: String, g: List<Color>, onClick: () -> Unit) {
     val c = LocalChat.current
     Row(
-        Modifier.padding(horizontal = 10.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp)).clickable(onClick = onClick)
+        Modifier.padding(horizontal = 10.dp).fillMaxWidth().clip(Rd.m).clickable(onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Box(Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)).background(Brush.linearGradient(g)), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(40.dp).clip(Rd.s).background(Brush.linearGradient(g)), contentAlignment = Alignment.Center) {
             Icon(icon, null, tint = Color.White, modifier = Modifier.size(22.dp))
         }
         Spacer(Modifier.width(14.dp))

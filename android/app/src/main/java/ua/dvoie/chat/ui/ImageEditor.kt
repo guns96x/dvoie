@@ -382,7 +382,7 @@ fun ImageEditor(src: Any, onCancel: () -> Unit, onDone: (File) -> Unit) {
 @Composable
 private fun EditTool(icon: ImageVector, label: String, on: Boolean, onClick: () -> Unit) {
     val view = LocalView.current
-    Column(Modifier.clip(RoundedCornerShape(14.dp)).clickable { Haptic.tick(view); onClick() }.padding(horizontal = 8.dp, vertical = 6.dp),
+    Column(Modifier.clip(Rd.s).clickable { Haptic.tick(view); onClick() }.padding(horizontal = 8.dp, vertical = 6.dp),
         horizontalAlignment = Alignment.CenterHorizontally) {
         Box(Modifier.size(42.dp).clip(CircleShape).background(if (on) Color(0xFF3D8BFF) else Color.White.copy(alpha = 0.12f)),
             contentAlignment = Alignment.Center) { Icon(icon, label, tint = Color.White, modifier = Modifier.size(21.dp)) }

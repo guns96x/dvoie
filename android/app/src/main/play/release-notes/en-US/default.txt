@@ -1,3 +1,4 @@
 Smoother scrolling in chats with video messages.
-New "Simple" style: flat colors, no glow or glass; softer shadows and transitions.
-Dates follow the app language; clearer read ticks, unread divider and switches.
+More harmonious look: corners, menus, buttons and avatars match the style; new "Simple" style.
+One-time message: long-press Send.
+Dates follow the app language; clearer ticks and switches.

@@ -178,7 +178,7 @@ fun BoxScope.DateScrubber(
         modifier = Modifier.align(Alignment.TopEnd)
             .padding(top = top + 8.dp, end = 52.dp)
             .offset { IntOffset(0, y + 6.dp.roundToPx()) }
-            .glass(RoundedCornerShape(14.dp), strong = true, depth = 10.dp, opaque = true)
+            .glass(Rd.s, strong = true, depth = 10.dp, opaque = true)
             .padding(horizontal = 14.dp, vertical = 7.dp)
     )
 }

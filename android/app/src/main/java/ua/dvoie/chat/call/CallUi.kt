@@ -1,5 +1,7 @@
 package ua.dvoie.chat.call
 
+import ua.dvoie.chat.ui.Rd
+
 import ua.dvoie.chat.L
 
 import ua.dvoie.chat.ui.auroraStatic
@@ -465,7 +467,7 @@ private fun InCall(s: CallSession, chat: Chat?) {
         if (s.video && local != null && camOn) {
             Box(
                 Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(16.dp).size(110.dp, 160.dp)
-                    .clip(RoundedCornerShape(18.dp)).background(Color.Black)
+                    .clip(Rd.m).background(Color.Black)
             ) { VideoView(local, mirror = front, modifier = Modifier.fillMaxSize(), overlay = true) }
         }
         Row(

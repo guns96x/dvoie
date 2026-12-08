@@ -65,7 +65,7 @@ fun FeedbackSettings() {
             Feedback.Kind.entries.forEach { k ->
                 Text(k.title, color = if (kind == k) Color.White else c.text, fontSize = 14.sp, textAlign = TextAlign.Center,
                     fontWeight = if (kind == k) FontWeight.SemiBold else FontWeight.Normal,
-                    modifier = Modifier.weight(1f).clip(RoundedCornerShape(12.dp)).background(if (kind == k) c.brand else SolidColor(c.list))
+                    modifier = Modifier.weight(1f).clip(Rd.s).background(if (kind == k) c.brand else SolidColor(c.list))
                         .clickable { kind = k; sent = false }.padding(vertical = 9.dp))
             }
         }

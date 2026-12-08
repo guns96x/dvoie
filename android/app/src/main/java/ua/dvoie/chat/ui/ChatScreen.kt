@@ -255,7 +255,7 @@ private fun TypingBubble(kind: String) {
     val phase by t.animateFloat(0f, 1f, infiniteRepeatable(tween(1100)), label = "ph")
     Row(Modifier.fillMaxWidth().padding(start = 12.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         Row(
-            Modifier.clip(RoundedCornerShape(18.dp)).background(c.bubbleIn).padding(horizontal = 14.dp, vertical = 12.dp),
+            Modifier.clip(Rd.m).background(c.bubbleIn).padding(horizontal = 14.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             if (kind != "text") {
@@ -550,7 +550,7 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
                 Text(L("Повідомлення зникатимуть в обох через вибраний час після надсилання."), color = c.secondary, fontSize = 14.sp)
                 Spacer(Modifier.height(8.dp))
                 ChatSafety.ttlOptions.forEach { (ms, label) ->
-                    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable {
+                    Row(Modifier.fillMaxWidth().clip(Rd.s).clickable {
                         ttlDlg = false; Repo.setChatTtl(chatId, ms)
                     }.padding(vertical = 10.dp, horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                         androidx.compose.material3.RadioButton(ChatSafety.ttlOf(chatId) == ms, null)
@@ -606,7 +606,7 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
     fun startEdit(m: Msg) { if (editing == null) preEdit = input; editing = m; replyTo = null; input = m.text ?: "" }
     fun endEdit() { if (editing != null) { input = preEdit ?: ""; preEdit = null; editing = null } }
 
-    fun sendCurrent(silent: Boolean, at0: Long, openAt: Long = 0L, urgent: Boolean = false) {
+    fun sendCurrent(silent: Boolean, at0: Long, openAt: Long = 0L, urgent: Boolean = false, once: Boolean = false) {
         val t = input.trim()
         if (t.isEmpty()) return
         val e = editing
@@ -619,7 +619,7 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
             return
         } else {
             val card = linkCard?.takeIf { it.url == ua.dvoie.chat.data.LinkPreview.firstUrl(t) }
-            Repo.sendText(chatId, t, replyTo?.id, preview = card?.toJson(), silent = silent, sendAt = at, openAt = openAt, urgent = urgent)
+            Repo.sendText(chatId, t, replyTo?.id, preview = card?.toJson(), silent = silent, sendAt = at, openAt = openAt, urgent = urgent, once = once)
             if (openAt > 0) Toast.makeText(ctx, L("Капсулу запечатано — відкриється {0}", Capsules.dateLabel(openAt)), Toast.LENGTH_LONG).show()
             else if (at != 0L) laterToast(at)
         }
@@ -754,7 +754,7 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
             // Плаваюча дата
             if (rawMsgsOrNull != null && msgs.isEmpty() && ch != null) {
                 Column(
-                    Modifier.align(Alignment.Center).padding(32.dp).glass(RoundedCornerShape(26.dp), strong = true, depth = 16.dp).padding(24.dp),
+                    Modifier.align(Alignment.Center).padding(32.dp).glass(Rd.l, strong = true, depth = 16.dp).padding(24.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     Box(Modifier.size(64.dp).clip(CircleShape).background(c.brand), contentAlignment = Alignment.Center) {
@@ -795,7 +795,7 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
                         Text(
                             if (newWhileAway > 99) "99+" else newWhileAway.toString(),
                             color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier.align(Alignment.TopCenter).clip(RoundedCornerShape(10.dp)).background(c.brand)
+                            modifier = Modifier.align(Alignment.TopCenter).clip(Rd.s).background(c.brand)
                                 .padding(horizontal = 7.dp, vertical = 1.dp)
                         )
                     }
@@ -988,7 +988,7 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
         }
         // Заблокований співрозмовник — плашка з «Розблокувати»
         if (ua.dvoie.chat.data.Blocks.isBlocked(ch?.peerUid)) Row(
-            Modifier.padding(horizontal = 12.dp, vertical = 4.dp).fillMaxWidth().glass(RoundedCornerShape(16.dp), depth = 8.dp)
+            Modifier.padding(horizontal = 12.dp, vertical = 4.dp).fillMaxWidth().glass(Rd.m, depth = 8.dp)
                 .padding(start = 14.dp, end = 6.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(L("Ви заблокували цю людину — її повідомлення й дзвінки не приходять"), color = c.secondary, fontSize = 13.sp, modifier = Modifier.weight(1f))
             TextButton({ ch?.peerUid?.let { ua.dvoie.chat.data.Blocks.set(it, false) } }) { Text(L("Розблокувати")) }
@@ -999,7 +999,7 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
             enter = androidx.compose.animation.expandVertically() + androidx.compose.animation.fadeIn(),
             exit = androidx.compose.animation.shrinkVertically() + androidx.compose.animation.fadeOut()) {
             Row(
-                Modifier.padding(horizontal = 12.dp, vertical = 4.dp).fillMaxWidth().glass(RoundedCornerShape(16.dp), depth = 8.dp)
+                Modifier.padding(horizontal = 12.dp, vertical = 4.dp).fillMaxWidth().glass(Rd.m, depth = 8.dp)
                     .padding(horizontal = 14.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -1022,7 +1022,7 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
             exit = androidx.compose.animation.shrinkVertically() + androidx.compose.animation.fadeOut()) {
             val fv = LocalView.current
             Row(
-                Modifier.padding(horizontal = 12.dp, vertical = 4.dp).fillMaxWidth().glass(RoundedCornerShape(16.dp), depth = 8.dp)
+                Modifier.padding(horizontal = 12.dp, vertical = 4.dp).fillMaxWidth().glass(Rd.m, depth = 8.dp)
                     .clickable { failed.firstOrNull()?.let { jumpTo(it.id) } }
                     .padding(start = 14.dp, end = 6.dp, top = 2.dp, bottom = 2.dp),
                 verticalAlignment = Alignment.CenterVertically
@@ -1053,8 +1053,8 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
             val pinned = byId[pinIds[pi]] ?: return@AnimatedVisibility
             val pv = LocalView.current
             Row(
-                Modifier.padding(horizontal = 12.dp, vertical = 4.dp).fillMaxWidth().glass(RoundedCornerShape(16.dp), depth = 8.dp)
-                    .clip(RoundedCornerShape(16.dp))
+                Modifier.padding(horizontal = 12.dp, vertical = 4.dp).fillMaxWidth().glass(Rd.m, depth = 8.dp)
+                    .clip(Rd.m)
                     .combinedClickable(
                         onClick = { Haptic.tick(pv); jumpTo(pinned.id); pinIdx = if (pi == 0) pinIds.size - 1 else pi - 1 },
                         onLongClick = { Haptic.long(pv); pinSheet = true },
@@ -1095,7 +1095,7 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
         MiniPlayer { if (it != chatId) nav.navigate("chat/$it") }
         if (ch?.keyChanged == true) {
             Row(
-                Modifier.fillMaxWidth().padding(8.dp).clip(RoundedCornerShape(14.dp)).background(Color(0xFFFFF1CC))
+                Modifier.fillMaxWidth().padding(8.dp).clip(Rd.s).background(Color(0xFFFFF1CC))
                     .clickable { nav.navigate("peer/$chatId") }.padding(12.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -1119,7 +1119,7 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
         val card = linkCard
         if (card != null && editing == null) {
             Row(
-                Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp).glass(RoundedCornerShape(18.dp), strong = true, depth = 8.dp)
+                Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp).glass(Rd.m, strong = true, depth = 8.dp)
                     .padding(start = 12.dp, top = 8.dp, bottom = 8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -1138,7 +1138,7 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
             enter = androidx.compose.animation.expandVertically() + androidx.compose.animation.fadeIn(),
             exit = androidx.compose.animation.shrinkVertically() + androidx.compose.animation.fadeOut()) {
             Row(
-                Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp).glass(RoundedCornerShape(18.dp), strong = true, depth = 8.dp)
+                Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp).glass(Rd.m, strong = true, depth = 8.dp)
                     .padding(start = 14.dp, top = 6.dp, bottom = 6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -1157,7 +1157,7 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
             exit = androidx.compose.animation.shrinkVertically() + androidx.compose.animation.fadeOut()) {
             val shownAt = armedAt
             Row(
-                Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp).glass(RoundedCornerShape(18.dp), strong = true, depth = 8.dp)
+                Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp).glass(Rd.m, strong = true, depth = 8.dp)
                     .clickable { laterMedia = null; laterOpen = true }   // тап — змінити час
                     .padding(start = 14.dp, top = 6.dp, bottom = 6.dp),
                 verticalAlignment = Alignment.CenterVertically
@@ -1227,6 +1227,17 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
             onSend = { sendCurrent(false, 0L) },
             onSendWith = { silent, at, openAt -> sendCurrent(silent, at, openAt) },
             onSendUrgent = { sendCurrent(false, 0L, urgent = true) },
+            // одноразове — лише якщо всі вже вміють (стара версія показала б його як звичайне)
+            onSendOnce = {
+                scope.launch {
+                    val old = Repo.onceBlockers(chatId)
+                    when {
+                        old == null -> Toast.makeText(ctx, L("Немає зв'язку — спробуйте ще раз"), Toast.LENGTH_SHORT).show()
+                        old.isEmpty() -> sendCurrent(false, 0L, once = true)
+                        else -> Toast.makeText(ctx, L("{0}: стара версія Dvoie, одноразові там не відкриються. Попросіть оновитися", old.joinToString(", ")), Toast.LENGTH_LONG).show()
+                    }
+                }
+            },
             onPickMedia = { uris ->
                 val at = takeArmed()   // кілька фото разом — усі в один час
                 uris.forEach { u ->
@@ -1281,11 +1292,11 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
                                     if (acc < -24.dp.toPx() && expanded) { ch.consume(); expanded = false }
                                 }
                             }
-                            .glass(RoundedCornerShape(28.dp), strong = true, depth = 28.dp, opaque = true)
+                            .glass(Rd.l, strong = true, depth = 28.dp, opaque = true)
                             .padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 12.dp)
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.clip(RoundedCornerShape(18.dp)).clickable { expanded = false; nav.navigate(if (isGroup) "group/$chatId" else "peer/$chatId") }) {
+                            modifier = Modifier.clip(Rd.m).clickable { expanded = false; nav.navigate(if (isGroup) "group/$chatId" else "peer/$chatId") }) {
                             Box(Modifier.size(64.dp).clip(CircleShape).border(2.dp, if (online) c.online else Aurora.glassLine(c), CircleShape).padding(3.dp)) {
                                 Avatar(ch?.peerName ?: "", ch?.peerPhoto, if (isGroup) chatId else ch?.peerUid ?: "", 58.dp)
                             }
@@ -1316,22 +1327,14 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
                             }
                             Box {
                                 HeaderAction(Lu.Ellipsis, L("Ще")) { chatMenu = true }
-                        DropdownMenu(chatMenu, { chatMenu = false }, containerColor = c.card) {
-                            DropdownMenuItem(text = { Text(if (onceMode) L("Вимкнути одноразові") else L("Одноразові повідомлення")) },
-                                leadingIcon = { Icon(Lu.Flame, null, tint = c.accent) },
-                                onClick = {
-                                    chatMenu = false; expanded = false
-                                    if (onceMode) Repo.setOnce(chatId, false)
-                                    // старі версії показали б одноразове як звичайне — вмикаємо, лише якщо всі вже вміють
-                                    else scope.launch {
-                                        val old = Repo.onceBlockers(chatId)
-                                        when {
-                                            old == null -> Toast.makeText(ctx, L("Немає зв'язку — спробуйте ще раз"), Toast.LENGTH_SHORT).show()
-                                            old.isEmpty() -> Repo.setOnce(chatId, true)
-                                            else -> Toast.makeText(ctx, L("{0}: стара версія Dvoie, одноразові там не відкриються. Попросіть оновитися", old.joinToString(", ")), Toast.LENGTH_LONG).show()
-                                        }
-                                    }
-                                })
+                        // Меню «Ще» — у стилі застосунку: заокруглене, з тонкою світлою рамкою скла й м'якою тінню,
+                        // групи розділені, небезпечне — окремо внизу (аудит 08.12: стандартне меню «нікуди не вписувалось»)
+                        DropdownMenu(chatMenu, { chatMenu = false }, containerColor = c.card,
+                            shape = Rd.l, shadowElevation = 18.dp, tonalElevation = 0.dp,
+                            offset = androidx.compose.ui.unit.DpOffset(0.dp, 6.dp),
+                            border = androidx.compose.foundation.BorderStroke(0.8.dp, (c.look?.glassLine ?: if (c.dark) Color.White.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.06f)))) {
+                          MaterialTheme(typography = MaterialTheme.typography.copy(labelLarge = MaterialTheme.typography.labelLarge.copy(fontSize = 15.sp))) {
+                            // «Одноразове» — тепер у довгому дотику на «Надіслати» (08.12)
                             if (!isGroup) DropdownMenuItem(text = { Text(L("Автовидалення") + ChatSafety.ttlOf(chatId).let { if (it > 0) ": " + ChatSafety.label(it) else "" }) },
                                 leadingIcon = { Icon(Lu.Timer, null, tint = c.accent) },
                                 onClick = { chatMenu = false; expanded = false; ttlDlg = true })
@@ -1350,6 +1353,7 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
                                     Repo.setNoAi(chatId, on)
                                     Toast.makeText(ctx, if (on) L("{0} не зможе обробляти ваші повідомлення через ШІ", ch?.peerName ?: L("Співрозмовник")) else L("ШІ для ваших повідомлень дозволено"), Toast.LENGTH_LONG).show()
                                 })
+                            MenuGap()
                             DropdownMenuItem(text = { Text(L("Перейти до дати")) }, leadingIcon = { Icon(Lu.CalendarSearch, null, tint = c.accent) },
                                 onClick = { chatMenu = false; expanded = false; datePick = true })
                             if (!isGroup) DropdownMenuItem(text = { Text(L("Спільні нотатки")) }, leadingIcon = { Icon(Lu.NotebookPen, null, tint = c.accent) },
@@ -1368,11 +1372,14 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
                             DropdownMenuItem(text = { Text(L("Додати на робочий стіл")) },
                                 leadingIcon = { Icon(Lu.HousePlus, null, tint = c.accent) },
                                 onClick = { chatMenu = false; expanded = false; scope.launch { Shortcuts.pin(ctx, chatId) } })
+                            MenuGap()
                             DropdownMenuItem(text = { Text(if (isGroup) L("Про групу") else L("Шифрування і код безпеки")) }, leadingIcon = { Icon(if (isGroup) Lu.Users else Lu.Lock, null, tint = if (ch?.verified == true) c.online else c.accent) },
                                 onClick = { chatMenu = false; expanded = false; nav.navigate(if (isGroup) "group/$chatId" else "peer/$chatId") })
+                            MenuGap()
                             DropdownMenuItem(text = { Text(L("Очистити історію"), color = MaterialTheme.colorScheme.error) },
                                 leadingIcon = { Icon(Lu.TrashTwo, null, tint = MaterialTheme.colorScheme.error) },
                                 onClick = { chatMenu = false; expanded = false; clearAsk = true })
+                          }
                         }
 
                             }
@@ -1396,7 +1403,7 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
             text = {
                 Column {
                     listOf(L("На 1 годину") to 3_600_000L, L("На 8 годин") to 8 * 3_600_000L, L("На 2 дні") to 2 * 86_400_000L, L("Назавжди") to -1L).forEach { (l, d) ->
-                        Text(l, color = c.text, fontSize = 16.sp, modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable {
+                        Text(l, color = c.text, fontSize = 16.sp, modifier = Modifier.fillMaxWidth().clip(Rd.s).clickable {
                             Prefs.setMute(chatId, if (d < 0) Long.MAX_VALUE else System.currentTimeMillis() + d); muteMenu = false
                             Toast.makeText(ctx, L("Сповіщення вимкнено ") + l.lowercase(), Toast.LENGTH_SHORT).show()
                         }.padding(vertical = 12.dp, horizontal = 4.dp))
@@ -1623,12 +1630,19 @@ private fun MenuItem(icon: ImageVector, text: String, danger: Boolean = false, o
     }
 }
 
+/** Тонкий роздільник груп у меню «Ще». */
+@Composable
+private fun MenuGap() {
+    val c = LocalChat.current
+    Box(Modifier.padding(horizontal = 16.dp, vertical = 4.dp).fillMaxWidth().height(0.8.dp).background(c.secondary.copy(alpha = 0.18f)))
+}
+
 @Composable
 private fun EncryptionNotice() {
     val c = LocalChat.current
     Box(Modifier.fillMaxWidth().padding(vertical = 14.dp), contentAlignment = Alignment.Center) {
         Row(
-            Modifier.glass(RoundedCornerShape(16.dp)).padding(horizontal = 14.dp, vertical = 8.dp),
+            Modifier.glass(Rd.m).padding(horizontal = 14.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Icon(Lu.Lock, null, tint = c.accent, modifier = Modifier.size(14.dp))
@@ -1676,6 +1690,7 @@ private fun InputBar(
     onSend: () -> Unit,
     onSendWith: (silent: Boolean, sendAt: Long, openAt: Long) -> Unit = { _, _, _ -> },
     onSendUrgent: () -> Unit = {},
+    onSendOnce: () -> Unit = {},
     onPickMedia: (List<android.net.Uri>) -> Unit,
     onPickFile: (List<android.net.Uri>) -> Unit,
     onVoice: (String, File, Long, String?) -> Unit,
@@ -1886,7 +1901,7 @@ private fun InputBar(
                 Text(
                     L("Утримуйте мікрофон, щоб записати. Потягніть угору — запис без рук."),
                     color = Color.White, fontSize = 13.sp,
-                    modifier = Modifier.padding(bottom = 6.dp).clip(RoundedCornerShape(12.dp))
+                    modifier = Modifier.padding(bottom = 6.dp).clip(Rd.s)
                         .background(Color(0xCC1F1A3A)).padding(horizontal = 12.dp, vertical = 8.dp)
                 )
             }
@@ -1899,13 +1914,13 @@ private fun InputBar(
                         AiSpark(Modifier.padding(start = 4.dp).size(16.dp))
                         res.list.forEach { o ->
                             Text(o, color = c.text, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.widthIn(max = 260.dp).glass(RoundedCornerShape(18.dp), depth = 6.dp)
+                                modifier = Modifier.widthIn(max = 260.dp).glass(Rd.m, depth = 6.dp)
                                     .clickable { Haptic.confirm(view); onText(o); aiRes = null }.padding(horizontal = 14.dp, vertical = 9.dp))
                         }
                         Icon(Lu.X, L("Закрити"), tint = c.secondary, modifier = Modifier.size(32.dp).clip(CircleShape).clickable { aiRes = null }.padding(7.dp))
                     }
                     is ua.dvoie.chat.ai.Assistant.Cmd.Answer -> Column(Modifier.fillMaxWidth().padding(bottom = 6.dp)
-                        .glass(RoundedCornerShape(18.dp), strong = true, depth = 8.dp).padding(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 8.dp)) {
+                        .glass(Rd.m, strong = true, depth = 8.dp).padding(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 8.dp)) {
                         Row(verticalAlignment = Alignment.Top) {
                             AiSpark(Modifier.padding(top = 3.dp).size(15.dp)); Spacer(Modifier.width(8.dp))
                             Text(res.text, color = c.text, fontSize = 14.5.sp, lineHeight = 19.sp, maxLines = if (aiResOpen) 20 else 3,
@@ -1917,7 +1932,7 @@ private fun InputBar(
                             res.refs.take(6).forEachIndexed { i, id ->
                                 Text(if (res.refs.size > 1) L("Перейти {0}", i + 1) else L("Перейти"), color = if (i == 0) Color.White else c.accent,
                                     fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
-                                    modifier = Modifier.clip(RoundedCornerShape(14.dp)).background(if (i == 0) c.brand else SolidColor(c.list))
+                                    modifier = Modifier.clip(Rd.s).background(if (i == 0) c.brand else SolidColor(c.list))
                                         .clickable { onAiJump(id) }.padding(horizontal = 12.dp, vertical = 6.dp))
                             }
                         }
@@ -1936,12 +1951,12 @@ private fun InputBar(
             }
             if (suggestions.isNotEmpty() && !recording.value && !editing) {
                 androidx.compose.foundation.lazy.LazyRow(
-                    Modifier.padding(bottom = 6.dp).glass(RoundedCornerShape(18.dp), strong = true, depth = 8.dp),
+                    Modifier.padding(bottom = 6.dp).glass(Rd.m, strong = true, depth = 8.dp),
                     contentPadding = PaddingValues(6.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     items(suggestions.size) { i ->
                         val s = suggestions[i]
-                        StickerImage(s.url, Modifier.size(64.dp).clip(RoundedCornerShape(10.dp)).clickable {
+                        StickerImage(s.url, Modifier.size(64.dp).clip(Rd.s).clickable {
                             Haptic.confirm(view)
                             StickerStore.addRecent(ctx, "stickers", s)
                             onGif(s, true)
@@ -1960,7 +1975,7 @@ private fun InputBar(
                     Modifier.align(Alignment.BottomStart).padding(end = 66.dp).fillMaxWidth()
                         .graphicsLayer { alpha = (1f - recOpen * 2.2f).coerceIn(0f, 1f) }
                         .aiGlow(aiMode || aiBusy != null, when { aiRec -> AiPhase.LISTEN; aiBusy != null -> AiPhase.THINK; else -> AiPhase.IDLE }, aiLevel)
-                        .glass(RoundedCornerShape(26.dp), strong = !c.dark, depth = 12.dp)
+                        .glass(Rd.l, strong = !c.dark, depth = 12.dp)
                         .animateContentSize(spring(dampingRatio = 0.72f, stiffness = 340f))
                 ) {
                     if (context != null && !recording.value) {
@@ -2087,8 +2102,8 @@ private fun InputBar(
                                     }
                                 }
                             }
-                            .softShadow(RoundedCornerShape(28.dp), 10.dp, Aurora.glow(c, 0.45f))
-                            .clip(RoundedCornerShape(28.dp)).background(c.brand)
+                            .softShadow(Rd.l, 10.dp, Aurora.glow(c, 0.45f))
+                            .clip(Rd.l).background(c.brand)
                             .clickable(interactionSource = null, indication = null) {}
                     ) {
                         // кнопка «темніє» зсередини, щоб сяйво було видно
@@ -2135,7 +2150,7 @@ private fun InputBar(
                 Box(Modifier.align(Alignment.BottomEnd), contentAlignment = Alignment.Center) {
                     if ((recording.value && !locked.value) || (videoRec && !vc.locked)) {
                         Column(
-                            Modifier.offset(y = (-96).dp).glass(RoundedCornerShape(20.dp), strong = true, depth = 8.dp).padding(vertical = 8.dp, horizontal = 10.dp),
+                            Modifier.offset(y = (-96).dp).glass(Rd.m, strong = true, depth = 8.dp).padding(vertical = 8.dp, horizontal = 10.dp),
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
                             Icon(Lu.Lock, null, tint = if ((if (videoRec) vc.lockDrag else dragY) < -120f) c.accent else c.secondary, modifier = Modifier.size(18.dp))
@@ -2301,6 +2316,7 @@ private fun InputBar(
         ModalBottomSheet(onDismissRequest = { sendMenu = false }, containerColor = c.card) {
             SendOption(Lu.Siren, L("Терміново"), L("Пробʼє тихий режим і беззвучний чат")) { sendMenu = false; onSendUrgent() }
             SendOption(Lu.BellOff, L("Надіслати без звуку"), L("Сповіщення прийде тихо")) { sendMenu = false; onSendWith(true, 0L, 0L) }
+            SendOption(Lu.Flame, L("Одноразове"), L("Відкриється один раз і зітреться в обох")) { sendMenu = false; onSendOnce() }
             SendOption(Lu.Clock, L("Відкласти"), L("Надіслати пізніше в обраний час")) { sendMenu = false; schedule = true }
             if (LocalGroup.current == null) SendOption(Lu.Radio, L("Надіслати, коли {0} буде в мережі", peerName.ifBlank { L("співрозмовник") }), L("Повідомлення чекатиме, доки {0} з'явиться в мережі", peerName.ifBlank { L("співрозмовник") })) { sendMenu = false; onSendWith(false, -1L, 0L) }
             SendOption(Lu.Gift, L("Капсула часу"), L("Відкриється в обрану дату — хоч через рік")) { sendMenu = false; capsule = true }
@@ -2339,7 +2355,7 @@ private fun LaterSheet(peerName: String, onDismiss: () -> Unit, onPick: (Long) -
 
 @Composable
 private fun AttachTile(icon: ImageVector, label: String, g: List<Color>, onClick: () -> Unit) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.clip(RoundedCornerShape(16.dp)).clickable(onClick = onClick).padding(12.dp)) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.clip(Rd.m).clickable(onClick = onClick).padding(12.dp)) {
         Box(Modifier.size(64.dp).clip(CircleShape).background(Brush.linearGradient(g)), contentAlignment = Alignment.Center) {
             Icon(icon, null, tint = Color.White, modifier = Modifier.size(30.dp))
         }
@@ -2387,10 +2403,10 @@ private fun ScheduleDialog(onDismiss: () -> Unit, title: String = L("Коли н
                     }
                     opts.forEach { (label, ts) ->
                         Text(label, color = c.text, fontSize = 16.sp,
-                            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable { onPick(ts) }.padding(vertical = 12.dp, horizontal = 4.dp))
+                            modifier = Modifier.fillMaxWidth().clip(Rd.s).clickable { onPick(ts) }.padding(vertical = 12.dp, horizontal = 4.dp))
                     }
                     Text(L("Свій час…"), color = c.accent, fontSize = 16.sp, fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable { custom = true }.padding(vertical = 12.dp, horizontal = 4.dp))
+                        modifier = Modifier.fillMaxWidth().clip(Rd.s).clickable { custom = true }.padding(vertical = 12.dp, horizontal = 4.dp))
                 }
             },
             confirmButton = {}, dismissButton = { TextButton(onDismiss) { Text(L("Скасувати")) } }
@@ -2405,7 +2421,7 @@ private fun ScheduleDialog(onDismiss: () -> Unit, title: String = L("Коли н
                     Row {
                         listOf(false to L("Сьогодні"), true to L("Завтра")).forEach { (v, l) ->
                             Text(l, color = if (tomorrow == v) Color.White else c.text, fontSize = 14.sp,
-                                modifier = Modifier.padding(4.dp).clip(RoundedCornerShape(12.dp))
+                                modifier = Modifier.padding(4.dp).clip(Rd.s)
                                     .background(if (tomorrow == v) c.brand else SolidColor(c.list)).clickable { tomorrow = v }
                                     .padding(horizontal = 14.dp, vertical = 7.dp))
                         }
@@ -2443,7 +2459,7 @@ private fun PinnedSheet(items: List<Msg>, onDismiss: () -> Unit, onOpen: (String
             contentPadding = PaddingValues(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             items(items.size, key = { items[it].id }) { k ->
                 val m = items[k]
-                Row(Modifier.animateItem().fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(c.text.copy(alpha = 0.05f))
+                Row(Modifier.animateItem().fillMaxWidth().clip(Rd.s).background(c.text.copy(alpha = 0.05f))
                     .clickable { onOpen(m.id) }.padding(start = 12.dp, end = 2.dp, top = 10.dp, bottom = 10.dp),
                     verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.width(3.dp).height(32.dp).clip(RoundedCornerShape(2.dp)).background(c.accent.copy(alpha = 0.6f)))
@@ -2484,7 +2500,7 @@ private fun FloatingDate(day: () -> String?, show: () -> Boolean, modifier: Modi
         Text(
             d, color = c.secondary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
             modifier = modifier.padding(top = 8.dp).alpha(fa)
-                .glass(RoundedCornerShape(12.dp), strong = true, depth = 8.dp)
+                .glass(Rd.s, strong = true, depth = 8.dp)
                 .padding(horizontal = 12.dp, vertical = 4.dp)
         )
     }

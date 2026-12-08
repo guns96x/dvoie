@@ -178,7 +178,9 @@ fun DvoieTheme(content: @Composable () -> Unit) {
     }
     CompositionLocalProvider(LocalChat provides c, LocalChatBase provides base, LocalDisplayFont provides display) {
         // Текст без явного кольору завжди береться з палітри — більше ніякого «то білий, то чорний».
-        MaterialTheme(colorScheme = scheme, typography = type) {
+        // Кути діалогів, меню, панелей і полів — з тієї ж шкали, що й решта (Rd): усе «з одного тіста»
+        val shapes = androidx.compose.material3.Shapes(extraSmall = Rd.s, small = Rd.s, medium = Rd.m, large = Rd.l, extraLarge = Rd.l)
+        MaterialTheme(colorScheme = scheme, typography = type, shapes = shapes) {
             CompositionLocalProvider(androidx.compose.material3.LocalContentColor provides c.text, content = content)
         }
     }
@@ -224,8 +226,11 @@ fun initials(name: String): String =
 
 @Composable
 fun Avatar(name: String, photo: String?, seed: String, size: Dp, modifier: Modifier = Modifier, online: Boolean = false) {
-    val g = avatarGradients[abs(seed.hashCode()) % avatarGradients.size]
     val c = LocalChat.current
+    // У стилях (Бурбон, Папір, Тактичний…) яскраві «цукеркові» кольори випадали з палітри — приглушуємо їх
+    // до тону стилю (колір своїх бульбашок), лишаючи відтінок, щоб люди відрізнялись. В «Аврорі» — як були.
+    val g0 = avatarGradients[abs(seed.hashCode()) % avatarGradients.size]
+    val g = if (c.look == null) g0 else g0.map { androidx.compose.ui.graphics.lerp(c.bubbleOut, it, 0.38f) }
     Box(modifier.size(size)) {
         Box(Modifier.size(size).clip(CircleShape).background(Brush.linearGradient(g)), contentAlignment = Alignment.Center) {
             Text(initials(name), color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = (size.value * 0.36f).sp)

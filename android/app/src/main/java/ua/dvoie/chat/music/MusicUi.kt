@@ -1,5 +1,7 @@
 package ua.dvoie.chat.music
 
+import ua.dvoie.chat.ui.Rd
+
 import ua.dvoie.chat.L
 
 import ua.dvoie.chat.ui.glass
@@ -92,7 +94,7 @@ fun ActivityBar(chatId: String, peerName: String) {
     var openTrack by remember { mutableStateOf<Music.Track?>(null) }
     var openGame by remember { mutableStateOf<Music.Track?>(null) }
     if (track == null && game == null) return
-    Column(Modifier.padding(horizontal = 12.dp, vertical = 4.dp).fillMaxWidth().glass(androidx.compose.foundation.shape.RoundedCornerShape(18.dp), depth = 8.dp)) {
+    Column(Modifier.padding(horizontal = 12.dp, vertical = 4.dp).fillMaxWidth().glass(ua.dvoie.chat.ui.Rd.m, depth = 8.dp)) {
         track?.let { t ->
             val playing = Music.previewPlaying.value == Music.key(t)
             Row(Modifier.fillMaxWidth().clickable { openTrack = t }.padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
@@ -185,7 +187,7 @@ private fun GameSheet(g: Music.Track, peerName: String, onDismiss: () -> Unit) {
 private fun SheetButton(icon: ImageVector, label: String, filled: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val c = LocalChat.current
     Row(
-        modifier.clip(RoundedCornerShape(16.dp)).background(if (filled) c.brand else Brush.linearGradient(listOf(c.list, c.list)))
+        modifier.clip(Rd.m).background(if (filled) c.brand else Brush.linearGradient(listOf(c.list, c.list)))
             .clickable(onClick = onClick).padding(vertical = 14.dp, horizontal = 12.dp),
         horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically
     ) {
@@ -301,7 +303,7 @@ fun MusicSettingsRows() {
         text = {
             Column {
                 Music.openOptions.forEach { (k, l) ->
-                    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable { Haptic.tick(view); Music.setOpenIn(k); pickOpen = false }
+                    Row(Modifier.fillMaxWidth().clip(Rd.s).clickable { Haptic.tick(view); Music.setOpenIn(k); pickOpen = false }
                         .padding(vertical = 10.dp, horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                         androidx.compose.material3.RadioButton(Music.openIn.value == k, { Music.setOpenIn(k); pickOpen = false },
                             colors = androidx.compose.material3.RadioButtonDefaults.colors(selectedColor = c.accent))
@@ -322,7 +324,7 @@ fun MusicSettingsRows() {
 private fun AccessHint(label: String, onClick: () -> Unit) {
     val c = LocalChat.current
     Text(label, color = c.accent, fontWeight = FontWeight.SemiBold, fontSize = 14.sp,
-        modifier = Modifier.padding(start = 60.dp, bottom = 10.dp).clip(RoundedCornerShape(10.dp)).clickable(onClick = onClick)
+        modifier = Modifier.padding(start = 60.dp, bottom = 10.dp).clip(Rd.s).clickable(onClick = onClick)
             .padding(vertical = 4.dp, horizontal = 2.dp))
 }
 

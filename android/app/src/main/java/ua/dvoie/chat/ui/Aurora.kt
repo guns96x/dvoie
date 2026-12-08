@@ -148,7 +148,7 @@ fun AuroraBackground(modifier: Modifier = Modifier, variant: Int = 0, content: @
  * [depth] — м'яка тінь лише зовні форми.
  */
 @Composable
-fun Modifier.glass(shape: Shape = RoundedCornerShape(24.dp), strong: Boolean = false, depth: Dp = 0.dp, opaque: Boolean = false): Modifier {
+fun Modifier.glass(shape: Shape = Rd.l, strong: Boolean = false, depth: Dp = 0.dp, opaque: Boolean = false): Modifier {
     val c = LocalChat.current
     val hz = LocalHaze.current
     val fill = (if (strong) Aurora.glassStrong(c) else Aurora.glassFill(c)).let { if (opaque) it.copy(alpha = 1f) else it }

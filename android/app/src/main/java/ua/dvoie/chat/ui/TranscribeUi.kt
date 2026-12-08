@@ -122,7 +122,7 @@ fun GeminiKeyDialog(onDismiss: () -> Unit, onSaved: () -> Unit) {
                     color = c.text, fontSize = 15.sp, lineHeight = 21.sp)
                 Spacer(Modifier.height(10.dp))
                 Text(if (busy) L("Перевіряю ключ…") else L("Отримати ключ у Google"), color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(c.brand)
+                    modifier = Modifier.fillMaxWidth().clip(Rd.s).background(c.brand)
                         .clickable { runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(Gemini.KEY_PAGE))) } }
                         .padding(vertical = 12.dp))
                 Spacer(Modifier.height(10.dp))

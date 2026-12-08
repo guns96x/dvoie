@@ -182,7 +182,7 @@ fun AppearanceScreen(nav: NavController) {
         ScreenHeader(L("Теми й кольори"), { nav.back() })
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
             // Живе прев'ю
-            Column(Modifier.padding(14.dp).fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(c.wallBrush).padding(14.dp),
+            Column(Modifier.padding(14.dp).fillMaxWidth().clip(Rd.l).background(c.wallBrush).padding(14.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 PreviewBubble(L("Привіт! Як тобі нова тема? 😊"), out = false)
                 PreviewBubble(L("Дуже гарно! ❤️"), out = true)
@@ -199,7 +199,7 @@ fun AppearanceScreen(nav: NavController) {
 
             if (Skins.current.value.colors == null) {
             Section(L("Тема"))
-            Row(Modifier.padding(horizontal = 14.dp).fillMaxWidth().glass(RoundedCornerShape(14.dp), strong = true, depth = 8.dp).padding(3.dp)) {
+            Row(Modifier.padding(horizontal = 14.dp).fillMaxWidth().glass(Rd.s, strong = true, depth = 8.dp).padding(3.dp)) {
                 listOf(L("Авто"), L("Світла"), L("Темна")).forEachIndexed { i, l ->
                     val sel = Prefs.theme.intValue == i
                     Text(l, color = if (sel) Color.White else c.text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
@@ -241,8 +241,8 @@ fun AppearanceScreen(nav: NavController) {
                             val sel = Looks.wall.intValue == i && Looks.myWall.intValue == 0
                             Column(Modifier.weight(1f).clickable { Haptic.tick(view); Looks.set("wall", i); Looks.set("myWall", 0) },
                                 horizontalAlignment = Alignment.CenterHorizontally) {
-                                Box(Modifier.fillMaxWidth().aspectRatio(0.8f).clip(RoundedCornerShape(16.dp)).background(Brush.verticalGradient(cols))
-                                    .then(if (sel) Modifier.border(3.dp, c.accent, RoundedCornerShape(16.dp)) else Modifier).padding(8.dp)) {
+                                Box(Modifier.fillMaxWidth().aspectRatio(0.8f).clip(Rd.m).background(Brush.verticalGradient(cols))
+                                    .then(if (sel) Modifier.border(3.dp, c.accent, Rd.m) else Modifier).padding(8.dp)) {
                                     Box(Modifier.align(Alignment.TopStart).width(46.dp).height(14.dp).clip(RoundedCornerShape(7.dp)).background(c.bubbleIn))
                                     Box(Modifier.align(Alignment.CenterEnd).width(52.dp).height(14.dp).clip(RoundedCornerShape(7.dp)).background(c.outBrush))
                                     Box(Modifier.align(Alignment.BottomStart).width(36.dp).height(14.dp).clip(RoundedCornerShape(7.dp)).background(c.bubbleIn))
@@ -253,7 +253,7 @@ fun AppearanceScreen(nav: NavController) {
                         repeat(3 - r.size) { Spacer(Modifier.weight(1f)) }
                     }
                 }
-                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
+                Row(Modifier.fillMaxWidth().clip(Rd.m)
                     .clickable { Haptic.tick(view); Looks.set("pattern", 1 - Looks.pattern.intValue) }
                     .padding(horizontal = 6.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
@@ -266,7 +266,7 @@ fun AppearanceScreen(nav: NavController) {
             }
 
             Section(L("Свої кольори"))
-            Column(Modifier.padding(horizontal = 14.dp).fillMaxWidth().glass(RoundedCornerShape(18.dp), strong = true, depth = 8.dp)) {
+            Column(Modifier.padding(horizontal = 14.dp).fillMaxWidth().glass(Rd.m, strong = true, depth = 8.dp)) {
                 CustomRow(L("Мої повідомлення"), Looks.myBubble.intValue) { pick = "myBubble" to L("Мої повідомлення") }
                 CustomRow(L("Повідомлення співрозмовника"), Looks.peerBubble.intValue) { pick = "peerBubble" to L("Повідомлення співрозмовника") }
                 CustomRow(L("Акцент (кнопки, посилання)"), Looks.myAccent.intValue) { pick = "myAccent" to L("Акцент") }
@@ -278,7 +278,7 @@ fun AppearanceScreen(nav: NavController) {
             Section(L("Печатка"))
             val sctx = androidx.compose.ui.platform.LocalContext.current
             val sealImg = remember(Seal.version.intValue) { Seal.preview(sctx) }
-            Row(Modifier.padding(horizontal = 14.dp).fillMaxWidth().glass(RoundedCornerShape(18.dp), strong = true, depth = 8.dp)
+            Row(Modifier.padding(horizontal = 14.dp).fillMaxWidth().glass(Rd.m, strong = true, depth = 8.dp)
                 .clickable { Haptic.tick(view); nav.navigate("seal") }.padding(horizontal = 14.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
@@ -308,8 +308,8 @@ private fun SkinPicker() {
                     val (bg, inB, outB, acc) = s.swatch
                     Column(Modifier.weight(1f).clickable { Haptic.tick(view); Skins.set(s.id) },
                         horizontalAlignment = Alignment.CenterHorizontally) {
-                        Box(Modifier.fillMaxWidth().aspectRatio(0.82f).clip(RoundedCornerShape(16.dp)).background(bg)
-                            .border(if (sel) 3.dp else 1.dp, if (sel) c.accent else acc.copy(alpha = 0.35f), RoundedCornerShape(16.dp))
+                        Box(Modifier.fillMaxWidth().aspectRatio(0.82f).clip(Rd.m).background(bg)
+                            .border(if (sel) 3.dp else 1.dp, if (sel) c.accent else acc.copy(alpha = 0.35f), Rd.m)
                             .padding(9.dp)) {
                             // міні-іконка стилю
                             Box(Modifier.align(Alignment.TopStart).size(22.dp).clip(RoundedCornerShape(6.dp))
@@ -345,7 +345,7 @@ private fun Section(t: String) {
 private fun PreviewBubble(t: String, out: Boolean) {
     val c = LocalChat.current
     Box(Modifier.fillMaxWidth(), contentAlignment = if (out) Alignment.CenterEnd else Alignment.CenterStart) {
-        Row(Modifier.widthIn(max = 260.dp).clip(RoundedCornerShape(18.dp)).background(if (out) c.outBrush else SolidColor(c.bubbleIn))
+        Row(Modifier.widthIn(max = 260.dp).clip(Rd.m).background(if (out) c.outBrush else SolidColor(c.bubbleIn))
             .padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.Bottom) {
             Text(t, color = if (out) c.textOut else c.text, fontSize = 15.sp, modifier = Modifier.weight(1f, fill = false))
             Spacer(Modifier.width(6.dp))

@@ -55,14 +55,14 @@ fun ForwardDialog(fromChatId: String, count: Int, onDismiss: () -> Unit, onPick:
                 if (rows.size > 6) BasicTextField(
                     q, { q = it }, singleLine = true,
                     textStyle = TextStyle(color = c.text, fontSize = 16.sp), cursorBrush = SolidColor(c.accent),
-                    modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp).clip(RoundedCornerShape(14.dp))
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp).clip(Rd.s)
                         .background(c.list).padding(horizontal = 14.dp, vertical = 12.dp),
                     decorationBox = { inner -> if (q.isEmpty()) Text(L("Пошук"), color = c.secondary, fontSize = 16.sp); inner() }
                 )
                 if (list.isEmpty()) Text(L("Нічого не знайдено"), color = c.secondary)
                 LazyColumn(Modifier.heightIn(max = 420.dp)) {
                     items(list, key = { it.chat.chatId }) { r ->
-                        Row(Modifier.fillMaxWidth().padding(vertical = 3.dp).clip(RoundedCornerShape(14.dp))
+                        Row(Modifier.fillMaxWidth().padding(vertical = 3.dp).clip(Rd.s)
                             .clickable { onPick(r.chat.chatId) }.background(c.list).padding(10.dp),
                             verticalAlignment = Alignment.CenterVertically) {
                             Avatar(r.chat.peerName, r.chat.peerPhoto, r.chat.peerUid.ifEmpty { r.chat.chatId }, 40.dp)
@@ -86,7 +86,7 @@ fun ForwardedLabel(m: ua.dvoie.chat.data.Msg, color: androidx.compose.ui.graphic
     if (!m.fwd) return
     val c = LocalChat.current
     Row(
-        (if (onScrim) Modifier.padding(bottom = 4.dp).clip(RoundedCornerShape(10.dp)).background(c.scrim).padding(horizontal = 8.dp, vertical = 2.dp)
+        (if (onScrim) Modifier.padding(bottom = 4.dp).clip(Rd.s).background(c.scrim).padding(horizontal = 8.dp, vertical = 2.dp)
         else Modifier.padding(start = 10.dp, end = 10.dp, top = 7.dp)),
         verticalAlignment = Alignment.CenterVertically
     ) {

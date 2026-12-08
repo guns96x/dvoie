@@ -179,7 +179,7 @@ fun StickerShop(onDismiss: () -> Unit, onLink: () -> Unit, onInstalled: (Sticker
             Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(L("Стікери"), fontSize = 24.sp, fontWeight = FontWeight.ExtraBold, color = c.text, modifier = Modifier.weight(1f))
                 Row(
-                    Modifier.clip(RoundedCornerShape(12.dp)).clickable { onLink() }.padding(horizontal = 10.dp, vertical = 6.dp),
+                    Modifier.clip(Rd.s).clickable { onLink() }.padding(horizontal = 10.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Icon(Lu.Link, null, tint = c.accent, modifier = Modifier.size(18.dp))
@@ -196,7 +196,7 @@ fun StickerShop(onDismiss: () -> Unit, onLink: () -> Unit, onInstalled: (Sticker
                         Text(
                             CATEGORIES[i].first, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
                             color = if (sel) Color.White else c.text,
-                            modifier = Modifier.clip(RoundedCornerShape(16.dp))
+                            modifier = Modifier.clip(Rd.m)
                                 .background(if (sel) c.brand else SolidColor(c.list))
                                 .clickable { Haptic.tick(view); cat = i }.padding(horizontal = 14.dp, vertical = 8.dp)
                         )
@@ -247,7 +247,7 @@ fun StickerShop(onDismiss: () -> Unit, onLink: () -> Unit, onInstalled: (Sticker
 private fun ShopSearch(q: String, onQ: (String) -> Unit) {
     val c = LocalChat.current
     Row(
-        Modifier.fillMaxWidth().padding(horizontal = 12.dp).clip(RoundedCornerShape(14.dp)).background(c.list)
+        Modifier.fillMaxWidth().padding(horizontal = 12.dp).clip(Rd.s).background(c.list)
             .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -268,7 +268,7 @@ private fun PackCard(h: FStik.Hit, installed: Boolean, busy: Boolean, onAdd: () 
     var prev by remember(h.name) { mutableStateOf<PackPreviews.Preview?>(null) }
     var tried by remember(h.name) { mutableStateOf(false) }
     LaunchedEffect(h.name) { prev = PackPreviews.get(h.name); tried = true }
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(c.list).padding(12.dp)) {
+    Column(Modifier.fillMaxWidth().clip(Rd.m).background(c.list).padding(12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(prev?.title?.ifBlank { null } ?: h.title, fontWeight = FontWeight.SemiBold, color = c.text, fontSize = 15.sp,
@@ -287,7 +287,7 @@ private fun PackCard(h: FStik.Hit, installed: Boolean, busy: Boolean, onAdd: () 
                 busy -> CircularProgressIndicator(Modifier.size(22.dp), color = c.accent, strokeWidth = 2.dp)
                 else -> Text(
                     L("Додати"), color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 14.sp,
-                    modifier = Modifier.clip(RoundedCornerShape(12.dp)).background(c.brand).clickable(onClick = onAdd)
+                    modifier = Modifier.clip(Rd.s).background(c.brand).clickable(onClick = onAdd)
                         .padding(horizontal = 16.dp, vertical = 8.dp)
                 )
             }
@@ -296,7 +296,7 @@ private fun PackCard(h: FStik.Hit, installed: Boolean, busy: Boolean, onAdd: () 
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             val urls = prev?.urls.orEmpty()
             if (urls.isEmpty()) repeat(5) {
-                Box(Modifier.size(56.dp).clip(RoundedCornerShape(10.dp)).background(if (tried) Color.Transparent else c.card))
+                Box(Modifier.size(56.dp).clip(Rd.s).background(if (tried) Color.Transparent else c.card))
             } else urls.forEach { u ->
                 AsyncImage(u, null, contentScale = ContentScale.Fit, modifier = Modifier.size(56.dp))
             }
@@ -335,7 +335,7 @@ fun PackSheet(name: String, onDismiss: () -> Unit, onSend: (Klipy.Item) -> Unit)
                     ) {
                         items(p.stickers.size) { i ->
                             val s = p.stickers[i]
-                            StickerImage(s.url, Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(10.dp)).clickable {
+                            StickerImage(s.url, Modifier.fillMaxWidth().aspectRatio(1f).clip(Rd.s).clickable {
                                 Haptic.confirm(view)
                                 onSend(Klipy.Item(s.id, s.url, s.url, s.w, s.h, p.name)); onDismiss()
                             })
@@ -348,12 +348,12 @@ fun PackSheet(name: String, onDismiss: () -> Unit, onSend: (Klipy.Item) -> Unit)
             val p = pack
             if (p != null) Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) {
                 if (installed) Text(L("Прибрати пакет"), color = androidx.compose.material3.MaterialTheme.colorScheme.error, fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.clip(RoundedCornerShape(14.dp)).clickable {
+                    modifier = Modifier.clip(Rd.s).clickable {
                         StickerStore.uninstall(ctx, p.name); installed = false; Haptic.tick(view)
                     }.padding(horizontal = 20.dp, vertical = 12.dp))
                 else Text(if (busy) L("Додаю…") else L("Додати {0} стікерів", p.stickers.size), color = Color.White, fontWeight = FontWeight.SemiBold,
                     textAlign = TextAlign.Center,
-                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(c.brand).clickable(enabled = !busy) {
+                    modifier = Modifier.fillMaxWidth().clip(Rd.m).background(c.brand).clickable(enabled = !busy) {
                         busy = true
                         scope.launch {
                             runCatching { if (p.v < StickerStore.PACK_VERSION) StickerStore.fetchPack(p.name) else p }

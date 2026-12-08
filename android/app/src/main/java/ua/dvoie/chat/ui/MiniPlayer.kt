@@ -55,7 +55,7 @@ private fun RoundStrip(onOpenChat: (String) -> Unit) {
     val view = LocalView.current
     val st by ua.dvoie.chat.media.RoundPlayer.state.collectAsState()
     AnimatedVisibility(st.id != null, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
-        Column(Modifier.padding(horizontal = 12.dp, vertical = 4.dp).fillMaxWidth().glass(RoundedCornerShape(18.dp), strong = true, depth = 8.dp, opaque = true)) {
+        Column(Modifier.padding(horizontal = 12.dp, vertical = 4.dp).fillMaxWidth().glass(Rd.m, strong = true, depth = 8.dp, opaque = true)) {
             Row(
                 Modifier.fillMaxWidth().clickable { st.chatId?.let(onOpenChat) }.padding(start = 6.dp, end = 4.dp),
                 verticalAlignment = Alignment.CenterVertically
@@ -84,7 +84,7 @@ private fun VoiceStrip(onOpenChat: (String) -> Unit) {
     val st by AudioPlayer.state.collectAsState()
     val speed by AudioPlayer.speed.collectAsState()
     AnimatedVisibility(st.id != null, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
-        Column(Modifier.padding(horizontal = 12.dp, vertical = 4.dp).fillMaxWidth().glass(androidx.compose.foundation.shape.RoundedCornerShape(18.dp), strong = true, depth = 8.dp, opaque = true)) {
+        Column(Modifier.padding(horizontal = 12.dp, vertical = 4.dp).fillMaxWidth().glass(ua.dvoie.chat.ui.Rd.m, strong = true, depth = 8.dp, opaque = true)) {
             Row(
                 Modifier.fillMaxWidth().clickable { st.chatId?.let(onOpenChat) }.padding(start = 6.dp, end = 4.dp),
                 verticalAlignment = Alignment.CenterVertically

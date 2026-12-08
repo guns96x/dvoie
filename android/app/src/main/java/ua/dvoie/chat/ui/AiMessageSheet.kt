@@ -146,7 +146,7 @@ fun AiMessageSheet(m: Msg, peerName: String, onReply: (String) -> Unit, onDismis
                 }
             }
             // ---- цитата ----
-            Row(Modifier.padding(top = 12.dp).fillMaxWidth().height(IntrinsicSize.Min).clip(RoundedCornerShape(14.dp)).background(c.list)) {
+            Row(Modifier.padding(top = 12.dp).fillMaxWidth().height(IntrinsicSize.Min).clip(Rd.s).background(c.list)) {
                 Box(Modifier.width(3.dp).fillMaxHeight().background(c.brand))
                 Text(m.text ?: m.transcript ?: when (m.type) { "image" -> L("📷 Фото"); "voice" -> L("🎤 Голосове"); "round" -> L("📹 Кружечок"); "video" -> L("🎬 Відео"); else -> L("Повідомлення@@одне") },
                     color = c.text.copy(alpha = 0.85f), fontSize = 14.sp, lineHeight = 19.sp, maxLines = 3, overflow = TextOverflow.Ellipsis,
@@ -155,8 +155,8 @@ fun AiMessageSheet(m: Msg, peerName: String, onReply: (String) -> Unit, onDismis
 
 
             // ---- що зробити: одразу курсор; праворуч — мікрофон (затиснути й сказати) або «виконати» ----
-            Row(Modifier.padding(top = 12.dp).fillMaxWidth().clip(RoundedCornerShape(24.dp))
-                .border(1.dp, Brush.linearGradient(listOf(c.accent.copy(alpha = 0.6f), c.accent2.copy(alpha = 0.6f))), RoundedCornerShape(24.dp))
+            Row(Modifier.padding(top = 12.dp).fillMaxWidth().clip(Rd.l)
+                .border(1.dp, Brush.linearGradient(listOf(c.accent.copy(alpha = 0.6f), c.accent2.copy(alpha = 0.6f))), Rd.l)
                 .padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 BasicTextField(ask, { ask = it }, Modifier.weight(1f).padding(vertical = 14.dp).focusRequester(focus), maxLines = 4,
                     textStyle = TextStyle(color = c.text, fontSize = 16.sp), cursorBrush = SolidColor(c.accent),
@@ -170,8 +170,8 @@ fun AiMessageSheet(m: Msg, peerName: String, onReply: (String) -> Unit, onDismis
 
             // ---- результат ----
             AnimatedVisibility(busy != null || result != null || options != null, enter = fadeIn() + expandVertically()) {
-                Column(Modifier.padding(top = 14.dp).fillMaxWidth().clip(RoundedCornerShape(18.dp))
-                    .border(1.dp, Brush.linearGradient(listOf(c.accent.copy(alpha = 0.5f), c.accent2.copy(alpha = 0.5f))), RoundedCornerShape(18.dp))
+                Column(Modifier.padding(top = 14.dp).fillMaxWidth().clip(Rd.m)
+                    .border(1.dp, Brush.linearGradient(listOf(c.accent.copy(alpha = 0.5f), c.accent2.copy(alpha = 0.5f))), Rd.m)
                     .padding(14.dp)) {
                     val b = busy
                     if (b != null) {
@@ -188,7 +188,7 @@ fun AiMessageSheet(m: Msg, peerName: String, onReply: (String) -> Unit, onDismis
                             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 list.forEach { o ->
                                     Text(o, color = c.text, fontSize = 15.sp, lineHeight = 20.sp,
-                                        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(c.list)
+                                        modifier = Modifier.fillMaxWidth().clip(Rd.s).background(c.list)
                                             .clickable { Haptic.confirm(view); onReply(o); onDismiss() }.padding(horizontal = 14.dp, vertical = 11.dp))
                                 }
                             }
@@ -225,7 +225,7 @@ fun AiMessageSheet(m: Msg, peerName: String, onReply: (String) -> Unit, onDismis
 @Composable
 private fun Tile(icon: ImageVector, title: String, sub: String, tint: Color, modifier: Modifier, enabled: Boolean, onClick: () -> Unit) {
     val c = LocalChat.current
-    Row(modifier.clip(RoundedCornerShape(16.dp)).background(c.list).clickable(enabled = enabled, onClick = onClick)
+    Row(modifier.clip(Rd.m).background(c.list).clickable(enabled = enabled, onClick = onClick)
         .padding(horizontal = 12.dp, vertical = 11.dp).alpha(if (enabled) 1f else 0.5f), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(34.dp).clip(CircleShape).background(tint.copy(alpha = 0.16f)), contentAlignment = Alignment.Center) {
             Icon(icon, null, tint = tint, modifier = Modifier.size(19.dp))
@@ -241,7 +241,7 @@ private fun Tile(icon: ImageVector, title: String, sub: String, tint: Color, mod
 @Composable
 private fun Pill(icon: ImageVector, label: String, primary: Boolean = false, onClick: () -> Unit) {
     val c = LocalChat.current
-    Row(Modifier.clip(RoundedCornerShape(18.dp)).background(if (primary) c.brand else SolidColor(c.list)).clickable(onClick = onClick)
+    Row(Modifier.clip(Rd.m).background(if (primary) c.brand else SolidColor(c.list)).clickable(onClick = onClick)
         .padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         Icon(icon, null, tint = if (primary) Color.White else c.accent, modifier = Modifier.size(16.dp))
         Spacer(Modifier.width(6.dp))

@@ -55,7 +55,7 @@ fun SysLine(text: String) {
     val c = LocalChat.current
     Box(Modifier.fillMaxWidth().padding(vertical = 6.dp, horizontal = 24.dp), contentAlignment = Alignment.Center) {
         Text(text, color = c.secondary, fontSize = 13.sp, textAlign = TextAlign.Center,
-            modifier = Modifier.clip(RoundedCornerShape(12.dp)).background(c.card.copy(alpha = 0.55f)).padding(horizontal = 12.dp, vertical = 5.dp))
+            modifier = Modifier.clip(Rd.s).background(c.card.copy(alpha = 0.55f)).padding(horizontal = 12.dp, vertical = 5.dp))
     }
 }
 
@@ -88,7 +88,7 @@ private fun PeoplePicker(exclude: Set<String>, picked: SnapshotStateList<Repo.Pr
     val local = contacts.filter { q.isBlank() || it.name.contains(q.trim(), true) || it.username.contains(q.trim().removePrefix("@"), true) }
     val list = (local + found.filter { f -> local.none { it.uid == f.uid } })
     Column(modifier) {
-        Row(Modifier.padding(horizontal = 16.dp, vertical = 6.dp).fillMaxWidth().height(44.dp).glass(RoundedCornerShape(22.dp)).padding(horizontal = 14.dp),
+        Row(Modifier.padding(horizontal = 16.dp, vertical = 6.dp).fillMaxWidth().height(44.dp).glass(Rd.l).padding(horizontal = 14.dp),
             verticalAlignment = Alignment.CenterVertically) {
             Icon(Lu.Search, null, tint = c.secondary, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(10.dp))
@@ -345,7 +345,7 @@ fun GroupInfoScreen(nav: NavController, chatId: String) {
                 Text(L("Повідомлення зникатимуть у всіх учасників через вибраний час після надсилання."), color = c.secondary, fontSize = 14.sp)
                 Spacer(Modifier.height(8.dp))
                 ChatSafety.ttlOptions.forEach { (ms, label) ->
-                    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable {
+                    Row(Modifier.fillMaxWidth().clip(Rd.s).clickable {
                         ttlDlg = false; act { Groups.setTtl(chatId, ms) }
                     }.padding(vertical = 10.dp, horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                         androidx.compose.material3.RadioButton(ChatSafety.ttlOf(chatId) == ms, null)
@@ -426,7 +426,7 @@ fun GroupBanners(nav: NavController, ch: Chat) {
     if (!g.isNullOrEmpty()) BannerRow(L("У групі є невідомий учасник — йому повідомлення не надсилаються"), c.secondary)
     if (ch.addedBy != null && Groups.active(ch)) {
         val by = memberName(Groups.members(ch).firstOrNull { it.uid == ch.addedBy })
-        Column(Modifier.padding(horizontal = 12.dp, vertical = 4.dp).fillMaxWidth().glass(RoundedCornerShape(18.dp), depth = 8.dp).padding(14.dp)) {
+        Column(Modifier.padding(horizontal = 12.dp, vertical = 4.dp).fillMaxWidth().glass(Rd.m, depth = 8.dp).padding(14.dp)) {
             Text(L("{0} додав(-ла) вас до групи. Ви не листувалися раніше.", by), color = c.text, fontSize = 14.sp)
             Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.End) {
                 // помилка сервера не має валити застосунок (ревю 05.12); блокуємо незалежно від виходу
@@ -448,7 +448,7 @@ fun GroupBanners(nav: NavController, ch: Chat) {
 
 @Composable
 private fun BannerRow(text: String, color: Color) {
-    Row(Modifier.padding(horizontal = 12.dp, vertical = 4.dp).fillMaxWidth().glass(RoundedCornerShape(16.dp), depth = 8.dp)
+    Row(Modifier.padding(horizontal = 12.dp, vertical = 4.dp).fillMaxWidth().glass(Rd.m, depth = 8.dp)
         .padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
         Icon(Lu.Info, null, tint = color, modifier = Modifier.size(18.dp))
         Spacer(Modifier.width(10.dp))
@@ -460,7 +460,7 @@ private fun BannerRow(text: String, color: Color) {
 @Composable
 fun GroupClosedBar(ch: Chat) {
     val c = LocalChat.current
-    Box(Modifier.fillMaxWidth().navigationBarsPadding().padding(16.dp).glass(RoundedCornerShape(22.dp)).padding(16.dp), contentAlignment = Alignment.Center) {
+    Box(Modifier.fillMaxWidth().navigationBarsPadding().padding(16.dp).glass(Rd.l).padding(16.dp), contentAlignment = Alignment.Center) {
         Text(if (ch.role == "left") L("Ви вийшли з цієї групи") else L("Ви більше не учасник цієї групи"), color = c.secondary, fontSize = 14.sp)
     }
 }
@@ -469,7 +469,7 @@ fun GroupClosedBar(ch: Chat) {
 @Composable
 fun GroupReadOnlyBar() {
     val c = LocalChat.current
-    Box(Modifier.fillMaxWidth().navigationBarsPadding().padding(16.dp).glass(RoundedCornerShape(22.dp)).padding(16.dp), contentAlignment = Alignment.Center) {
+    Box(Modifier.fillMaxWidth().navigationBarsPadding().padding(16.dp).glass(Rd.l).padding(16.dp), contentAlignment = Alignment.Center) {
         Text(L("Писати можуть лише адміни"), color = c.secondary, fontSize = 14.sp)
     }
 }

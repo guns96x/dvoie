@@ -1,5 +1,7 @@
 package ua.dvoie.chat.ui
 
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
 import ua.dvoie.chat.L
 
 import androidx.compose.ui.graphics.graphicsLayer
@@ -221,10 +223,12 @@ fun ChatListScreen(nav: NavController) {
                     transitionSpec = { androidx.compose.animation.fadeIn() togetherWith androidx.compose.animation.fadeOut() }) { t ->
                     Text(if (t == 0) L("Чати") else L("Дзвінки"), fontFamily = LocalDisplayFont.current, fontSize = 30.sp, fontWeight = FontWeight.SemiBold, color = c.text, letterSpacing = (-0.6).sp)
                 }
-                // ✨ Помічник по всіх чатах — під рукою, поруч із «новий чат»
-                Box(Modifier.size(42.dp).glass(CircleShape, depth = 10.dp).border(1.dp, Brush.linearGradient(listOf(c.accent, c.accent2)), CircleShape)
+                // ✨ Помічник по всіх чатах — під рукою, поруч із «новий чат». Та сама скляна кнопка, що й «новий чат»,
+                // відрізняє її лише іскра кольорами теми й ледь помітний відтінок акценту (без чужорідного кільця, 08.12)
+                Box(Modifier.size(42.dp).glass(CircleShape, depth = 10.dp).background(c.accent.copy(alpha = if (c.dark) 0.14f else 0.08f))
+                    .semantics { contentDescription = L("Помічник ШІ") }
                     .clickable { aiAll = true }, contentAlignment = Alignment.Center) {
-                    AiSpark(Modifier.size(22.dp))
+                    AiSpark(Modifier.size(21.dp))
                 }
                 Spacer(Modifier.width(10.dp))
                 Box(Modifier.size(42.dp).glass(CircleShape, depth = 10.dp).clickable { nav.navigate("search") }, contentAlignment = Alignment.Center) {
@@ -251,7 +255,7 @@ fun ChatListScreen(nav: NavController) {
                 ) {
                     items(rows.take(10), key = { "f" + it.chat.chatId }) { r ->
                         Column(
-                            Modifier.width(62.dp).clip(RoundedCornerShape(14.dp)).clickable { nav.navigate("chat/${r.chat.chatId}") },
+                            Modifier.width(62.dp).clip(Rd.s).clickable { nav.navigate("chat/${r.chat.chatId}") },
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
                             val ring = if (r.unread > 0) c.brand else androidx.compose.ui.graphics.SolidColor(Aurora.glassLine(c))
@@ -367,7 +371,7 @@ private fun DockItem(icon: androidx.compose.ui.graphics.vector.ImageVector, labe
     val c = LocalChat.current
     val bg by androidx.compose.animation.animateColorAsState(if (on) c.accent.copy(alpha = if (c.dark) 0.28f else 0.16f) else Color.Transparent, label = "dk")
     Column(
-        Modifier.width(76.dp).clip(RoundedCornerShape(16.dp)).background(bg).clickable(onClick = onClick).padding(vertical = 3.dp),
+        Modifier.width(76.dp).clip(Rd.m).background(bg).clickable(onClick = onClick).padding(vertical = 3.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Box {
@@ -422,7 +426,7 @@ private fun CallsTab(nav: NavController) {
             val missed = !answered && !m.fromMe
             val secs = p.getOrNull(1)?.toLongOrNull() ?: 0L
             Row(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).clickable { nav.navigate("chat/${m.chatId}") }
+                Modifier.fillMaxWidth().clip(Rd.m).clickable { nav.navigate("chat/${m.chatId}") }
                     .padding(horizontal = 12.dp, vertical = 9.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -478,7 +482,7 @@ private fun ChatRowItem(r: ChatRow, typing: Boolean, online: Boolean, onClick: (
     Row(
         // Рядок просто на фоні — без плашок і рамок; підсвічується лише під пальцем
         Modifier.fillMaxWidth()
-            .springClick(RoundedCornerShape(20.dp), onClick = onClick).padding(horizontal = 10.dp, vertical = 10.dp),
+            .springClick(Rd.m, onClick = onClick).padding(horizontal = 10.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (group) Box(Modifier.size(52.dp)) {
@@ -870,7 +874,7 @@ internal fun SettingsGroup(title: String?, content: @Composable ColumnScope.() -
     if (title != null) Text(title.uppercase(), color = c.secondary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.6.sp,
         modifier = Modifier.padding(start = 30.dp, top = 12.dp, bottom = 5.dp))
     else Spacer(Modifier.height(8.dp))
-    Column(Modifier.padding(horizontal = 14.dp).fillMaxWidth().glass(RoundedCornerShape(20.dp), strong = true, depth = 12.dp), content = content)
+    Column(Modifier.padding(horizontal = 14.dp).fillMaxWidth().glass(Rd.m, strong = true, depth = 12.dp), content = content)
 }
 
 @Composable
@@ -981,13 +985,13 @@ fun PeerScreen(nav: NavController, chatId: String) {
         }
         item {
             Column(Modifier.padding(horizontal = 14.dp)) {
-                Column(Modifier.fillMaxWidth().glass(RoundedCornerShape(18.dp), strong = true, depth = 8.dp).padding(14.dp)) {
+                Column(Modifier.fillMaxWidth().glass(Rd.m, strong = true, depth = 8.dp).padding(14.dp)) {
                     Text("@${ch.peerUsername}", color = c.accent, fontSize = 16.sp)
                     Text(L("Нікнейм"), color = c.secondary, fontSize = 13.sp)
                 }
                 Spacer(Modifier.height(10.dp))
                 // Шифрування — компактно; розгортається тапом
-                Column(Modifier.fillMaxWidth().glass(RoundedCornerShape(18.dp), strong = true, depth = 8.dp).clickable { showCode = !showCode }.padding(14.dp)) {
+                Column(Modifier.fillMaxWidth().glass(Rd.m, strong = true, depth = 8.dp).clickable { showCode = !showCode }.padding(14.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(if (ch.verified) Lu.ShieldCheck else Lu.Lock, null,
                             tint = if (ch.verified) Color(0xFF4CAF50) else c.accent)
@@ -1004,12 +1008,12 @@ fun PeerScreen(nav: NavController, chatId: String) {
                     if (showCode) {
                         Spacer(Modifier.height(12.dp))
                         Text(emoji.joinToString("  "), fontSize = 40.sp, textAlign = TextAlign.Center,
-                            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(c.list).padding(vertical = 12.dp))
+                            modifier = Modifier.fillMaxWidth().clip(Rd.m).background(c.list).padding(vertical = 12.dp))
                         Text(if (showDigits) L("Сховати цифровий код") else L("Показати цифровий код"), color = c.accent, fontSize = 13.sp,
                             modifier = Modifier.clickable { showDigits = !showDigits }.padding(vertical = 8.dp))
                         if (showDigits) Text(code.chunked(4).joinToString("\n") { it.joinToString("   ") },
                             fontFamily = FontFamily.Monospace, fontSize = 18.sp, lineHeight = 30.sp, textAlign = TextAlign.Center,
-                            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(c.list).padding(16.dp))
+                            modifier = Modifier.fillMaxWidth().clip(Rd.s).background(c.list).padding(16.dp))
                         Text(L("Відкрийте цей екран на обох телефонах. Якщо емодзі однакові — ніхто не може підслухати вашу розмову."),
                             color = c.secondary, fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp))
                         if (!ch.verified) {
@@ -1024,7 +1028,7 @@ fun PeerScreen(nav: NavController, chatId: String) {
         // Вкладки, як у Telegram
         item {
             val tabs = listOf(L("Медіа") to media.media.size, L("Файли") to media.files.size, L("Посилання") to media.links.size, L("Голосові") to media.voices.size)
-            Row(Modifier.padding(horizontal = 14.dp).fillMaxWidth().glass(RoundedCornerShape(14.dp), strong = true, depth = 8.dp).padding(3.dp)) {
+            Row(Modifier.padding(horizontal = 14.dp).fillMaxWidth().glass(Rd.s, strong = true, depth = 8.dp).padding(3.dp)) {
                 tabs.forEachIndexed { i, (l, n) ->
                     val sel = tab == i
                     Column(Modifier.weight(1f).clip(RoundedCornerShape(11.dp)).background(if (sel) c.brand else SolidColor(Color.Transparent))
@@ -1093,7 +1097,7 @@ private fun LanguageDialog(onClose: () -> Unit) {
             Column {
                 (listOf("") + langs).forEach { code ->
                     val name = if (code.isEmpty()) L("Як у системі") else ua.dvoie.chat.I18n.names[code] ?: code
-                    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable {
+                    Row(Modifier.fillMaxWidth().clip(Rd.s).clickable {
                         onClose(); if (code != cur) ua.dvoie.chat.I18n.set(ctx, code)
                     }.padding(horizontal = 8.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text(name, color = if (code == cur) c.accent else c.text, fontSize = 16.sp,

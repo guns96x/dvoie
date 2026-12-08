@@ -61,7 +61,7 @@ fun MentionBar(people: List<Groups.Member>, onPick: (Groups.Member) -> Unit) {
     ) {
         people.forEach { p ->
             Row(
-                Modifier.clip(RoundedCornerShape(16.dp)).background(c.card).clickable { onPick(p) }
+                Modifier.clip(Rd.m).background(c.card).clickable { onPick(p) }
                     .padding(horizontal = 12.dp, vertical = 7.dp)
             ) {
                 Text(p.name.ifEmpty { p.username }, color = c.text, fontSize = 14.sp, fontWeight = FontWeight.Medium)

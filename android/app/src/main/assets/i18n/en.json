@@ -1401,5 +1401,7 @@
  "Решта учасників лише читають": "Other members can only read",
  "Повідомлення зникатимуть у всіх учасників через вибраний час після надсилання.": "Messages will disappear for all members after the chosen time since sending.",
  "Проста": "Simple",
- "Рівні кольори, без сяйва й скла": "Flat colors, no glow or glass"
+ "Рівні кольори, без сяйва й скла": "Flat colors, no glow or glass",
+ "Одноразове": "One-time",
+ "Відкриється один раз і зітреться в обох": "Opens once, then erased for both"
 }

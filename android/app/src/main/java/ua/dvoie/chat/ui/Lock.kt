@@ -370,7 +370,7 @@ fun SecurityScreen(nav: NavController) {
                 listOf(0 to L("Одразу"), 1 to L("1 хв"), 5 to L("5 хв"), 60 to L("1 год")).forEach { (v, l) ->
                     val sel = AppLock.timeoutMin.intValue == v
                     Text(l, color = if (sel) Color.White else c.text, fontSize = 14.sp,
-                        modifier = Modifier.padding(4.dp).clip(RoundedCornerShape(12.dp))
+                        modifier = Modifier.padding(4.dp).clip(Rd.s)
                             .background(if (sel) c.brand else androidx.compose.ui.graphics.SolidColor(c.card))
                             .clickable { Haptic.tick(view); AppLock.setTimeout(v) }.padding(horizontal = 12.dp, vertical = 7.dp))
                 }
