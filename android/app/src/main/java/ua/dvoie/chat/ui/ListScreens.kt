@@ -271,7 +271,7 @@ fun ChatListScreen(nav: NavController) {
                             items(rows, key = { it.chat.chatId }) { r ->
                                 val isTyping = System.currentTimeMillis() - (typing[r.chat.chatId] ?: 0) < 6000
                                 Box(Modifier.animateItem(placementSpec = androidx.compose.animation.core.spring(dampingRatio = 0.85f, stiffness = 380f))) {
-                                    ChatRowItem(r, isTyping, presence[r.chat.peerUid]?.online == true) { nav.navigate("chat/${r.chat.chatId}") }
+                                    ChatRowItem(r, isTyping, presence[r.chat.peerUid]?.online == true) { Repo.chatSeen[r.chat.chatId] = r.chat; nav.navigate("chat/${r.chat.chatId}") }
                                 }
                             }
                         }
@@ -457,11 +457,11 @@ private fun ChatRowItem(r: ChatRow, typing: Boolean, online: Boolean, onClick: (
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (group) Box(Modifier.size(52.dp)) {
-            Avatar(r.chat.peerName, r.chat.peerPhoto, r.chat.chatId, 52.dp)
+            Avatar(r.chat.peerName, r.chat.peerPhoto, r.chat.chatId, 52.dp, Modifier.shared("av:" + r.chat.chatId))
             Box(Modifier.align(Alignment.BottomEnd).size(20.dp).clip(CircleShape).background(c.card), contentAlignment = Alignment.Center) {
                 Icon(Lu.Users, null, tint = c.accent, modifier = Modifier.size(12.dp))
             }
-        } else Avatar(r.chat.peerName, r.chat.peerPhoto, r.chat.peerUid, 52.dp, online = online)
+        } else Avatar(r.chat.peerName, r.chat.peerPhoto, r.chat.peerUid, 52.dp, Modifier.shared("av:" + r.chat.chatId), online = online)
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {

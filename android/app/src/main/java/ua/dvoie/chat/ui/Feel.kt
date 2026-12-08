@@ -9,7 +9,10 @@ import android.view.HapticFeedbackConstants
 import android.view.View
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.runtime.Composable
+import androidx.navigation.compose.composable
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.Modifier
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.drawWithContent
@@ -312,4 +315,40 @@ object Rd {
     val s get() = cur().s
     val m get() = cur().m
     val l get() = cur().l
+}
+
+/**
+ * Спільні переходи (shared elements): аватар зі списку чатів «перелітає» в шапку чату, фото з бульбашки — у переглядач.
+ * NavHost обгорнутий у SharedTransitionLayout (LocalShared), кожен екран — у `screen(...)` (LocalNavScope).
+ * Поза навігацією (прев'ю, діалоги) модифікатор нічого не робить.
+ */
+val LocalShared = androidx.compose.runtime.staticCompositionLocalOf<androidx.compose.animation.SharedTransitionScope?> { null }
+val LocalNavScope = androidx.compose.runtime.staticCompositionLocalOf<androidx.compose.animation.AnimatedVisibilityScope?> { null }
+
+@Composable
+fun Modifier.shared(key: String): Modifier {
+    val s = LocalShared.current ?: return this
+    val a = LocalNavScope.current ?: return this
+    return with(s) {
+        this@shared.sharedBounds(
+            rememberSharedContentState(key), a,
+            enter = androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(0)),
+            exit = androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(0)),
+            resizeMode = androidx.compose.animation.SharedTransitionScope.ResizeMode.scaleToBounds(),
+        )
+    }
+}
+
+/** Маршрут навігації, що дає екрану свою AnimatedVisibilityScope для спільних переходів. */
+fun androidx.navigation.NavGraphBuilder.screen(route: String, content: @Composable (androidx.navigation.NavBackStackEntry) -> Unit) =
+    composable(route) { e ->
+        androidx.compose.runtime.CompositionLocalProvider(LocalNavScope provides this) { content(e) }
+    }
+
+/** NavHost у SharedTransitionLayout — для `Modifier.shared`. */
+@Composable
+fun SharedNav(content: @Composable () -> Unit) {
+    androidx.compose.animation.SharedTransitionLayout {
+        androidx.compose.runtime.CompositionLocalProvider(LocalShared provides this) { content() }
+    }
 }

@@ -1,7 +1,7 @@
 package ua.dvoie.chat
 
 import android.os.Bundle
-import androidx.navigation.compose.composable
+import ua.dvoie.chat.ui.screen
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.runtime.collectAsState
@@ -349,21 +349,21 @@ class DebugDrawerActivity : ComponentActivity() {
                     val nav = androidx.navigation.compose.rememberNavController()
                     val start = intent.getStringExtra("start")
                     LaunchedEffect(start) { if (start != null) { delay(300); nav.navigate(start) } }
-                    androidx.navigation.compose.NavHost(nav, startDestination = "chats", enterTransition = { ua.dvoie.chat.ui.NavFx.enterOf(this) }, exitTransition = { ua.dvoie.chat.ui.NavFx.exit }, popEnterTransition = { ua.dvoie.chat.ui.NavFx.popEnter }, popExitTransition = { ua.dvoie.chat.ui.NavFx.popExit }) {
-                        composable("chats") { ua.dvoie.chat.ui.ChatListScreen(nav) }
-                        composable("settings") { ua.dvoie.chat.ui.SettingsScreen(nav) }
-                        composable("notes") { ua.dvoie.chat.ui.NotesScreen(nav) }
-                        composable("wishes") { ua.dvoie.chat.ui.WishesScreen(nav) }
-                        composable("search") { ua.dvoie.chat.ui.SearchScreen(nav) }
-                        composable("chat/{id}") { ua.dvoie.chat.ui.ChatScreen(nav, it.arguments!!.getString("id")!!) }
-                        composable("peer/{id}") { ua.dvoie.chat.ui.PeerScreen(nav, it.arguments!!.getString("id")!!) }
-                        composable("newgroup") { ua.dvoie.chat.ui.NewGroupScreen(nav) }
-                        composable("group/{id}") { ua.dvoie.chat.ui.GroupInfoScreen(nav, it.arguments!!.getString("id")!!) }
-                        composable("settings/{sec}") { ua.dvoie.chat.ui.SettingsScreen(nav, it.arguments?.getString("sec")) }
-                        composable("appearance") { ua.dvoie.chat.ui.AppearanceScreen(nav) }
-                        composable("seal") { ua.dvoie.chat.ui.SealScreen(nav) }
-                        composable("security") { ua.dvoie.chat.ui.SecurityScreen(nav) }
-                    }
+                    ua.dvoie.chat.ui.SharedNav { androidx.navigation.compose.NavHost(nav, startDestination = "chats", enterTransition = { ua.dvoie.chat.ui.NavFx.enterOf(this) }, exitTransition = { ua.dvoie.chat.ui.NavFx.exit }, popEnterTransition = { ua.dvoie.chat.ui.NavFx.popEnter }, popExitTransition = { ua.dvoie.chat.ui.NavFx.popExit }) {
+                        screen("chats") { ua.dvoie.chat.ui.ChatListScreen(nav) }
+                        screen("settings") { ua.dvoie.chat.ui.SettingsScreen(nav) }
+                        screen("notes") { ua.dvoie.chat.ui.NotesScreen(nav) }
+                        screen("wishes") { ua.dvoie.chat.ui.WishesScreen(nav) }
+                        screen("search") { ua.dvoie.chat.ui.SearchScreen(nav) }
+                        screen("chat/{id}") { ua.dvoie.chat.ui.ChatScreen(nav, it.arguments!!.getString("id")!!) }
+                        screen("peer/{id}") { ua.dvoie.chat.ui.PeerScreen(nav, it.arguments!!.getString("id")!!) }
+                        screen("newgroup") { ua.dvoie.chat.ui.NewGroupScreen(nav) }
+                        screen("group/{id}") { ua.dvoie.chat.ui.GroupInfoScreen(nav, it.arguments!!.getString("id")!!) }
+                        screen("settings/{sec}") { ua.dvoie.chat.ui.SettingsScreen(nav, it.arguments?.getString("sec")) }
+                        screen("appearance") { ua.dvoie.chat.ui.AppearanceScreen(nav) }
+                        screen("seal") { ua.dvoie.chat.ui.SealScreen(nav) }
+                        screen("security") { ua.dvoie.chat.ui.SecurityScreen(nav) }
+                    } }
                     val gen by ua.dvoie.chat.data.Repo.dbGen.collectAsState()
                     LaunchedEffect(gen) { if (gen > 0) runCatching { nav.navigate("chats") { popUpTo(0) } } }
                     if (ua.dvoie.chat.ui.AppLock.locked.value) ua.dvoie.chat.ui.LockScreen()

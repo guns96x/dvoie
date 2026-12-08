@@ -270,7 +270,7 @@ private fun UnreadDivider() {
 
 @Composable
 fun ChatScreen(nav: NavController, chatId: String) {
-    val chat by Repo.dao.chatFlow(chatId).collectAsState(initial = null)
+    val chat by Repo.dao.chatFlow(chatId).collectAsState(initial = Repo.chatSeen[chatId])
     val members = remember(chat?.members, chat?.kind) { if (chat?.isGroup == true || ua.dvoie.chat.data.Groups.isGroupId(chatId)) ua.dvoie.chat.data.Groups.members(chat) else null }
     androidx.compose.runtime.CompositionLocalProvider(LocalGroup provides members) { ChatScreenInner(nav, chatId) }
 }
@@ -284,7 +284,8 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
     var readInfo by remember { mutableStateOf<Msg?>(null) }
     val ctx = LocalContext.current
     val c = LocalChat.current
-    val chat by Repo.dao.chatFlow(chatId).collectAsState(initial = null)
+    // перший кадр — з того, що вже показав список чатів (інакше шапка порожня й аватар «перелітає» знаком питання)
+    val chat by Repo.dao.chatFlow(chatId).collectAsState(initial = Repo.chatSeen[chatId])
     // null — ще вантажиться (інакше на мить видно картку «Привітайтесь першими» у чаті з перепискою)
     val rawMsgsOrNull by Repo.dao.messages(chatId).collectAsState(initial = null)
     val rawMsgs = rawMsgsOrNull.orEmpty()
@@ -920,7 +921,7 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
                         Box {
                             Box(Modifier.size(32.dp).clip(CircleShape)
                                 .border(2.dp, if (online) c.online else Color.Transparent, CircleShape).padding(2.5.dp)) {
-                                Avatar(ch?.peerName ?: "", ch?.peerPhoto, if (isGroup) chatId else ch?.peerUid ?: "", 27.dp)
+                                Avatar(ch?.peerName ?: "", ch?.peerPhoto, if (isGroup) chatId else ch?.peerUid ?: "", 27.dp, Modifier.shared("av:$chatId"))
                             }
                             BuzzHearts(hearts)
                         }

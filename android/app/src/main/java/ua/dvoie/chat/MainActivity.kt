@@ -14,7 +14,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.NavHost
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.navigation.compose.composable
+import ua.dvoie.chat.ui.screen
 import androidx.navigation.compose.rememberNavController
 import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
@@ -61,37 +61,37 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
                 androidx.compose.runtime.LaunchedEffect(ua.dvoie.chat.ui.AppLock.enabled.value, ua.dvoie.chat.ui.AppLock.noScreenshots.value) { ua.dvoie.chat.ui.AppLock.applyWindow(this@MainActivity) }
                 androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.fillMaxSize()) {
                 val nav = rememberNavController()
-                // Короткі надійні переходи (без «прогнозованого» жесту назад, який інколи застрягав посередині
-                // й лишав фіолетовий фон чату над списком; зсув на зворотному переході сіпався).
-                NavHost(nav, startDestination = start,
+                // Короткі переходи + спільні елементи (аватар список → шапка чату, SharedNav/Modifier.shared у Feel.kt).
+                // Прогнозований «назад» увімкнено 08.12 (navigation 2.10): у 2.9 інколи застрягав посередині.
+                ua.dvoie.chat.ui.SharedNav { NavHost(nav, startDestination = start,
                     enterTransition = { ua.dvoie.chat.ui.NavFx.enterOf(this) },
                     exitTransition = { ua.dvoie.chat.ui.NavFx.exit },
                     popEnterTransition = { ua.dvoie.chat.ui.NavFx.popEnter },
                     popExitTransition = { ua.dvoie.chat.ui.NavFx.popExit },
                 ) {
-                    composable("signin") {
+                    screen("signin") {
                         SignInScreen { nav.navigate("boot") { popUpTo(0) } }
                     }
-                    composable("boot") { BootScreen(nav) }
-                    composable("setup") {
+                    screen("boot") { BootScreen(nav) }
+                    screen("setup") {
                         SetupScreen(first = true) { nav.navigate("chats") { popUpTo(0) } }
                     }
-                    composable("chats") { ChatListScreen(nav) }
-                    composable("search") { SearchScreen(nav) }
-                    composable("settings") { SettingsScreen(nav) }
-                    composable("settings/{sec}") { SettingsScreen(nav, it.arguments?.getString("sec")) }
-                    composable("chat/{id}") { ChatScreen(nav, it.arguments!!.getString("id")!!) }
-                    composable("newgroup") { ua.dvoie.chat.ui.NewGroupScreen(nav) }
-                    composable("group/{id}") { ua.dvoie.chat.ui.GroupInfoScreen(nav, it.arguments!!.getString("id")!!) }
-                    composable("peer/{id}") { PeerScreen(nav, it.arguments!!.getString("id")!!) }
-                    composable("view/{id}") { MediaViewer(nav, it.arguments!!.getString("id")!!) }
-                    composable("security") { ua.dvoie.chat.ui.SecurityScreen(nav) }
-                    composable("notes") { ua.dvoie.chat.ui.NotesScreen(nav) }
-                    composable("appearance") { ua.dvoie.chat.ui.AppearanceScreen(nav) }
-                    composable("seal") { ua.dvoie.chat.ui.SealScreen(nav) }
-                    composable("wishes") { ua.dvoie.chat.ui.WishesScreen(nav) }
-                    composable("map/{id}") { ua.dvoie.chat.geo.MapScreen(nav, it.arguments!!.getString("id")!!) }
-                }
+                    screen("chats") { ChatListScreen(nav) }
+                    screen("search") { SearchScreen(nav) }
+                    screen("settings") { SettingsScreen(nav) }
+                    screen("settings/{sec}") { SettingsScreen(nav, it.arguments?.getString("sec")) }
+                    screen("chat/{id}") { ChatScreen(nav, it.arguments!!.getString("id")!!) }
+                    screen("newgroup") { ua.dvoie.chat.ui.NewGroupScreen(nav) }
+                    screen("group/{id}") { ua.dvoie.chat.ui.GroupInfoScreen(nav, it.arguments!!.getString("id")!!) }
+                    screen("peer/{id}") { PeerScreen(nav, it.arguments!!.getString("id")!!) }
+                    screen("view/{id}") { MediaViewer(nav, it.arguments!!.getString("id")!!) }
+                    screen("security") { ua.dvoie.chat.ui.SecurityScreen(nav) }
+                    screen("notes") { ua.dvoie.chat.ui.NotesScreen(nav) }
+                    screen("appearance") { ua.dvoie.chat.ui.AppearanceScreen(nav) }
+                    screen("seal") { ua.dvoie.chat.ui.SealScreen(nav) }
+                    screen("wishes") { ua.dvoie.chat.ui.WishesScreen(nav) }
+                    screen("map/{id}") { ua.dvoie.chat.geo.MapScreen(nav, it.arguments!!.getString("id")!!) }
+                } }
                 // Код під примусом / основний код перемкнули базу — заново відкриваємо список, щоб усе перечиталось з неї
                 val gen by Repo.dbGen.collectAsState()
                 androidx.compose.runtime.LaunchedEffect(gen) { if (gen > 0) runCatching { nav.navigate("chats") { popUpTo(0) } } }

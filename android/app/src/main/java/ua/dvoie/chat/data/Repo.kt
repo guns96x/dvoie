@@ -1418,6 +1418,8 @@ object Repo {
     // ---------------- Одноразові ----------------
 
     /** Чати, де ввімкнено «одноразовий режим»: усе, що надсилаю звідти, — одноразове. Лише до виходу із застосунку. */
+    /** Останній відомий вигляд чату зі списку — для першого кадру екрана чату (спільний перехід аватара). */
+    val chatSeen = java.util.concurrent.ConcurrentHashMap<String, Chat>()
     private val _onceOn = MutableStateFlow<Set<String>>(emptySet())
     val onceOn = _onceOn.asStateFlow()
     fun setOnce(chatId: String, on: Boolean) { _onceOn.value = if (on) _onceOn.value + chatId else _onceOn.value - chatId }
