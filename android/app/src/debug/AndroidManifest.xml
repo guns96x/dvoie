@@ -9,5 +9,7 @@
             android:theme="@style/Theme.Dvoie" />
         <!-- наскрізні сценарії на локальному сервері (docs/TESTING.md) -->
         <service android:name=".E2EService" android:exported="true" android:foregroundServiceType="dataSync" />
+        <!-- збір Baseline Profile зі збірки -Pperf (tools/perf/profile.sh): pm dump-profiles з оболонки -->
+        <profileable android:shell="true" />
     </application>
 </manifest>

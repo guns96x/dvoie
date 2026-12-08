@@ -140,6 +140,9 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-process:2.11.1")
     implementation("androidx.core:core-ktx:1.19.1")
     implementation("androidx.exifinterface:exifinterface:1.4.1")
+    // Baseline Profile (src/main/baseline-prof.txt, збирає tools/perf/profile.sh): гарячий код компілюється одразу
+    // при встановленні — і з Play, і з сайту (APK), без «холодних» перших хвилин
+    implementation("androidx.profileinstaller:profileinstaller:1.4.1")
     implementation("androidx.work:work-runtime-ktx:2.12.0")
 
     implementation("androidx.room:room-runtime:2.8.5")

@@ -37,13 +37,14 @@
 **Рішення ухвалено (19.11.2026): відкриваємо код Dvoie під AGPL-3.0.** ✅ `LICENSE` (повний текст AGPL-3.0). ✅ Код відкрито: https://github.com/guns96x/dvoie (посилання — `SOURCE_URL` у `ui/AppInfoUi.kt`, екран «Ліцензії»).
 
 ### Інші компоненти — дозвільні
-Apache-2.0 (Firebase, AndroidX, Tink, Guava, Coil, Lottie, Haze, osmdroid, Material Symbols, Emoji2), BSD-3 (WebRTC), ISC (Lucide),
+Apache-2.0 (Firebase, AndroidX, Tink, Guava, Coil, OkHttp/Okio, Lottie, Haze, Material Symbols, Emoji2), BSD-2 (MapLibre Native), BSD-3 (WebRTC), ISC (Lucide),
 SIL OFL 1.1 (шрифти). Вимога одна: показати назви й ліцензії — зроблено (екран «Ліцензії» + сторінка `licenses.html`).
 
 ### Дані й сервіси третіх сторін
-- **Карти OpenStreetMap:** ✅ підпис «© учасники OpenStreetMap» на карті й ідентифікатор застосунку; політика `tile.openstreetmap.org` забороняє
-  інтенсивне використання застосунками → для Play взяти провайдера плиток (MapTiler / Stadia / Thunderforest, є безкоштовні тарифи)
-  або власний кеш. ⚠️
+- **Мапи — MapTiler Cloud (тариф Free) + дані OpenStreetMap (ODbL):** ✅ 08.12.2026 — уся мапа й мініатюри з MapTiler (не з
+  `tile.openstreetmap.org`); на кожній мапі логотип MapTiler з посиланням (ліворуч унизу) і «© MapTiler © учасники OpenStreetMap»
+  (дотик — openstreetmap.org/copyright) — `GeoAttribution`. ⚠️ Тариф Free — **лише для некомерційного використання**: коли з'явиться
+  Dvoie Plus (після ФОП) — перейти на платний тариф MapTiler (тоді логотип можна прибрати, текстовий підпис — ні) або інший провайдер.
 - **KLIPY (GIF/стікери):** дотримуватись їхніх умов API (атрибуція «Powered by KLIPY», заборона кешувати поза дозволеним).
 - **Пакети стікерів з Telegram (FStik):** ✅ імпорт чужих пакетів прибрано (кнопка «+»). Уже встановлені людиною пакети лишаються в неї.
 - **Google Gemini:** людина користується своїм ключем за умовами Google; ми лише попереджаємо й не зберігаємо запити. Назву «Gemini»
@@ -90,7 +91,7 @@ SIL OFL 1.1 (шрифти). Вимога одна: показати назви �
 1. ✅ libsignal — код відкрито під AGPL-3.0: https://github.com/guns96x/dvoie
 2. ✅ Калькулятор прибрано, ✅ пояснення для «Зараз грає», ✅ імпорт чужих пакетів стікерів прибрано.
 3. ✅ Блокування й скарги.
-4. ✅ Підпис OSM і чесний ідентифікатор на картах. ⚠️ Для Play-масштабу — свій провайдер плиток (MapTiler/Stadia, потрібен ключ).
+4. ✅ Мапи — MapTiler (ключ `MAPTILER_KEY`), логотип і підписи MapTiler/OSM на кожній мапі. ⚠️ З платними функціями — платний тариф MapTiler.
 5. ✅ Пошта підтримки на сторінках.
 6. При переході в Play: `BuildConfig.PLAY = true`, прибрати `REQUEST_INSTALL_PACKAGES`, AAB-збірка.
 7. Play Console: Data safety, декларації служб і геопозиції, рейтинг, цільова аудиторія, посилання на сторінки, тестовий акаунт.

@@ -1,4 +1,5 @@
-Smoother scrolling in chats with video messages.
+New vector maps that match the theme. Faster startup.
+Smoother scrolling and transitions, predictive back gesture.
 More harmonious look: corners, menus, buttons and avatars match the style; new "Simple" style.
 One-time messages: arrive blurred, open with a tap, no screenshots; optional timer.
 Dates follow the app language; clearer ticks and switches.
