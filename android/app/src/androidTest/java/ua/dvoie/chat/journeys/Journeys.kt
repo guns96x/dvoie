@@ -53,7 +53,8 @@ class Journeys {
     @Test fun openChatAndSend() {
         J.launchFake().use {
             rule.waitText("Оксана").performClick()
-            rule.waitText("Чекаю")                       // остання з тестових реплік
+            // чат відкрито — поле вводу (не конкретна репліка: тестові дані накопичуються і давні репліки виїжджають з екрана)
+            rule.waitUntil(J.WAIT) { rule.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().isNotEmpty() }
             val msg = "Журні ${System.currentTimeMillis() % 100000}"
             rule.onNode(hasSetTextAction()).performTextInput(msg)
             rule.waitDesc(t("Надіслати")).performClick()
@@ -93,7 +94,6 @@ class Journeys {
     @Test fun searchInChat() {
         J.launchFake().use {
             rule.waitText("Оксана").performClick()
-            rule.waitText("Чекаю")
             rule.waitDesc(t("Розгорнути")).performClick()
             rule.waitText(t("Пошук")).performClick()
             rule.waitUntil(J.WAIT) { rule.onAllNodes(hasSetTextAction() and isFocused()).fetchSemanticsNodes().isNotEmpty() }
