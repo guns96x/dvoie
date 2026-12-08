@@ -125,8 +125,7 @@ object Repo {
     // тепер для цього є окремий третій код — «код стирання», AppLock.wipe.)
     private const val MAIN_DB = "dvoie.db"
     private const val DECOY_DB = "dvoie_decoy.db"
-    private fun buildDb(name: String) = Room.databaseBuilder(app, AppDb::class.java, name).addMigrations(MIGRATION_1_2, MIGRATION_2_3,
-        MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13).build()
+    private fun buildDb(name: String) = Room.databaseBuilder(app, AppDb::class.java, name).addMigrations(*ALL_MIGRATIONS).build()
     private var mainDb: AppDb? = null
     /** Номер бази: змінюється при вході/виході з режиму під примусом — інтерфейс перепідписується. */
     private val _dbGen = MutableStateFlow(0)

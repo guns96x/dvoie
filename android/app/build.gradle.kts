@@ -97,9 +97,12 @@ android {
         isCoreLibraryDesugaringEnabled = true // потрібно бібліотеці Signal
     }
     buildFeatures { compose = true; buildConfig = true }
+    sourceSets.getByName("androidTest").assets.srcDir("$projectDir/schemas")
     // Публікація в Play — лише для типу збірки «play» (налаштування — блок play {} нижче)
     playConfigs { register("play") { enabled.set(true) } }
 }
+
+ksp { arg("room.schemaLocation", "$projectDir/schemas") }  // схеми бази для тесту міграцій (docs/TESTING.md)
 
 kotlin {
     compilerOptions { jvmTarget.set(JvmTarget.JVM_17) }
@@ -166,6 +169,7 @@ dependencies {
     androidTestImplementation("androidx.compose.ui:ui-test-junit4")
     androidTestImplementation("androidx.test.ext:junit:1.2.1")
     androidTestImplementation("androidx.test:runner:1.6.2")
+    androidTestImplementation("androidx.room:room-testing:2.7.2")
     debugImplementation("androidx.compose.ui:ui-test-manifest")
     implementation("androidx.media3:media3-transformer:1.5.1")
     implementation("androidx.media3:media3-effect:1.5.1")

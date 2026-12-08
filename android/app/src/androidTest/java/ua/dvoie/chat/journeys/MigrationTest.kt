@@ -1,0 +1,56 @@
+package ua.dvoie.chat.journeys
+
+import androidx.room.Room
+import androidx.room.testing.MigrationTestHelper
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import ua.dvoie.chat.data.ALL_MIGRATIONS
+import ua.dvoie.chat.data.AppDb
+
+/**
+ * Оновлення бази не губить листування (воно є лише на телефоні — найдорожча поломка).
+ * Схеми версій — android/app/schemas (Room вивантажує їх при збірці; комітити). Схема 12 відтворена з 13 без `onceSec`.
+ * Нова версія бази → додайте тут перевірку переходу з попередньої (як migrate12to13).
+ */
+@RunWith(AndroidJUnit4::class)
+class MigrationTest {
+    private val db = "migration-test"
+    // стовпчики без значення за замовчуванням — усі явно
+    private val MSG = "INSERT INTO messages (id, chatId, fromMe, type, text, ts, status, width, height, durationMs, fileSize, dl, edited, deleted, seen) " +
+        "VALUES ('m1', 'c1', %s, 'text', '%s', 1, 1, 0, 0, 0, 0, 0, 0, 0, 1)"
+
+    @get:Rule val helper = MigrationTestHelper(InstrumentationRegistry.getInstrumentation(), AppDb::class.java)
+
+    /** 12 → 13: повідомлення лишається, нове поле onceSec = 0, схема точно як у свіжої бази. */
+    @Test fun migrate12to13() {
+        helper.createDatabase(db, 12).use { d ->
+            d.execSQL(MSG.format("0", "Привіт"))
+        }
+        helper.runMigrationsAndValidate(db, 13, true, *ALL_MIGRATIONS).use { d ->
+            d.query("SELECT text, onceSec FROM messages WHERE id = 'm1'").use { c ->
+                c.moveToFirst()
+                assertEquals("Привіт", c.getString(0))
+                assertEquals(0, c.getInt(1))
+            }
+        }
+    }
+
+    /** Після всіх міграцій застосунок відкриває базу своїм кодом і читає повідомлення. */
+    @Test fun appOpensMigratedDb() {
+        helper.createDatabase(db, 12).use { d ->
+            d.execSQL(MSG.format("1", "Як справи?"))
+        }
+        val ctx = InstrumentationRegistry.getInstrumentation().targetContext
+        val room = Room.databaseBuilder(ctx, AppDb::class.java, db).addMigrations(*ALL_MIGRATIONS).build()
+        try {
+            val m = runBlocking { room.dao().msg("m1") }
+            assertNotNull(m); assertEquals("Як справи?", m!!.text)
+        } finally { room.close() }
+    }
+}

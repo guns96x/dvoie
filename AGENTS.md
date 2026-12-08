@@ -36,7 +36,8 @@ Claude Code підхоплює цей файл через `CLAUDE.md`; Codex, Ge
 - Секрети не показуйте, не читайте без потреби й не комітьте. Їх перелік (без значень) — **docs/SECRETS.md**.
 
 **Код**
-- Нове поле в `Msg` → міграція Room у `data/Db.kt` (+ поля в `Backup.msgJson/msgFrom`, якщо треба в копіях).
+- Нове поле в `Msg` → міграція Room у `data/Db.kt` (додати в `ALL_MIGRATIONS`; нова схема з'явиться в `android/app/schemas` — комітити;
+  перевірка переходу — у `androidTest/.../MigrationTest.kt`) (+ поля в `Backup.msgJson/msgFrom`, якщо треба в копіях).
 - Фонові корутини — через `safeScope` (`data/Safety.kt`).
 - Рядки інтерфейсу — лише через `L("…")` (українська — ключ; підстановки `L("Чат з {0}", name)`). Новий рядок → переклад у
   `app/src/main/assets/i18n/en.json` (і в інші словники там): `cd android; py -I tools\i18n.py missing` покаже, чого бракує.
