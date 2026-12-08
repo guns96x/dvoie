@@ -1403,5 +1403,16 @@
  "Проста": "Simple",
  "Рівні кольори, без сяйва й скла": "Flat colors, no glow or glass",
  "Одноразове": "One-time",
- "Відкриється один раз і зітреться в обох": "Opens once, then erased for both"
+ "Відкриється один раз і зітреться в обох": "Opens once, then erased for both",
+ "Розмите, відкриється один раз і зітреться в обох": "Blurred, opens once, then erased for both",
+ "Прийде розмитим. Відкриється дотиком, без скріншотів і копіювання, і зітреться в обох": "Arrives blurred. Opens with a tap, no screenshots or copying, then erased for both",
+ "Доки не закриють": "Until they close it",
+ "5 секунд після відкриття": "5 seconds after opening",
+ "15 секунд": "15 seconds",
+ "30 секунд": "30 seconds",
+ "1 хвилина": "1 minute",
+ "{0} с": "{0} s",
+ "ваша копія": "your copy",
+ "змахніть, щоб закрити": "swipe to close",
+ "Ще не відкрито": "Not opened yet"
 }

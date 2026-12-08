@@ -35,12 +35,17 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.BlurredEdgeTreatment
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -60,10 +65,15 @@ import ua.dvoie.chat.data.Repo
 import java.io.File
 
 /**
- * Одноразові повідомлення: у чаті — лише «обкладинка» (що це й чи переглянуто), вміст — у вікні на весь екран
- * без скріншотів. Співрозмовник закрив вікно — вміст стирається в нього й у мене (Repo.closedOnce / «oview»).
+ * Одноразові повідомлення. Текст і фото приходять розмитими й відкриваються дотиком просто в чаті;
+ * решта (відео, голос, кружечок, файл, геопозиція) — у вікні на весь екран. Поки відкрито — скріншоти й запис екрана
+ * заборонені, копіювати не можна. Закрили (вийшли з чату, згорнули застосунок, змахнули, прогорнули геть
+ * або скінчився таймер відправника) — вхідне стирається в мене й у відправника (Repo.closedOnce / «oview»).
  */
 object Once {
+    /** Відкриті зараз: id → коли відкрито. Свою копію відправник теж відкриває так само, але в нього нічого не стирається. */
+    val open = mutableStateMapOf<String, Long>()
+
     fun kind(m: Msg): String = when (m.type) {
         "image" -> L("Фото")
         "video" -> L("Відео")
@@ -82,18 +92,75 @@ object Once {
         !m.fromMe && m.dl != 0 && m.type !in setOf("gif", "sticker") -> L("Ще завантажується…")
         else -> null
     }
+
+    /** Показується на місці (розмите → видно), а не у вікні на весь екран. */
+    fun inline(m: Msg) = m.type == "text" || (m.type == "image" && m.localPath != null)
+
+    fun reveal(id: String) { open[id] = System.currentTimeMillis() }
+    fun isOpen(id: String) = id in open
+    /** Закрити відкрите: вхідне стирається в обох (Repo.closedOnce сам пропускає свої). */
+    fun close(id: String) { if (open.remove(id) != null) Repo.closedOnce(id) }
+    fun closeAll() { open.keys.toList().forEach { close(it) } }
+
+    /** «5 с», «1 хв» — скільки житиме після відкриття. */
+    fun ttl(sec: Int): String = if (sec >= 60 && sec % 60 == 0) L("{0} хв", sec / 60) else L("{0} с", sec)
 }
 
-/** Бульбашка одноразового: значок, що це, і стан. */
+/** Скільки секунд лишилось (оновлюється щосекунди); дійшло до нуля — onEnd. Без таймера — null. */
+@Composable
+private fun onceLeft(m: Msg, openedAt: Long, onEnd: () -> Unit): Int? {
+    if (m.onceSec <= 0) return null
+    var left by remember(m.id, openedAt) { mutableStateOf(m.onceSec) }
+    LaunchedEffect(m.id, openedAt) {
+        while (true) {
+            val l = m.onceSec - ((System.currentTimeMillis() - openedAt) / 1000).toInt()
+            left = l.coerceAtLeast(0)
+            if (l <= 0) { onEnd(); break }
+            delay(250)
+        }
+    }
+    return left
+}
+
+/** Чип відліку: кільце, що збігає, і секунди; без таймера — «змахніть, щоб закрити». */
+@Composable
+private fun OnceTimerChip(m: Msg, left: Int?, color: Color, bg: Color) {
+    Row(
+        Modifier.clip(RoundedCornerShape(50)).background(bg).padding(start = 6.dp, end = 9.dp, top = 3.dp, bottom = 3.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        if (left != null) {
+            androidx.compose.material3.CircularProgressIndicator(
+                progress = { left / m.onceSec.toFloat() }, modifier = Modifier.size(14.dp), color = Color(0xFFFF8A4C),
+                trackColor = color.copy(alpha = 0.2f), strokeWidth = 2.dp, gapSize = 0.dp
+            )
+            Spacer(Modifier.width(6.dp))
+            Text("%d:%02d".format(left / 60, left % 60), color = color, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+        } else {
+            Icon(Lu.Flame, null, tint = Color(0xFFFF8A4C), modifier = Modifier.size(14.dp))
+            Spacer(Modifier.width(5.dp))
+            Text(if (m.fromMe) L("ваша копія") else L("змахніть, щоб закрити"), color = color, fontSize = 12.sp)
+        }
+    }
+}
+
+/** Бульбашка одноразового: розмите (текст, фото) чи обкладинка; дотик — показ на місці або вікно на весь екран. */
 @Composable
 fun OnceContent(m: Msg, out: Boolean, accent: Color, text: Color, meta: Color) {
+    val openedAt = Once.open[m.id]
+    // прогорнули за межі екрана (чи бульбашка зникла) — відкрите закривається
+    DisposableEffect(m.id) { onDispose { Once.close(m.id) } }
+    val ready = Once.blocked(m) == null && Once.inline(m)
+    if (ready && openedAt != null) { OnceShown(m, openedAt, out, accent, text, meta); return }
+    if (ready) { OnceBlurred(m, out, accent, text, meta); return }
+
     val status = when {
         m.played && m.fromMe -> L("Переглянуто")
         m.played -> L("Переглянуто · стерто")
         m.fromMe -> L("Одноразове · ще не відкрито")
         m.dl != 0 && m.type !in setOf("gif", "sticker") -> L("Завантажується…")
         else -> L("Торкніться, щоб відкрити")
-    }
+    } + if (!m.played && m.onceSec > 0) " · " + Once.ttl(m.onceSec) else ""
     Row(
         Modifier.widthIn(min = 210.dp).padding(start = 10.dp, end = 9.dp, top = 8.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -109,6 +176,72 @@ fun OnceContent(m: Msg, out: Boolean, accent: Color, text: Color, meta: Color) {
         }
         Spacer(Modifier.width(10.dp))
         Box(Modifier.align(Alignment.Bottom)) { MetaRow(m, meta) }
+    }
+}
+
+/** Розмите: обриси є, прочитати не можна. Для читалок екрана — лише «одноразове», без змісту. */
+@Composable
+private fun OnceBlurred(m: Msg, out: Boolean, accent: Color, text: Color, meta: Color) {
+    val canBlur = android.os.Build.VERSION.SDK_INT >= 31  // нижче blur нічого не робить — тоді лише смужки-заглушки
+    val hint = (if (m.fromMe) L("Ще не відкрито") else L("Торкніться, щоб відкрити")) +
+        if (m.onceSec > 0) " · " + Once.ttl(m.onceSec) else ""
+    val label = L("Одноразове: {0}", Once.kind(m).lowercase()) + ". " + hint
+    @Composable fun chip(onImage: Boolean) = Row(
+        Modifier.clip(RoundedCornerShape(50)).background(if (onImage) Color.Black.copy(alpha = 0.4f) else accent.copy(alpha = 0.16f))
+            .padding(horizontal = 10.dp, vertical = 5.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(Lu.Flame, null, tint = Color(0xFFFF8A4C), modifier = Modifier.size(15.dp))
+        Spacer(Modifier.width(6.dp))
+        Text(hint, color = if (onImage) Color.White else text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+    }
+    if (m.type == "image") {
+        val ratio = if (m.width > 0 && m.height > 0) (m.width / m.height.toFloat()).coerceIn(0.6f, 1.8f) else 1f
+        Box(Modifier.width(230.dp).aspectRatio(ratio).padding(2.dp).clip(Rd.m).background(accent.copy(alpha = 0.22f))
+            .clearAndSetSemantics { contentDescription = label }) {
+            if (canBlur) coil.compose.AsyncImage(File(m.localPath!!), null, Modifier.fillMaxSize().blur(36.dp), contentScale = ContentScale.Crop)
+            Box(Modifier.align(Alignment.Center)) { chip(true) }
+            Box(Modifier.align(Alignment.BottomEnd).padding(end = 8.dp, bottom = 6.dp)) { MetaRow(m, Color.White) }
+        }
+        return
+    }
+    // текст: розмиті обриси рядків, під ними — підказка й час
+    Column(Modifier.width(androidx.compose.foundation.layout.IntrinsicSize.Max).widthIn(min = 210.dp).padding(start = 10.dp, end = 9.dp, top = 8.dp, bottom = 5.dp)
+        .clearAndSetSemantics { contentDescription = label }) {
+        if (canBlur) Text(m.text ?: "", color = text.copy(alpha = 0.85f), fontSize = 16.sp, lineHeight = 21.sp, maxLines = 5,
+            modifier = Modifier.blur(6.dp, BlurredEdgeTreatment.Unbounded))
+        else {
+            val n = ((m.text?.length ?: 20) / 28).coerceIn(1, 5)
+            repeat(n) { i ->
+                Box(Modifier.padding(vertical = 4.dp).width(if (i == n - 1 && n > 1) 120.dp else 190.dp).height(12.dp)
+                    .clip(RoundedCornerShape(50)).background(text.copy(alpha = 0.22f)))
+            }
+        }
+        Spacer(Modifier.height(6.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            chip(false)
+            Spacer(Modifier.weight(1f).widthIn(min = 10.dp))
+            MetaRow(m, meta)
+        }
+    }
+}
+
+/** Відкрите на місці: видно, але не виділити й не скопіювати; таймер відправника — у чипі. */
+@Composable
+private fun OnceShown(m: Msg, openedAt: Long, out: Boolean, accent: Color, text: Color, meta: Color) {
+    val left = onceLeft(m, openedAt) { Once.close(m.id) }
+    if (m.type == "image") {
+        val ratio = if (m.width > 0 && m.height > 0) (m.width / m.height.toFloat()).coerceIn(0.5f, 2f) else 1f
+        Box(Modifier.width(260.dp).aspectRatio(ratio).padding(2.dp).clip(Rd.m)) {
+            coil.compose.AsyncImage(File(m.localPath!!), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            Box(Modifier.align(Alignment.TopEnd).padding(6.dp)) { OnceTimerChip(m, left, Color.White, Color.Black.copy(alpha = 0.45f)) }
+            Box(Modifier.align(Alignment.BottomEnd).padding(end = 8.dp, bottom = 6.dp)) { MetaRow(m, Color.White) }
+        }
+    } else Column(Modifier.widthIn(min = 210.dp).padding(start = 10.dp, end = 9.dp, top = 6.dp, bottom = 5.dp)) {
+        OnceTimerChip(m, left, text, accent.copy(alpha = 0.14f))
+        Spacer(Modifier.height(6.dp))
+        val rich = remember(m.text, out) { RichText.render(m.text ?: "", accent, accent.copy(alpha = 0.14f)) }
+        TextWithMeta(rich.text, text, rich.spoilers) { MetaRow(m, meta) }
     }
 }
 
@@ -134,6 +267,8 @@ fun OnceViewer(m: Msg, onClose: () -> Unit) {
         }
         // вікно зникло не кнопкою (застосунок закрили, екран перебудувався) — це теж «переглянуто»
         DisposableEffect(m.id) { onDispose { if (!m.fromMe) Repo.closedOnce(m.id) } }
+        val openedAt = remember(m.id) { System.currentTimeMillis() }
+        val left = onceLeft(m, openedAt) { close() }
         Box(Modifier.fillMaxSize().background(Color.Black)) {
             Box(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(top = 56.dp), contentAlignment = Alignment.Center) {
                 when (m.type) {
@@ -173,7 +308,8 @@ fun OnceViewer(m: Msg, onClose: () -> Unit) {
                         color = Color.White.copy(alpha = 0.7f), fontSize = 12.sp
                     )
                 }
-                Icon(Lu.Flame, null, tint = Color(0xFFFF8A4C), modifier = Modifier.padding(end = 12.dp).size(22.dp))
+                if (left != null) Box(Modifier.padding(end = 8.dp)) { OnceTimerChip(m, left, Color.White, Color.White.copy(alpha = 0.14f)) }
+                else Icon(Lu.Flame, null, tint = Color(0xFFFF8A4C), modifier = Modifier.padding(end = 12.dp).size(22.dp))
             }
         }
     }

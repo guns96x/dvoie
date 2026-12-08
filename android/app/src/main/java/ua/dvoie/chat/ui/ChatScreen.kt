@@ -537,10 +537,20 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
     // Заборона скріншотів саме в цьому чаті (поки він відкритий)
     val secureChat = ChatSafety.isSecure(chatId)
     val onceMode = Repo.onceOn.collectAsState().value.contains(chatId)
-    androidx.compose.runtime.DisposableEffect(secureChat) {
+    // поки відкрите одноразове — теж без скріншотів і запису екрана
+    val onceOpen = Once.open.isNotEmpty()
+    androidx.compose.runtime.DisposableEffect(secureChat, onceOpen) {
         val act = ctx as? android.app.Activity
-        if (secureChat) act?.window?.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+        if (secureChat || onceOpen) act?.window?.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
         onDispose { act?.let { AppLock.applyWindow(it) } }
+    }
+    // вийшли з чату чи згорнули застосунок — відкриті одноразові зникають (вхідні стираються в обох)
+    androidx.compose.runtime.DisposableEffect(chatId) { onDispose { Once.closeAll() } }
+    val onceLife = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    androidx.compose.runtime.DisposableEffect(onceLife) {
+        val obs = androidx.lifecycle.LifecycleEventObserver { _, e -> if (e == androidx.lifecycle.Lifecycle.Event.ON_STOP) Once.closeAll() }
+        onceLife.lifecycle.addObserver(obs)
+        onDispose { onceLife.lifecycle.removeObserver(obs) }
     }
     if (ttlDlg) androidx.compose.material3.AlertDialog(
         onDismissRequest = { ttlDlg = false },
@@ -606,7 +616,7 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
     fun startEdit(m: Msg) { if (editing == null) preEdit = input; editing = m; replyTo = null; input = m.text ?: "" }
     fun endEdit() { if (editing != null) { input = preEdit ?: ""; preEdit = null; editing = null } }
 
-    fun sendCurrent(silent: Boolean, at0: Long, openAt: Long = 0L, urgent: Boolean = false, once: Boolean = false) {
+    fun sendCurrent(silent: Boolean, at0: Long, openAt: Long = 0L, urgent: Boolean = false, once: Boolean = false, onceSec: Int = 0) {
         val t = input.trim()
         if (t.isEmpty()) return
         val e = editing
@@ -619,7 +629,7 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
             return
         } else {
             val card = linkCard?.takeIf { it.url == ua.dvoie.chat.data.LinkPreview.firstUrl(t) }
-            Repo.sendText(chatId, t, replyTo?.id, preview = card?.toJson(), silent = silent, sendAt = at, openAt = openAt, urgent = urgent, once = once)
+            Repo.sendText(chatId, t, replyTo?.id, preview = card?.toJson(), silent = silent, sendAt = at, openAt = openAt, urgent = urgent, once = once, onceSec = onceSec)
             if (openAt > 0) Toast.makeText(ctx, L("Капсулу запечатано — відкриється {0}", Capsules.dateLabel(openAt)), Toast.LENGTH_LONG).show()
             else if (at != 0L) laterToast(at)
         }
@@ -733,14 +743,23 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
                             onLong = { menuFor = m },
                             onOpen = {
                                 val k = if (it.type == "text" && !it.once) Effects.kindFor(it.text) else null
-                                if (it.once) onceView = it
+                                if (it.once) {
+                                    val why = Once.blocked(it)
+                                    if (why != null) Toast.makeText(ctx, why, Toast.LENGTH_SHORT).show()
+                                    else if (Once.inline(it)) {
+                                        // спершу заборона знімків, потім показ — щоб не встигли зняти
+                                        (ctx as? android.app.Activity)?.window?.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+                                        Once.reveal(it.id)
+                                    } else onceView = it
+                                }
                                 else if (k != null) effect = Effects.Effect(System.nanoTime(), k, it.text!!.trim())
                                 else if (it.type == "sticker" && it.fileName != null) packSheet = it.fileName
                                 else if (it.type == "location" || it.type == "live") nav.navigate("map/${it.id}")
                                 else openMedia(ctx, nav, it)
                             },
                             onRetry = { Repo.retry(it) },
-                            onSwipeReply = { if (!it.once) { endEdit(); replyTo = it } },
+                            // одноразове: змах закриває відкрите (і стирає вхідне)
+                            onSwipeReply = { if (!it.once) { endEdit(); replyTo = it } else if (Once.isOpen(it.id)) Once.close(it.id) },
                             onReplyClick = { r -> jumpTo(r) },
                             highlight = highlightId == m.id,
                             selecting = selecting,
@@ -1228,12 +1247,12 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
             onSendWith = { silent, at, openAt -> sendCurrent(silent, at, openAt) },
             onSendUrgent = { sendCurrent(false, 0L, urgent = true) },
             // одноразове — лише якщо всі вже вміють (стара версія показала б його як звичайне)
-            onSendOnce = {
+            onSendOnce = { sec ->
                 scope.launch {
                     val old = Repo.onceBlockers(chatId)
                     when {
                         old == null -> Toast.makeText(ctx, L("Немає зв'язку — спробуйте ще раз"), Toast.LENGTH_SHORT).show()
-                        old.isEmpty() -> sendCurrent(false, 0L, once = true)
+                        old.isEmpty() -> sendCurrent(false, 0L, once = true, onceSec = sec)
                         else -> Toast.makeText(ctx, L("{0}: стара версія Dvoie, одноразові там не відкриються. Попросіть оновитися", old.joinToString(", ")), Toast.LENGTH_LONG).show()
                     }
                 }
@@ -1690,7 +1709,7 @@ private fun InputBar(
     onSend: () -> Unit,
     onSendWith: (silent: Boolean, sendAt: Long, openAt: Long) -> Unit = { _, _, _ -> },
     onSendUrgent: () -> Unit = {},
-    onSendOnce: () -> Unit = {},
+    onSendOnce: (Int) -> Unit = {},
     onPickMedia: (List<android.net.Uri>) -> Unit,
     onPickFile: (List<android.net.Uri>) -> Unit,
     onVoice: (String, File, Long, String?) -> Unit,
@@ -1745,6 +1764,7 @@ private fun InputBar(
     val recId = remember { mutableStateOf("") }
     val hasText = text.isNotBlank() || editing
     var sendMenu by remember { mutableStateOf(false) }
+    var oncePick by remember { mutableStateOf(false) }
     var schedule by remember { mutableStateOf(false) }
     var capsule by remember { mutableStateOf(false) }
     // ✨ Режим ШІ просто в полі вводу (як голосове/кружечок): поле стає командою, велика кнопка — «затисніть і скажіть»
@@ -2316,13 +2336,14 @@ private fun InputBar(
         ModalBottomSheet(onDismissRequest = { sendMenu = false }, containerColor = c.card) {
             SendOption(Lu.Siren, L("Терміново"), L("Пробʼє тихий режим і беззвучний чат")) { sendMenu = false; onSendUrgent() }
             SendOption(Lu.BellOff, L("Надіслати без звуку"), L("Сповіщення прийде тихо")) { sendMenu = false; onSendWith(true, 0L, 0L) }
-            SendOption(Lu.Flame, L("Одноразове"), L("Відкриється один раз і зітреться в обох")) { sendMenu = false; onSendOnce() }
+            SendOption(Lu.Flame, L("Одноразове"), L("Розмите, відкриється один раз і зітреться в обох")) { sendMenu = false; oncePick = true }
             SendOption(Lu.Clock, L("Відкласти"), L("Надіслати пізніше в обраний час")) { sendMenu = false; schedule = true }
             if (LocalGroup.current == null) SendOption(Lu.Radio, L("Надіслати, коли {0} буде в мережі", peerName.ifBlank { L("співрозмовник") }), L("Повідомлення чекатиме, доки {0} з'явиться в мережі", peerName.ifBlank { L("співрозмовник") })) { sendMenu = false; onSendWith(false, -1L, 0L) }
             SendOption(Lu.Gift, L("Капсула часу"), L("Відкриється в обрану дату — хоч через рік")) { sendMenu = false; capsule = true }
             Spacer(Modifier.height(28.dp))
         }
     }
+    if (oncePick) OncePicker(onDismiss = { oncePick = false }) { sec -> oncePick = false; onSendOnce(sec) }
     if (schedule) ScheduleDialog(onDismiss = { schedule = false }) { at -> schedule = false; onSendWith(false, at, 0L) }
     if (capsule) CapsuleDialog(onDismiss = { capsule = false }) { at -> capsule = false; onSendWith(false, 0L, at) }
 
@@ -2375,6 +2396,33 @@ private fun SendOption(icon: androidx.compose.ui.graphics.vector.ImageVector, ti
             Text(sub, color = c.secondary, fontSize = 13.sp)
         }
     }
+}
+
+/** Одноразове: скільки воно житиме після відкриття. 0 — доки співрозмовник не вийде з чату чи не змахне. */
+@Composable
+private fun OncePicker(onDismiss: () -> Unit, onPick: (Int) -> Unit) {
+    val c = LocalChat.current
+    AlertDialog(
+        onDismissRequest = onDismiss, containerColor = c.card,
+        icon = { Icon(Lu.Flame, null, tint = Color(0xFFFF8A4C)) },
+        title = { Text(L("Одноразове")) },
+        text = {
+            Column {
+                Text(L("Прийде розмитим. Відкриється дотиком, без скріншотів і копіювання, і зітреться в обох"),
+                    color = c.secondary, fontSize = 13.sp, modifier = Modifier.padding(bottom = 8.dp))
+                listOf(0 to L("Доки не закриють"), 5 to L("5 секунд після відкриття"), 15 to L("15 секунд"),
+                    30 to L("30 секунд"), 60 to L("1 хвилина")).forEach { (sec, label) ->
+                    Row(Modifier.fillMaxWidth().clip(Rd.s).clickable { onPick(sec) }.padding(vertical = 12.dp, horizontal = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Icon(if (sec == 0) Lu.EyeOff else Lu.Clock, null, tint = c.accent, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(12.dp))
+                        Text(label, color = c.text, fontSize = 16.sp)
+                    }
+                }
+            }
+        },
+        confirmButton = {}, dismissButton = { TextButton(onDismiss) { Text(L("Скасувати")) } }
+    )
 }
 
 /** Вибір часу для відкладеного повідомлення: швидкі варіанти + свій час. */

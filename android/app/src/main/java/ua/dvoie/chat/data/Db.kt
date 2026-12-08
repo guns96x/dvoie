@@ -70,6 +70,8 @@ data class Msg(
      * (у вхідного played = переглянуто, у вихідного played = співрозмовник переглянув).
      */
     @ColumnInfo(defaultValue = "0") val once: Boolean = false,
+    /** Одноразове: за скільки секунд після відкриття зникне само (0 — коли закриють: вийдуть із чату, гортнуть, змахнуть). */
+    @ColumnInfo(defaultValue = "0") val onceSec: Int = 0,
     /** Переслане з іншого чату (позначка «Переслано», без імені автора — його не передаємо). */
     @ColumnInfo(defaultValue = "0") val fwd: Boolean = false,
 )
@@ -365,7 +367,13 @@ val MIGRATION_11_12 = object : Migration(11, 12) {
     }
 }
 
-@Database(entities = [Msg::class, Chat::class], version = 12, exportSchema = false)
+val MIGRATION_12_13 = object : Migration(12, 13) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE messages ADD COLUMN onceSec INTEGER NOT NULL DEFAULT 0")
+    }
+}
+
+@Database(entities = [Msg::class, Chat::class], version = 13, exportSchema = false)
 abstract class AppDb : RoomDatabase() {
     abstract fun dao(): MsgDao
 }

@@ -126,7 +126,7 @@ object Repo {
     private const val MAIN_DB = "dvoie.db"
     private const val DECOY_DB = "dvoie_decoy.db"
     private fun buildDb(name: String) = Room.databaseBuilder(app, AppDb::class.java, name).addMigrations(MIGRATION_1_2, MIGRATION_2_3,
-        MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12).build()
+        MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13).build()
     private var mainDb: AppDb? = null
     /** Номер бази: змінюється при вході/виході з режиму під примусом — інтерфейс перепідписується. */
     private val _dbGen = MutableStateFlow(0)
@@ -890,6 +890,7 @@ object Repo {
                     openAt = j.optLong("oa", 0L),
                     sender = if (group) from else null,
                     once = j.optBoolean("o", false),
+                    onceSec = j.optInt("os", 0).coerceIn(0, 3600),
                     fwd = j.optBoolean("fw", false),
                 )
                 // Дрібний файл прийшов прямо в повідомленні — одразу на диск, без окремого завантаження.
@@ -972,6 +973,7 @@ object Repo {
         if (urgent) j.put("u", true)
         if (openAt > 0) j.put("oa", openAt)
         if (once) j.put("o", true)
+        if (once && onceSec > 0) j.put("os", onceSec)
         if (fwd) j.put("fw", true)
         if (remotePath != null) {
             j.put("m", JSONObject()
@@ -1274,12 +1276,13 @@ object Repo {
         chatId: String, text: String, replyTo: String?,
         preview: String? = null, silent: Boolean = false, sendAt: Long = 0, openAt: Long = 0, urgent: Boolean = false,
         once: Boolean = false,   // одне це повідомлення — одноразове (довгий дотик на «Надіслати»)
+        onceSec: Int = 0,        // …і зникне за стільки секунд після відкриття (0 — коли закриють)
     ) = scope.launch {
         Metrics.count(if (urgent) "send_urgent" else if (openAt > 0) "send_capsule" else if (sendAt != 0L) "send_scheduled" else "send_text")
         val isOnce = once || onceFor(chatId)
         val m = Msg(uuid(), chatId, true, "text", text.trim(), System.currentTimeMillis(), 0, replyTo,
             preview = if (openAt > 0 || isOnce) null else preview, silent = silent, sendAt = sendAt, openAt = openAt, urgent = urgent && !silent,
-            once = isOnce)
+            once = isOnce, onceSec = if (isOnce) onceSec else 0)
         dao.insert(m)
         saveDraft(chatId, "")
         ua.dvoie.chat.ui.Shortcuts.used(app, chatId)

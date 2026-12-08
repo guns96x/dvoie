@@ -299,6 +299,16 @@ class DebugDrawerActivity : ComponentActivity() {
                 openAt = now + 40_000L))
             ua.dvoie.chat.ui.Capsules.schedule(this@DebugDrawerActivity)
         }
+        // Одноразові в чаті «Оксана»: вхідне з таймером 15 с, вхідне «доки не закриють», своє. Щоразу свіжі (update поверх).
+        if (intent.hasExtra("oncetest")) kotlinx.coroutines.runBlocking {
+            val now = System.currentTimeMillis()
+            val dao = ua.dvoie.chat.data.Repo.dao
+            listOf(
+                ua.dvoie.chat.data.Msg("ONC1", "a_b", false, "text", "Код від хвіртки 4512", now - 4_000, 1, seen = true, once = true, onceSec = 15),
+                ua.dvoie.chat.data.Msg("ONC2", "a_b", false, "text", "Секрет лише для тебе 🤫", now - 3_000, 1, seen = true, once = true),
+                ua.dvoie.chat.data.Msg("ONC3", "a_b", true, "text", "Моя таємниця у відповідь", now - 2_000, 2, seen = true, once = true, onceSec = 5),
+            ).forEach { if (dao.insert(it) == -1L) dao.update(it) }
+        }
         if (intent.getBooleanExtra("memtest", false)) kotlinx.coroutines.runBlocking {
             // «Спогади»: повідомлення рівно рік тому + показати сповіщення одразу; «Знову на зв'язку» — як від співрозмовника
             val yearAgo = java.util.Calendar.getInstance().apply { add(java.util.Calendar.YEAR, -1); set(java.util.Calendar.HOUR_OF_DAY, 19) }.timeInMillis

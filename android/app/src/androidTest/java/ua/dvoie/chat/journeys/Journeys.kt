@@ -1,10 +1,14 @@
 package ua.dvoie.chat.journeys
 
 import android.content.Intent
+import android.view.WindowManager
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.isFocused
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
@@ -18,7 +22,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import ua.dvoie.chat.L
 import ua.dvoie.chat.MainActivity
+import ua.dvoie.chat.ui.Once
 import ua.dvoie.chat.journeys.J.hasDesc
 import ua.dvoie.chat.journeys.J.t
 import ua.dvoie.chat.journeys.J.waitDesc
@@ -93,6 +99,25 @@ class Journeys {
             rule.waitUntil(J.WAIT) { rule.onAllNodes(hasSetTextAction() and isFocused()).fetchSemanticsNodes().isNotEmpty() }
             rule.onNode(hasSetTextAction() and isFocused()).performTextInput("хліба")
             rule.waitText("1/1")
+        }
+    }
+
+    /** Одноразове: прийшло розмитим (тексту не прочитати), дотик — видно й вікно без скріншотів; змах — стерто в обох. */
+    @Test fun onceMessage() {
+        J.launchFake("oncetest" to "1").use { s ->
+            rule.waitText("Оксана").performClick()
+            val desc = L("Одноразове: {0}", L("Текст").lowercase()) + ". " + L("Торкніться, щоб відкрити")
+            val cover = rule.waitDesc(desc)
+            assertTrue("розмите не має читатися", rule.onAllNodesWithText("Секрет лише", substring = true).fetchSemanticsNodes().isEmpty())
+            cover.performClick()
+            val shown = rule.waitText("Секрет лише для тебе")
+            var secure = false
+            s.onActivity { secure = it.window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE != 0 }
+            assertTrue("поки відкрито — FLAG_SECURE", secure)
+            shown.performTouchInput { swipeLeft() }
+            rule.waitText(L("Переглянуто · стерто"))
+            assertTrue("після змаху тексту не лишилось", rule.onAllNodesWithText("Секрет лише", substring = true).fetchSemanticsNodes().isEmpty())
+            assertTrue(Once.open.isEmpty())
         }
     }
 }

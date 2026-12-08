@@ -371,7 +371,7 @@ fun Bubble(
             else Modifier.combinedClickable(
                 onClick = { if (m.status == -1) onRetry(m) else onOpen(m) },
                 // Подвійний тап лише на тексті: інакше фото/відео/голосові відкривались би із затримкою
-                onDoubleClick = if (m.type == "text") ({ Haptic.tick(view); like() }) else null,
+                onDoubleClick = if (m.type == "text" && !m.once) ({ Haptic.tick(view); like() }) else null,
                 onLongClick = { Haptic.long(view); onLong() },
             )
             // Хвиля голосового й розшифровка самі ловлять дотик — їм передаємо те саме довге натискання, щоб меню відкривалось звідусіль
