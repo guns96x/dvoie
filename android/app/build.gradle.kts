@@ -27,8 +27,8 @@ android {
         applicationId = "ua.dvoie.chat"
         minSdk = 26
         targetSdk = 36
-        versionCode = 62
-        versionName = "2.14.1"
+        versionCode = 63
+        versionName = "2.15.0"
         // Журні-тести інтерфейсу на емуляторі (app/src/androidTest, docs/TESTING.md → «QA»)
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("String", "KLIPY_KEY", "\"${keys.getProperty("KLIPY_KEY", "")}\"")
