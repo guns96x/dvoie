@@ -241,7 +241,17 @@ object StickerStore {
 fun StickerImage(url: String?, modifier: Modifier) {
     if (url == null) { Box(modifier); return }   // ще вантажиться — місце лишається, чат не «стрибає»
     // свій стікер (з набору людини чи отриманий) — файл на телефоні
-    if (url.startsWith("/")) { AsyncImage(java.io.File(url), null, modifier = modifier, contentScale = ContentScale.Fit); return }
+    if (url.startsWith("/")) {
+        // анімований стікер з каталогу (Lottie, вектор) — до 600 КБ, більше не розбираємо
+        if (url.endsWith(".json")) {
+            val ok = remember(url) { java.io.File(url).let { it.isFile && it.length() < 600_000 } }
+            if (!ok) { Box(modifier); return }
+            val comp by com.airbnb.lottie.compose.rememberLottieComposition(com.airbnb.lottie.compose.LottieCompositionSpec.File(url))
+            com.airbnb.lottie.compose.LottieAnimation(comp, modifier = modifier, iterations = com.airbnb.lottie.compose.LottieConstants.IterateForever)
+            return
+        }
+        AsyncImage(java.io.File(url), null, modifier = modifier, contentScale = ContentScale.Fit); return
+    }
     // Спершу — локальна копія (миттєво й без інтернету); якщо її немає — вантажимо й кладемо в кеш.
     val local = remember(url) { if (StickerCache.cacheable(url)) StickerCache.fileFor(url) else null }
     var ready by remember(url) { mutableStateOf(local?.exists() == true) }
@@ -310,7 +320,7 @@ private fun NoKey() {
 }
 
 @Composable
-private fun SearchField(q: String, hint: String, onQ: (String) -> Unit) {
+internal fun SearchField(q: String, hint: String, onQ: (String) -> Unit) {
     val c = LocalChat.current
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 12.dp).clip(Rd.s).background(c.list)
@@ -412,6 +422,7 @@ private fun StickerTab(onSharePack: ((java.io.File, String) -> Unit)?, onPick: (
                     KlipyGrid("stickers", q, columns = 4, onPick = onPick)
                 }
                 sel == -4 -> Hint(L("Зробіть свій набір стікерів із власних фото й картинок: натисніть ＋ унизу"))
+                sel == -5 -> StickerCatalogPanel { name -> reload(name) }
                 else -> packs.getOrNull(sel)?.let { p ->
                     val own = MyStickers.isOwn(p.name)
                     val items = remember(p) { p.stickers.map { Klipy.Item(it.id, it.url, it.url, it.w, it.h, p.name) } }
@@ -456,6 +467,12 @@ private fun StickerTab(onSharePack: ((java.io.File, String) -> Unit)?, onPick: (
             item {
                 PackChip(sel == -2, onClick = { Haptic.tick(view); sel = -2 }) {
                     Icon(Lu.Search, L("Пошук"), tint = if (sel == -2) c.accent else c.secondary)
+                }
+            }
+            // Каталог безкоштовних анімованих наборів (ui/StickerCatalog.kt)
+            item {
+                PackChip(sel == -5, onClick = { Haptic.tick(view); sel = -5 }) {
+                    Icon(Lu.LayoutGrid, L("Каталог стікерів"), tint = if (sel == -5) c.accent else c.secondary, modifier = Modifier.size(21.dp))
                 }
             }
             items(packs.size) { i ->
@@ -567,7 +584,7 @@ private fun OwnGrid(items: List<Klipy.Item>, onPick: (Klipy.Item) -> Unit, onLon
 }
 
 @Composable
-private fun Hint(text: String) {
+internal fun Hint(text: String) {
     Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
         Text(text, color = LocalChat.current.secondary, textAlign = TextAlign.Center)
     }

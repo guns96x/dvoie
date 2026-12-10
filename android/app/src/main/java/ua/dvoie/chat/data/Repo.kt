@@ -1358,12 +1358,14 @@ object Repo {
         // зашифровано (дрібний файл їде прямо в повідомленні). Копія — щоб видалення набору не зачепило вже надіслане.
         if (sticker && url.startsWith("/")) {
             val id = uuid()
-            val f = runCatching { File(url).copyTo(File(Media.dir(app), "$id.webp"), overwrite = true) }
+            // анімований стікер із каталогу — Lottie (.json), решта — WebP
+            val lottie = url.endsWith(".json")
+            val f = runCatching { File(url).copyTo(File(Media.dir(app), "$id." + if (lottie) "json" else "webp"), overwrite = true) }
                 .onFailure { logError("sendSticker", it) }.getOrNull() ?: return@launch
             ua.dvoie.chat.ui.Shortcuts.used(app, chatId)
             Metrics.count("send_own_sticker")
             val m = Msg(id, chatId, true, "sticker", null, System.currentTimeMillis(), 0, replyTo,
-                localPath = f.path, mime = "image/webp", width = w, height = h, fileSize = f.length(), sendAt = sendAt, once = onceFor(chatId))
+                localPath = f.path, mime = if (lottie) "application/json" else "image/webp", width = w, height = h, fileSize = f.length(), sendAt = sendAt, once = onceFor(chatId))
             dao.insert(m)
             sendOrHold(m)
             return@launch

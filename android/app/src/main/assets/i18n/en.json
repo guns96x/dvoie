@@ -1484,5 +1484,15 @@
  "Лише хто написав": "Sender only",
  "Нічого — просто «Нове повідомлення»": "Nothing — just “New message”",
  "Що видно в сповіщенні, коли хтось пише. Корисно, якщо телефон часто лежить на виду.": "What a notification shows when someone writes. Useful if your phone is often in view of others.",
- "Код на застосунок увімкнено — «Відповісти» в сповіщенні вимкнено, щоб ніхто не написав за вас із чужих рук.": "App passcode is on — “Reply” in notifications is turned off so no one can write as you from your phone."
+ "Код на застосунок увімкнено — «Відповісти» в сповіщенні вимкнено, щоб ніхто не написав за вас із чужих рук.": "App passcode is on — “Reply” in notifications is turned off so no one can write as you from your phone.",
+ "Каталог стікерів": "Sticker catalog",
+ "Каталог стікерів — Noto Emoji Animation": "Sticker catalog — Noto Emoji Animation",
+ "CC BY 4.0 · Google; змінено: стиснуто JSON": "CC BY 4.0 · Google; modified: JSON minified",
+ "Не вдалося завантажити набір. Перевірте інтернет.": "Couldn't download the pack. Check your connection.",
+ "Спробувати ще": "Try again",
+ "Пошук: кохаю, кіт, кава…": "Search: love, cat, coffee…",
+ "Нічого не знайшлося — спробуйте інше слово": "Nothing found — try another word",
+ "{0} стікерів · анімовані": "{0} stickers · animated",
+ "Анімовані емодзі Noto від Google — безкоштовно, ліцензія CC BY 4.0. Набори завантажуються на телефон і працюють без інтернету.": "Animated Noto emoji by Google — free, licensed under CC BY 4.0. Packs are saved on your phone and work offline.",
+ "Додано": "Added"
 }

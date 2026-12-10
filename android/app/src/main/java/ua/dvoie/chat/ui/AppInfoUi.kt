@@ -112,6 +112,7 @@ private val licenses = listOf(
     L("Шрифти Onest, Lora, Playfair Display, Oswald, Exo 2, IBM Plex Mono") to "SIL Open Font License 1.1",
     "Emoji2, EmojiPicker" to "Apache-2.0",
     L("GIF і стікери — KLIPY") to L("за умовами KLIPY API"),
+    L("Каталог стікерів — Noto Emoji Animation") to L("CC BY 4.0 · Google; змінено: стиснуто JSON"),
     L("Помічник ШІ — Google Gemini API") to L("за умовами Google (ключ користувача)"),
 )
 

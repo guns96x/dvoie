@@ -45,6 +45,7 @@ object Media {
         type == "voice" -> if (mime?.contains("ogg") == true) "ogg" else "m4a"
         type == "round" -> "mp4"
         mime == null -> "bin"
+        mime == "application/json" -> "json"   // анімований стікер Lottie (каталог стікерів)
         mime == "image/jpeg" -> "jpg"
         mime.startsWith("image/") -> mime.substringAfter('/')
         mime.startsWith("video/") -> mime.substringAfter('/').let { if (it == "quicktime") "mov" else it }

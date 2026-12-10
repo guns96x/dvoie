@@ -42,3 +42,7 @@ design/gen/
 __pycache__/
 
 tools/audit/out/
+
+# каталог стікерів: оригінали й зібрані файли (відтворюються tools/stickers/catalog.py build)
+tools/stickers/cache/
+hosting/stickers/

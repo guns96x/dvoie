@@ -37,8 +37,8 @@ object MyStickers {
     fun own(ctx: Context) = StickerStore.packs(ctx).filter { isOwn(it.name) }
 
     /** Новий порожній набір; повертає його ім'я (`my:<id>`). */
-    fun create(ctx: Context, title: String): String {
-        val name = "my:" + UUID.randomUUID().toString()
+    fun create(ctx: Context, title: String, fixed: String? = null): String {
+        val name = fixed ?: ("my:" + UUID.randomUUID().toString())
         dirOf(ctx, name).mkdirs()
         StickerStore.install(ctx, StickerStore.TgPack(name, title.trim().ifEmpty { L("Мої стікери") }, emptyList(), StickerStore.PACK_VERSION))
         return name
@@ -73,6 +73,8 @@ object MyStickers {
 
     /** Додати готовий файл (отриманий стікер чи фото з чату). */
     suspend fun addFile(ctx: Context, name: String, file: File): Boolean = withContext(Dispatchers.IO) {
+        // анімований стікер Lottie — як є (перекодувати в картинку = втратити анімацію)
+        if (file.extension == "json") return@withContext runCatching { addLottie(ctx, name, file.readBytes()) }.getOrDefault(false)
         runCatching { decode(ctx, Uri.fromFile(file))?.let { addBitmap(ctx, name, it) } ?: false }
             .onFailure { android.util.Log.w("MyStickers", "addFile", it) }.getOrDefault(false)
     }
@@ -87,6 +89,23 @@ object MyStickers {
         // перечитуємо список: між декодуванням і записом могли додатися інші
         val cur = StickerStore.packs(ctx).firstOrNull { it.name == name } ?: return false.also { f.delete() }
         StickerStore.install(ctx, cur.copy(stickers = cur.stickers + StickerStore.TgSticker(id, f.path, "image", emoji, b.width, b.height)))
+        return true
+    }
+
+    /**
+     * Анімований стікер Lottie (каталог, отриманий у чаті, файл набору). JSON від іншої людини перевіряємо й записуємо
+     * наново через org.json: лише справжня анімація Lottie (є шари), до 500 КБ.
+     */
+    fun addLottie(ctx: Context, name: String, bytes: ByteArray, emoji: String = "", id: String = UUID.randomUUID().toString().take(12)): Boolean {
+        if (bytes.size > 500_000) return false
+        val j = runCatching { JSONObject(bytes.decodeToString()) }.getOrNull() ?: return false
+        if (j.optJSONArray("layers") == null || j.optInt("w") <= 0) return false
+        val p = StickerStore.packs(ctx).firstOrNull { it.name == name } ?: return false
+        if (p.stickers.size >= MAX_IN_PACK) return false
+        val f = File(dirOf(ctx, name).apply { mkdirs() }, "$id.json")
+        f.writeText(j.toString())
+        val cur = StickerStore.packs(ctx).firstOrNull { it.name == name } ?: return false.also { f.delete() }
+        StickerStore.install(ctx, cur.copy(stickers = cur.stickers + StickerStore.TgSticker(id, f.path, "lottie", emoji, SIDE, SIDE)))
         return true
     }
 
@@ -124,8 +143,9 @@ object MyStickers {
         ZipOutputStream(out.outputStream().buffered()).use { z ->
             val arr = JSONArray()
             files.forEachIndexed { i, (s, f) ->
-                arr.put(JSONObject().put("f", "$i.webp").put("e", s.emoji).put("w", s.w).put("h", s.h))
-                z.putNextEntry(ZipEntry("$i.webp")); f.inputStream().use { it.copyTo(z) }; z.closeEntry()
+                val fn = "$i." + if (f.extension == "json") "json" else "webp"
+                arr.put(JSONObject().put("f", fn).put("e", s.emoji).put("w", s.w).put("h", s.h))
+                z.putNextEntry(ZipEntry(fn)); f.inputStream().use { it.copyTo(z) }; z.closeEntry()
             }
             z.putNextEntry(ZipEntry("pack.json"))
             z.write(JSONObject().put("format", 1).put("title", p.title).put("stickers", arr).toString().toByteArray())
@@ -162,6 +182,7 @@ object MyStickers {
         for (i in 0 until minOf(arr.length(), MAX_IN_PACK)) {
             val o = arr.optJSONObject(i) ?: continue
             val bytes = blobs[o.optString("f")] ?: continue
+            if (o.optString("f").endsWith(".json")) { if (addLottie(ctx, name, bytes, o.optString("e").take(8))) added++; continue }
             val b = runCatching { decodeBytes(bytes) }.getOrNull() ?: continue
             if (addBitmap(ctx, name, b, o.optString("e").take(8))) added++
         }
@@ -224,9 +245,10 @@ object MyStickers {
                 val s = st.getJSONObject(k)
                 val fname = s.optString("f").takeIf { it.isNotBlank() && !it.contains('/') && !it.contains("..") } ?: return@mapNotNull null
                 val bytes = file(fname) ?: return@mapNotNull null
-                val id = fname.substringAfterLast('_').removeSuffix(".webp")
-                val f = File(dir, "$id.webp").apply { writeBytes(bytes) }
-                StickerStore.TgSticker(id, f.path, "image", s.optString("e"), s.optInt("w", SIDE), s.optInt("h", SIDE))
+                val lottie = fname.endsWith(".json")
+                val id = fname.substringAfterLast('_').removeSuffix(".webp").removeSuffix(".json")
+                val f = File(dir, "$id." + if (lottie) "json" else "webp").apply { writeBytes(bytes) }
+                StickerStore.TgSticker(id, f.path, if (lottie) "lottie" else "image", s.optString("e"), s.optInt("w", SIDE), s.optInt("h", SIDE))
             }
             StickerStore.install(ctx, StickerStore.TgPack(name, o.optString("title", L("Мої стікери")), list, StickerStore.PACK_VERSION))
             n++
