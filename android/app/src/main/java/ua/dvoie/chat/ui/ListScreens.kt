@@ -760,7 +760,8 @@ fun SettingsScreen(nav: NavController, section: String? = null) {
                     footer()
                 }
             }
-            Spacer(Modifier.navigationBarsPadding().height(16.dp))
+            // на головній знизу — нижня панель (AppDock): відступ як у списку чатів, щоб останній пункт не ховався під нею
+            Spacer(Modifier.navigationBarsPadding().height(if (section == null) 96.dp else 16.dp))
         }
     }
     if (section != null) PinnedBackBar(when (section) { "account" -> L("Акаунт"); "notif" -> L("Сповіщення і звуки"); "activity" -> L("Зараз грає"); "quiet" -> L("Тихий режим"); "feedback" -> L("Ідеї та помилки"); "licenses" -> L("Ліцензії"); "voice" -> L("Помічник ШІ"); "backup" -> L("Резервна копія"); else -> L("Застосунок") },

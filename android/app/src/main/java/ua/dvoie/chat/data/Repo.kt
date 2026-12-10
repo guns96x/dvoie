@@ -372,7 +372,8 @@ object Repo {
         val m = Msg(uuid(), chatId, true, "live", until.toString(), System.currentTimeMillis(), 0)
         dao.insert(m)
         deliver(m)
-        ua.dvoie.chat.geo.LiveLocationService.start(app, chatId, until)
+        // один сервіс на всі чати: шле позицію в кожен активний з myLive; у сповіщенні — найпізніший кінець
+        ua.dvoie.chat.geo.LiveLocationService.start(app, _myLive.value.values.max())
     }
 
     /** Оновити живу позицію (шифротекст у документі чату — Google координат не бачить). */
@@ -389,7 +390,10 @@ object Repo {
     fun stopLive(chatId: String) = scope.launch {
         val me = uid ?: return@launch
         _myLive.value = _myLive.value - chatId
-        ua.dvoie.chat.geo.LiveLocationService.stop(app)
+        // зупиняємо лише цей чат: сервіс вимикається, коли не лишилось жодного активного
+        val now = System.currentTimeMillis()
+        val rest = _myLive.value.values.filter { it > now }
+        if (rest.isEmpty()) ua.dvoie.chat.geo.LiveLocationService.stop(app) else ua.dvoie.chat.geo.LiveLocationService.start(app, rest.max())
         runCatching { fs.collection("chats").document(chatId).update("live.$me", FieldValue.delete()).await() }
     }
 

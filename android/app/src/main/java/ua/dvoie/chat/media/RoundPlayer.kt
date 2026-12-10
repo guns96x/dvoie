@@ -99,6 +99,13 @@ object RoundPlayer {
         _state.value = _state.value.copy(playing = p.isPlaying)
     }
 
+    /** Звук забрав хтось інший (дзвінок, музика) — пауза, як у голосових. */
+    fun pause() {
+        val p = mp ?: return
+        runCatching { if (p.isPlaying) p.pause() }
+        _state.value = _state.value.copy(playing = false)
+    }
+
     fun seek(fraction: Float) {
         val p = mp ?: return
         runCatching { p.seekTo((p.duration * fraction.coerceIn(0f, 1f)).toInt()) }

@@ -563,7 +563,7 @@ object MediaFocus {
             req = android.media.AudioFocusRequest.Builder(android.media.AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
                 .setAudioAttributes(android.media.AudioAttributes.Builder().setUsage(android.media.AudioAttributes.USAGE_MEDIA)
                     .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SPEECH).build())
-                .setOnAudioFocusChangeListener { ch -> if (ch == android.media.AudioManager.AUDIOFOCUS_LOSS || ch == android.media.AudioManager.AUDIOFOCUS_LOSS_TRANSIENT) { AudioPlayer.pause(); _owner.value = "external" } }
+                .setOnAudioFocusChangeListener { ch -> if (ch == android.media.AudioManager.AUDIOFOCUS_LOSS || ch == android.media.AudioManager.AUDIOFOCUS_LOSS_TRANSIENT) { AudioPlayer.pause(); runCatching { RoundPlayer.pause() }; _owner.value = "external" } }
                 .build()
         }
         runCatching { am.requestAudioFocus(req!!) }

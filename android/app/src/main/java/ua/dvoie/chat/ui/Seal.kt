@@ -228,7 +228,12 @@ fun SealScreen(nav: NavController) {
             Spacer(Modifier.height(12.dp))
             Box(Modifier.size(180.dp).clip(CircleShape).glass(CircleShape, strong = true, depth = 10.dp), contentAlignment = Alignment.Center) {
                 if (current != null) Image(current, L("Ваша печатка"), Modifier.size(150.dp).graphicsLayer { rotationZ = -8f })
-                else Text(L("Ще немає"), color = c.secondary, fontSize = 14.sp)
+                // порожнє коло з самим текстом виглядало як незавантажена картинка — лінійний значок, як в інших порожніх станах
+                else Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    androidx.compose.material3.Icon(Lu.Stamp, null, tint = c.secondary, modifier = Modifier.size(44.dp))
+                    Spacer(Modifier.height(8.dp))
+                    Text(L("Ще немає"), color = c.secondary, fontSize = 14.sp)
+                }
             }
             Text(
                 L("Ваш знак, який одним дотиком ставиться на повідомлення — як печатка на листі. ") +

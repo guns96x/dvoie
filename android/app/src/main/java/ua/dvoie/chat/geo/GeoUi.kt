@@ -186,7 +186,9 @@ fun LocationBubble(m: Msg, out: Boolean, onOpen: () -> Unit) {
     }
     var mine by remember { mutableStateOf<Location?>(null) }
     val ctx = LocalContext.current
-    LaunchedEffect(isLive, out) { if (isLive && out && Geo.hasPermission(ctx)) mine = Geo.current(ctx) }
+    // своя жива — лише поки триває (для давно завершеної показувати теперішнє місце неправильно), і спершу без GPS:
+    // бульбашка з'являється при кожному гортанні, точний вимір щоразу садив би батарею
+    LaunchedEffect(isLive, out, active) { if (isLive && out && active && Geo.hasPermission(ctx)) mine = Geo.last(ctx) ?: Geo.current(ctx) }
     val pt = point ?: mine?.let { it.latitude to it.longitude }
     Column(Modifier.width(260.dp)) {
         Box(Modifier.fillMaxWidth().height(150.dp).clip(Rd.s).background(c.list).clickable(onClick = onOpen)) {

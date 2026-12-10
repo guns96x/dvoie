@@ -634,7 +634,9 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
     val matches = remember(searchQ, msgs, aiSearch) {
         if (aiSearch) return@remember emptyList<String>()
         val q = searchQ.trim().lowercase()
-        if (q.length < 2) emptyList() else msgs.filter { it.type == "text" && RichText.plain(it.text ?: "", false).lowercase().contains(q) }.map { it.id }
+        // без одноразових і запечатаних капсул: інакше лічильник збігів видає, що в нерозкритому є шукане слово
+        if (q.length < 2) emptyList() else msgs.filter { it.type == "text" && !it.once && !Capsules.sealed(it) &&
+            RichText.plain(it.text ?: "", false).lowercase().contains(q) }.map { it.id }
     }
     LaunchedEffect(matches) { matches.firstOrNull()?.let { jumpTo(it) } }
     var aiAnswer by remember { mutableStateOf<ua.dvoie.chat.ai.Assistant.Turn?>(null) }

@@ -43,10 +43,19 @@ object Geo {
         ContextCompat.checkSelfPermission(ctx, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
             ContextCompat.checkSelfPermission(ctx, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
 
+    /** Останнє відоме місце — без увімкнення GPS (може бути null або давнє). */
+    @SuppressLint("MissingPermission")
+    suspend fun last(ctx: Context): Location? = runCatching { LocationServices.getFusedLocationProviderClient(ctx).lastLocation.await() }.getOrNull()
+
     @SuppressLint("MissingPermission")
     suspend fun current(ctx: Context): Location? = runCatching {
         val c = LocationServices.getFusedLocationProviderClient(ctx)
-        c.getCurrentLocation(Priority.PRIORITY_HIGH_ACCURACY, null).await() ?: c.lastLocation.await()
+        // у приміщенні GPS може не відповідати хвилину — чекаємо 15 с, далі останнє відоме місце
+        val cts = com.google.android.gms.tasks.CancellationTokenSource()
+        val fresh = try {
+            kotlinx.coroutines.withTimeoutOrNull(15_000) { c.getCurrentLocation(Priority.PRIORITY_HIGH_ACCURACY, cts.token).await() }
+        } finally { cts.cancel() }
+        fresh ?: c.lastLocation.await()
     }.getOrNull()
 
     /** Відкрити маршрут у навігаторі (Google Maps / будь-який). */
@@ -139,14 +148,13 @@ object Geo {
 /** Фоновий сервіс «маячка»: поки активний, раз на ~10 с надсилає зашифровану позицію співрозмовнику. */
 class LiveLocationService : Service() {
     companion object {
-        fun start(ctx: Context, chatId: String, until: Long) {
-            ContextCompat.startForegroundService(ctx, Intent(ctx, LiveLocationService::class.java)
-                .putExtra("chatId", chatId).putExtra("until", until))
+        /** [until] — найпізніший кінець серед чатів (для сповіщення); самі чати — `Repo.myLive`. */
+        fun start(ctx: Context, until: Long) {
+            ContextCompat.startForegroundService(ctx, Intent(ctx, LiveLocationService::class.java).putExtra("until", until))
         }
         fun stop(ctx: Context) { ctx.stopService(Intent(ctx, LiveLocationService::class.java)) }
     }
 
-    private var chatId: String? = null
     private var until = 0L
     private var cb: LocationCallback? = null
 
@@ -154,12 +162,12 @@ class LiveLocationService : Service() {
 
     @SuppressLint("MissingPermission")
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        val id = intent?.getStringExtra("chatId") ?: run { stopSelf(); return START_NOT_STICKY }
-        chatId = id
-        until = intent.getLongExtra("until", 0L)
+        if (intent == null) { stopSelf(); return START_NOT_STICKY }
         val stopPi = android.app.PendingIntent.getService(this, 31, Intent(this, LiveLocationService::class.java).setAction("stop"),
             android.app.PendingIntent.FLAG_IMMUTABLE)
-        if (intent.action == "stop") { finishSharing(); return START_NOT_STICKY }
+        // «Зупинити» в сповіщенні — у всіх чатах
+        if (intent.action == "stop") { Repo.myLive.value.keys.forEach { Repo.stopLive(it) }; stopSelf(); return START_NOT_STICKY }
+        until = intent.getLongExtra("until", 0L)
         val n = NotificationCompat.Builder(this, ua.dvoie.chat.call.CallService.CH_ONGOING)
             .setSmallIcon(R.drawable.ic_notif).setColor(0xFF7C5CFF.toInt())
             .setContentTitle(L("Ви ділитеся геопозицією наживо"))
@@ -174,8 +182,11 @@ class LiveLocationService : Service() {
         val c = object : LocationCallback() {
             override fun onLocationResult(r: LocationResult) {
                 val l = r.lastLocation ?: return
-                if (System.currentTimeMillis() > until) { finishSharing(); return }
-                Repo.scope.launch { Repo.pushLive(id, l.latitude, l.longitude, l.accuracy, until) }
+                val now = System.currentTimeMillis()
+                val (live, over) = Repo.myLive.value.entries.partition { it.value > now }
+                over.forEach { Repo.stopLive(it.key) }   // час вийшов — прибираємо позицію з документа чату
+                if (live.isEmpty()) { stopSelf(); return }
+                live.forEach { (id, end) -> Repo.scope.launch { Repo.pushLive(id, l.latitude, l.longitude, l.accuracy, end) } }
             }
         }
         cb = c
@@ -185,11 +196,6 @@ class LiveLocationService : Service() {
             c, Looper.getMainLooper()
         )
         return START_NOT_STICKY
-    }
-
-    private fun finishSharing() {
-        chatId?.let { id -> Repo.scope.launch { Repo.stopLive(id) } }
-        stopSelf()
     }
 
     override fun onDestroy() {
