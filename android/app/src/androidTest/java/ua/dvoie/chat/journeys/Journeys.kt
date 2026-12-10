@@ -105,6 +105,36 @@ class Journeys {
         }
     }
 
+    /** Свій набір стікерів: є у вкладці «Стікери» з кнопками «Додати стікери» й «Надіслати набір»; ＋ відкриває створення нового. */
+    @Test fun stickerPackFlow() {
+        val ctx = InstrumentationRegistry.getInstrumentation().targetContext
+        val title = "Журні ${System.currentTimeMillis() % 100000}"
+        val png = java.io.File(ctx.cacheDir, "journey_st.png")
+        android.graphics.Bitmap.createBitmap(300, 300, android.graphics.Bitmap.Config.ARGB_8888).also {
+            android.graphics.Canvas(it).drawCircle(150f, 150f, 120f, android.graphics.Paint().apply { color = 0xFF2F80ED.toInt() })
+            png.outputStream().use { o -> it.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, o) }
+        }
+        val name = ua.dvoie.chat.ui.MyStickers.create(ctx, title)
+        try {
+            assertTrue("стікер додано", kotlinx.coroutines.runBlocking { ua.dvoie.chat.ui.MyStickers.addFile(ctx, name, png) })
+            ua.dvoie.chat.ui.StickerStore.move(ctx, name, true)   // першим — відкриється одразу, якщо немає обраних і недавніх
+            J.launchFake().use {
+                rule.waitText("Оксана").performClick()
+                rule.waitDesc(t("Смайли")).performClick()
+                rule.waitText(t("Стікери")).performClick()
+                // вкладка могла відкритися на обраних чи недавніх — тиснемо значок свого набору (у нього підпис = назва)
+                if (rule.onAllNodesWithText(title).fetchSemanticsNodes().isEmpty()) rule.waitDesc(title).performClick()
+                rule.waitText(title)
+                assertTrue("є «Додати стікери»", rule.hasDesc(t("Додати стікери")))
+                assertTrue("є «Надіслати набір у цей чат»", rule.hasDesc(t("Надіслати набір у цей чат")))
+                rule.waitDesc(t("Новий набір стікерів")).performClick()
+                rule.waitText(t("Вибрати картинки"))
+            }
+        } finally {
+            ua.dvoie.chat.ui.MyStickers.delete(ctx, name)
+        }
+    }
+
     /** Пошук у чаті (шапка → «Пошук») знаходить повідомлення: лічильник «1/1». Пошук зі списку чатів — це люди на сервері. */
     @Test fun searchInChat() {
         J.launchFake().use {

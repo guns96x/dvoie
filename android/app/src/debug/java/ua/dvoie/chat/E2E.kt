@@ -271,6 +271,45 @@ object E2E {
                 val f = File(ctx.cacheDir, "e2e_${System.currentTimeMillis()}.bin").apply { writeBytes(kotlin.random.Random.nextBytes(a[2].toInt() * 1024)) }
                 Repo.sendMedia(c, Uri.fromFile(f), "file", null).join(); log("     bigfile ${a[1]} ${a[2]} КБ")
             }
+            // ---- свої стікери ----
+            "mysticker" -> {   // mysticker <ціль> — свій набір із згенерованої картинки (прозорий фон) і стікер із нього в чат
+                val c = chatOf(a[1])
+                val f = File(ctx.cacheDir, "e2e_st_${System.currentTimeMillis()}.png")
+                val bmp = android.graphics.Bitmap.createBitmap(700, 600, android.graphics.Bitmap.Config.ARGB_8888)
+                android.graphics.Canvas(bmp).drawCircle(350f, 300f, 260f, android.graphics.Paint().apply { color = 0xFFE64980.toInt(); isAntiAlias = true })
+                f.outputStream().use { bmp.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+                val pack = ua.dvoie.chat.ui.MyStickers.own(ctx).firstOrNull()?.name ?: ua.dvoie.chat.ui.MyStickers.create(ctx, "E2E")
+                ok(ua.dvoie.chat.ui.MyStickers.addFile(ctx, pack, f), "стікер додано в свій набір")
+                val s = ua.dvoie.chat.ui.StickerStore.packs(ctx).first { it.name == pack }.stickers.last()
+                ok(s.w <= ua.dvoie.chat.ui.MyStickers.SIDE && s.h <= ua.dvoie.chat.ui.MyStickers.SIDE, "стікер зменшено до 512 (${s.w}×${s.h})")
+                Repo.sendGif(c, s.url, s.w, s.h, true, null).join(); log("     mysticker ${a[1]}")
+            }
+            "expectmysticker" -> {   // expectmysticker <ціль> — вхідний свій стікер розшифровано, і його можна додати собі в набір
+                val c = chatOf(a[1])
+                var m: Msg? = null
+                ok(waitFor(90) { Repo.downloadPending(); m = Repo.dao.lastIn(c, 50).firstOrNull { !it.fromMe && it.type == "sticker" && it.dl == 0 &&
+                    it.localPath?.let { p -> File(p).length() > 100 } == true }; m != null }, "свій стікер отримано в ${a[1]}")
+                val pack = ua.dvoie.chat.ui.MyStickers.own(ctx).firstOrNull()?.name ?: ua.dvoie.chat.ui.MyStickers.create(ctx, "E2E")
+                val before = ua.dvoie.chat.ui.StickerStore.packs(ctx).first { it.name == pack }.stickers.size
+                ok(ua.dvoie.chat.ui.MyStickers.addFile(ctx, pack, File(m!!.localPath!!)) &&
+                    ua.dvoie.chat.ui.StickerStore.packs(ctx).first { it.name == pack }.stickers.size == before + 1, "отриманий стікер додано собі в набір")
+            }
+            "sharepack" -> {   // sharepack <ціль> — свій набір файлом .dvstk
+                val c = chatOf(a[1])
+                val p = ua.dvoie.chat.ui.MyStickers.own(ctx).first()
+                val f = ua.dvoie.chat.ui.MyStickers.export(ctx, p.name) ?: error("порожній набір")
+                Repo.sendFile(c, f, "${p.title}.${ua.dvoie.chat.ui.MyStickers.EXT}", ua.dvoie.chat.ui.MyStickers.MIME).join(); log("     sharepack ${a[1]}: ${p.title}")
+            }
+            "expectpack" -> {   // expectpack <ціль> — отриманий набір додано собі
+                val c = chatOf(a[1])
+                var m: Msg? = null
+                ok(waitFor(90) { Repo.downloadPending(); m = Repo.dao.lastIn(c, 50).firstOrNull { !it.fromMe && it.type == "file" &&
+                    ua.dvoie.chat.ui.MyStickers.isPackFile(it.fileName, it.mime) && it.dl == 0 && it.localPath != null }; m != null }, "набір стікерів отримано в ${a[1]}")
+                val n = ua.dvoie.chat.ui.MyStickers.own(ctx).size
+                val title = ua.dvoie.chat.ui.MyStickers.import(ctx, File(m!!.localPath!!))
+                val got = ua.dvoie.chat.ui.MyStickers.own(ctx)
+                ok(got.size == n + 1 && got.last().stickers.isNotEmpty(), "набір «$title» додано (${got.last().stickers.size} стікерів)")
+            }
             "location" -> { val c = chatOf(a[1]); Repo.sendLocation(c, 50.4501, 30.5234, 10f).join(); log("     location ${a[1]}") }
             "expecttype" -> {   // expecttype <ціль> <тип>
                 val c = chatOf(a[1])

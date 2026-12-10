@@ -380,7 +380,7 @@ fun Bubble(
                         m.type == "round" && m.dl == 0 && m.localPath != null && !java.io.File(m.localPath).exists()
                     }
                     when (m.type) {
-                        "sticker" -> StickerImage(m.remotePath, Modifier.size(160.dp))
+                        "sticker" -> StickerImage(m.stickerSrc(), Modifier.size(160.dp))
                         "round" -> if (roundGone) RoundGone(m.fromMe) else {
                             val th = remember(m.thumb) {
                                 m.thumb?.let { runCatching { Crypto.b64d(it) }.getOrNull() }

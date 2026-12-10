@@ -881,7 +881,8 @@ object Repo {
                     thumb = media?.optString("th")?.ifEmpty { null },
                     remotePath = media?.optString("p")?.ifEmpty { null },
                     mediaKey = media?.optString("k")?.ifEmpty { null },
-                    dl = if (media != null && j.optString("t") !in setOf("gif", "sticker")) 1 else 0,
+                    // свій стікер (з набору людини) — зашифрований файл, як фото; KLIPY — лише посилання, без ключа
+                    dl = if (media != null && (j.optString("t") !in setOf("gif", "sticker") || media.optString("k").isNotEmpty())) 1 else 0,
                     waveform = j.optString("wf").ifEmpty { null },
                     preview = if (j.optBoolean("o", false)) null else j.optJSONObject("lp")?.toString(),
                     silent = j.optBoolean("s", false),
@@ -1043,7 +1044,8 @@ object Repo {
         } finally { inFlight.remove(m0.id) }
     }
 
-    private val MEDIA_TYPES = setOf("image", "video", "voice", "file", "round")
+    /** Типи з власним файлом. «sticker» — лише свій (з набору, `localPath`); стікер KLIPY має тільки посилання й файлу не має. */
+    private val MEDIA_TYPES = setOf("image", "video", "voice", "file", "round", "sticker")
     /** Межа сховища на один файл (storage.rules: < 200 МБ), із запасом на шифрування. */
     private const val MAX_UPLOAD = 199L * 1024 * 1024
     /** До цього розміру файл їде прямо в зашифрованому повідомленні (голосові до ~1,5 хв, дрібні фото). */
@@ -1067,7 +1069,7 @@ object Repo {
         return try {
             val f = m.localPath?.let { File(it) }
             val needsFile = f != null && m.remotePath == null && m.type in MEDIA_TYPES
-            if (needsFile && !Groups.isGroupId(m.chatId) && m.type in setOf("voice", "image") && f!!.length() in 1..INLINE_MAX) {
+            if (needsFile && !Groups.isGroupId(m.chatId) && m.type in setOf("voice", "image", "sticker") && f!!.length() in 1..INLINE_MAX) {
                 val j = m.payload().put("m", JSONObject()
                     .put("inl", Crypto.b64e(f.readBytes())).put("mime", m.mime ?: "")
                     .put("w", m.width).put("h", m.height).put("d", m.durationMs)
@@ -1345,8 +1347,34 @@ object Repo {
 
     /** GIF або стікер KLIPY: у зашифрованому повідомленні лише посилання (так вимагають умови KLIPY). */
     fun sendGif(chatId: String, url: String, w: Int, h: Int, sticker: Boolean, replyTo: String?, pack: String? = null, sendAt: Long = 0) = scope.launch {
+        // Свій стікер (з набору людини, `url` — шлях до файлу на телефоні): копія в теку медіа й далі — як фото, наскрізно
+        // зашифровано (дрібний файл їде прямо в повідомленні). Копія — щоб видалення набору не зачепило вже надіслане.
+        if (sticker && url.startsWith("/")) {
+            val id = uuid()
+            val f = runCatching { File(url).copyTo(File(Media.dir(app), "$id.webp"), overwrite = true) }
+                .onFailure { logError("sendSticker", it) }.getOrNull() ?: return@launch
+            ua.dvoie.chat.ui.Shortcuts.used(app, chatId)
+            Metrics.count("send_own_sticker")
+            val m = Msg(id, chatId, true, "sticker", null, System.currentTimeMillis(), 0, replyTo,
+                localPath = f.path, mime = "image/webp", width = w, height = h, fileSize = f.length(), sendAt = sendAt, once = onceFor(chatId))
+            dao.insert(m)
+            sendOrHold(m)
+            return@launch
+        }
         val m = Msg(uuid(), chatId, true, if (sticker) "sticker" else "gif", null, System.currentTimeMillis(), 0, replyTo,
             remotePath = url, width = w, height = h, mime = "image/webp", fileName = pack, sendAt = sendAt, once = onceFor(chatId))
+        dao.insert(m)
+        sendOrHold(m)
+    }
+
+    /** Готовий файл з телефона (напр. набір стікерів `.dvstk`) — як звичайний файл, наскрізно зашифровано. */
+    fun sendFile(chatId: String, file: File, name: String, mime: String) = scope.launch {
+        val id = uuid()
+        val f = runCatching { file.copyTo(File(Media.dir(app), "$id.${file.extension.ifEmpty { "bin" }}"), overwrite = true) }
+            .onFailure { logError("sendFile", it) }.getOrNull() ?: return@launch
+        ua.dvoie.chat.ui.Shortcuts.used(app, chatId)
+        val m = Msg(id, chatId, true, "file", null, System.currentTimeMillis(), 0, null,
+            localPath = f.path, mime = mime, fileName = name, fileSize = f.length(), once = onceFor(chatId))
         dao.insert(m)
         sendOrHold(m)
     }
@@ -1371,7 +1399,8 @@ object Repo {
         if (m.once || m.deleted || m.openAt > System.currentTimeMillis() || (m.fromMe && m.status == 0 && m.sendAt != 0L)) return false
         return when (m.type) {
             "text", "location" -> !m.text.isNullOrEmpty()
-            "sticker", "gif" -> m.remotePath != null
+            "gif" -> m.remotePath != null
+            "sticker" -> if (m.localPath != null) m.dl == 0 && File(m.localPath).exists() else m.remotePath != null
             in MEDIA_TYPES -> m.localPath != null && m.dl == 0 && File(m.localPath).exists()
             else -> false
         }
@@ -1389,7 +1418,7 @@ object Repo {
             ua.dvoie.chat.ui.Shortcuts.used(app, chatId)
             list.forEachIndexed { i, s ->
                 val id = uuid()
-                val path = if (s.type !in MEDIA_TYPES) null else runCatching {
+                val path = if (s.type !in MEDIA_TYPES || (s.type == "sticker" && s.localPath == null)) null else runCatching {
                     val f = File(s.localPath!!)
                     // відео вже стиснуте відправником — «_c» не дає стискати вдруге
                     val out = File(Media.dir(app), if (s.type == "video") "${id}_c.mp4" else "$id.${f.extension.ifEmpty { "bin" }}")
@@ -1399,7 +1428,7 @@ object Repo {
                 val m = Msg(id, chatId, true, s.type, s.text, base + i, 0,
                     localPath = path, mime = s.mime, width = s.width, height = s.height, durationMs = s.durationMs,
                     fileName = s.fileName, fileSize = path?.let { File(it).length() } ?: s.fileSize, thumb = s.thumb,
-                    remotePath = if (s.type == "sticker" || s.type == "gif") s.remotePath else null,
+                    remotePath = if ((s.type == "sticker" && s.localPath == null) || s.type == "gif") s.remotePath else null,
                     waveform = s.waveform, preview = if (once) null else s.preview, once = once, fwd = true)
                 dao.insert(m)
                 sendOrHold(m)

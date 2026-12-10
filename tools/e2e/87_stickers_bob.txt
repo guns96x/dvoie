@@ -1,0 +1,8 @@
+# Свої стікери. Сторона bob: отримує стікер, додає його собі, приймає набір; стікер у групі
+expect alice Стікери @R
+send alice Готовий @R
+expectmysticker alice
+expectpack alice
+expectgroup Стікери-@R 2
+expectmysticker g:Стікери-@R
+send alice Отримав @R

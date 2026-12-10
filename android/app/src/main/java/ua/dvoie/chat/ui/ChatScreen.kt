@@ -602,6 +602,10 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
     var soundsDlg by remember { mutableStateOf(false) }
     var locSheet by remember { mutableStateOf(false) }
     var packSheet by remember { mutableStateOf<String?>(null) }
+    // отриманий набір стікерів (.dvstk) — питаємо, чи додати
+    var packImport by remember { mutableStateOf<Msg?>(null) }
+    // стікер чи фото з чату — у свій набір
+    var toMyPack by remember { mutableStateOf<Msg?>(null) }
     var muteMenu by remember { mutableStateOf(false) }
     var clearAsk by remember { mutableStateOf(false) }
     var searching by remember { mutableStateOf(false) }
@@ -714,7 +718,8 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
                                     } else onceView = it
                                 }
                                 else if (k != null) effect = Effects.Effect(System.nanoTime(), k, it.text!!.trim())
-                                else if (it.type == "sticker" && it.fileName != null) packSheet = it.fileName
+                                else if (it.type == "sticker" && it.fileName != null && StickerStore.isInstalled(ctx, it.fileName)) packSheet = it.fileName
+                                else if (it.type == "file" && MyStickers.isPackFile(it.fileName, it.mime) && it.localPath != null) packImport = it
                                 else if (it.type == "location" || it.type == "live") nav.navigate("map/${it.id}")
                                 else openMedia(ctx, nav, it)
                             },
@@ -1370,6 +1375,42 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
     }
 
     if (locSheet) ua.dvoie.chat.geo.LocationSheet(chatId) { locSheet = false }
+    packImport?.let { m ->
+        GlassDialog(
+            onDismissRequest = { packImport = null },
+            containerColor = c.card,
+            title = { Text(L("Набір стікерів")) },
+            text = { Text(L("Додати «{0}» у свої стікери?", m.fileName?.removeSuffix("." + MyStickers.EXT) ?: ""), color = c.secondary) },
+            confirmButton = {
+                TextButton({
+                    packImport = null
+                    scope.launch {
+                        runCatching { MyStickers.import(ctx, java.io.File(m.localPath!!)) }
+                            .onSuccess { Toast.makeText(ctx, L("Набір «{0}» додано: смайлик → «Стікери»", it), Toast.LENGTH_LONG).show() }
+                            .onFailure { Toast.makeText(ctx, it.message ?: L("Не вдалося"), Toast.LENGTH_LONG).show() }
+                    }
+                }) { Text(L("Додати")) }
+            },
+            dismissButton = { TextButton({ packImport = null }) { Text(L("Скасувати")) } }
+        )
+    }
+    toMyPack?.let { m ->
+        val own = remember { MyStickers.own(ctx) }
+        fun addTo(name: String, title: String) {
+            toMyPack = null
+            scope.launch {
+                val ok = MyStickers.addFile(ctx, name, java.io.File(m.localPath!!))
+                Toast.makeText(ctx, if (ok) L("Додано в «{0}»", title) else L("Не вдалося додати"), Toast.LENGTH_SHORT).show()
+            }
+        }
+        if (own.isEmpty()) LaunchedEffect(m.id) { addTo(MyStickers.create(ctx, L("Мої стікери")), L("Мої стікери")) }
+        else GlassSheet(onDismissRequest = { toMyPack = null }, containerColor = c.card) {
+            Text(L("Додати в набір"), fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = c.text, modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp))
+            own.forEach { p -> MenuItem(Lu.Smile, p.title) { addTo(p.name, p.title) } }
+            MenuItem(Lu.Plus, L("Новий набір")) { val t = L("Мої стікери"); addTo(MyStickers.create(ctx, t), t) }
+            Spacer(Modifier.height(28.dp))
+        }
+    }
     packSheet?.let { name ->
         PackSheet(name, onDismiss = { packSheet = null }) { g -> Repo.sendGif(chatId, g.url, g.w, g.h, true, replyTo?.id, g.pack, sendAt = takeArmed()); replyTo = null }
     }
@@ -1539,9 +1580,11 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
                 "file" -> L("Зберегти в «Завантаження»")
                 else -> L("Зберегти на телефон")
             }) { saver(listOf(m)); menuFor = null }
-            if ((m.type == "gif" || m.type == "sticker") && m.remotePath != null) {
+            // свій стікер — за файлом на телефоні; KLIPY — за посиланням
+            val favUrl = if (m.type == "sticker" && m.localPath != null) m.localPath.takeIf { m.dl == 0 } else m.remotePath
+            if ((m.type == "gif" || m.type == "sticker") && favUrl != null) {
                 val kind = if (m.type == "gif") "gifs" else "stickers"
-                val item = Klipy.Item(m.remotePath, m.remotePath, m.remotePath, m.width, m.height)
+                val item = Klipy.Item(favUrl, favUrl, favUrl, m.width, m.height)
                 val isFav = remember(m.id) { StickerStore.isFav(ctx, kind, item.id) }
                 MenuItem(Lu.Star, if (isFav) L("Прибрати з обраних") else L("В обрані")) {
                     val now = StickerStore.toggleFav(ctx, kind, item)
@@ -1549,17 +1592,12 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
                     menuFor = null
                 }
             }
-            if (m.type == "sticker" && m.fileName != null && !StickerStore.isInstalled(ctx, m.fileName)) {
-                MenuItem(Lu.Plus, L("Додати пакет стікерів")) {
-                    val name = m.fileName
-                    menuFor = null
-                    Toast.makeText(ctx, L("Додаю пакет…"), Toast.LENGTH_SHORT).show()
-                    scope.launch {
-                        runCatching { StickerStore.fetchPack(name) }
-                            .onSuccess { StickerStore.install(ctx, it); Toast.makeText(ctx, L("Пакет «{0}» додано", it.title), Toast.LENGTH_SHORT).show() }
-                            .onFailure { Toast.makeText(ctx, it.message ?: L("Не вдалося"), Toast.LENGTH_LONG).show() }
-                    }
-                }
+            // У свій набір: отриманий (чи свій) стікер-файл або фото. Чужі пакети Telegram не додаються (docs/LEGAL.md).
+            if ((m.type == "sticker" || m.type == "image") && !m.once && m.localPath != null && m.dl == 0 && java.io.File(m.localPath).exists()) {
+                MenuItem(Lu.ImagePlus, L("Додати в мій набір стікерів")) { toMyPack = m; menuFor = null }
+            }
+            if (m.type == "file" && MyStickers.isPackFile(m.fileName, m.mime) && m.localPath != null && m.dl == 0) {
+                MenuItem(Lu.Smile, L("Додати набір стікерів")) { packImport = m; menuFor = null }
             }
             MenuItem(Lu.TrashTwo, L("Видалити"), danger = true) { deleteFor = m; menuFor = null }
             Spacer(Modifier.height(28.dp))
@@ -2284,7 +2322,9 @@ private fun InputBar(
                 MediaPanel(
                     onEmoji = { e -> field.edit { replace(selection.min, selection.max, e) } },
                     // панель лишається відкритою — можна надіслати кілька стікерів чи GIF поспіль; закривається кнопкою, «назад» або полем вводу
-                    onGif = { item, sticker -> onGif(item, sticker) }
+                    onGif = { item, sticker -> onGif(item, sticker) },
+                    // свій набір стікерів — файлом .dvstk у цей чат (наскрізно зашифровано, як будь-який файл)
+                    onSharePack = { f, title -> Repo.sendFile(chatId, f, "$title.${MyStickers.EXT}", MyStickers.MIME) },
                 )
             }
         }

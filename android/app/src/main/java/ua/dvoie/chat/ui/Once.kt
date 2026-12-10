@@ -276,7 +276,7 @@ fun OnceViewer(m: Msg, onClose: () -> Unit) {
                         coil3.compose.AsyncImage(File(p), null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
                     }
                     "gif" -> coil3.compose.AsyncImage(m.localPath?.let { File(it) } ?: m.remotePath, null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
-                    "sticker" -> StickerImage(m.remotePath, Modifier.size(260.dp))
+                    "sticker" -> StickerImage(m.stickerSrc(), Modifier.size(260.dp))
                     "video", "round" -> m.localPath?.let { OnceVideo(it, round = m.type == "round") }
                     "voice" -> m.localPath?.let { OnceVoice(it, m.durationMs) }
                     "file" -> OnceFile(m)

@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -52,6 +53,8 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -126,8 +129,11 @@ object StickerStore {
         return (0 until a.length()).map {
             val o = a.getJSONObject(it)
             Klipy.Item(o.getString("id"), o.getString("p"), o.getString("u"), o.optInt("w", 1), o.optInt("h", 1), o.optString("pk").ifEmpty { null })
-        }
+        }.filter { alive(it) }
     }
+
+    /** Свій стікер (файл на телефоні) лишається в недавніх/обраних, лише поки файл є (набір могли видалити). */
+    private fun alive(i: Klipy.Item) = !i.url.startsWith("/") || java.io.File(i.url).exists()
 
     fun addRecent(ctx: Context, kind: String, item: Klipy.Item) {
         val list = (listOf(item) + recents(ctx, kind).filter { it.id != item.id }).take(40)
@@ -136,7 +142,7 @@ object StickerStore {
         sp(ctx).edit().putString("recent_$kind", a.toString()).apply()
     }
 
-    fun favorites(ctx: Context, kind: String): List<Klipy.Item> = readList(ctx, "fav_$kind")
+    fun favorites(ctx: Context, kind: String): List<Klipy.Item> = readList(ctx, "fav_$kind").filter { alive(it) }
     fun isFav(ctx: Context, kind: String, id: String) = favorites(ctx, kind).any { it.id == id }
 
     /** Додати/прибрати з обраних. Повертає true, якщо тепер в обраних. */
@@ -233,7 +239,9 @@ object StickerStore {
 /** Стікер: звичайний (webp) або анімований (Lottie з Telegram .tgs). */
 @Composable
 fun StickerImage(url: String?, modifier: Modifier) {
-    if (url == null) return
+    if (url == null) { Box(modifier); return }   // ще вантажиться — місце лишається, чат не «стрибає»
+    // свій стікер (з набору людини чи отриманий) — файл на телефоні
+    if (url.startsWith("/")) { AsyncImage(java.io.File(url), null, modifier = modifier, contentScale = ContentScale.Fit); return }
     // Спершу — локальна копія (миттєво й без інтернету); якщо її немає — вантажимо й кладемо в кеш.
     val local = remember(url) { if (StickerCache.cacheable(url)) StickerCache.fileFor(url) else null }
     var ready by remember(url) { mutableStateOf(local?.exists() == true) }
@@ -250,7 +258,7 @@ fun StickerImage(url: String?, modifier: Modifier) {
 
 /** Нижня панель як у Telegram: Смайли · GIF · Стікери. */
 @Composable
-fun MediaPanel(onEmoji: (String) -> Unit, onGif: (Klipy.Item, Boolean) -> Unit) {
+fun MediaPanel(onEmoji: (String) -> Unit, onGif: (Klipy.Item, Boolean) -> Unit, onSharePack: ((java.io.File, String) -> Unit)? = null) {
     val c = LocalChat.current
     val view = LocalView.current
     val ctx = LocalContext.current
@@ -289,7 +297,7 @@ fun MediaPanel(onEmoji: (String) -> Unit, onGif: (Klipy.Item, Boolean) -> Unit) 
                 modifier = Modifier.fillMaxSize()
             )
             1 -> GifTab { pick(it, false) }
-            2 -> StickerTab { pick(it, true) }
+            2 -> StickerTab(onSharePack) { pick(it, true) }
         }
     }
 }
@@ -334,10 +342,14 @@ private fun GifTab(onPick: (Klipy.Item) -> Unit) {
     }
 }
 
-/** Стікери як у Telegram: стрічка внизу — ⭐ обрані, 🕘 недавні, 🔍 пошук, встановлені пакети, ➕ додати пакет. */
+/**
+ * Стікери: стрічка внизу — ⭐ обрані, 🕘 недавні, 🔍 пошук KLIPY, набори, ＋ новий свій набір.
+ * Свої набори (`MyStickers`) — з власних фото й картинок; чужі пакети (каталог Telegram) більше не додаються —
+ * малюнки належать їхнім авторам (docs/LEGAL.md). Колись установлені лишаються.
+ */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun StickerTab(onPick: (Klipy.Item) -> Unit) {
+private fun StickerTab(onSharePack: ((java.io.File, String) -> Unit)?, onPick: (Klipy.Item) -> Unit) {
     val ctx = LocalContext.current
     val c = LocalChat.current
     val view = LocalView.current
@@ -345,21 +357,48 @@ private fun StickerTab(onPick: (Klipy.Item) -> Unit) {
     var packs by remember { mutableStateOf(StickerStore.packs(ctx)) }
     val recents = remember { StickerStore.recents(ctx, "stickers") }
     var favs by remember { mutableStateOf(StickerStore.favorites(ctx, "stickers")) }
-    // -3 обрані, -1 недавні, -2 пошук, >=0 індекс встановленого пакета
+    // -3 обрані, -1 недавні, -2 пошук, -4 порожньо (підказка), >=0 індекс набору
     var sel by remember {
         mutableIntStateOf(if (favs.isNotEmpty()) -3 else if (recents.isNotEmpty()) -1 else if (packs.isNotEmpty()) 0 else -4)
     }
     var q by remember { mutableStateOf("") }
-    var adding by remember { mutableStateOf(false) }
-    var shop by remember { mutableStateOf(sel == -4) }
-    // Пакети, встановлені до підтримки відеостікерів, тихо перезавантажуємо в анімованому вигляді.
+    var creating by remember { mutableStateOf(false) }
+    var busy by remember { mutableStateOf(false) }
+    // у який набір додаємо вибрані картинки
+    var target by remember { mutableStateOf<String?>(null) }
+    fun reload(select: String? = null) {
+        packs = StickerStore.packs(ctx)
+        if (select != null) sel = packs.indexOfFirst { it.name == select }.takeIf { it >= 0 } ?: sel
+        else if (sel >= packs.size) sel = if (packs.isEmpty()) -4 else 0
+    }
+    val picker = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.PickMultipleVisualMedia(30)
+    ) { uris ->
+        val name = target ?: return@rememberLauncherForActivityResult
+        if (uris.isEmpty()) { reload(name); return@rememberLauncherForActivityResult }
+        busy = true
+        scope.launch {
+            val n = MyStickers.addUris(ctx, name, uris)
+            busy = false
+            reload(name)
+            if (n < uris.size) android.widget.Toast.makeText(ctx,
+                if (n == 0) L("Не вдалося додати: це не картинки або в наборі вже {0}", MyStickers.MAX_IN_PACK)
+                else L("Додано {0} з {1}", n, uris.size), android.widget.Toast.LENGTH_SHORT).show()
+        }
+    }
+    fun addTo(name: String) {
+        target = name
+        picker.launch(androidx.activity.result.PickVisualMediaRequest(androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia.ImageOnly))
+    }
+    // Пакети, встановлені до підтримки відеостікерів, тихо перезавантажуємо в анімованому вигляді (свої не чіпаємо).
     LaunchedEffect(Unit) {
         StickerStore.packs(ctx).forEach { p -> StickerCache.prefetch(p.stickers.map { it.url }) }
-        StickerStore.packs(ctx).filter { it.v < StickerStore.PACK_VERSION }.forEach { old ->
+        StickerStore.packs(ctx).filter { !MyStickers.isOwn(it.name) && it.v < StickerStore.PACK_VERSION }.forEach { old ->
             runCatching { StickerStore.fetchPack(old.name) }.onSuccess { StickerStore.install(ctx, it); packs = StickerStore.packs(ctx) }
         }
     }
     var removing by remember { mutableStateOf<StickerStore.TgPack?>(null) }
+    var stickerMenu by remember { mutableStateOf<Pair<String, Klipy.Item>?>(null) }
 
     Column(Modifier.fillMaxSize()) {
         Box(Modifier.weight(1f)) {
@@ -372,13 +411,29 @@ private fun StickerTab(onPick: (Klipy.Item) -> Unit) {
                     SearchField(q, L("Пошук стікерів")) { q = it }
                     KlipyGrid("stickers", q, columns = 4, onPick = onPick)
                 }
-                sel == -4 -> Hint(L("Натисніть ＋ унизу, щоб вибрати пакети стікерів у каталозі"))
+                sel == -4 -> Hint(L("Зробіть свій набір стікерів із власних фото й картинок: натисніть ＋ унизу"))
                 else -> packs.getOrNull(sel)?.let { p ->
-                    val items = remember(p.name) { p.stickers.map { Klipy.Item(it.id, it.url, it.url, it.w, it.h, p.name) } }
+                    val own = MyStickers.isOwn(p.name)
+                    val items = remember(p) { p.stickers.map { Klipy.Item(it.id, it.url, it.url, it.w, it.h, p.name) } }
                     Column {
-                        Text(p.title, fontWeight = FontWeight.SemiBold, color = c.text, fontSize = 14.sp,
-                            modifier = Modifier.padding(start = 14.dp, top = 2.dp, bottom = 2.dp))
-                        LocalGrid(items, 4, "stickers", onPick) { favs = StickerStore.favorites(ctx, "stickers") }
+                        Row(Modifier.fillMaxWidth().padding(start = 14.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text(p.title, fontWeight = FontWeight.SemiBold, color = c.text, fontSize = 14.sp, modifier = Modifier.weight(1f))
+                            if (own) {
+                                if (onSharePack != null && p.stickers.isNotEmpty()) PackChip(false, onClick = {
+                                    Haptic.tick(view)
+                                    scope.launch { MyStickers.export(ctx, p.name)?.let { onSharePack(it, p.title) } }
+                                }) { Icon(Lu.Forward, L("Надіслати набір у цей чат"), tint = c.accent, modifier = Modifier.size(20.dp)) }
+                                PackChip(false, onClick = { Haptic.tick(view); addTo(p.name) }) {
+                                    Icon(Lu.ImagePlus, L("Додати стікери"), tint = c.accent, modifier = Modifier.size(20.dp))
+                                }
+                            }
+                        }
+                        when {
+                            busy -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = c.accent) }
+                            own && items.isEmpty() -> Hint(L("Набір порожній. Додайте фото чи картинки — кнопка вгорі праворуч"))
+                            own -> OwnGrid(items, onPick) { g -> Haptic.long(view); stickerMenu = p.name to g }
+                            else -> LocalGrid(items, 4, "stickers", onPick) { favs = StickerStore.favorites(ctx, "stickers") }
+                        }
                     }
                 }
             }
@@ -406,88 +461,108 @@ private fun StickerTab(onPick: (Klipy.Item) -> Unit) {
             items(packs.size) { i ->
                 val p = packs[i]
                 PackChip(sel == i, onClick = { Haptic.tick(view); sel = i }, onLong = { Haptic.long(view); removing = p }) {
-                    StickerImage(p.stickers.firstOrNull()?.url, Modifier.size(32.dp))
+                    val first = p.stickers.firstOrNull()?.url
+                    if (first != null) StickerImage(first, Modifier.size(32.dp).semantics { contentDescription = p.title })
+                    else Icon(Lu.Smile, p.title, tint = c.secondary, modifier = Modifier.size(22.dp))
                 }
             }
-            // Імпорт чужих пакетів (каталог Telegram) прибрано: малюнки належать їхнім авторам (docs/LEGAL.md).
+            item {
+                PackChip(false, onClick = { Haptic.tick(view); creating = true }) {
+                    Icon(Lu.Plus, L("Новий набір стікерів"), tint = c.accent)
+                }
+            }
         }
     }
 
-    if (shop) {
-        StickerShop(
-            onDismiss = { shop = false },
-            onLink = { shop = false; adding = true },
-            onInstalled = { p -> packs = StickerStore.packs(ctx); sel = packs.indexOfFirst { it.name == p.name } }
-        )
-    }
-    if (adding) {
-        var link by remember { mutableStateOf("") }
-        var busy by remember { mutableStateOf(false) }
-        var err by remember { mutableStateOf<String?>(null) }
+    if (creating) {
+        var title by remember { mutableStateOf("") }
         GlassDialog(
-            onDismissRequest = { if (!busy) adding = false },
+            onDismissRequest = { creating = false },
             containerColor = c.card,
-            title = { Text(L("Додати пакет стікерів")) },
+            title = { Text(L("Новий набір стікерів")) },
             text = {
                 Column {
-                    Text(
-                        L("Вставте посилання на пакет із Telegram, наприклад t.me/addstickers/HotCherry. ") +
-                            L("Посилання можна скопіювати в Telegram: відкрийте пакет → ⋮ → «Копіювати посилання»."),
-                        color = c.secondary, fontSize = 13.sp
-                    )
+                    Text(L("Далі виберіть фото чи картинки — вони стануть стікерами. Найкраще — PNG з прозорим фоном."),
+                        color = c.secondary, fontSize = 13.sp)
                     Spacer(Modifier.height(10.dp))
-                    OutlinedTextField(link, { link = it; err = null }, singleLine = true, enabled = !busy,
-                        placeholder = { Text("t.me/addstickers/…") })
-                    if (busy) {
-                        Spacer(Modifier.height(10.dp))
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = c.accent)
-                            Spacer(Modifier.width(10.dp))
-                            Text(L("Завантажую пакет… перший раз це до хвилини"), color = c.secondary, fontSize = 13.sp)
-                        }
-                    }
-                    err?.let { Spacer(Modifier.height(8.dp)); Text(it, color = androidx.compose.material3.MaterialTheme.colorScheme.error, fontSize = 13.sp) }
+                    OutlinedTextField(title, { title = it.take(40) }, singleLine = true, placeholder = { Text(L("Назва, наприклад «Наші»")) })
                 }
             },
             confirmButton = {
-                TextButton(enabled = !busy && link.isNotBlank(), onClick = {
-                    busy = true
-                    scope.launch {
-                        try {
-                            val p = StickerStore.fetchPack(link)
-                            StickerStore.install(ctx, p)
-                            packs = StickerStore.packs(ctx)
-                            sel = packs.indexOfFirst { it.name == p.name }
-                            Haptic.confirm(view)
-                            adding = false
-                        } catch (e: Exception) {
-                            err = e.message ?: L("Помилка")
-                            Haptic.reject(view)
-                        } finally { busy = false }
-                    }
-                }) { Text(L("Додати")) }
+                TextButton({
+                    creating = false
+                    val name = MyStickers.create(ctx, title)
+                    reload(name)
+                    addTo(name)
+                }) { Text(L("Вибрати картинки")) }
             },
-            dismissButton = { TextButton(enabled = !busy, onClick = { adding = false }) { Text(L("Скасувати")) } }
+            dismissButton = { TextButton({ creating = false }) { Text(L("Скасувати")) } }
+        )
+    }
+    stickerMenu?.let { (pack, g) ->
+        val isFav = remember(g.id) { StickerStore.isFav(ctx, "stickers", g.id) }
+        GlassDialog(
+            onDismissRequest = { stickerMenu = null },
+            containerColor = c.card,
+            title = { Text(L("Стікер")) },
+            text = { Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { StickerImage(g.url, Modifier.size(120.dp)) } },
+            confirmButton = {
+                TextButton({
+                    MyStickers.removeSticker(ctx, pack, g.id)
+                    if (isFav) StickerStore.toggleFav(ctx, "stickers", g)
+                    favs = StickerStore.favorites(ctx, "stickers"); reload(pack); stickerMenu = null
+                }) { Text(L("Прибрати з набору"), color = androidx.compose.material3.MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = {
+                TextButton({
+                    StickerStore.toggleFav(ctx, "stickers", g); favs = StickerStore.favorites(ctx, "stickers"); stickerMenu = null
+                }) { Text(if (isFav) L("Прибрати з обраних") else L("В обрані")) }
+            }
         )
     }
     removing?.let { p ->
+        val own = MyStickers.isOwn(p.name)
         GlassDialog(
             onDismissRequest = { removing = null },
             containerColor = c.card,
-            title = { Text(L("Пакет «{0}»", p.title)) },
-            text = { Text(L("{0} стікерів", p.stickers.size)) },
+            title = { Text(if (own) L("Набір «{0}»", p.title) else L("Пакет «{0}»", p.title)) },
+            text = {
+                Text(L("{0} стікерів", p.stickers.size) +
+                    if (own) "\n" + L("Уже надіслані стікери в чатах лишаться.") else "", color = c.secondary)
+            },
             confirmButton = {
                 TextButton({
-                    StickerStore.uninstall(ctx, p.name); packs = StickerStore.packs(ctx)
-                    sel = if (packs.isEmpty()) -3 else 0; removing = null
-                }) { Text(L("Видалити пакет"), color = androidx.compose.material3.MaterialTheme.colorScheme.error) }
+                    MyStickers.delete(ctx, p.name); reload(); removing = null
+                }) { Text(if (own) L("Видалити набір") else L("Видалити пакет"), color = androidx.compose.material3.MaterialTheme.colorScheme.error) }
             },
             dismissButton = {
-                TextButton({ StickerStore.move(ctx, p.name, true); packs = StickerStore.packs(ctx); sel = 0; removing = null }) {
+                TextButton({ StickerStore.move(ctx, p.name, true); reload(); sel = 0; removing = null }) {
                     Text(L("Перемістити на початок"))
                 }
             }
         )
+    }
+}
+
+/** Сітка свого набору: тап — надіслати, довгий — меню (прибрати з набору, обрані). */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun OwnGrid(items: List<Klipy.Item>, onPick: (Klipy.Item) -> Unit, onLong: (Klipy.Item) -> Unit) {
+    val view = LocalView.current
+    LazyVerticalStaggeredGrid(
+        columns = StaggeredGridCells.Fixed(4),
+        contentPadding = PaddingValues(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        verticalItemSpacing = 4.dp,
+        modifier = Modifier.fillMaxSize()
+    ) {
+        items(items, key = { it.id }) { g ->
+            StickerImage(
+                g.preview,
+                modifier = Modifier.fillMaxWidth().aspectRatio((g.w.toFloat() / g.h.coerceAtLeast(1)).coerceIn(0.5f, 2.5f))
+                    .clip(Rd.s).combinedClickable(onClick = { Haptic.confirm(view); onPick(g) }, onLongClick = { onLong(g) })
+            )
+        }
     }
 }
 
@@ -636,3 +711,39 @@ private fun Modifier.favClick(
         onChanged()
     }
 )
+/**
+ * Набір, відкритий тапом по стікеру в чаті: переглянути й надіслати, прибрати. Лише вже встановлений у людини —
+ * чужі пакети (Telegram) більше не додаються (docs/LEGAL.md).
+ */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@Composable
+fun PackSheet(name: String, onDismiss: () -> Unit, onSend: (Klipy.Item) -> Unit) {
+    val ctx = LocalContext.current
+    val c = LocalChat.current
+    val view = LocalView.current
+    val pack = remember(name) { StickerStore.packs(ctx).firstOrNull { it.name.equals(name, true) } }
+    if (pack == null) { LaunchedEffect(name) { onDismiss() }; return }
+    GlassSheet(onDismissRequest = onDismiss, sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = c.card) {
+        Column(Modifier.fillMaxWidth().fillMaxHeight(0.75f)) {
+            Text(pack.title, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = c.text, modifier = Modifier.padding(horizontal = 20.dp))
+            Text(L("{0} стікерів", pack.stickers.size), color = c.secondary, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 20.dp, vertical = 2.dp))
+            androidx.compose.foundation.lazy.grid.LazyVerticalGrid(
+                columns = androidx.compose.foundation.lazy.grid.GridCells.Fixed(4),
+                contentPadding = PaddingValues(10.dp), modifier = Modifier.weight(1f),
+                horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                items(pack.stickers.size) { i ->
+                    val s = pack.stickers[i]
+                    StickerImage(s.url, Modifier.fillMaxWidth().aspectRatio(1f).clip(Rd.s).clickable {
+                        Haptic.confirm(view)
+                        onSend(Klipy.Item(s.id, s.url, s.url, s.w, s.h, if (MyStickers.isOwn(pack.name)) null else pack.name)); onDismiss()
+                    })
+                }
+            }
+            Text(L("Прибрати пакет"), color = androidx.compose.material3.MaterialTheme.colorScheme.error, fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.align(Alignment.CenterHorizontally).padding(12.dp).clip(Rd.s).clickable {
+                    MyStickers.delete(ctx, pack.name); Haptic.tick(view); onDismiss()
+                }.padding(horizontal = 20.dp, vertical = 12.dp))
+        }
+    }
+}

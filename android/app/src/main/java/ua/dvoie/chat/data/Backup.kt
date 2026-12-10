@@ -227,6 +227,18 @@ object Backup {
                     off += page.size
                     _state.value = State.Working(L("Збираю переписку…"), off.toFloat() / total * (if (media) 0.3f else 1f))
                 }
+                // Свої набори стікерів — завжди (вони малі й зроблені людиною; чужі пакети не копіюємо)
+                val packs = ua.dvoie.chat.ui.MyStickers.backupJson(ctx).first
+                if (packs.length() > 0) {
+                    zip.putNextEntry(ZipEntry("stickers/packs.json"))
+                    zip.write(packs.toString().toByteArray())
+                    ua.dvoie.chat.ui.MyStickers.own(ctx).forEach { p ->
+                        p.stickers.map { File(it.url) }.filter { it.isFile }.forEach { f ->
+                            zip.putNextEntry(ZipEntry(ua.dvoie.chat.ui.MyStickers.backupEntryName(p.name, f)))
+                            f.inputStream().use { it.copyTo(zip) }
+                        }
+                    }
+                }
                 files.distinctBy { it.name }.forEachIndexed { i, f ->
                     zip.putNextEntry(ZipEntry("media/" + f.name).apply { method = ZipEntry.STORED; size = f.length(); compressedSize = f.length(); crc = crcOf(f) })
                     f.inputStream().use { it.copyTo(zip) }
@@ -255,6 +267,8 @@ object Backup {
             val key = derive(pw, salt, iter)
             val dao = Repo.dao
             var chats = 0; var msgs = 0; var files = 0
+            var stickerPacks: JSONArray? = null
+            val stickerBlobs = HashMap<String, ByteArray>()
             val byFile = HashMap<String, MutableList<String>>()   // ім'я медіафайлу -> id повідомлень
             val plain = ChunkIn(din, key, header)
             ZipInputStream(plain).use { zip ->
@@ -286,6 +300,11 @@ object Backup {
                                 if (msgs % 500 == 0) _state.value = State.Working(L("Відновлюю повідомлення… {0}", msgs), null)
                             }
                         }
+                        e.name == "stickers/packs.json" -> stickerPacks = runCatching { JSONArray(zip.readBytes().decodeToString()) }.getOrNull()
+                        e.name.startsWith("stickers/") -> {
+                            val n = e.name.removePrefix("stickers/")
+                            if (!n.contains('/') && !n.contains("..") && stickerBlobs.size < 2000) zip.readBytes().takeIf { it.size <= 1_000_000 }?.let { stickerBlobs[n] = it }
+                        }
                         e.name.startsWith("media/") -> {
                             val name = e.name.removePrefix("media/").substringAfterLast('/')
                             val ids = byFile[name]
@@ -301,6 +320,7 @@ object Backup {
                 }
             }
             // ZIP закінчується раніше за файл — дочитуємо до позначки «останній шматок», щоб помітити обрізаний файл
+            stickerPacks?.let { runCatching { ua.dvoie.chat.ui.MyStickers.restore(ctx, it) { n -> stickerBlobs[n] } } }
             if (!plain.finished) error(L("Файл копії обрізаний або пошкоджений (частину даних відновлено)"))
             val msg = L("Відновлено: {0}", plural(msgs, L("повідомлення"), L("повідомлення"), L("повідомлень"))) +
                 (if (chats > 0) ", ${plural(chats, "чат", "чати", "чатів")}" else "") + (if (files > 0) L(", файлів: {0}", files) else "")
