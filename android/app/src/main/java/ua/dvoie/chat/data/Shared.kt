@@ -289,7 +289,9 @@ class ReminderReceiver : BroadcastReceiver() {
             Reminders.snooze(ctx, id, intent.getStringExtra("text") ?: "", intent.getStringExtra("chat"), intent.getStringExtra("msg")); return
         }
         Reminders.fired(ctx, id)
-        Reminders.notify(ctx, id.hashCode(), L("⏰ Нагадування"), intent.getStringExtra("text") ?: "",
+        // «Вміст сповіщень» — «лише ім'я» чи «нічого»: текст нагадування теж не світимо на заблокованому екрані
+        val text = if (ua.dvoie.chat.ui.Prefs.notifLevel() == 0) intent.getStringExtra("text") ?: "" else L("Відкрийте Dvoie, щоб побачити")
+        Reminders.notify(ctx, id.hashCode(), L("⏰ Нагадування"), text,
             intent.getStringExtra("chat"), intent.getStringExtra("msg"))
     }
 }

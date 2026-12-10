@@ -598,6 +598,7 @@ fun SettingsScreen(nav: NavController, section: String? = null) {
     var confirmOut by remember { mutableStateOf(false) }
     var deleteAsk by remember { mutableStateOf(false) }
     var checkNotif by remember { mutableStateOf(false) }
+    var contentDlg by remember { mutableStateOf(false) }
     var showErrors by remember { mutableStateOf(false) }
     var showLang by remember { mutableStateOf(false) }
     LaunchedEffect(editing) { if (!editing) { profile = runCatching { Repo.myProfile() }.getOrNull(); Repo.refreshMe() } }
@@ -711,6 +712,11 @@ fun SettingsScreen(nav: NavController, section: String? = null) {
                         ToggleItem(Lu.Images, L("Спогади"), L("Що було цього дня рік тому — о 10:00"),
                             Memories.on.value, Color(0xFFE0A84A)) { Memories.set(ctx, it); Haptic.tick(view) }
                     }
+                    SettingsGroup(L("Приватність")) {
+                        val lvl = Prefs.notifLevel()
+                        SettingsItem(Lu.EyeOff, L("Вміст сповіщень"), notifLevelLabel(lvl), Color(0xFF7C5CFF), divider = false) { contentDlg = true }
+                    }
+                    if (contentDlg) NotifContentDialog { contentDlg = false }
                     SettingsGroup(null) {
                         SettingsItem(Lu.Wrench, L("Перевірити сповіщення"), L("Знайти й виправити, чому не приходять"), Color(0xFFF2B33D), divider = false) { checkNotif = true }
                     }
@@ -898,6 +904,35 @@ internal fun ToggleItem(icon: androidx.compose.ui.graphics.vector.ImageVector, t
             uncheckedThumbColor = Color.White, uncheckedTrackColor = c.secondary.copy(alpha = 0.32f), uncheckedBorderColor = c.secondary.copy(alpha = 0.5f)))
         }
     }
+}
+
+@Composable
+fun notifLevelLabel(l: Int) = when (l) { 0 -> L("Ім'я й текст"); 1 -> L("Лише хто написав"); else -> L("Нічого — просто «Нове повідомлення»") }
+
+/** «Вміст сповіщень»: що видно на екрані блокування й у шторці. */
+@Composable
+private fun NotifContentDialog(onDismiss: () -> Unit) {
+    val c = LocalChat.current
+    GlassDialog(
+        onDismissRequest = onDismiss, containerColor = c.card,
+        title = { Text(L("Вміст сповіщень")) },
+        text = {
+            Column {
+                Text(L("Що видно в сповіщенні, коли хтось пише. Корисно, якщо телефон часто лежить на виду."), color = c.secondary, fontSize = 14.sp)
+                Spacer(Modifier.height(8.dp))
+                listOf(0, 1, 2).forEach { l ->
+                    Row(Modifier.fillMaxWidth().clip(Rd.s).clickable { Prefs.setNotifContent(l); onDismiss() }
+                        .padding(vertical = 10.dp, horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        androidx.compose.material3.RadioButton(Prefs.notifLevel() == l, null)
+                        Text(notifLevelLabel(l), color = c.text, fontSize = 16.sp, modifier = Modifier.padding(start = 10.dp))
+                    }
+                }
+                if (AppLock.enabled.value) Text(L("Код на застосунок увімкнено — «Відповісти» в сповіщенні вимкнено, щоб ніхто не написав за вас із чужих рук."),
+                    color = c.secondary, fontSize = 12.5.sp, lineHeight = 16.sp, modifier = Modifier.padding(top = 6.dp))
+            }
+        },
+        confirmButton = { TextButton(onDismiss) { Text(L("Закрити")) } },
+    )
 }
 
 @Composable

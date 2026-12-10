@@ -357,6 +357,13 @@ object Repo {
         deliver(m)
     }
 
+    /** Обране на мапі місце (не «де я»): «lat,lng,0,p» — старі версії читають перші два числа як звичайну точку. */
+    fun sendPlace(chatId: String, lat: Double, lng: Double) = scope.launch {
+        val m = Msg(uuid(), chatId, true, "location", "$lat,$lng,0,p", System.currentTimeMillis(), 0, once = onceFor(chatId))
+        dao.insert(m)
+        deliver(m)
+    }
+
     /** Почати «маячок» на N хвилин: повідомлення в чаті + фоновий сервіс. */
     fun startLive(chatId: String, minutes: Int) = scope.launch {
         val until = System.currentTimeMillis() + minutes * 60_000L

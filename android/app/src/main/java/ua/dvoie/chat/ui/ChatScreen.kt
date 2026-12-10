@@ -271,6 +271,17 @@ private fun UnreadDivider() {
 @Composable
 fun ChatScreen(nav: NavController, chatId: String) {
     val chat by Repo.dao.chatFlow(chatId).collectAsState(initial = Repo.chatSeen[chatId])
+    // Чату вже немає (видалили, вийшли з групи, старе сповіщення чи ярлик) — не показуємо порожню шапку з «?»
+    val ctx = LocalContext.current
+    LaunchedEffect(chatId) {
+        if (Repo.dao.chat(chatId) == null) {
+            delay(400)
+            if (Repo.dao.chat(chatId) == null) {
+                Toast.makeText(ctx, L("Цього чату вже немає"), Toast.LENGTH_SHORT).show()
+                nav.back()
+            }
+        }
+    }
     val members = remember(chat?.members, chat?.kind) { if (chat?.isGroup == true || ua.dvoie.chat.data.Groups.isGroupId(chatId)) ua.dvoie.chat.data.Groups.members(chat) else null }
     androidx.compose.runtime.CompositionLocalProvider(LocalGroup provides members) { ChatScreenInner(nav, chatId) }
 }

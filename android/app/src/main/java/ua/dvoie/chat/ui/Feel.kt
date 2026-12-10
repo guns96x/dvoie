@@ -37,6 +37,12 @@ object Prefs {
     val theme = mutableIntStateOf(0) // 0 як у системі, 1 світла, 2 темна
     /** Економія трафіку (слабкий зв'язок): менші фото, сильніше стиснення відео й голосу, без карток посилань. */
     val lowData = mutableStateOf(false)
+    /**
+     * Що видно в сповіщенні про повідомлення: 0 — ім'я й текст, 1 — лише хто написав, 2 — нічого («Нове повідомлення»).
+     * -1 — людина не вибирала: з кодом на застосунок — лише ім'я (текст не світиться на екрані блокування), без коду — усе.
+     */
+    val notifContent = mutableIntStateOf(-1)
+    fun notifLevel(): Int = notifContent.intValue.takeIf { it >= 0 } ?: if (AppLock.enabled.value) 1 else 0
 
     fun init(ctx: Context) {
         sp = ctx.getSharedPreferences("feel", Context.MODE_PRIVATE)
@@ -44,6 +50,7 @@ object Prefs {
         haptics.value = sp.getBoolean("haptics", true)
         theme.intValue = sp.getInt("theme", 0)
         lowData.value = sp.getBoolean("lowData", false)
+        notifContent.intValue = sp.getInt("notifContent", -1)
         sp.getString("mutes", "")!!.split(";").mapNotNull { e -> e.split("=").takeIf { it.size == 2 } }
             .forEach { (k, v) -> v.toLongOrNull()?.let { mutes[k] = it } }
         sp.getString("pins", "")!!.split(";").mapNotNull { e -> e.split("=").takeIf { it.size == 2 } }.forEach { (k, v) -> pins[k] = v }
@@ -78,6 +85,7 @@ object Prefs {
     fun setHaptics(v: Boolean) { haptics.value = v; sp.edit().putBoolean("haptics", v).apply() }
     fun setTheme(v: Int) { theme.intValue = v; sp.edit().putInt("theme", v).apply() }
     fun setLowData(v: Boolean) { lowData.value = v; sp.edit().putBoolean("lowData", v).apply() }
+    fun setNotifContent(v: Int) { notifContent.intValue = v; sp.edit().putInt("notifContent", v).apply() }
 }
 
 /**

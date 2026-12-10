@@ -252,7 +252,7 @@ fun AttachSheet(onDismiss: () -> Unit, onMedia: (List<Uri>) -> Unit, onFile: () 
                     picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
                 }
                 AttachAction(Lu.File, L("Файл")) { onDismiss(); onFile() }
-                AttachAction(Lu.MapPin, L("Геолокація")) { onDismiss(); onLocation() }
+                AttachAction(Lu.MapPin, L("Геопозиція")) { onDismiss(); onLocation() }
                 if (onLater != null) AttachAction(Lu.Clock, L("Пізніше")) { onDismiss(); onLater() }
             }
         }

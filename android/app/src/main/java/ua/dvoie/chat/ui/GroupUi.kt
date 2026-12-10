@@ -1,5 +1,6 @@
 package ua.dvoie.chat.ui
 
+import kotlinx.coroutines.flow.onEach
 import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -179,9 +180,11 @@ fun GroupInfoScreen(nav: NavController, chatId: String) {
     val c = LocalChat.current
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
-    val chat by Repo.dao.chatFlow(chatId).collectAsState(initial = null)
+    // Групи вже немає (вийшли, видалили, старе посилання) — не лишаємо порожній екран без «назад», а повертаємось
+    var loaded by remember { mutableStateOf(false) }
+    val chat by remember(chatId) { Repo.dao.chatFlow(chatId).onEach { loaded = true } }.collectAsState(initial = null)
     val presence by Repo.presence.collectAsState()
-    val ch = chat ?: return
+    val ch = chat ?: run { if (loaded) LaunchedEffect(Unit) { nav.back() }; return }
     val me = Repo.uid ?: ""
     val members = remember(ch.members) { Groups.members(ch).sortedWith(compareBy({ it.uid != me }, { when (it.role) { "owner" -> 0; "admin" -> 1; else -> 2 } }, { it.name })) }
     val mine = members.firstOrNull { it.uid == me }

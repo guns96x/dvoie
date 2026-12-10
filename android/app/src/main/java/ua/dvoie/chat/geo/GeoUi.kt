@@ -80,6 +80,9 @@ fun LocationSheet(chatId: String, onDismiss: () -> Unit) {
     val view = LocalView.current
     var granted by remember { mutableStateOf(Geo.hasPermission(ctx)) }
     var loc by remember { mutableStateOf<Location?>(null) }
+    // «Обрати місце на мапі»: шпилька в центрі, людина пересуває мапу під неї (місце зустрічі, адреса)
+    var picking by remember { mutableStateOf(false) }
+    var pickAt by remember { mutableStateOf<Pair<Double, Double>?>(null) }
     val perm = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { granted = Geo.hasPermission(ctx) }
     LaunchedEffect(granted) {
         if (!granted) perm.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
@@ -89,20 +92,45 @@ fun LocationSheet(chatId: String, onDismiss: () -> Unit) {
         Column(Modifier.fillMaxWidth().navigationBarsPadding()) {
             Box(Modifier.fillMaxWidth().height(260.dp).padding(horizontal = 12.dp).clip(Rd.m).background(c.list)) {
                 val l = loc
-                if (l != null) {
-                    GeoMap(l.latitude to l.longitude, listOf(MapPt(l.latitude, l.longitude, c.accent.toArgb())), Modifier.fillMaxSize())
+                if (l != null || picking) {
+                    // без доступу до геопозиції вибір починається з Києва
+                    val start = l?.let { it.latitude to it.longitude } ?: pickAt ?: (50.4501 to 30.5234)
+                    GeoMap(start, listOfNotNull(l?.let { MapPt(it.latitude, it.longitude, c.accent.toArgb()) }), Modifier.fillMaxSize(),
+                        onCenter = if (picking) ({ pickAt = it }) else null)
+                    if (picking) {
+                        // кінчик шпильки — рівно в центрі мапи
+                        Icon(ua.dvoie.chat.ui.Lu.MapPin, null, tint = c.accent,
+                            modifier = Modifier.align(Alignment.Center).offset(y = (-18).dp).size(38.dp))
+                        Box(Modifier.align(Alignment.Center).size(6.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.35f)))
+                    }
                 } else Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     if (granted) CircularProgressIndicator(color = c.accent)
                     else Text(L("Потрібен доступ до геолокації"), color = c.secondary)
                 }
             }
             Spacer(Modifier.height(10.dp))
+            if (picking) {
+                val p = pickAt
+                val sub = p?.let { pt -> loc?.let { Geo.fromYou(it.latitude to it.longitude, pt) } ?: Geo.coords(pt.first, pt.second) }
+                    ?: L("Пересуньте мапу під шпильку")
+                LocOption(ua.dvoie.chat.ui.Lu.MapPin, L("Надіслати це місце"), sub, enabled = p != null) {
+                    val pt = p ?: return@LocOption
+                    Haptic.confirm(view); Repo.sendPlace(chatId, pt.first, pt.second); onDismiss()
+                }
+                LocOption(ua.dvoie.chat.ui.Lu.LocateFixed, L("Моя геопозиція"), L("Повернутися до того, де ви зараз"), enabled = true) {
+                    picking = false
+                }
+            } else {
             LocOption(ua.dvoie.chat.ui.Lu.MapPin, L("Надіслати мою геопозицію"), loc?.let { L("Точність ~{0} м", it.accuracy.toInt()) } ?: L("Визначаю…"), enabled = loc != null) {
                 val l = loc ?: return@LocOption
                 Haptic.confirm(view); Repo.sendLocation(chatId, l.latitude, l.longitude, l.accuracy); onDismiss()
             }
+            LocOption(ua.dvoie.chat.ui.Lu.Navigation, L("Обрати місце на мапі"), L("Місце зустрічі чи адреса — не там, де ви"), enabled = true) {
+                Haptic.tick(view); picking = true
+            }
+            }
             // Наживо в групі — етап 2 (docs/GROUPS.md): поки лише разова геопозиція
-            if (!ua.dvoie.chat.data.Groups.isGroupId(chatId)) {
+            if (!picking && !ua.dvoie.chat.data.Groups.isGroupId(chatId)) {
             Text(L("Транслювати наживо"), color = c.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 20.dp, top = 8.dp))
             Text(L("Співрозмовник бачитиме, як ви рухаєтесь. Можна зупинити будь-коли."), color = c.secondary, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 20.dp))
             Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -146,8 +174,9 @@ fun LocationBubble(m: Msg, out: Boolean, onOpen: () -> Unit) {
     val liveMap by Repo.live.collectAsState()
     val myLive by Repo.myLive.collectAsState()
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(Unit) { while (true) { delay(1000); now = System.currentTimeMillis() } }
     val isLive = m.type == "live"
+    // щосекундний годинник потрібен лише живому маячку (раніше тікав і на кожній разовій точці)
+    LaunchedEffect(isLive) { if (isLive) while (true) { delay(1000); now = System.currentTimeMillis() } }
     val until = if (isLive) m.text?.toLongOrNull() ?: 0L else 0L
     val active = isLive && until > now && (if (out) (myLive[m.chatId] ?: 0) > now else liveMap[m.chatId] != null)
     val point: Pair<Double, Double>? = when {
@@ -169,7 +198,9 @@ fun LocationBubble(m: Msg, out: Boolean, onOpen: () -> Unit) {
         }
         Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text(if (isLive) L("Геопозиція наживо") else L("Геопозиція"), color = if (out) Color.White else c.text, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                // 4-те поле «p» — точку обрали на мапі (місце зустрічі), а не «де я»
+                val place = !isLive && m.text?.split(",")?.getOrNull(3) == "p"
+                Text(if (isLive) L("Геопозиція наживо") else if (place) L("Місце на мапі") else L("Геопозиція"), color = if (out) Color.White else c.text, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
                 Text(
                     when {
                         !isLive -> L("Тапніть, щоб відкрити мапу")
@@ -300,7 +331,7 @@ fun androidx.compose.foundation.layout.BoxScope.GeoAttribution(small: Boolean = 
  */
 @Composable
 fun GeoMap(center: Pair<Double, Double>?, points: List<MapPt>, modifier: Modifier = Modifier, bottomInset: androidx.compose.ui.unit.Dp = 0.dp, texture: Boolean = true,
-           onPointClick: ((MapPt) -> Unit)? = null) {
+           onPointClick: ((MapPt) -> Unit)? = null, onCenter: ((Pair<Double, Double>) -> Unit)? = null) {
     val ctx = LocalContext.current
     val dark = LocalChat.current.dark
     val owner = androidx.lifecycle.compose.LocalLifecycleOwner.current
@@ -351,6 +382,20 @@ fun GeoMap(center: Pair<Double, Double>?, points: List<MapPt>, modifier: Modifie
         }
         m.addOnMapClickListener(l)
         onDispose { m.removeOnMapClickListener(l) }
+    }
+    // вибір місця: щоразу, як мапа зупинилась, повідомляємо координати центру
+    val curCenter = androidx.compose.runtime.rememberUpdatedState(onCenter)
+    DisposableEffect(map) {
+        val m = map ?: return@DisposableEffect onDispose { }
+        val l = org.maplibre.android.maps.MapLibreMap.OnCameraIdleListener {
+            m.cameraPosition.target?.let { t -> curCenter.value?.invoke(t.latitude to t.longitude) }
+        }
+        m.addOnCameraIdleListener(l)
+        onDispose { m.removeOnCameraIdleListener(l) }
+    }
+    LaunchedEffect(map, onCenter != null) {
+        val m = map ?: return@LaunchedEffect
+        if (onCenter != null) m.cameraPosition.target?.let { t -> onCenter(t.latitude to t.longitude) }
     }
     LaunchedEffect(map, dark) {
         val m = map ?: return@LaunchedEffect

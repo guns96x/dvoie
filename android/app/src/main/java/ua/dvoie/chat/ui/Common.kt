@@ -290,10 +290,11 @@ fun dayLabel(ts: Long): String {
 
 fun lastSeenText(online: Boolean, lastSeen: Long): String = when {
     online -> L("у мережі")
-    lastSeen == 0L -> L("був(ла) давно")
-    sameDay(lastSeen, System.currentTimeMillis()) -> L("був(ла) о {0}", timeOf(lastSeen))
-    sameDay(lastSeen, System.currentTimeMillis() - 86_400_000L) -> L("був(ла) вчора о {0}", timeOf(lastSeen))
-    else -> L("був(ла) {0}", fmtDate("d MMM", lastSeen))
+    // без «був(ла)»: нейтрально щодо роду й коротше в шапці чату
+    lastSeen == 0L -> L("давно не в мережі")
+    sameDay(lastSeen, System.currentTimeMillis()) -> L("востаннє о {0}", timeOf(lastSeen))
+    sameDay(lastSeen, System.currentTimeMillis() - 86_400_000L) -> L("востаннє вчора о {0}", timeOf(lastSeen))
+    else -> L("востаннє {0}", fmtDate("d MMM", lastSeen))
 }
 
 fun durText(ms: Long): String {

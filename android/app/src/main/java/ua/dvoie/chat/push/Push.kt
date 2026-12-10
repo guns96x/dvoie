@@ -214,7 +214,7 @@ object Notifier {
         val b = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
         val c = Canvas(b)
         val p = Paint(Paint.ANTI_ALIAS_FLAG)
-        p.color = avatarColors[abs((if (chat.isGroup) chat.chatId else chat.peerUid).hashCode()) % avatarColors.size]
+        p.color = avatarColors[Math.floorMod((if (chat.isGroup) chat.chatId else chat.peerUid).hashCode(), avatarColors.size)]
         c.drawCircle(size / 2f, size / 2f, size / 2f, p)
         p.color = 0xFFFFFFFF.toInt()
         p.textSize = size * 0.4f
@@ -264,6 +264,12 @@ object Notifier {
             }
         } else msgs.forEach { style.addMessage((if (it.urgent) "🚨 " else "") + preview(it), it.ts, peer) }
 
+        // «Вміст сповіщень» (Налаштування → Сповіщення): 0 — усе, 1 — лише хто, 2 — нічого
+        val level = ua.dvoie.chat.ui.Prefs.notifLevel()
+        val count = if (msgs.size == 1) L("Нове повідомлення") else L("Нових повідомлень: {0}", msgs.size)
+        // з кодом на застосунок «Відповісти» не даємо: інакше з чужих рук можна писати від мого імені, не знаючи коду
+        val canReply = level == 0 && !ua.dvoie.chat.ui.AppLock.enabled.value && ua.dvoie.chat.data.Groups.canWrite(chat, Repo.uid)
+
         val code = chatId.hashCode()
         val open = PendingIntent.getActivity(
             ctx, code,
@@ -306,11 +312,16 @@ object Notifier {
             })
             .setSmallIcon(R.drawable.ic_notif)
             .setColor(0xFF7C5CFF.toInt())
-            .setLargeIcon(avatar(ctx, chat))
-            .setStyle(style)
+            .apply {
+                when (level) {
+                    0 -> setLargeIcon(avatar(ctx, chat)).setStyle(style)
+                    1 -> setLargeIcon(avatar(ctx, chat)).setContentTitle(chat.peerName).setContentText(count)
+                    else -> setContentTitle("Dvoie").setContentText(count)
+                }
+            }
             .setContentIntent(open)
             // «Писати можуть лише адміни», а я ні — без «Відповісти» (відповідь однаково не пішла б)
-            .apply { if (ua.dvoie.chat.data.Groups.canWrite(chat, Repo.uid)) addAction(replyAction) }
+            .apply { if (canReply) addAction(replyAction) }
             .addAction(readAction)
             .setAutoCancel(true)
             .setCategory(NotificationCompat.CATEGORY_MESSAGE)

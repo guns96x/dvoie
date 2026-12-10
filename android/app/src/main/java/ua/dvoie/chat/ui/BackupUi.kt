@@ -110,14 +110,16 @@ fun BackupSettings() {
     }
 
     // короткий пояснювальний рядок — без окремої картки
-    Text(L("Копія переписки — у вашому сховищі й під вашим паролем. Ні Dvoie, ні Google чи Dropbox її не прочитають."),
+    Text(L("Копія переписки — у вашому сховищі й під вашим паролем. Ні Dvoie, ні хмарний сервіс її не прочитають."),
         color = c.secondary, fontSize = 13.sp, lineHeight = 17.sp, modifier = Modifier.padding(start = 30.dp, end = 30.dp, top = 12.dp))
 
     SettingsGroup(L("Куди зберігати")) {
         DestRow(Lu.HardDriveUpload, L("Google Диск"), if (dest == Backup.Dest.GDRIVE) L("Підключено · папка «Dvoie — резервні копії»") else L("Ваш акаунт Google"), Color(0xFF2BB673),
             dest == Backup.Dest.GDRIVE) { connectDrive() }
-        RowDivider()
+        // Dropbox — лише якщо в збірці є ключ застосунку (інакше раніше висів неробочий пункт «Ще не налаштовано»)
         val dbx = BackupDest.Dropbox.available
+        if (dbx || dest == Backup.Dest.DROPBOX) {
+        RowDivider()
         DestRow(Lu.Cloud, "Dropbox", when {
             !dbx -> L("Ще не налаштовано в цій версії")
             dest == Backup.Dest.DROPBOX -> L("Підключено · Apps/Dvoie")
@@ -125,6 +127,7 @@ fun BackupSettings() {
         }, Color(0xFF3A8DFF), dest == Backup.Dest.DROPBOX, enabled = dbx) {
             runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(BackupDest.Dropbox.authUrl(ctx)))) }
                 .onFailure { toast(L("Немає браузера для входу в Dropbox")) }
+        }
         }
         RowDivider()
         DestRow(Lu.Folder, L("Папка"), if (dest == Backup.Dest.FOLDER) (Backup.folderLabel(ctx) ?: L("Вибрано")) else L("На телефоні, SD-карті чи в іншому хмарному застосунку"),
