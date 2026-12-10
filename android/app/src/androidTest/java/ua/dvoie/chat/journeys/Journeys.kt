@@ -8,6 +8,7 @@ import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
@@ -157,8 +158,12 @@ class Journeys {
         runCatching { ins.uiAutomation.grantRuntimePermission(ins.targetContext.packageName, android.Manifest.permission.ACCESS_FINE_LOCATION) }
         J.launchFake().use {
             rule.waitText("Оксана").performClick()
+            // «Геопозиція» — і підпис бульбашок у стрічці (тестові дані); пункт меню вкладень з'являється у спливному вікні — останнім
+            val geo = { rule.onAllNodesWithText(t("Геопозиція")).fetchSemanticsNodes().size }
+            val before = geo()
             rule.waitDesc(t("Прикріпити")).performClick()
-            rule.waitText(t("Геопозиція")).performClick()
+            rule.waitUntil(J.WAIT) { geo() > before }
+            rule.onAllNodesWithText(t("Геопозиція")).onLast().performClick()
             rule.waitText(t("Обрати місце на мапі")).performClick()
             rule.waitText(t("Надіслати це місце"))
             rule.waitText(t("Моя геопозиція")).performClick()
@@ -186,10 +191,12 @@ class Journeys {
                 rule.waitText(t("Стікери")).performClick()
                 rule.waitDesc(t("Каталог стікерів")).performClick()
                 rule.waitText("Журні любов"); rule.waitText("Журні коти")
-                rule.onNode(hasSetTextAction()).performTextInput("кіт")
+                // два поля: введення повідомлення й пошук каталогу (нижче, останнє)
+                rule.onAllNodes(hasSetTextAction()).onLast().performTextInput("кіт")
                 rule.waitUntil(J.WAIT) { rule.onAllNodesWithText("Журні любов").fetchSemanticsNodes().isEmpty() }
                 rule.waitText("Журні коти").performClick()
-                rule.waitDesc(t("Назад"))
+                // перегляд набору: поле пошуку зникає, лишається тільки поле повідомлення
+                rule.waitUntil(J.WAIT) { rule.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().size == 1 }
                 assertTrue("у перегляді є «Додати»", rule.onAllNodesWithText(t("Додати")).fetchSemanticsNodes().isNotEmpty())
             }
         } finally {
