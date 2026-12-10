@@ -342,6 +342,8 @@ object Music {
     suspend fun togglePreview(t: Track): Boolean {
         if (previewPlaying.value == key(t)) { stopPreview(); return true }
         stopPreview()
+        // номер запиту: подвійний тап чи «стоп» під час пошуку уривка — застарілий запит не створює другого плеєра
+        val gen = previewGen
         previewLoading.value = true
         val url = withContext(Dispatchers.IO) {
             runCatching {
@@ -352,6 +354,7 @@ object Music {
                 j.optJSONArray("results")?.optJSONObject(0)?.optString("previewUrl")?.ifEmpty { null }
             }.getOrNull()
         }
+        if (gen != previewGen) return true
         if (url == null) { previewLoading.value = false; return false }
         ua.dvoie.chat.media.AudioPlayer.stop()
         player = MediaPlayer().apply {
@@ -365,7 +368,10 @@ object Music {
         return true
     }
 
+    @Volatile private var previewGen = 0
+
     fun stopPreview() {
+        previewGen++
         runCatching { player?.stop() }
         runCatching { player?.release() }
         player = null

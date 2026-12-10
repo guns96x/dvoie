@@ -358,7 +358,11 @@ private fun NoteEditor(kind: String, item: Shared.Item?, onDismiss: () -> Unit, 
     if (pickTime) {
         val cal = Calendar.getInstance().apply { timeInMillis = at }
         val tp = androidx.compose.material3.rememberTimePickerState(cal.get(Calendar.HOUR_OF_DAY), cal.get(Calendar.MINUTE), is24Hour = true)
-        var dayOff by remember { mutableIntStateOf(0) }
+        // день — з уже вибраного часу (раніше завжди «Сьогодні»: правка хвилин переносила завтрашнє нагадування на сьогодні)
+        var dayOff by remember { mutableIntStateOf(run {
+            val today = Calendar.getInstance().apply { set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0) }.timeInMillis
+            Math.floorDiv(at - today, 86_400_000L).toInt().coerceIn(0, 2)
+        }) }
         GlassDialog(
             onDismissRequest = { pickTime = false }, containerColor = c.card, title = { Text(L("Час нагадування")) },
             text = {

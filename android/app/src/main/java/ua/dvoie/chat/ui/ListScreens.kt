@@ -572,7 +572,8 @@ fun SearchScreen(nav: NavController) {
                         scope.launch {
                             try {
                                 val id = Repo.openChatWith(p)
-                                nav.navigate("chat/$id") { popUpTo("chats") }
+                                // подвійний тап не відкриває той самий чат двічі (інакше «Назад» веде в його ж копію)
+                                nav.navigate("chat/$id") { popUpTo("chats"); launchSingleTop = true }
                             } catch (e: Exception) { error = e.message }
                         }
                     }.padding(horizontal = 12.dp, vertical = 10.dp),
