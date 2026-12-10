@@ -214,12 +214,35 @@ object Skins {
         ),
     )
 
+    /** «Чорна» (AMOLED): справжній чорний фон, нейтральні сірі, без сяйва й скла — береже батарею на OLED (10.12, docs/UI.md). */
+    private val black = ChatColors(
+        dark = true,
+        header = Color(0xFF000000), onHeader = Color(0xFFF2F2F5),
+        bg = Color(0xFF000000), wallpaper = listOf(Color(0xFF000000), Color(0xFF000000), Color(0xFF000000)),
+        bubbleOut = Color(0xFF6F55F0), outGradient = listOf(Color(0xFF6F55F0), Color(0xFF6F55F0)),
+        bubbleIn = Color(0xFF1C1C1F),
+        text = Color(0xFFF2F2F5), textOut = Color.White,
+        metaOut = Color(0xCCFFFFFF), metaIn = Color(0xFFA1A1A8),
+        accent = Color(0xFFA896FF), accent2 = Color(0xFF6F55F0), accentOut = Color.White,
+        secondary = Color(0xFFA1A1A8), divider = Color(0xFF242427),
+        list = Color(0xFF000000), card = Color(0xFF151517), inputBar = Color(0xFF151517),
+        chip = Color(0x29FFFFFF), online = Color(0xFF4ADE80),
+        look = Look(
+            base = Color(0xFF000000), glassFill = Color(0xFF151517), glassStrong = Color(0xFF151517),
+            glassLine = Color(0x14FFFFFF), shadow = Color(0x00000000),
+            blobs = listOf(Color(0xFF000000), Color(0xFF000000), Color(0xFF000000)), blobAlpha = 0f,
+            texture = Texture.NONE, animated = false, corner = 16f, flat = true,
+        ),
+    )
+
     val all = listOf(
         Skin("aurora", L("Аврора"), L("Бузкове сяйво й скло"), null, { null }, "LauncherAurora", false,
             listOf(Color(0xFF1C1836), Color(0xFF2E2850), Color(0xFF7C5CFF), Color(0xFF9D88FF))),
         // іконка на робочому столі — та сама, що в «Аврори» (окремої поки немає)
         Skin("simple", L("Проста"), L("Рівні кольори, без сяйва й скла"), simple, { null }, "LauncherAurora", false,
             listOf(Color(0xFF1D1838), Color(0xFF3A3460), Color(0xFF7C5CFF), Color(0xFFB8A6FF))),
+        Skin("black", L("Чорна"), L("Справжній чорний, береже батарею"), black, { null }, "LauncherAurora", false,
+            listOf(Color(0xFF000000), Color(0xFF1C1C1F), Color(0xFF6F55F0), Color(0xFFA896FF))),
         Skin("bourbon", L("Бурбон"), L("Темна шкіра, бурштин і золото"), bourbon, { SkinFonts.Lora }, "LauncherBourbon", true,
             listOf(Color(0xFF1A120B), Color(0xFF33231A), Color(0xFFB8741E), Color(0xFFE0A34A)), { SkinFonts.Playfair }),
         Skin("iron", L("Залізо"), L("Сталь, хром і помаранчевий"), iron, { null }, "LauncherIron", true,

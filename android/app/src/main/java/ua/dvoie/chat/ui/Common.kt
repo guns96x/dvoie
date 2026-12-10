@@ -77,9 +77,9 @@ val LightChat = ChatColors(
     bubbleOut = Color(0xFF7B5CFF), outGradient = listOf(Color(0xFF7C5CFF), Color(0xFFA25BF7)),
     bubbleIn = Color.White,
     text = Color(0xFF17162B), textOut = Color.White,
-    metaOut = Color(0xE6FFFFFF), metaIn = Color(0xFF6F6C8C),
+    metaOut = Color(0xE6FFFFFF), metaIn = Color(0xFF615E80),
     accent = Color(0xFF6A47F5), accent2 = Color(0xFFB45BF2), accentOut = Color.White,
-    secondary = Color(0xFF66638A), divider = Color(0xFFECEAF5),
+    secondary = Color(0xFF57547B), divider = Color(0xFFECEAF5),
     list = Color(0xFFF6F5FB), card = Color.White, inputBar = Color.White,
     chip = Color(0x261F1A4A), online = Color(0xFF2ECC71),
 )
@@ -93,9 +93,9 @@ val DarkChat = ChatColors(
     bubbleOut = Color(0xFF7A62F2), outGradient = listOf(Color(0xFF735AF0), Color(0xFF9B5CEB)),
     bubbleIn = Color(0x30FFFFFF),   // скляна вхідна бульбашка поверх «Аврори»
     text = Color(0xFFF2F1FA), textOut = Color.White,
-    metaOut = Color(0xE6FFFFFF), metaIn = Color(0xFFB0AECB),
+    metaOut = Color(0xE6FFFFFF), metaIn = Color(0xFFC0BED8),
     accent = Color(0xFF9D88FF), accent2 = Color(0xFFCB7CF7), accentOut = Color.White,
-    secondary = Color(0xFFAEA9CC), divider = Color(0xFF3A3363),
+    secondary = Color(0xFFC3BFDD), divider = Color(0xFF3A3363),
     list = Color(0xFF1C1836), card = Color(0xFF29234D), inputBar = Color(0xFF29234D),
     chip = Color(0x40FFFFFF), online = Color(0xFF3DDC84),
 )

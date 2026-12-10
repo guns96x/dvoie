@@ -183,7 +183,7 @@ fun ChatListScreen(nav: NavController) {
             val meP by Repo.me.collectAsState()
             // Шапка: моя аватарка (меню з функціями), заголовок, новий чат
             Row(
-                Modifier.fillMaxWidth().padding(start = 16.dp, end = 14.dp, top = 10.dp, bottom = 6.dp),
+                Modifier.fillMaxWidth().padding(start = 16.dp, end = 14.dp, top = 4.dp, bottom = 2.dp),   // 10.12: компактніше — більше чатів на екрані
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Box(Modifier.clip(CircleShape).clickable { dscope.launch { drawer.open() } }) {
@@ -192,24 +192,24 @@ fun ChatListScreen(nav: NavController) {
                 Spacer(Modifier.width(12.dp))
                 androidx.compose.animation.AnimatedContent(tab, label = "title", modifier = Modifier.weight(1f),
                     transitionSpec = { androidx.compose.animation.fadeIn() togetherWith androidx.compose.animation.fadeOut() }) { t ->
-                    Text(if (t == 0) L("Чати") else L("Дзвінки"), fontFamily = LocalDisplayFont.current, fontSize = 30.sp, fontWeight = FontWeight.SemiBold, color = c.text, letterSpacing = (-0.6).sp)
+                    Text(if (t == 0) L("Чати") else L("Дзвінки"), fontFamily = LocalDisplayFont.current, fontSize = 26.sp, fontWeight = FontWeight.SemiBold, color = c.text, letterSpacing = (-0.6).sp)
                 }
                 // ✨ Помічник по всіх чатах — під рукою, поруч із «новий чат». Та сама скляна кнопка, що й «новий чат»,
                 // відрізняє її лише іскра кольорами теми й ледь помітний відтінок акценту (без чужорідного кільця, 08.12)
-                Box(Modifier.size(42.dp).glass(CircleShape, depth = 10.dp).background(c.accent.copy(alpha = if (c.dark) 0.14f else 0.08f))
+                Box(Modifier.size(40.dp).glass(CircleShape, depth = 10.dp).background(c.accent.copy(alpha = if (c.dark) 0.14f else 0.08f))
                     .semantics { contentDescription = L("Помічник ШІ") }
                     .clickable { aiAll = true }, contentAlignment = Alignment.Center) {
                     AiSpark(Modifier.size(21.dp))
                 }
                 Spacer(Modifier.width(10.dp))
-                Box(Modifier.size(42.dp).glass(CircleShape, depth = 10.dp).clickable { nav.navigate("search") }, contentAlignment = Alignment.Center) {
+                Box(Modifier.size(40.dp).glass(CircleShape, depth = 10.dp).clickable { nav.navigate("search") }, contentAlignment = Alignment.Center) {
                     Icon(Lu.SquarePen, L("Новий чат"), tint = c.text, modifier = Modifier.size(20.dp))
                 }
             }
             // Скляний пошук
             Row(
-                Modifier.padding(horizontal = 16.dp, vertical = 6.dp).fillMaxWidth().height(42.dp)
-                    .glass(RoundedCornerShape(21.dp)).clickable { nav.navigate("search") }.padding(horizontal = 14.dp),
+                Modifier.padding(horizontal = 16.dp, vertical = 4.dp).fillMaxWidth().height(40.dp)
+                    .glass(RoundedCornerShape(20.dp)).clickable { nav.navigate("search") }.padding(horizontal = 14.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Icon(Lu.Search, null, tint = c.secondary, modifier = Modifier.size(18.dp))

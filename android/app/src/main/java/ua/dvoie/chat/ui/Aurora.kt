@@ -101,7 +101,7 @@ fun AuroraBackground(modifier: Modifier = Modifier, variant: Int = 0, content: @
     val phase = t.animateFloat(0f, 6.2832f, infiniteRepeatable(tween(30000, easing = LinearEasing), RepeatMode.Restart), label = "ph")
     val cols = Aurora.blobs(c)
     val look = c.look
-    val alpha = look?.blobAlpha ?: if (c.dark) 0.62f else 0.5f
+    val alpha = look?.blobAlpha ?: if (c.dark) 0.44f else 0.38f   // 10.12: спокійніше (було 0.62 / 0.5) — менше ряботи під текстом
     val still = look != null && !look.animated
     Box(modifier.background(Aurora.base(c))) {
         // Плями — в окремому шарі: щокадрово перемальовується лише він, а не весь екран зі склом і тінями
@@ -178,7 +178,7 @@ fun Modifier.glass(shape: Shape = Rd.l, strong: Boolean = false, depth: Dp = 0.d
 /** Нерухомий фон «Аврора» для другорядних екранів (налаштування, нотатки, профіль). */
 fun Modifier.auroraStatic(c: ChatColors): Modifier = this.background(Aurora.base(c)).drawBehind {
     val cols = Aurora.blobs(c)
-    val a = if (c.dark) 0.55f else 0.4f
+    val a = if (c.dark) 0.4f else 0.3f
     listOf(Triple(Offset(size.width * 1.0f, size.height * 0.05f), size.width * 0.9f, 0),
         Triple(Offset(0f, size.height * 0.72f), size.width * 0.8f, 1)).forEach { (o, r, i) ->
         drawCircle(Brush.radialGradient(0f to cols[i].copy(alpha = a), 0.45f to cols[i].copy(alpha = a * 0.4f), 1f to Color.Transparent,

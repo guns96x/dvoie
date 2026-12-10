@@ -2,6 +2,7 @@ package ua.dvoie.chat.journeys
 
 import android.content.Intent
 import android.view.WindowManager
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.hasSetTextAction
@@ -84,6 +85,20 @@ class Journeys {
                 rule.waitText(t("Проста")).performClick()
                 rule.waitUntil(J.WAIT) { Skins.current.value.id == "simple" }
                 assertEquals("simple", Skins.current.value.id)
+            }
+        } finally {
+            InstrumentationRegistry.getInstrumentation().runOnMainSync { Skins.set(before) }
+        }
+    }
+
+    /** Стиль «Чорна» (AMOLED): справді чорна основа (і повертаємо як було). */
+    @Test fun pickBlackStyle() {
+        val before = Skins.current.value.id
+        try {
+            J.launchFake("start" to "appearance").use {
+                rule.waitText(t("Чорна")).performClick()
+                rule.waitUntil(J.WAIT) { Skins.current.value.id == "black" }
+                assertEquals(0xFF000000.toInt(), Skins.current.value.colors!!.look!!.base.toArgb())
             }
         } finally {
             InstrumentationRegistry.getInstrumentation().runOnMainSync { Skins.set(before) }

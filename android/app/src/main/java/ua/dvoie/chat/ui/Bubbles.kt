@@ -125,18 +125,23 @@ class BubbleShape(private val out: Boolean, private val tail: Boolean, private v
             )
         }
         if (!tail) return Outline.Generic(body)
+        // Хвіст плавно виростає з краю бульбашки (без «гачка»: край не йде прямо вниз і не відгинається вбік в останню мить),
+        // кінчик ледь заокруглений
+        val th = minOf(16.dp.toPx(), h * 0.6f)
         val tl = Path().apply {
             if (out) {
-                moveTo(rg - 10.dp.toPx(), h)
-                lineTo(w, h)
-                quadraticTo(rg + 1.dp.toPx(), h - 2.dp.toPx(), rg, h - 13.dp.toPx())
-                lineTo(rg - 10.dp.toPx(), h - 13.dp.toPx())
+                moveTo(rg - 10.dp.toPx(), h - th)
+                lineTo(rg, h - th)
+                cubicTo(rg, h - th * 0.35f, rg + t * 0.45f, h - 1.dp.toPx(), w - 0.6.dp.toPx(), h - 0.4.dp.toPx())
+                quadraticTo(w + 0.4.dp.toPx(), h, w - 2.dp.toPx(), h)
+                lineTo(rg - 10.dp.toPx(), h)
                 close()
             } else {
-                moveTo(l + 10.dp.toPx(), h)
-                lineTo(0f, h)
-                quadraticTo(l - 1.dp.toPx(), h - 2.dp.toPx(), l, h - 13.dp.toPx())
-                lineTo(l + 10.dp.toPx(), h - 13.dp.toPx())
+                moveTo(l + 10.dp.toPx(), h - th)
+                lineTo(l, h - th)
+                cubicTo(l, h - th * 0.35f, l - t * 0.45f, h - 1.dp.toPx(), 0.6.dp.toPx(), h - 0.4.dp.toPx())
+                quadraticTo(-0.4.dp.toPx(), h, 2.dp.toPx(), h)
+                lineTo(l + 10.dp.toPx(), h)
                 close()
             }
         }
@@ -479,14 +484,15 @@ fun Bubble(
                     interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null
                 ) { Haptic.tick(view); onToggleSelect() })
             }
-            // Не надіслалось — явна кнопка під бульбашкою (тап по кружечку/відео керує плеєром, тож «тап = повтор» там не працює)
+            // Не надіслалось. Текст — як у Telegram: лише червоний «!» біля часу, тап по бульбашці = повтор (і плашка над чатом).
+            // Медіа — тихий підпис під бульбашкою (тап по кружечку/відео/голосовому керує плеєром, тож «тап = повтор» там не працює)
             if (out && m.status == -1 && !selecting) {
                 // файлу вже немає — повтор марний, тож і кнопки не показуємо
                 val fileGone = remember(m.localPath, m.remotePath) {
                     m.remotePath == null && m.localPath != null && m.type in setOf("image", "video", "voice", "file", "round") &&
                         !java.io.File(m.localPath).exists()
                 }
-                FailedRow(fileGone) { Haptic.tick(view); onRetry(m) }
+                if (m.type != "text" || fileGone) FailedRow(fileGone) { Haptic.tick(view); onRetry(m) }
             }
             // Печатки — відбиток на зовнішньому нижньому куточку бульбашки (не на тексті й не на часі);
             // щойно поставлена «притискається»
@@ -832,24 +838,19 @@ private fun RoundGone(mine: Boolean) {
     }
 }
 
-/** «Не надіслано · Повторити» під вихідним повідомленням зі статусом -1. Уся плашка — одна велика ціль для пальця. */
+/** Тихий підпис «Не надіслано · Повторити» під вихідним медіа зі статусом -1 (без плашки — не важчий за саму бульбашку). */
 @Composable
 private fun FailedRow(fileGone: Boolean, onRetry: () -> Unit) {
     val c = LocalChat.current
-    val red = Color(0xFFE53935)
     Row(
-        Modifier.padding(top = 4.dp, end = 4.dp).heightIn(min = 36.dp).clip(RoundedCornerShape(50))
-            .background(c.card).clickable(enabled = !fileGone, onClick = onRetry).padding(start = 10.dp, end = 12.dp),
+        Modifier.padding(top = 1.dp, end = 6.dp).heightIn(min = 28.dp).clip(Rd.s)
+            .clickable(enabled = !fileGone, onClick = onRetry).padding(horizontal = 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Icon(Lu.CircleAlert, null, tint = red, modifier = Modifier.size(15.dp))
-        Spacer(Modifier.width(6.dp))
-        Text(if (fileGone) L("Не надіслано — файлу вже немає") else L("Не надіслано"), color = c.secondary, fontSize = 13.sp)
+        Text(if (fileGone) L("Не надіслано — файлу вже немає") else L("Не надіслано"), color = c.secondary, fontSize = 12.sp)
         if (fileGone) return@Row
-        Spacer(Modifier.width(10.dp))
-        Icon(Lu.RefreshCw, null, tint = c.accent, modifier = Modifier.size(15.dp))
-        Spacer(Modifier.width(5.dp))
-        Text(L("Повторити"), color = c.accent, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+        Text(" · ", color = c.secondary, fontSize = 12.sp)
+        Text(L("Повторити"), color = c.accent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
     }
 }
 

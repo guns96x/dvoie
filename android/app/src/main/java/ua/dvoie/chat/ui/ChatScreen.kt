@@ -664,7 +664,7 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
     AuroraBackground(Modifier.fillMaxSize(), variant = 1) {
     Box(Modifier.fillMaxSize().then(if (Looks.wall.intValue == 0 && Looks.myWall.intValue == 0) Modifier else Modifier.wallpaper(c))
         // візерунок — у будь-якому стилі, кольором його акценту
-        .then(if (Looks.pattern.intValue == 1) Modifier.doodles(c.accent.copy(alpha = if (c.dark) 0.11f else 0.09f)) else Modifier)
+        .then(if (Looks.pattern.intValue == 1) Modifier.doodles(c.accent.copy(alpha = if (c.dark) 0.075f else 0.065f)) else Modifier)
         .imePadding()) {
         // Повідомлення прокручуються ПІД шапкою й полем вводу, а ті розмивають їх — справжнє матове скло
         val hz = remember { HazeState() }

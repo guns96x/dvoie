@@ -55,7 +55,7 @@ object Looks {
     data class Accent(val name: String, val a: Color, val b: Color)
     data class Wall(val name: String, val light: List<Color>, val dark: List<Color>)
 
-    val accents = listOf(
+    private val fixed = listOf(
         Accent(L("Фіолет"), Color(0xFF7C5CFF), Color(0xFFB45BF2)),
         Accent(L("Ніч"), Color(0xFF5B3FE0), Color(0xFFE06BC8)),
         Accent(L("Океан"), Color(0xFF2F80ED), Color(0xFF3CC4E8)),
@@ -64,6 +64,20 @@ object Looks {
         Accent(L("Рожевий"), Color(0xFFE64980), Color(0xFFFF7EB3)),
         Accent(L("Графіт"), Color(0xFF4A5568), Color(0xFF8B95A5)),
     )
+
+    private var app: Context? = null
+    /**
+     * Кольори акценту: свої + «Системний» (Material You, Android 12+) — береться зі шпалер телефона щоразу наново,
+     * тож змінили шпалери — змінився й колір. Стоїть останнім, щоб номери збережених варіантів не зсувались.
+     */
+    val accents: List<Accent> get() {
+        val ctx = app ?: return fixed
+        if (android.os.Build.VERSION.SDK_INT < 31) return fixed
+        return runCatching {
+            fixed + Accent(L("Системний"), Color(ctx.getColor(android.R.color.system_accent1_500)),
+                Color(ctx.getColor(android.R.color.system_accent3_400)))
+        }.getOrDefault(fixed)
+    }
 
     val walls = listOf(
         Wall(L("Як колір"), emptyList(), emptyList()),
@@ -103,6 +117,7 @@ object Looks {
 
     fun init(ctx: Context) {
         sp = ctx.getSharedPreferences("looks", Context.MODE_PRIVATE)
+        app = ctx.applicationContext
         pattern.intValue = sp.getInt("pattern", 1)
         reload()
     }
@@ -133,8 +148,9 @@ object Looks {
     fun apply(base: ChatColors): ChatColors {
         var c = base
         val d = base.dark
-        if (accent.intValue in 1 until accents.size) {
-            val a = accents[accent.intValue]
+        val all = accents
+        if (accent.intValue in 1 until all.size) {
+            val a = all[accent.intValue]
             c = c.copy(
                 accent = if (d) lerp(a.a, Color.White, 0.18f) else a.a, accent2 = a.b,
                 bubbleOut = a.a, outGradient = listOf(a.a, a.b),

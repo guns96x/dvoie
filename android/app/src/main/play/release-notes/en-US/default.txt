@@ -1,5 +1,3 @@
-New vector maps that match the theme. Faster startup.
-Faster screen transitions; back is instant, no animation.
-More harmonious look: corners, menus, buttons and avatars match the style; new "Simple" style.
-One-time messages: arrive blurred, open with a tap, no screenshots; optional timer.
-Dates follow the app language; clearer ticks and switches.
+Calmer look: quieter background, crisper text, new bubble tails, more compact chat list.
+New themes: "Black" (true black, saves battery) and a "System" color from your wallpaper.
+"Not sent" is now just a red mark by the time, no big banners.
