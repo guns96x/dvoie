@@ -62,7 +62,7 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
                 androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.fillMaxSize()) {
                 val nav = rememberNavController()
                 // Переходи — коротке згасання (NavFx у Feel.kt); «перелітання» аватара прибрано 08.12 на прохання власника.
-                // Прогнозований «назад» увімкнено 08.12 (navigation 2.10): у 2.9 інколи застрягав посередині.
+                // Прогнозований «назад» вимкнено (10.12, власник): анімація повернення до списку заважала; «назад» — те саме згасання.
                 NavHost(nav, startDestination = start,
                     enterTransition = { ua.dvoie.chat.ui.NavFx.enterOf(this) },
                     exitTransition = { ua.dvoie.chat.ui.NavFx.exit },
