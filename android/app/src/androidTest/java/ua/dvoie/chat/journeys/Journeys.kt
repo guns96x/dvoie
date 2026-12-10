@@ -135,6 +135,68 @@ class Journeys {
         }
     }
 
+    /** «Вміст сповіщень»: вибір «Лише хто написав» справді змінює налаштування (і повертаємо як було). */
+    @Test fun notifContentSetting() {
+        val before = ua.dvoie.chat.ui.Prefs.notifContent.intValue
+        try {
+            J.launchFake("start" to "settings/notif").use {
+                rule.waitText(t("Вміст сповіщень")).performClick()
+                rule.waitText(t("Лише хто написав")).performClick()
+                rule.waitUntil(J.WAIT) { ua.dvoie.chat.ui.Prefs.notifLevel() == 1 }
+                rule.waitText(t("Лише хто написав"))   // підпис пункту в налаштуваннях
+            }
+        } finally {
+            InstrumentationRegistry.getInstrumentation().runOnMainSync { ua.dvoie.chat.ui.Prefs.setNotifContent(before) }
+        }
+    }
+
+    /** Геопозиція → «Обрати місце на мапі»: з'являються шпилька й «Надіслати це місце», «Моя геопозиція» повертає назад. */
+    @Test fun pickPlaceOnMap() {
+        val ins = InstrumentationRegistry.getInstrumentation()
+        // без системного запиту дозволу поверх екрана
+        runCatching { ins.uiAutomation.grantRuntimePermission(ins.targetContext.packageName, android.Manifest.permission.ACCESS_FINE_LOCATION) }
+        J.launchFake().use {
+            rule.waitText("Оксана").performClick()
+            rule.waitDesc(t("Прикріпити")).performClick()
+            rule.waitText(t("Геопозиція")).performClick()
+            rule.waitText(t("Обрати місце на мапі")).performClick()
+            rule.waitText(t("Надіслати це місце"))
+            rule.waitText(t("Моя геопозиція")).performClick()
+            rule.waitText(t("Надіслати мою геопозицію"))
+        }
+    }
+
+    /**
+     * Каталог стікерів (без мережі: підкладаємо каталог у кеш застосунку): вкладка показує набори, пошук звужує список,
+     * дотик — перегляд набору з «Додати».
+     */
+    @Test fun stickerCatalog() {
+        val ctx = InstrumentationRegistry.getInstrumentation().targetContext
+        val cache = java.io.File(ctx.filesDir, "sticker_catalog.json")
+        val saved = cache.takeIf { it.isFile }?.readBytes()
+        cache.writeText("""{"version":1,"packs":[
+            {"id":"j-love","title":{"uk":"Журні любов","en":"Журні любов"},"tags":["любов"],"cover":"2764_fe0f","bytes":1,
+             "stickers":[{"cp":"2764_fe0f","e":"❤️","kw":["серце","кохаю"]}]},
+            {"id":"j-cats","title":{"uk":"Журні коти","en":"Журні коти"},"tags":["тварини"],"cover":"1f63a","bytes":1,
+             "stickers":[{"cp":"1f63a","e":"😺","kw":["кіт","котик"]}]}]}""")
+        try {
+            J.launchFake().use {
+                rule.waitText("Оксана").performClick()
+                rule.waitDesc(t("Смайли")).performClick()
+                rule.waitText(t("Стікери")).performClick()
+                rule.waitDesc(t("Каталог стікерів")).performClick()
+                rule.waitText("Журні любов"); rule.waitText("Журні коти")
+                rule.onNode(hasSetTextAction()).performTextInput("кіт")
+                rule.waitUntil(J.WAIT) { rule.onAllNodesWithText("Журні любов").fetchSemanticsNodes().isEmpty() }
+                rule.waitText("Журні коти").performClick()
+                rule.waitDesc(t("Назад"))
+                assertTrue("у перегляді є «Додати»", rule.onAllNodesWithText(t("Додати")).fetchSemanticsNodes().isNotEmpty())
+            }
+        } finally {
+            if (saved != null) cache.writeBytes(saved) else cache.delete()
+        }
+    }
+
     /** Пошук у чаті (шапка → «Пошук») знаходить повідомлення: лічильник «1/1». Пошук зі списку чатів — це люди на сервері. */
     @Test fun searchInChat() {
         J.launchFake().use {

@@ -1,4 +1,5 @@
-Your own sticker packs: make them from your photos and share with loved ones, all end-to-end encrypted.
-Calmer look: quieter background, crisper text, new bubble tails, more compact chat list.
-New themes: "Black" (true black, saves battery) and a "System" color from your wallpaper.
-"Not sent" is now just a red mark by the time, no big banners.
+Sticker catalog: 12 free animated packs with search, saved on your phone, work offline.
+Directions to a place: tap it on the map and open in Google Maps, Waze or another navigator.
+"Pick a place on the map" — send a meeting spot, not only where you are.
+"Notification content": show the text, the name only, or nothing.
+Dozens of stability, privacy and battery fixes.

@@ -526,7 +526,8 @@ fun SearchScreen(nav: NavController) {
         if (q.trim().length < 3) { results = emptyList(); return@LaunchedEffect }
         delay(350)
         busy = true
-        results = try { Repo.search(q) } catch (e: Exception) { error = e.message; emptyList() }
+        // скасування (людина друкує далі) — не помилка: інакше під полем лишався текст «…was cancelled»
+        results = try { Repo.search(q) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { error = e.message; emptyList() }
         busy = false
     }
 
