@@ -431,7 +431,7 @@ private fun InCall(s: CallSession, chat: Chat?) {
             "busy_remote" -> L("Зайнято")
             "declined_remote" -> L("Дзвінок відхилено")
             "timeout" -> L("Не відповідає")
-            "failed" -> if (s.startedAt.value == 0L) L("Не вдалося з'єднатися: {0}", s.failHint) else L("З'єднання втрачено")
+            "failed" -> if (started == 0L) L("Не вдалося з'єднатися: {0}", s.failHint) else L("З'єднання втрачено")
             "lost" -> L("З'єднання втрачено")
             else -> L("Дзвінок завершено")
         }

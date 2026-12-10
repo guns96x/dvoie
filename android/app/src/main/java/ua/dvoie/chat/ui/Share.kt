@@ -1,5 +1,8 @@
 package ua.dvoie.chat.ui
 
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.heightIn
 import ua.dvoie.chat.L
 
 import android.content.Context
@@ -188,6 +191,8 @@ fun ShareDialog(nav: NavController) {
                 s.text?.let { Text(it, color = c.secondary, fontSize = 13.sp, maxLines = 3, overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.padding(bottom = 10.dp)) }
                 if (rows.isEmpty()) Text(L("Спершу увійдіть і почніть чат."), color = c.secondary)
+                // багато чатів — список гортається, а не вилазить за діалог (нижні раніше було не дістати)
+                Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
                 rows.forEach { r ->
                     Row(Modifier.fillMaxWidth().clip(Rd.s).clickable { go(r.chat.chatId) }
                         .background(c.list).padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -196,6 +201,7 @@ fun ShareDialog(nav: NavController) {
                         Text(r.chat.peerName, color = c.text, fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
                     }
                     Spacer(Modifier.padding(3.dp))
+                }
                 }
             }
         },

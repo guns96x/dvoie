@@ -83,7 +83,7 @@ object Klipy {
     val enabled get() = BuildConfig.KLIPY_KEY.isNotBlank()
 
     /** Кеш першої сторінки на 15 хв — щоб гортання пакетів не з'їдало ліміт запитів. */
-    private val cache = HashMap<String, Pair<Long, Pair<List<Item>, Boolean>>>()
+    private val cache = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, Pair<List<Item>, Boolean>>>()
 
     private fun pick(file: JSONObject?, size: String): Triple<String, Int, Int>? {
         val s = file?.optJSONObject(size) ?: return null

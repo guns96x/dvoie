@@ -93,7 +93,7 @@ fun SignInScreen(onDone: () -> Unit) {
                                 .setAutoSelectEnabled(false)
                                 .build()
                             val req = GetCredentialRequest.Builder().addCredentialOption(option).build()
-                            val res = CredentialManager.create(ctx).getCredential(ctx as Activity, req)
+                            val res = CredentialManager.create(ctx).getCredential(ctx.findActivity() ?: ctx, req)
                             val cred = res.credential
                             if (cred is CustomCredential && cred.type == GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
                                 val g = GoogleIdTokenCredential.createFrom(cred.data)
@@ -193,4 +193,11 @@ fun SetupScreen(first: Boolean, onDone: () -> Unit) {
             else Text(if (first) L("Продовжити") else L("Зберегти"), fontSize = 16.sp)
         }
     }
+}
+
+/** Справжня Activity під обгорткою контексту (мова, тема) — `ctx as Activity` падав би з ClassCastException. */
+private tailrec fun android.content.Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is android.content.ContextWrapper -> baseContext.findActivity()
+    else -> null
 }

@@ -258,9 +258,15 @@ fun BackupSettings() {
     restoreFrom?.let { open ->
         PasswordDialog(confirm = false, title = L("Пароль цієї копії"), onDismiss = { restoreFrom = null }) { pw ->
             restoreFrom = null
-            scope.launch {
-                runCatching { withContext(Dispatchers.IO) { open().use { Backup.restore(ctx.applicationContext, it, pw) } } }
-                    .onSuccess { toast(it) }.onFailure { toast(it.message ?: L("Не вдалося відновити")) }
+            // Відновлення — у фоні застосунку, а не екрана: вийшли з налаштувань посеред відновлення — воно однаково
+            // доходить до кінця (раніше обривалося, і переписка лишалася відновленою наполовину).
+            val app = ctx.applicationContext
+            Toast.makeText(app, L("Відновлюю копію… Можна закрити цей екран"), Toast.LENGTH_SHORT).show()
+            ua.dvoie.chat.data.Repo.scope.launch {
+                val r = runCatching { withContext(Dispatchers.IO) { open().use { Backup.restore(app, it, pw) } } }
+                withContext(Dispatchers.Main) {
+                    Toast.makeText(app, r.getOrElse { it.message ?: L("Не вдалося відновити") }, Toast.LENGTH_LONG).show()
+                }
             }
         }
     }

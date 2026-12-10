@@ -218,7 +218,10 @@ object Gemini {
         val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeFile(path, o)
         var s = 1; while (maxOf(o.outWidth, o.outHeight) / s > 2400) s *= 2
-        val b = BitmapFactory.decodeFile(path, BitmapFactory.Options().apply { inSampleSize = s }) ?: error(L("Не вдалося відкрити фото"))
+        var b = BitmapFactory.decodeFile(path, BitmapFactory.Options().apply { inSampleSize = s }) ?: error(L("Не вдалося відкрити фото"))
+        // фото з камери часто лежить «боком» із позначкою повороту в EXIF — без неї ШІ читав чек чи документ перевернутим
+        val rot = runCatching { androidx.exifinterface.media.ExifInterface(path).rotationDegrees }.getOrDefault(0)
+        if (rot != 0) b = Bitmap.createBitmap(b, 0, 0, b.width, b.height, android.graphics.Matrix().apply { postRotate(rot.toFloat()) }, true)
         val k = 1800f / maxOf(b.width, b.height)
         val sc = if (k < 1f) Bitmap.createScaledBitmap(b, (b.width * k).toInt(), (b.height * k).toInt(), true) else b
         return ByteArrayOutputStream().also { sc.compress(Bitmap.CompressFormat.JPEG, 88, it) }.toByteArray()

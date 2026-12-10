@@ -1824,11 +1824,17 @@ object Repo {
      * Видалення акаунта (вимога Google Play): запит у приватний розділ (сервер стирає профіль, нікнейм і службові дані
      * протягом 30 днів), локальне стирання й вихід.
      */
+    /**
+     * Запит на видалення акаунта. Спершу — запит на сервер (до 20 с); не дійшов (немає зв'язку) — кидає помилку
+     * й нічого не стирає: інакше людина думала б, що акаунт видалено, а профіль лишився б на сервері.
+     */
     suspend fun requestAccountDeletion() {
         val me = uid
-        if (me != null) runCatching {
-            fs.collection("users").document(me).collection("private").document("delete_request")
-                .set(mapOf("ts" to System.currentTimeMillis(), "app" to Updater.currentName, "deleteRequested" to true)).await()
+        if (me != null) {
+            kotlinx.coroutines.withTimeout(20_000) {
+                fs.collection("users").document(me).collection("private").document("delete_request")
+                    .set(mapOf("ts" to System.currentTimeMillis(), "app" to Updater.currentName, "deleteRequested" to true)).await()
+            }
             // що можемо прибрати самі — одразу: нікнейм (звільняється для інших) і токени сповіщень
             runCatching {
                 val prof = fs.collection("users").document(me).get().await()

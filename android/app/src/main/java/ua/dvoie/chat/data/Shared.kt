@@ -245,6 +245,13 @@ object Reminders {
 
     fun fired(ctx: Context, id: String) = store(ctx).edit().remove(id).apply()
 
+    /** Відкласти на [ms]: під час «коду під примусом» нагадування зі справжньої переписки не показуємо. */
+    fun snooze(ctx: Context, id: String, text: String, chat: String?, msg: String?, ms: Long = 15 * 60_000L) {
+        val at = System.currentTimeMillis() + ms
+        store(ctx).edit().putString(id, JSONObject().put("at", at).put("text", text).apply { if (chat != null) put("chat", chat).put("msg", msg) }.toString()).apply()
+        arm(ctx, id, at, text, chat, msg)
+    }
+
     /** Після перезавантаження чи оновлення застосунку — заново ставимо всі майбутні будильники. */
     fun restore(ctx: Context) {
         val now = System.currentTimeMillis()
@@ -278,6 +285,9 @@ object Reminders {
 class ReminderReceiver : BroadcastReceiver() {
     override fun onReceive(ctx: Context, intent: Intent) {
         val id = intent.getStringExtra("id") ?: "r"
+        if (ua.dvoie.chat.data.Repo.inDecoy) {
+            Reminders.snooze(ctx, id, intent.getStringExtra("text") ?: "", intent.getStringExtra("chat"), intent.getStringExtra("msg")); return
+        }
         Reminders.fired(ctx, id)
         Reminders.notify(ctx, id.hashCode(), L("⏰ Нагадування"), intent.getStringExtra("text") ?: "",
             intent.getStringExtra("chat"), intent.getStringExtra("msg"))

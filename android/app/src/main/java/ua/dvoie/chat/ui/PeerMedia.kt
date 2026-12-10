@@ -23,6 +23,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -43,12 +45,13 @@ private val urlRx = Regex("""(https?://[^\s]+|www\.[^\s]+)""", RegexOption.IGNOR
 /** Вміст вкладок «Спільне з …» у профілі: медіа, файли, посилання, голосові. */
 data class PeerMediaData(val media: List<Msg>, val files: List<Msg>, val links: List<Pair<String, Msg>>, val voices: List<Msg>) {
     companion object {
-        fun from(all: List<Msg>) = PeerMediaData(
+        // одноразові й ще запечатані капсули — не тут: їх відкривають лише з чату (інакше — без розмиття й без «переглянуто»)
+        fun from(list: List<Msg>) = list.filter { !it.once && it.openAt <= System.currentTimeMillis() }.let { all -> PeerMediaData(
             media = all.filter { it.type in setOf("image", "video", "round") && it.localPath != null },
             files = all.filter { it.type == "file" },
             links = all.filter { it.type == "text" && it.text != null }.flatMap { m -> urlRx.findAll(m.text!!).map { it.value.trimEnd('.', ',', ')', '!') to m }.toList() },
             voices = all.filter { it.type == "voice" },
-        )
+        ) }
     }
 }
 
@@ -97,7 +100,7 @@ fun LazyListScope.peerMediaTab(tab: Int, d: PeerMediaData, nav: NavController, c
         }
         else -> items(d.voices.size) { i ->
             val m = d.voices[i]
-            val st = ua.dvoie.chat.media.AudioPlayer.state.value
+            val st by ua.dvoie.chat.media.AudioPlayer.state.collectAsState()
             val playing = st.id == m.id && st.playing
             RowItem(if (playing) Lu.PauseFill else Lu.PlayFill, (if (m.fromMe) L("Ви") else peerName) + " · " + durText(m.durationMs),
                 dayLower(dayLabel(m.ts)) + L(" о ") + timeOf(m.ts), round = true) {

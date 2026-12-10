@@ -1,1 +1,18 @@
-{}
+{
+"Ви поруч": "ua\\dvoie\\chat\\geo\\Geo.kt",
+"{0} від вас": "ua\\dvoie\\chat\\geo\\Geo.kt",
+"{0} м": "ua\\dvoie\\chat\\geo\\Geo.kt",
+"{0} км": "ua\\dvoie\\chat\\geo\\Geo.kt",
+"Прокласти маршрут": "ua\\dvoie\\chat\\geo\\GeoUi.kt",
+"Відкрити точку": "ua\\dvoie\\chat\\geo\\GeoUi.kt",
+"Відкрити в браузері": "ua\\dvoie\\chat\\geo\\GeoUi.kt",
+"Немає застосунку мап — відкриється сайт": "ua\\dvoie\\chat\\geo\\GeoUi.kt",
+"Копіювати координати": "ua\\dvoie\\chat\\geo\\GeoUi.kt",
+"Координати": "ua\\dvoie\\chat\\geo\\GeoUi.kt",
+"Поділитися місцем": "ua\\dvoie\\chat\\geo\\GeoUi.kt",
+"Посилання відкриється в мапах на будь-якому телефоні": "ua\\dvoie\\chat\\geo\\GeoUi.kt",
+"Не вдалося зв'язатися із сервером — нічого не стерто. Спробуйте, коли буде інтернет.": "ua\\dvoie\\chat\\ui\\AppInfoUi.kt",
+"Відновлюю копію… Можна закрити цей екран": "ua\\dvoie\\chat\\ui\\BackupUi.kt",
+"Файлу вже немає на цьому телефоні": "ua\\dvoie\\chat\\ui\\ChatScreen.kt",
+"На цьому телефоні немає вибору мелодій": "ua\\dvoie\\chat\\ui\\Sounds.kt"
+}

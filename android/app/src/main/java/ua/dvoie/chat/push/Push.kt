@@ -100,13 +100,17 @@ class NotifActionReceiver : BroadcastReceiver() {
         val pending = goAsync()
         Repo.scope.launch {
             try {
-                when (intent.action) {
-                    Notifier.ACTION_REPLY -> {
-                        val text = RemoteInput.getResultsFromIntent(intent)?.getCharSequence(Notifier.KEY_REPLY)?.toString()
-                        if (!text.isNullOrBlank()) Repo.sendText(chatId, text, null).join()
-                        Repo.markRead(chatId).join()
+                // goAsync дає приймачу лише кілька секунд: без мережі не чекаємо до ANR — повідомлення вже в базі
+                // й піде само, щойно з'явиться зв'язок (чекаємо тут лише заради «Прочитано» й прибирання сповіщення)
+                kotlinx.coroutines.withTimeoutOrNull(8_000) {
+                    when (intent.action) {
+                        Notifier.ACTION_REPLY -> {
+                            val text = RemoteInput.getResultsFromIntent(intent)?.getCharSequence(Notifier.KEY_REPLY)?.toString()
+                            if (!text.isNullOrBlank()) Repo.sendText(chatId, text, null).join()
+                            Repo.markRead(chatId).join()
+                        }
+                        Notifier.ACTION_READ -> Repo.markRead(chatId).join()
                     }
-                    Notifier.ACTION_READ -> Repo.markRead(chatId).join()
                 }
                 Notifier.cancel(ctx, chatId)
             } finally {

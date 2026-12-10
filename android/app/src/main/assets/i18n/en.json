@@ -1445,5 +1445,21 @@
  "Уже надіслані стікери в чатах лишаться.": "Stickers already sent in chats will stay.",
  "Видалити набір": "Delete pack",
  "Це не набір стікерів Dvoie": "This is not a Dvoie sticker pack",
- "У наборі немає стікерів": "The pack has no stickers"
+ "У наборі немає стікерів": "The pack has no stickers",
+ "Ви поруч": "You're nearby",
+ "{0} від вас": "{0} from you",
+ "{0} м": "{0} m",
+ "{0} км": "{0} km",
+ "Прокласти маршрут": "Get directions",
+ "Відкрити точку": "Open the place",
+ "Відкрити в браузері": "Open in browser",
+ "Немає застосунку мап — відкриється сайт": "No maps app — a website will open",
+ "Копіювати координати": "Copy coordinates",
+ "Координати": "Coordinates",
+ "Поділитися місцем": "Share the place",
+ "Посилання відкриється в мапах на будь-якому телефоні": "The link opens in maps on any phone",
+ "Не вдалося зв'язатися із сервером — нічого не стерто. Спробуйте, коли буде інтернет.": "Couldn't reach the server — nothing was deleted. Try again when you're online.",
+ "Відновлюю копію… Можна закрити цей екран": "Restoring the backup… You can close this screen",
+ "Файлу вже немає на цьому телефоні": "This file is no longer on this phone",
+ "На цьому телефоні немає вибору мелодій": "This phone has no ringtone picker"
 }

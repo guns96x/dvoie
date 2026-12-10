@@ -282,7 +282,7 @@ fun OnceViewer(m: Msg, onClose: () -> Unit) {
                     "file" -> OnceFile(m)
                     "location" -> Box(Modifier.fillMaxWidth().padding(16.dp)) {
                         ua.dvoie.chat.geo.LocationBubble(m, false) {
-                            m.text?.split(",")?.let { p ->
+                            m.text?.split(",")?.takeIf { it.size >= 2 }?.let { p ->
                                 val geo = Intent(Intent.ACTION_VIEW, android.net.Uri.parse("geo:${p[0]},${p[1]}?q=${p[0]},${p[1]}"))
                                 runCatching { ctx.startActivity(geo) }
                             }

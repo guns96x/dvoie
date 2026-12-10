@@ -209,7 +209,7 @@ interface MsgDao {
     suspend fun markPlayed(id: String)
 
     /** Наступне голосове після вказаного (для автовідтворення). */
-    @Query("SELECT * FROM messages WHERE chatId = :chatId AND type = 'voice' AND deleted = 0 AND ts > :after AND localPath IS NOT NULL AND dl = 0 ORDER BY ts ASC LIMIT 1")
+    @Query("SELECT * FROM messages WHERE chatId = :chatId AND type = 'voice' AND deleted = 0 AND once = 0 AND ts > :after AND localPath IS NOT NULL AND dl = 0 ORDER BY ts ASC LIMIT 1")
     suspend fun nextVoice(chatId: String, after: Long): Msg?
 
     // --- для помічника ШІ (ai/Assistant.kt): пошук лише в межах одного чату ---
@@ -219,7 +219,7 @@ interface MsgDao {
     @Query("SELECT * FROM messages WHERE chatId = :chatId AND deleted = 0 AND ts BETWEEN :from AND :to ORDER BY ts ASC LIMIT :limit")
     suspend fun between(chatId: String, from: Long, to: Long, limit: Int): List<Msg>
 
-    @Query("SELECT * FROM messages WHERE chatId = :chatId AND deleted = 0 AND type = 'image' AND localPath IS NOT NULL AND dl = 0 AND ts BETWEEN :from AND :to ORDER BY ts DESC LIMIT :limit")
+    @Query("SELECT * FROM messages WHERE chatId = :chatId AND deleted = 0 AND once = 0 AND type = 'image' AND localPath IS NOT NULL AND dl = 0 AND ts BETWEEN :from AND :to ORDER BY ts DESC LIMIT :limit")
     suspend fun photosBetween(chatId: String, from: Long, to: Long, limit: Int): List<Msg>
 
     @Query("SELECT * FROM messages WHERE chatId = :chatId AND deleted = 0 ORDER BY ts DESC LIMIT :limit")
@@ -232,15 +232,15 @@ interface MsgDao {
     @Query("SELECT * FROM messages WHERE deleted = 0 AND ts BETWEEN :from AND :to ORDER BY ts ASC LIMIT :limit")
     suspend fun betweenAll(from: Long, to: Long, limit: Int): List<Msg>
 
-    @Query("SELECT * FROM messages WHERE deleted = 0 AND type = 'image' AND localPath IS NOT NULL AND dl = 0 AND ts BETWEEN :from AND :to ORDER BY ts DESC LIMIT :limit")
+    @Query("SELECT * FROM messages WHERE deleted = 0 AND once = 0 AND type = 'image' AND localPath IS NOT NULL AND dl = 0 AND ts BETWEEN :from AND :to ORDER BY ts DESC LIMIT :limit")
     suspend fun photosAll(from: Long, to: Long, limit: Int): List<Msg>
 
     /** Наступний кружечок після вказаного (автовідтворення підряд, як голосові). */
-    @Query("SELECT * FROM messages WHERE chatId = :chatId AND type = 'round' AND deleted = 0 AND ts > :after AND localPath IS NOT NULL AND dl = 0 ORDER BY ts ASC LIMIT 1")
+    @Query("SELECT * FROM messages WHERE chatId = :chatId AND type = 'round' AND deleted = 0 AND once = 0 AND ts > :after AND localPath IS NOT NULL AND dl = 0 ORDER BY ts ASC LIMIT 1")
     suspend fun nextRound(chatId: String, after: Long): Msg?
 
-    /** Усі фото й відео чату (для гортання в переглядачі). */
-    @Query("SELECT * FROM messages WHERE chatId = :chatId AND type IN ('image', 'video') AND deleted = 0 AND localPath IS NOT NULL AND dl = 0 ORDER BY ts ASC")
+    /** Усі фото й відео чату (для гортання в переглядачі). Одноразові — ні: їх відкривають лише з бульбашки, один раз. */
+    @Query("SELECT * FROM messages WHERE chatId = :chatId AND type IN ('image', 'video') AND deleted = 0 AND once = 0 AND localPath IS NOT NULL AND dl = 0 ORDER BY ts ASC")
     suspend fun mediaOf(chatId: String): List<Msg>
 
     @Query("UPDATE messages SET deleted = 1 WHERE chatId = :chatId")
@@ -254,7 +254,7 @@ interface MsgDao {
     suspend fun expiringPaths(chatId: String, before: Long): List<String>
 
     /** Автовидалення: вміст стираємо, а «надгробок» з id лишаємо — щоб повторна доставка не повернула повідомлення. */
-    @Query("UPDATE messages SET deleted = 1, text = NULL, localPath = NULL, thumb = NULL, waveform = NULL, preview = NULL, fileName = NULL, remotePath = NULL, mediaKey = NULL WHERE chatId = :chatId AND ts < :before AND deleted = 0")
+    @Query("UPDATE messages SET deleted = 1, text = NULL, localPath = NULL, thumb = NULL, waveform = NULL, preview = NULL, fileName = NULL, remotePath = NULL, mediaKey = NULL, transcript = NULL, translation = NULL WHERE chatId = :chatId AND ts < :before AND deleted = 0")
     suspend fun expire(chatId: String, before: Long): Int
 
     /** Для резервної копії: повідомлення сторінками (щоб не тримати всю історію в пам'яті). */

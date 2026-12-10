@@ -38,7 +38,10 @@ object Media {
         val name: String?, val size: Long, val thumb: String?,
     )
 
-    fun ext(mime: String?, type: String): String = when {
+    /** Розширення файлу з типу. Тип приходить від співрозмовника — лише літери й цифри (без «/» і «..» у шляху). */
+    fun ext(mime: String?, type: String): String = extRaw(mime, type).filter { it.isLetterOrDigit() }.take(8).ifEmpty { "bin" }
+
+    private fun extRaw(mime: String?, type: String): String = when {
         type == "voice" -> if (mime?.contains("ogg") == true) "ogg" else "m4a"
         type == "round" -> "mp4"
         mime == null -> "bin"

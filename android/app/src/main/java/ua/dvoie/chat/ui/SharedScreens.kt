@@ -288,7 +288,7 @@ private fun NoteEditor(kind: String, item: Shared.Item?, onDismiss: () -> Unit, 
                                     cursorBrush = SolidColor(c.accent),
                                     modifier = Modifier.weight(1f).padding(start = 8.dp, top = 6.dp, bottom = 6.dp)
                                 )
-                                Icon(Lu.X, L("Прибрати"), tint = c.secondary, modifier = Modifier.size(18.dp).clickable { list.removeAt(i) })
+                                Icon(Lu.X, L("Прибрати"), tint = c.secondary, modifier = Modifier.size(18.dp).clickable { if (i < list.size) list.removeAt(i) })
                             }
                         }
                         Row(verticalAlignment = Alignment.CenterVertically) {

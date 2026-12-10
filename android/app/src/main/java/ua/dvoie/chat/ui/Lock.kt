@@ -187,9 +187,14 @@ object AppLock {
     fun setTimeout(v: Int) { timeoutMin.intValue = v; sp.edit().putInt("timeout", v).apply() }
     fun setNoScreenshots(v: Boolean) { noScreenshots.value = v; sp.edit().putBoolean("noshot", v).apply() }
 
-    fun onBackground() { lastBg = System.currentTimeMillis() }
+    // Монотонний годинник: переведений назад системний час не продовжує «відімкнений» стан
+    fun onBackground() {
+        lastBg = android.os.SystemClock.elapsedRealtime()
+        // «Одразу» — замикаємо вже при згортанні: при поверненні на мить не видно переписки до екрана коду
+        if (enabled.value && timeoutMin.intValue == 0) locked.value = true
+    }
     fun onForeground() {
-        if (enabled.value && lastBg > 0 && System.currentTimeMillis() - lastBg >= timeoutMin.intValue * 60_000L) locked.value = true
+        if (enabled.value && lastBg > 0 && android.os.SystemClock.elapsedRealtime() - lastBg >= timeoutMin.intValue * 60_000L) locked.value = true
     }
 
     fun bioAvailable(ctx: Context) = BiometricManager.from(ctx)

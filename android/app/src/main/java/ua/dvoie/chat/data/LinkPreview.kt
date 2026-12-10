@@ -53,7 +53,7 @@ object LinkPreview {
             c.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 14) DvoieLinkPreview")
             c.setRequestProperty("Accept-Language", "uk,en;q=0.8")
             if (c.contentType?.contains("html") != true) return@runCatching null
-            val bytes = c.inputStream.use { it.readNBytes(300_000) }
+            val bytes = c.inputStream.use { it.readUpTo(300_000) }
             val html = String(bytes, Charsets.UTF_8)
             val title = meta(html, "og:title", "twitter:title")
                 ?: Regex("""<title[^>]*>([^<]*)</title>""", RegexOption.IGNORE_CASE).find(html)?.groupValues?.get(1)?.let(::unescape)
@@ -71,7 +71,7 @@ object LinkPreview {
     private fun thumb(url: String): String? = runCatching {
         val c = URL(url).openConnection() as HttpURLConnection
         c.connectTimeout = 6000; c.readTimeout = 8000
-        val bytes = c.inputStream.use { it.readNBytes(4_000_000) }
+        val bytes = c.inputStream.use { it.readUpTo(4_000_000) }
         val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, o)
         var s = 1
@@ -83,4 +83,17 @@ object LinkPreview {
         sc.compress(Bitmap.CompressFormat.JPEG, 72, out)
         Crypto.b64e(out.toByteArray())
     }.getOrNull()
+}
+
+/** До [max] байтів із потоку. `InputStream.readNBytes` є лише з Android 13 — на 8–12 картки посилань не з'являлися. */
+internal fun java.io.InputStream.readUpTo(max: Int): ByteArray {
+    val out = java.io.ByteArrayOutputStream(minOf(max, 64 * 1024))
+    val buf = ByteArray(16 * 1024)
+    var left = max
+    while (left > 0) {
+        val n = read(buf, 0, minOf(buf.size, left))
+        if (n < 0) break
+        out.write(buf, 0, n); left -= n
+    }
+    return out.toByteArray()
 }

@@ -355,7 +355,13 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
         anchorReady = true
     }
     val activityMap by Repo.activity.collectAsState()
-    LaunchedEffect(Unit) { while (true) { delay(1000); now = System.currentTimeMillis() } }
+    // «друкує…» гасне через 6 с — годинник тікає лише поки є свіжа активність співрозмовника
+    // (раніше — щосекунди завжди: увесь екран чату перераховувався навіть у тиші)
+    val lastAct = maxOf(typingMap[chatId] ?: 0L, activityMap[chatId]?.second ?: 0L)
+    LaunchedEffect(lastAct) {
+        now = System.currentTimeMillis()
+        while (System.currentTimeMillis() - lastAct < 7000) { delay(1000); now = System.currentTimeMillis() }
+    }
 
     val ch = chat
     val peerTyping = now - (typingMap[chatId] ?: 0) < 6000
@@ -606,6 +612,7 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
     var packImport by remember { mutableStateOf<Msg?>(null) }
     // стікер чи фото з чату — у свій набір
     var toMyPack by remember { mutableStateOf<Msg?>(null) }
+    var routeTo by remember { mutableStateOf<Pair<Double, Double>?>(null) }
     var muteMenu by remember { mutableStateOf(false) }
     var clearAsk by remember { mutableStateOf(false) }
     var searching by remember { mutableStateOf(false) }
@@ -810,7 +817,7 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
                     val both = picked.any { it.fromMe } && picked.any { !it.fromMe }
                     val text = picked.joinToString("\n\n") { pm ->
                         val body = RichText.plain(pm.text!!, hideSpoilers = false)
-                        if (!both) body else "${if (pm.fromMe) "Я" else (ch?.peerName ?: "Співрозмовник")}, ${timeOf(pm.ts)}:\n$body"
+                        if (!both) body else "${if (pm.fromMe) L("Я") else (if (ch?.isGroup == true) pm.sender?.let { u -> ua.dvoie.chat.data.Groups.members(ch!!).firstOrNull { it.uid == u }?.name } else ch?.peerName) ?: L("Співрозмовник")}, ${timeOf(pm.ts)}:\n$body"
                     }
                     if (text.isNotEmpty()) {
                         (ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("text", text))
@@ -1411,6 +1418,7 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
             Spacer(Modifier.height(28.dp))
         }
     }
+    routeTo?.let { pt -> ua.dvoie.chat.geo.RouteSheet(pt, null) { routeTo = null } }
     packSheet?.let { name ->
         PackSheet(name, onDismiss = { packSheet = null }) { g -> Repo.sendGif(chatId, g.url, g.w, g.h, true, replyTo?.id, g.pack, sendAt = takeArmed()); replyTo = null }
     }
@@ -1459,19 +1467,25 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
     }
     if (deleteSelected) {
         var both by remember { mutableStateOf(true) }
+        // У групі «для всіх» — лише свої (адмін — будь-які): чуже від звичайного учасника інші телефони однаково не стирають,
+        // а людина думала б, що стерла для всіх (як і в діалозі для одного повідомлення).
+        val group = ch?.isGroup == true
+        val admin = ch?.role == "owner" || ch?.role == "admin"
+        val canAll: (Msg) -> Boolean = { !group || it.fromMe || admin }
+        val anyAll = msgs.any { it.id in selected && canAll(it) }
         GlassDialog(
             onDismissRequest = { deleteSelected = false },
             containerColor = c.card,
             title = { Text(L("Видалити {0} повідомл.?", selected.size)) },
             text = {
-                Row(Modifier.clickable { both = !both }, verticalAlignment = Alignment.CenterVertically) {
+                if (anyAll) Row(Modifier.clickable { both = !both }, verticalAlignment = Alignment.CenterVertically) {
                     Checkbox(both, { both = it })
-                    Text(L("Також видалити для {0}", ch?.peerName ?: L("співрозмовника")))
+                    Text(if (group) L("Також видалити для всіх") else L("Також видалити для {0}", ch?.peerName ?: L("співрозмовника")))
                 }
             },
             confirmButton = {
                 TextButton({
-                    msgs.filter { it.id in selected }.forEach { Repo.delete(it, both) }
+                    msgs.filter { it.id in selected }.forEach { Repo.delete(it, both && canAll(it)) }
                     selected.clear(); deleteSelected = false
                 }) { Text(L("Видалити"), color = MaterialTheme.colorScheme.error) }
             },
@@ -1554,6 +1568,8 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
             if (Repo.canForward(m)) MenuItem(Lu.Forward, L("Переслати")) { forwardMsgs = listOf(m); menuFor = null }
             if (isGroup && m.fromMe && m.status >= 1) MenuItem(Lu.CheckCheck, L("Хто прочитав")) { readInfo = m; menuFor = null }
             MenuItem(Lu.CircleCheck, L("Виділити")) { selected.add(m.id); menuFor = null }
+            if (m.type == "location") m.text?.split(",")?.let { p -> p.getOrNull(0)?.toDoubleOrNull()?.let { la -> p.getOrNull(1)?.toDoubleOrNull()?.let { lo -> la to lo } } }
+                ?.let { pt -> MenuItem(Lu.Navigation, L("Маршрут")) { routeTo = pt; menuFor = null } }
             if (m.id in Prefs.pinList(chatId)) MenuItem(Lu.Pin, L("Відкріпити")) { Repo.pin(chatId, m.id, false); menuFor = null }
             else MenuItem(Lu.Pin, L("Закріпити")) { Repo.pin(chatId, m.id); menuFor = null; Toast.makeText(ctx, L("Повідомлення закріплено"), Toast.LENGTH_SHORT).show() }
             if (!m.text.isNullOrEmpty()) MenuItem(Lu.Copy, L("Копіювати")) {
@@ -1684,7 +1700,10 @@ internal fun openMedia(ctx: Context, nav: NavController, m: Msg) {
     when (m.type) {
         "image", "video" -> nav.navigate("view/${m.id}")
         "file" -> {
-            val uri = FileProvider.getUriForFile(ctx, ctx.packageName + ".files", File(path))
+            // файл могли стерти з пам'яті (очищення, перенесення) — підказка замість падіння
+            val f = File(path)
+            val uri = if (f.exists()) runCatching { FileProvider.getUriForFile(ctx, ctx.packageName + ".files", f) }.getOrNull() else null
+            if (uri == null) { Toast.makeText(ctx, L("Файлу вже немає на цьому телефоні"), Toast.LENGTH_SHORT).show(); return }
             val i = Intent(Intent.ACTION_VIEW).setDataAndType(uri, m.mime ?: "*/*")
                 .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             runCatching { ctx.startActivity(Intent.createChooser(i, m.fileName ?: L("Відкрити"))) }
@@ -1867,6 +1886,19 @@ private fun InputBar(
             }
         }
         dragX = 0f; dragY = 0f
+    }
+
+    // Вийшли з чату чи згорнули застосунок посеред запису — мікрофон не має лишатися ввімкненим.
+    // Запис «із замком» стає прослуховуванням (як у Telegram), утримуваний — скасовується.
+    val recLife = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    DisposableEffect(recLife) {
+        val obs = androidx.lifecycle.LifecycleEventObserver { _, e ->
+            if (e == androidx.lifecycle.Lifecycle.Event.ON_STOP && recording.value) {
+                if (locked.value) stopToPreview() else finishRecording(send = false)
+            }
+        }
+        recLife.lifecycle.addObserver(obs)
+        onDispose { recLife.lifecycle.removeObserver(obs); if (recording.value) { recording.value = false; locked.value = false; recorder.cancel() } }
     }
 
     LaunchedEffect(recording.value) {

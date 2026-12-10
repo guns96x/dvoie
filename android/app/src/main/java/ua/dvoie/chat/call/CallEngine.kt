@@ -388,9 +388,14 @@ class CallSession(
     fun switchCamera() { capturer?.switchCamera(null); frontCamera.value = !frontCamera.value }
 
     /** Завершити дзвінок (reason: hangup, declined, busy, timeout, lost, failed, remote). */
+    private val ending = java.util.concurrent.atomic.AtomicBoolean(false)
+
     fun hangup(reason: String, notifyPeer: Boolean = reason != "remote" && reason != "declined_remote" && reason != "busy_remote") {
         // Уже завершено — але переконуємось, що менеджер про це знає (інакше «завислий» дзвінок блокує всі наступні)
         if (phase.value == Phase.Ended) { CallManager.onSessionEnded(this); return }
+        // Кнопка, сповіщення й сигнал від співрозмовника (інший потік) можуть прийти одночасно — завершуємо рівно раз,
+        // інакше подвійне dispose() у WebRTC валить застосунок нативно.
+        if (!ending.compareAndSet(false, true)) return
         try {
             endReason = reason
             val wasActive = phase.value == Phase.Active

@@ -184,8 +184,10 @@ fun TextWithMeta(text: AnnotatedString, color: Color, spoilers: List<IntRange> =
             spoilers.forEach { r -> addStyle(androidx.compose.ui.text.SpanStyle(color = color.copy(alpha = reveal)), r.first, r.last + 1) }
         }.toAnnotatedString()
     }
-    val inf = androidx.compose.animation.core.rememberInfiniteTransition(label = "dust")
-    val tick by inf.animateFloat(0f, 1f, androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(1600)), label = "t")
+    // «Пил» спойлера анімується лише там, де спойлер є: нескінченна анімація в кожній бульбашці тримала б кадри 60/с і батарею.
+    val tickState: androidx.compose.runtime.State<Float> = if (spoilers.isEmpty()) remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
+        else androidx.compose.animation.core.rememberInfiniteTransition(label = "dust")
+            .animateFloat(0f, 1f, androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(1600)), label = "t")
     Layout(content = {
         Text(shown, color = color, fontSize = 16.sp, lineHeight = 21.sp, onTextLayout = { holder[0] = it },
             modifier = if (spoilers.isEmpty()) Modifier else Modifier
@@ -202,7 +204,7 @@ fun TextWithMeta(text: AnnotatedString, color: Color, spoilers: List<IntRange> =
                             val n = ((b.width * b.height) / 28f).toInt().coerceIn(20, 1600)
                             repeat(n) {
                                 val bx = rnd.nextFloat(); val by = rnd.nextFloat(); val ph = rnd.nextFloat(); val sp = 0.4f + rnd.nextFloat()
-                                val tt = (tick * sp + ph) % 1f
+                                val tt = (tickState.value * sp + ph) % 1f
                                 val x = b.left + ((bx + 0.08f * kotlin.math.sin((tt * 6.283f).toDouble()).toFloat()) % 1f) * b.width
                                 val y = b.top + ((by + 0.12f * kotlin.math.cos((tt * 6.283f).toDouble()).toFloat() + 1f) % 1f) * b.height
                                 val a = (0.35f + 0.65f * kotlin.math.abs(kotlin.math.sin((tt * 3.14f).toDouble())).toFloat()) * (1f - reveal)

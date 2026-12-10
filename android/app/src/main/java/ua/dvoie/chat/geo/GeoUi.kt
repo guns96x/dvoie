@@ -11,6 +11,8 @@ import ua.dvoie.chat.ui.back
 import androidx.compose.foundation.layout.offset
 import androidx.compose.ui.draw.clipToBounds
 import android.Manifest
+import androidx.core.graphics.drawable.toBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import android.location.Location
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -204,7 +206,11 @@ fun MapScreen(nav: NavController, msgId: String) {
             target?.let { MapPt(it.first, it.second, if (msg.type == "location") accent else 0xFF2ECC71.toInt()) },
             me?.let { MapPt(it.latitude, it.longitude, 0xFF3A8DFF.toInt()) },
         )
-        GeoMap(target ?: me?.let { l -> l.latitude to l.longitude }, pts, Modifier.fillMaxSize(), texture = false, bottomInset = androidx.compose.foundation.layout.WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding())
+        var routeOpen by remember { mutableStateOf(false) }
+        GeoMap(target ?: me?.let { l -> l.latitude to l.longitude }, pts, Modifier.fillMaxSize(), texture = false,
+            bottomInset = androidx.compose.foundation.layout.WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding(),
+            onPointClick = { pt -> if (target != null && pt.lat == target.first && pt.lng == target.second) routeOpen = true })
+        if (routeOpen && target != null) RouteSheet(target, me?.let { it.latitude to it.longitude }) { routeOpen = false }
         // підписи мапи — над системною смугою, у кутах (кнопка «Маршрут» — по центру)
         Row(Modifier.fillMaxWidth().statusBarsPadding().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.glass(CircleShape, strong = true, depth = 8.dp)) {
@@ -213,12 +219,16 @@ fun MapScreen(nav: NavController, msgId: String) {
         }
         if (target != null) Row(
             Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(20.dp).clip(Rd.m).background(c.brand)
-                .clickable { Geo.route(ctx, target.first, target.second) }.padding(horizontal = 22.dp, vertical = 14.dp),
+                .clickable { routeOpen = true }.padding(horizontal = 22.dp, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Icon(ua.dvoie.chat.ui.Lu.Navigation, null, tint = Color.White)
             Spacer(Modifier.width(8.dp))
             Text(L("Маршрут"), color = Color.White, fontWeight = FontWeight.SemiBold)
+            // відстань від вас — щоб одразу знати, пішки чи їхати
+            me?.let { l -> l.latitude to l.longitude }?.takeIf { Geo.meters(it, target) >= 50 }?.let { here ->
+                Text("  ·  " + Geo.distance(here, target), color = Color.White.copy(alpha = 0.85f))
+            }
         }
     }
 }
@@ -289,7 +299,8 @@ fun androidx.compose.foundation.layout.BoxScope.GeoAttribution(small: Boolean = 
  * й переходи екранів її обрізали; життєвий цикл — від екрана. Перша камера — на [center], далі користувач рухає сам.
  */
 @Composable
-fun GeoMap(center: Pair<Double, Double>?, points: List<MapPt>, modifier: Modifier = Modifier, bottomInset: androidx.compose.ui.unit.Dp = 0.dp, texture: Boolean = true) {
+fun GeoMap(center: Pair<Double, Double>?, points: List<MapPt>, modifier: Modifier = Modifier, bottomInset: androidx.compose.ui.unit.Dp = 0.dp, texture: Boolean = true,
+           onPointClick: ((MapPt) -> Unit)? = null) {
     val ctx = LocalContext.current
     val dark = LocalChat.current.dark
     val owner = androidx.lifecycle.compose.LocalLifecycleOwner.current
@@ -320,6 +331,27 @@ fun GeoMap(center: Pair<Double, Double>?, points: List<MapPt>, modifier: Modifie
         }
     }
     LaunchedEffect(Unit) { view.getMapAsync { m -> map = m } }
+    // тап по крапці: найближча в межах ~28 dp (сама крапка — 9 dp, палець ширший)
+    val curPoints = androidx.compose.runtime.rememberUpdatedState(points)
+    val curClick = androidx.compose.runtime.rememberUpdatedState(onPointClick)
+    DisposableEffect(map) {
+        val m = map ?: return@DisposableEffect onDispose { }
+        val slop = 28 * ctx.resources.displayMetrics.density
+        val l = org.maplibre.android.maps.MapLibreMap.OnMapClickListener { ll ->
+            val cb = curClick.value ?: return@OnMapClickListener false
+            val at = m.projection.toScreenLocation(ll)
+            val hit = curPoints.value.minByOrNull { p ->
+                val s = m.projection.toScreenLocation(org.maplibre.android.geometry.LatLng(p.lat, p.lng))
+                kotlin.math.hypot((s.x - at.x).toDouble(), (s.y - at.y).toDouble())
+            }?.takeIf { p ->
+                val s = m.projection.toScreenLocation(org.maplibre.android.geometry.LatLng(p.lat, p.lng))
+                kotlin.math.hypot((s.x - at.x).toDouble(), (s.y - at.y).toDouble()) <= slop
+            }
+            if (hit != null) { cb(hit); true } else false
+        }
+        m.addOnMapClickListener(l)
+        onDispose { m.removeOnMapClickListener(l) }
+    }
     LaunchedEffect(map, dark) {
         val m = map ?: return@LaunchedEffect
         style = null
@@ -357,5 +389,67 @@ fun GeoMap(center: Pair<Double, Double>?, points: List<MapPt>, modifier: Modifie
     Box(modifier) {
         AndroidView({ view }, Modifier.fillMaxSize())
         GeoAttribution(bottom = bottomInset)
+    }
+}
+
+/**
+ * «Маршрут»: усі встановлені мапи й навігатори (Google Карти й Waze — одразу з маршрутом), копіювати координати,
+ * поділитися посиланням на точку. Відкривається кнопкою «Маршрут», тапом по крапці на мапі й з меню повідомлення.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun RouteSheet(target: Pair<Double, Double>, me: Pair<Double, Double>?, onDismiss: () -> Unit) {
+    val ctx = LocalContext.current
+    val c = LocalChat.current
+    val apps = remember(target) { Geo.routeApps(ctx, target.first, target.second) }
+    var mine by remember { mutableStateOf(me) }
+    LaunchedEffect(Unit) { if (mine == null && Geo.hasPermission(ctx)) Geo.current(ctx)?.let { mine = it.latitude to it.longitude } }
+    ua.dvoie.chat.ui.GlassSheet(onDismissRequest = onDismiss) {
+        Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 6.dp)) {
+            Text(L("Маршрут"), fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = c.text)
+            Text(listOfNotNull(mine?.let { Geo.fromYou(it, target) }, Geo.coords(target.first, target.second).replace(",", ", "))
+                .joinToString("  ·  "), fontSize = 13.sp, color = c.secondary)
+        }
+        apps.forEach { a ->
+            RouteRow(a.icon, null, a.label, if (a.route) L("Прокласти маршрут") else L("Відкрити точку")) {
+                onDismiss(); Geo.open(ctx, a, target.first, target.second)
+            }
+        }
+        if (apps.isEmpty()) RouteRow(null, ua.dvoie.chat.ui.Lu.ExternalLink, L("Відкрити в браузері"), L("Немає застосунку мап — відкриється сайт")) {
+            onDismiss(); Geo.open(ctx, null, target.first, target.second)
+        }
+        RouteRow(null, ua.dvoie.chat.ui.Lu.Copy, L("Копіювати координати"), null) {
+            val cm = ctx.getSystemService(android.content.ClipboardManager::class.java)
+            cm?.setPrimaryClip(android.content.ClipData.newPlainText(L("Координати"), Geo.coords(target.first, target.second).replace(",", ", ")))
+            if (android.os.Build.VERSION.SDK_INT < 33) Toast.makeText(ctx, L("Скопійовано"), Toast.LENGTH_SHORT).show()
+            onDismiss()
+        }
+        RouteRow(null, ua.dvoie.chat.ui.Lu.Forward, L("Поділитися місцем"), L("Посилання відкриється в мапах на будь-якому телефоні")) {
+            onDismiss()
+            val send = android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain")
+                .putExtra(android.content.Intent.EXTRA_TEXT, "📍 " + Geo.webLink(target.first, target.second))
+            runCatching { ctx.startActivity(android.content.Intent.createChooser(send, L("Поділитися місцем")).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }
+        }
+        Spacer(Modifier.height(24.dp))
+    }
+}
+
+@Composable
+private fun RouteRow(icon: android.graphics.drawable.Drawable?, vector: androidx.compose.ui.graphics.vector.ImageVector?, title: String, sub: String?, onClick: () -> Unit) {
+    val c = LocalChat.current
+    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 20.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
+            if (icon != null) {
+                val bmp = remember(icon) { runCatching { icon.toBitmap(96, 96).asImageBitmap() }.getOrNull() }
+                if (bmp != null) androidx.compose.foundation.Image(bmp, null, Modifier.size(36.dp))
+            } else if (vector != null) Box(Modifier.size(36.dp).clip(CircleShape).background(c.accent.copy(alpha = 0.14f)), contentAlignment = Alignment.Center) {
+                Icon(vector, null, tint = c.accent, modifier = Modifier.size(20.dp))
+            }
+        }
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f)) {
+            Text(title, color = c.text, fontSize = 16.sp)
+            if (sub != null) Text(sub, color = c.secondary, fontSize = 12.sp)
+        }
     }
 }

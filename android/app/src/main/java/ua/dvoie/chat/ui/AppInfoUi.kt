@@ -147,6 +147,7 @@ fun LicensesSettings() {
 /** Видалення акаунта (вимога Google Play): запит на сервер + стирання на телефоні + вихід. */
 @Composable
 fun DeleteAccountDialog(onDismiss: () -> Unit, onDone: () -> Unit) {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
     val c = LocalChat.current
     val scope = rememberCoroutineScope()
     var busy by remember { mutableStateOf(false) }
@@ -159,7 +160,12 @@ fun DeleteAccountDialog(onDismiss: () -> Unit, onDone: () -> Unit) {
         confirmButton = {
             TextButton({
                 busy = true
-                scope.launch { runCatching { ua.dvoie.chat.data.Repo.requestAccountDeletion() }; busy = false; onDone() }
+                scope.launch {
+                    val r = runCatching { ua.dvoie.chat.data.Repo.requestAccountDeletion() }
+                    busy = false
+                    if (r.isSuccess) onDone()
+                    else android.widget.Toast.makeText(ctx, L("Не вдалося зв'язатися із сервером — нічого не стерто. Спробуйте, коли буде інтернет."), android.widget.Toast.LENGTH_LONG).show()
+                }
             }, enabled = !busy) { Text(L("Видалити"), color = Color(0xFFE5484D), fontWeight = FontWeight.SemiBold) }
         },
         dismissButton = { TextButton(onDismiss, enabled = !busy) { Text(L("Скасувати")) } })

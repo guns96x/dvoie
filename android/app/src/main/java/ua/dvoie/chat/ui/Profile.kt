@@ -83,7 +83,8 @@ fun ProfileHeader(
     var expanded by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
-    var camUri by remember { mutableStateOf<Uri?>(null) }
+    // rememberSaveable: поки відкрита камера, система могла вивантажити застосунок — без цього знімок губився
+    var camUri by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<Uri?>(null) }
     val pager = rememberPagerState { photos.size.coerceAtLeast(1) }
 
     fun upload(u: Uri) {

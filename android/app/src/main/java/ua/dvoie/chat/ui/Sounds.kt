@@ -141,7 +141,11 @@ fun SoundPickRow(kind: String, chatId: String?, title: String, tint: Color) {
         if (r.resultCode == Activity.RESULT_OK) { Sounds.onPicked(ctx, kind, chatId, r.data); tick++ }
     }
     val sub = remember(tick) { Sounds.title(ctx, kind, chatId) }
-    Row(Modifier.fillMaxWidth().clickable { launcher.launch(Sounds.pickerIntent(ctx, kind, chatId)) }.padding(horizontal = 14.dp, vertical = 11.dp),
+    Row(Modifier.fillMaxWidth().clickable {
+        // на деяких прошивках немає системного вибору мелодій — замість падіння коротко пояснюємо
+        runCatching { launcher.launch(Sounds.pickerIntent(ctx, kind, chatId)) }
+            .onFailure { android.widget.Toast.makeText(ctx, L("На цьому телефоні немає вибору мелодій"), android.widget.Toast.LENGTH_SHORT).show() }
+    }.padding(horizontal = 14.dp, vertical = 11.dp),
         verticalAlignment = Alignment.CenterVertically) {
         IconTile(if (kind == Sounds.CALL) Lu.PhoneCall else Lu.BellRing, tint)
         Spacer(Modifier.width(14.dp))

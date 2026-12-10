@@ -128,7 +128,8 @@ fun AttachSheet(onDismiss: () -> Unit, onMedia: (List<Uri>) -> Unit, onFile: () 
     var access by remember { mutableStateOf(Gallery.hasAccess(ctx)) }
     var items by remember { mutableStateOf<List<Gallery.Item>>(emptyList()) }
     val picked = remember { mutableStateListOf<Uri>() }
-    var camUri by remember { mutableStateOf<Uri?>(null) }
+    // rememberSaveable: поки відкрита камера, система могла вивантажити застосунок — без цього знімок губився
+    var camUri by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<Uri?>(null) }
 
     val perm = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { access = Gallery.hasAccess(ctx) }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(10)) {

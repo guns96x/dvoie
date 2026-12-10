@@ -229,7 +229,7 @@ fun Avatar(name: String, photo: String?, seed: String, size: Dp, modifier: Modif
     val c = LocalChat.current
     // У стилях (Бурбон, Папір, Тактичний…) яскраві «цукеркові» кольори випадали з палітри — приглушуємо їх
     // до тону стилю (колір своїх бульбашок), лишаючи відтінок, щоб люди відрізнялись. В «Аврорі» — як були.
-    val g0 = avatarGradients[abs(seed.hashCode()) % avatarGradients.size]
+    val g0 = avatarGradients[Math.floorMod(seed.hashCode(), avatarGradients.size)]
     val g = if (c.look == null) g0 else g0.map { androidx.compose.ui.graphics.lerp(c.bubbleOut, it, 0.38f) }
     Box(modifier.size(size)) {
         Box(Modifier.size(size).clip(CircleShape).background(Brush.linearGradient(g)), contentAlignment = Alignment.Center) {
@@ -248,7 +248,8 @@ fun Avatar(name: String, photo: String?, seed: String, size: Dp, modifier: Modif
     }
 }
 
-private val hm = SimpleDateFormat("HH:mm", Locale.getDefault())
+// DateTimeFormatter — безпечний для кількох потоків (час рахують і UI, і сповіщення у фоні; SimpleDateFormat інколи плутав цифри)
+private val hm = java.time.format.DateTimeFormatter.ofPattern("HH:mm")
 /** Дати — мовою застосунку (раніше завжди українською: англомовний бачив «5 грудня», «сб»). */
 private val fmts = HashMap<String, SimpleDateFormat>()
 private fun fmtDate(pattern: String, ts: Long): String = synchronized(fmts) {
@@ -259,7 +260,7 @@ private fun fmtDate(pattern: String, ts: Long): String = synchronized(fmts) {
 /** День посеред речення: «сьогодні», «5 грудня»; англійською назви місяців лишаються з великої («5 December»). */
 fun dayLower(s: String): String = if (ua.dvoie.chat.I18n.lang == "uk") s.lowercase() else s.replaceFirstChar { it.lowercase() }
 
-fun timeOf(ts: Long): String = hm.format(Date(ts))
+fun timeOf(ts: Long): String = java.time.Instant.ofEpochMilli(ts).atZone(java.time.ZoneId.systemDefault()).format(hm)
 
 fun sameDay(a: Long, b: Long): Boolean {
     val ca = Calendar.getInstance().apply { timeInMillis = a }

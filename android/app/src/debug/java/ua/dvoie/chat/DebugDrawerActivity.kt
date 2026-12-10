@@ -363,6 +363,7 @@ class DebugDrawerActivity : ComponentActivity() {
                         screen("appearance") { ua.dvoie.chat.ui.AppearanceScreen(nav) }
                         screen("seal") { ua.dvoie.chat.ui.SealScreen(nav) }
                         screen("security") { ua.dvoie.chat.ui.SecurityScreen(nav) }
+                        screen("view/{id}") { ua.dvoie.chat.ui.MediaViewer(nav, it.arguments!!.getString("id")!!) }
                         screen("map/{id}") { ua.dvoie.chat.geo.MapScreen(nav, it.arguments!!.getString("id")!!) }
                     }
                     val gen by ua.dvoie.chat.data.Repo.dbGen.collectAsState()

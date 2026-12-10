@@ -78,10 +78,17 @@ fun MediaViewer(nav: NavController, msgId: String) {
     val density = LocalDensity.current
     val list by produceState<List<Msg>?>(null, msgId) {
         val m = Repo.dao.msg(msgId)
-        value = if (m == null) emptyList() else Repo.dao.mediaOf(m.chatId).ifEmpty { listOf(m) }
+        value = if (m == null) emptyList() else Repo.dao.mediaOf(m.chatId).filter { it.openAt <= System.currentTimeMillis() }.ifEmpty { listOf(m) }
     }
     val items = list ?: return Box(Modifier.fillMaxSize().background(Color.Black)) {}
     if (items.isEmpty()) { LaunchedEffect(Unit) { nav.back() }; return }
+    // «Заборонити скріншоти» в цьому чаті діє й у переглядачі його фото (екран чату тут уже закритий і прапорець знято)
+    val secure = ChatSafety.isSecure(items.first().chatId)
+    androidx.compose.runtime.DisposableEffect(secure) {
+        val act = ctx as? android.app.Activity
+        if (secure) act?.window?.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+        onDispose { act?.let { AppLock.applyWindow(it) } }
+    }
     val start = items.indexOfFirst { it.id == msgId }.coerceAtLeast(0)
     val pager = rememberPagerState(initialPage = start) { items.size }
     var showBar by remember { mutableStateOf(true) }

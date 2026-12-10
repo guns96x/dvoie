@@ -29,10 +29,26 @@ object Sig {
     fun init(ctx: Context) {
         if (ready) return
         file = File(ctx.filesDir, "signal.store")
-        data = runCatching { if (file.exists()) StoreData.decode(String(unwrap(file.readBytes()))) else null }.getOrNull()
-            ?: StoreData.create().also { save(it) }
+        data = load() ?: StoreData.create().also { save(it) }
         engine = SignalEngine(Store(data) { save(data) })
         ready = true
+    }
+
+    /**
+     * Прочитати сховище ключів. Сховище ключів Android інколи на мить недоступне (одразу після оновлення системи,
+     * ранній старт) — пробуємо кілька разів. Якщо так і не вийшло — НЕ затираємо старий файл мовчки: відкладаємо його
+     * поруч (signal.store.broken-<час>) і повідомляємо розробнику; нові ключі створюються, переписка перебудує сесії сама.
+     */
+    private fun load(): StoreData? {
+        if (!file.exists()) return null
+        var last: Throwable? = null
+        repeat(3) { i ->
+            try { return StoreData.decode(String(unwrap(file.readBytes()))) }
+            catch (e: Throwable) { last = e; if (i < 2) Thread.sleep(300L * (i + 1)) }
+        }
+        runCatching { file.copyTo(File(file.parentFile, "signal.store.broken-" + System.currentTimeMillis()), overwrite = true) }
+        runCatching { ua.dvoie.chat.data.Repo.logError("signal_store", last ?: IllegalStateException("signal.store")) }
+        return null
     }
 
     private fun ksKey(): SecretKey {

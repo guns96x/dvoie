@@ -300,10 +300,10 @@ object Backup {
                                 if (msgs % 500 == 0) _state.value = State.Working(L("Відновлюю повідомлення… {0}", msgs), null)
                             }
                         }
-                        e.name == "stickers/packs.json" -> stickerPacks = runCatching { JSONArray(zip.readBytes().decodeToString()) }.getOrNull()
+                        e.name == "stickers/packs.json" -> stickerPacks = runCatching { JSONArray(zip.readUpTo(4_000_000).decodeToString()) }.getOrNull()
                         e.name.startsWith("stickers/") -> {
                             val n = e.name.removePrefix("stickers/")
-                            if (!n.contains('/') && !n.contains("..") && stickerBlobs.size < 2000) zip.readBytes().takeIf { it.size <= 1_000_000 }?.let { stickerBlobs[n] = it }
+                            if (!n.contains('/') && !n.contains("..") && stickerBlobs.size < 2000) zip.readUpTo(1_000_001).takeIf { it.size <= 1_000_000 }?.let { stickerBlobs[n] = it }
                         }
                         e.name.startsWith("media/") -> {
                             val name = e.name.removePrefix("media/").substringAfterLast('/')

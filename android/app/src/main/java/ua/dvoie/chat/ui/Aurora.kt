@@ -13,6 +13,8 @@ import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -97,12 +99,20 @@ object Grain {
 @Composable
 fun AuroraBackground(modifier: Modifier = Modifier, variant: Int = 0, content: @Composable BoxScope.() -> Unit = {}) {
     val c = LocalChat.current
-    val t = rememberInfiniteTransition(label = "aurora")
-    val phase = t.animateFloat(0f, 6.2832f, infiniteRepeatable(tween(30000, easing = LinearEasing), RepeatMode.Restart), label = "ph")
     val cols = Aurora.blobs(c)
     val look = c.look
     val alpha = look?.blobAlpha ?: if (c.dark) 0.44f else 0.38f   // 10.12: спокійніше (було 0.62 / 0.5) — менше ряботи під текстом
     val still = look != null && !look.animated
+    // Плями пливуть повільно (оберт — 30 с, до ~16 px/с): ~15 оновлень на секунду оку не відрізнити від 60,
+    // а перемальовувати три великі градієнти на весь екран щокадру — зайва робота відеочипа й батарея.
+    val phase = remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
+    LaunchedEffect(still) {
+        if (still) return@LaunchedEffect
+        while (true) {
+            androidx.compose.runtime.withFrameMillis { ms -> phase.floatValue = (ms % 30_000L) / 30_000f * 6.2832f }
+            kotlinx.coroutines.delay(60)
+        }
+    }
     Box(modifier.background(Aurora.base(c))) {
         // Плями — в окремому шарі: щокадрово перемальовується лише він, а не весь екран зі склом і тінями
         Spacer(Modifier.matchParentSize().graphicsLayer().drawBehind {

@@ -40,3 +40,5 @@ pubsub-debug.log
 # робочі файли генерації дизайну (картинки, тестові APK) і кеш Python — не в git
 design/gen/
 __pycache__/
+
+tools/audit/out/

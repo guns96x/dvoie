@@ -50,9 +50,66 @@ object Geo {
     }.getOrNull()
 
     /** Відкрити маршрут у навігаторі (Google Maps / будь-який). */
-    fun route(ctx: Context, lat: Double, lng: Double) {
-        val i = Intent(Intent.ACTION_VIEW, Uri.parse("geo:$lat,$lng?q=$lat,$lng")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        runCatching { ctx.startActivity(i) }
+    /** Застосунок мап чи навігатор, у якому можна відкрити точку; [route] — одразу з маршрутом. */
+    class RouteApp(val pkg: String, val label: String, val icon: android.graphics.drawable.Drawable?, val intent: Intent, val route: Boolean)
+
+    /** Порядок відомих навігаторів; решта — за назвою. */
+    private val NAV_ORDER = listOf("com.google.android.apps.maps", "com.waze", "app.organicmaps", "net.osmand.plus", "net.osmand",
+        "com.here.app.maps", "com.sygic.aura", "com.mapswithme.maps.pro")
+
+    /**
+     * Усі встановлені мапи й навігатори (ті, що відкривають `geo:`; видимість — `<queries>` у маніфесті).
+     * Google Карти й Waze — одразу з маршрутом (їхні задокументовані посилання), інші — точкою, де є своя кнопка «Маршрут».
+     */
+    fun routeApps(ctx: Context, lat: Double, lng: Double): List<RouteApp> {
+        val pm = ctx.packageManager
+        val geo = Uri.parse("geo:$lat,$lng?q=$lat,$lng")
+        val pkgs = LinkedHashSet<String>()
+        runCatching { pm.queryIntentActivities(Intent(Intent.ACTION_VIEW, geo), PackageManager.MATCH_DEFAULT_ONLY) }
+            .getOrDefault(emptyList()).forEach { pkgs += it.activityInfo.packageName }
+        if (runCatching { pm.getApplicationInfo("com.waze", 0) }.isSuccess) pkgs += "com.waze"
+        pkgs.remove(ctx.packageName)
+        return pkgs.mapNotNull { p ->
+            val ai = runCatching { pm.getApplicationInfo(p, 0) }.getOrNull() ?: return@mapNotNull null
+            val (uri, route) = when (p) {
+                "com.google.android.apps.maps" -> Uri.parse("https://www.google.com/maps/dir/?api=1&destination=$lat,$lng") to true
+                "com.waze" -> Uri.parse("https://waze.com/ul?ll=$lat,$lng&navigate=yes") to true
+                else -> geo to false
+            }
+            RouteApp(p, pm.getApplicationLabel(ai).toString(), runCatching { pm.getApplicationIcon(ai) }.getOrNull(),
+                Intent(Intent.ACTION_VIEW, uri).setPackage(p).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), route)
+        }.sortedWith(compareBy({ NAV_ORDER.indexOf(it.pkg).let { i -> if (i < 0) Int.MAX_VALUE else i } }, { it.label.lowercase() }))
+    }
+
+    /** Відкрити в застосунку; якщо не вийшло — системний вибір для `geo:`, далі — мапа в браузері. */
+    fun open(ctx: Context, app: RouteApp?, lat: Double, lng: Double) {
+        if (app != null && runCatching { ctx.startActivity(app.intent) }.isSuccess) return
+        val geo = Intent(Intent.ACTION_VIEW, Uri.parse("geo:$lat,$lng?q=$lat,$lng")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        if (runCatching { ctx.startActivity(geo) }.isSuccess) return
+        runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(webLink(lat, lng))).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+    }
+
+    /** Посилання на точку, яке відкриється в мапах на будь-якому телефоні (Android, iPhone) чи в браузері. */
+    fun webLink(lat: Double, lng: Double) = "https://www.google.com/maps/search/?api=1&query=${coords(lat, lng)}"
+
+    fun coords(lat: Double, lng: Double) = String.format(java.util.Locale.ROOT, "%.6f,%.6f", lat, lng)
+
+    fun meters(a: Pair<Double, Double>, b: Pair<Double, Double>): Float {
+        val r = FloatArray(1); Location.distanceBetween(a.first, a.second, b.first, b.second, r); return r[0]
+    }
+
+    /** «Ви поруч» (до 50 м — це похибка GPS) / «350 м від вас» / «1,2 км від вас». */
+    fun fromYou(me: Pair<Double, Double>, p: Pair<Double, Double>): String =
+        if (meters(me, p) < 50) L("Ви поруч") else L("{0} від вас", distance(me, p))
+
+    /** «350 м» / «1,2 км» / «24 км» — відстань між точками. */
+    fun distance(a: Pair<Double, Double>, b: Pair<Double, Double>): String {
+        val m = meters(a, b)
+        return when {
+            m < 1000 -> L("{0} м", ((m / 10).toInt() * 10).coerceAtLeast(10))
+            m < 10_000 -> L("{0} км", String.format(java.util.Locale.getDefault(), "%.1f", m / 1000))
+            else -> L("{0} км", (m / 1000).toInt())
+        }
     }
 
     /**
