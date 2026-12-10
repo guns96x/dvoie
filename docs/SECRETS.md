@@ -17,6 +17,8 @@
 | `android/play-api.json` | Ключ сервісного акаунта Google Play (`dvoie-play-publisher@…`) | Gradle Play Publisher, скрипти API | Google Cloud → IAM → сервісний акаунт → новий ключ; старий видалити |
 | `android/app/google-services.json` | Налаштування Firebase для застосунку (не секрет, але не в git) | Збірка (Firebase) | Firebase Console → Налаштування проєкту → застосунок Android |
 | `functions/.env` | `TELEGRAM_BOT_TOKEN`, `REBUILD_KEY`, `CF_TURN_KEY_ID`, `CF_TURN_KEY_TOKEN`, `TURN_URLS`, `TURN_USER`, `TURN_PASS` | Хмарні функції (`functions/index.js`) | Перевипустити в BotFather, Cloudflare (TURN); `REBUILD_KEY` — придумати новий |
+| `%USERPROFILE%\.dvoie\vertex-sa.json` (поза репозиторієм; створює власник) | JSON-ключ сервісного акаунта `dvoie-genai@dvoie-chat-1611` (роль Vertex AI User, 05.12.2026) — Gemini/Imagen на Vertex, рахунок — кредити Cloud | `tools/genai/gen.py`, `tools/audit/gemini_review.py`, `tools/stickers/catalog.py curate` | IAM → Service accounts → dvoie-genai → Keys → новий JSON; старий видалити |
+| `%USERPROFILE%\.dvoie\gemini.key` (поза репозиторієм) | Ключ Gemini API (AI Studio, проєкт `dvoie-chat-1611`, 05.12.2026); безкоштовний рівень — лише текст | `tools/genai/` | aistudio.google.com/apikey → новий ключ; старий видалити |
 | `android/local.properties` | Шлях до Android SDK (не секрет) | Gradle | Створює Android Studio |
 
 ## Акаунти й доступи поза папкою

@@ -294,6 +294,27 @@ object E2E {
                 ok(ua.dvoie.chat.ui.MyStickers.addFile(ctx, pack, File(m!!.localPath!!)) &&
                     ua.dvoie.chat.ui.StickerStore.packs(ctx).first { it.name == pack }.stickers.size == before + 1, "отриманий стікер додано собі в набір")
             }
+            "lottiesticker" -> {   // lottiesticker <ціль> — векторний стікер Lottie (як із каталогу) у свій набір і в чат
+                val c = chatOf(a[1])
+                val json = """{"v":"5.7.4","fr":30,"ip":0,"op":30,"w":100,"h":100,"ddd":0,"assets":[],"layers":[{"ddd":0,"ind":1,"ty":4,"sr":1,
+                    "ks":{"o":{"a":0,"k":100},"r":{"a":0,"k":0},"p":{"a":0,"k":[50,50,0]},"a":{"a":0,"k":[0,0,0]},"s":{"a":0,"k":[100,100,100]}},"ao":0,
+                    "shapes":[{"ty":"el","p":{"a":0,"k":[0,0]},"s":{"a":0,"k":[60,60]}},{"ty":"fl","c":{"a":0,"k":[1,0.3,0.5,1]},"o":{"a":0,"k":100}}],
+                    "ip":0,"op":30,"st":0,"bm":0}]}"""
+                val pack = ua.dvoie.chat.ui.MyStickers.create(ctx, "E2E Lottie", "my:cat-e2e")
+                ok(ua.dvoie.chat.ui.MyStickers.addLottie(ctx, pack, json.toByteArray(), "😀", "e2e"), "Lottie додано в набір")
+                val s = ua.dvoie.chat.ui.StickerStore.packs(ctx).first { it.name == pack }.stickers.last()
+                ok(s.url.endsWith(".json"), "Lottie-стікер — файл .json")
+                Repo.sendGif(c, s.url, s.w, s.h, true, null).join(); log("     lottiesticker ${a[1]}")
+            }
+            "expectlottie" -> {   // expectlottie <ціль> — вхідний Lottie-стікер розшифровано як .json і його можна додати собі
+                val c = chatOf(a[1])
+                var m: Msg? = null
+                ok(waitFor(90) { Repo.downloadPending(); m = Repo.dao.lastIn(c, 50).firstOrNull { !it.fromMe && it.type == "sticker" && it.dl == 0 &&
+                    it.localPath?.endsWith(".json") == true && File(it.localPath!!).length() > 100 }; m != null }, "Lottie-стікер отримано в ${a[1]}")
+                ok(runCatching { org.json.JSONObject(File(m!!.localPath!!).readText()).has("layers") }.getOrDefault(false), "отриманий Lottie читається")
+                val pack = ua.dvoie.chat.ui.MyStickers.own(ctx).firstOrNull()?.name ?: ua.dvoie.chat.ui.MyStickers.create(ctx, "E2E")
+                ok(ua.dvoie.chat.ui.MyStickers.addFile(ctx, pack, File(m!!.localPath!!)), "отриманий Lottie додано собі в набір")
+            }
             "sharepack" -> {   // sharepack <ціль> — свій набір файлом .dvstk
                 val c = chatOf(a[1])
                 val p = ua.dvoie.chat.ui.MyStickers.own(ctx).first()

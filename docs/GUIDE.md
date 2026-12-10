@@ -36,6 +36,9 @@ D:\messenger
 ├─ publish.ps1         публікація нової версії однією командою
 ├─ docs\               цей гід, продуктове дослідження (PRODUCT.md), список мікрофіч (MICROFEATURES.md)
 ├─ design\             ескізи іконок і екранів, скріншоти
+├─ tools\              службове: hooks (Claude Code), diag/report.py (помилки з телефонів), e2e (наскрізні сценарії), qa.sh,
+│                      genai/gen.py (Vertex AI: vertex_token, PROJECT), audit/gemini_review.py (рев'ю коду й знімків моделями,
+│                      результати — tools/audit/out, не в git; docs/AUDIT.md), stickers/catalog.py (каталог стікерів)
 └─ releases\           копія останнього зібраного APK (у git не йде)
 ```
 

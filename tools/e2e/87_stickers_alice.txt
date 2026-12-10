@@ -3,6 +3,7 @@
 send bob Стікери @R
 expect bob Готовий @R
 mysticker bob
+lottiesticker bob
 sharepack bob
 group Стікери-@R bob
 expectgroup Стікери-@R 2

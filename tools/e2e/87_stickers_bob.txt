@@ -2,6 +2,7 @@
 expect alice Стікери @R
 send alice Готовий @R
 expectmysticker alice
+expectlottie alice
 expectpack alice
 expectgroup Стікери-@R 2
 expectmysticker g:Стікери-@R
