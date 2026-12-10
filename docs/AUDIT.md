@@ -13,7 +13,8 @@
 | Ручний прохід емулятором: усі екрани в стилях Аврора/Проста/Чорна/Папір, uk і en (`shots.sh` у scratchpad: 23 маршрути DebugDrawer) | Дрібниці інтерфейсу (нижче), нові функції перевірено вживу |
 | Помилки з телефонів і Play vitals (`tools/diag/report.py`) | 0 збоїв і ANR за 14 днів у Play; 4 типи помилок у журналі (розділ 5) |
 | Відгуки тестувальників і пошук побажань користувачів месенджерів в інтернеті | Стікерпаки (відгук 09.12) — зроблено каталог; решта — розділ 7 |
-| Юніт-тести, журні-тести, `i18n.py check` | Зелені; додано журні `notifContentSetting`, `pickPlaceOnMap`, `stickerCatalog` |
+| Юніт-тести, журні-тести (`tools/qa.sh`), `i18n.py check` | Зелені; додано журні `notifContentSetting`, `pickPlaceOnMap`, `stickerCatalog` |
+| Наскрізні сценарії на локальному сервері (`tools/e2e/all.sh`: alice/bob/cat — три користувачі Android) | 11 сценаріїв, **0 помилок**; у `87_stickers` додано Lottie-стікер (як із каталогу): надіслано, розшифровано, додано собі |
 
 Результати моделей — `tools/audit/out/*.json` (не в git; повторити: `uv run -q --with google-auth python -I -X utf8 tools/audit/gemini_review.py code`).
 
