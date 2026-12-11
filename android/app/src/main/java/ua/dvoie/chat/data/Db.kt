@@ -18,7 +18,8 @@ import androidx.room.Upsert
 import kotlinx.coroutines.flow.Flow
 
 /** Повідомлення зберігаються лише тут, на телефоні. */
-@Entity(tableName = "messages", indices = [Index("chatId"), Index("ts")])
+// (chatId, ts): стрічка чату й «останнє повідомлення» в списку чатів — без сортування всього чату (окремий індекс chatId зайвий)
+@Entity(tableName = "messages", indices = [Index(value = ["chatId", "ts"]), Index("ts")])
 data class Msg(
     @PrimaryKey val id: String,
     val chatId: String,
@@ -373,12 +374,19 @@ val MIGRATION_12_13 = object : Migration(12, 13) {
     }
 }
 
+val MIGRATION_13_14 = object : Migration(13, 14) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_messages_chatId_ts` ON `messages` (`chatId`, `ts`)")
+        db.execSQL("DROP INDEX IF EXISTS `index_messages_chatId`")
+    }
+}
+
 /** Усі міграції по порядку (Repo.buildDb і тест міграцій MigrationTest). Нова версія бази → сюди ж. */
 val ALL_MIGRATIONS = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8,
-    MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13)
+    MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14)
 
 // Схема кожної версії — у android/app/schemas (комітити!): за нею тест перевіряє, що міграція дає точно ту саму базу.
-@Database(entities = [Msg::class, Chat::class], version = 13, exportSchema = true)
+@Database(entities = [Msg::class, Chat::class], version = 14, exportSchema = true)
 abstract class AppDb : RoomDatabase() {
     abstract fun dao(): MsgDao
 }

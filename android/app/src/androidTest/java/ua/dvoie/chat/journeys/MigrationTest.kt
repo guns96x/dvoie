@@ -6,6 +6,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Assert.assertNotNull
 import org.junit.Rule
 import org.junit.Test
@@ -37,6 +38,23 @@ class MigrationTest {
                 c.moveToFirst()
                 assertEquals("Привіт", c.getString(0))
                 assertEquals(0, c.getInt(1))
+            }
+        }
+    }
+
+    /** 13 → 14: складений індекс (chatId, ts) замість окремого chatId; дані на місці, схема як у свіжої бази. */
+    @Test fun migrate13to14() {
+        helper.createDatabase(db, 13).use { d ->
+            d.execSQL(MSG.format("0", "Індекс"))
+        }
+        helper.runMigrationsAndValidate(db, 14, true, *ALL_MIGRATIONS).use { d ->
+            d.query("SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'messages'").use { c ->
+                val names = buildList { while (c.moveToNext()) add(c.getString(0)) }
+                assertTrue("є index_messages_chatId_ts: $names", "index_messages_chatId_ts" in names)
+                assertTrue("немає старого index_messages_chatId: $names", "index_messages_chatId" !in names)
+            }
+            d.query("SELECT text FROM messages WHERE chatId = 'c1' ORDER BY ts DESC").use { c ->
+                c.moveToFirst(); assertEquals("Індекс", c.getString(0))
             }
         }
     }
