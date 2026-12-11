@@ -9,6 +9,7 @@ const admin = require("firebase-admin");
 const { FieldValue, Timestamp } = require("firebase-admin/firestore");
 const zlib = require("zlib");
 const crypto = require("crypto");
+const { leaveAllGroups } = require("./groups");
 const PACK_VERSION = 2; // 2 = відеостікери конвертуються в анімований WebP
 
 admin.initializeApp();
@@ -333,6 +334,7 @@ exports.iceServers = onRequest({ invoker: "public", memory: "256MiB" }, async (r
 // Видалення акаунтів за запитом із застосунку (вимога Google Play): users/{uid}/private/delete_request (deleteRequested=true).
 // Раз на добу стираємо профіль, нікнейм, приватні записи (токени, журнали, статистику, пропозиції) і сам акаунт входу.
 // Переписки на сервері немає (лише недоставлені шифровані конверти — їх прибирає cleanup за 30 днів).
+// Із груп людина виходить (склад, адміни, власник — groups.js); збій — повтор наступної доби (запит лишається).
 exports.cleanupDeleted = onSchedule("every day 03:30", async () => {
   const snap = await db.collectionGroup("private").where("deleteRequested", "==", true).limit(100).get();
   for (const req of snap.docs) {
@@ -340,6 +342,8 @@ exports.cleanupDeleted = onSchedule("every day 03:30", async () => {
     if (!userRef) continue;
     const uid = userRef.id;
     try {
+      const g = await leaveAllGroups(db, uid);
+      if (g.left || g.deleted) console.log("left groups", uid.slice(0, 6), JSON.stringify(g));
       const prof = await userRef.get();
       const uname = prof.exists && prof.data().usernameLower;
       if (uname) await db.doc(`usernames/${uname}`).delete().catch(() => {});

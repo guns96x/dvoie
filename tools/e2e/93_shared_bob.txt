@@ -1,0 +1,8 @@
+# Спільне. Сторона bob: бачить нотатку, позначає пункт списку alice, бронює її бажання; теж перевіряє відмови
+expect alice Спільне @R
+send alice Готовий @R
+expectnote alice Нотатка @R
+toggle alice Хліб @R
+expectwish alice Книга @R
+rulesdeny alice
+send alice Отримав @R

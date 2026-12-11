@@ -5,6 +5,14 @@ service cloud.firestore {
     function me() { return request.auth.uid; }
     function chat(chatId) { return get(/databases/$(db)/documents/chats/$(chatId)).data; }
     function isMember(chatId) { return signedIn() && me() in chat(chatId).members; }
+    // Зашифрований конверт {eph, iv, ct} (Crypto.seal: X25519 — 44 знаки base64, IV 12 байт — 16) із шифротекстом до max знаків.
+    // Межі — щоб співрозмовник не роздув спільні документи (кожен читають обидва телефони при кожній зміні).
+    function env(x, max) {
+      return x is map && x.keys().hasOnly(['eph', 'iv', 'ct'])
+        && x.eph is string && x.eph.size() <= 64
+        && x.iv is string && x.iv.size() <= 32
+        && x.ct is string && x.ct.size() < max;
+    }
 
     // Публічний профіль: ім'я, нікнейм, публічний ключ шифрування.
     match /users/{uid} {
@@ -108,15 +116,25 @@ service cloud.firestore {
 
       // Спільні нотатки, списки, чеки, нагадування (зашифровані: копія для автора й для партнера).
       match /notes/{noteId} {
+        function noteOk(d) {
+          return d.keys().hasOnly(['p', 'm', 'author', 'kind', 'ts', 'upd'])
+            && d.kind is string && d.kind.size() <= 16
+            && env(d.p, 200000) && env(d.m, 200000);   // ~140 КБ тексту — з запасом для довгої нотатки чи списку
+        }
         allow read, delete: if isMember(chatId);
-        allow create, update: if isMember(chatId) && request.resource.data.author == me();
+        allow create, update: if isMember(chatId) && request.resource.data.author == me() && noteOk(request.resource.data);
       }
 
       // Список бажань: власник редагує своє, партнер може лише «забронювати» (поле rsv, зашифроване для нього самого).
       match /wishes/{wishId} {
+        function wishOk(d) {
+          return d.keys().hasOnly(['p', 'm', 'owner', 'ts', 'rsv'])
+            && env(d.p, 50000) && env(d.m, 50000)
+            && (!('rsv' in d) || env(d.rsv, 1000));
+        }
         allow read: if isMember(chatId);
-        allow create: if isMember(chatId) && request.resource.data.owner == me();
-        allow update: if isMember(chatId) && (resource.data.owner == me()
+        allow create: if isMember(chatId) && request.resource.data.owner == me() && wishOk(request.resource.data);
+        allow update: if isMember(chatId) && wishOk(request.resource.data) && (resource.data.owner == me()
           || request.resource.data.diff(resource.data).affectedKeys().hasOnly(['rsv']));
         allow delete: if isMember(chatId) && resource.data.owner == me();
       }
@@ -124,7 +142,9 @@ service cloud.firestore {
       // Сигналінг дзвінків
       match /signals/{sigId} {
         allow read: if isMember(chatId);
-        allow create: if isMember(chatId) && request.resource.data.from == me();
+        allow create: if isMember(chatId) && request.resource.data.from == me()
+          && request.resource.data.keys().hasOnly(['from', 'to', 'kind', 'callId', 'video', 'ts', 'eph', 'iv', 'ct'])
+          && request.resource.data.ct is string && request.resource.data.ct.size() < 200000;   // SDP з кандидатами — кілька КБ
         allow delete: if isMember(chatId);
         allow update: if false;
       }

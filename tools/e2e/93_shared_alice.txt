@@ -1,0 +1,8 @@
+# Спільне: нотатка, список, бажання — і межі розміру в правилах сервера. Сторона alice: створює, перевіряє відмови
+send bob Спільне @R
+expect bob Готовий @R
+note bob Нотатка @R
+list bob Хліб @R
+wish bob Книга @R
+rulesdeny bob
+expect bob Отримав @R

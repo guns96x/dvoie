@@ -66,6 +66,24 @@ object E2E {
         Repo.dao.lastIn(chatId, 200).firstOrNull { it.text == text && (mine == null || it.fromMe == mine) }
 
     /** Чекати, поки умова стане true (за замовчуванням до 60 с). */
+    /** Поточні нотатки чату (один знімок слухача). */
+    private suspend fun notesOf(c: String): List<ua.dvoie.chat.data.Shared.Item> {
+        val d = kotlinx.coroutines.CompletableDeferred<List<ua.dvoie.chat.data.Shared.Item>>()
+        val reg = ua.dvoie.chat.data.Shared.listenNotes(c) { if (!d.isCompleted) d.complete(it) }
+        return try { withTimeoutOrNull(15_000) { d.await() } ?: emptyList() } finally { reg.remove() }
+    }
+    private suspend fun wishesOf(c: String): List<ua.dvoie.chat.data.Shared.Wish> {
+        val d = kotlinx.coroutines.CompletableDeferred<List<ua.dvoie.chat.data.Shared.Wish>>()
+        val reg = ua.dvoie.chat.data.Shared.listenWishes(c) { if (!d.isCompleted) d.complete(it) }
+        return try { withTimeoutOrNull(15_000) { d.await() } ?: emptyList() } finally { reg.remove() }
+    }
+    /** Запис має бути відхилений правилами сервера (PERMISSION_DENIED). */
+    private suspend fun denied(what: String, f: suspend () -> Unit) {
+        val e = runCatching { withTimeoutOrNull(20_000) { f() } ?: error("таймаут") }.exceptionOrNull()
+        ok((e as? com.google.firebase.firestore.FirebaseFirestoreException)?.code == com.google.firebase.firestore.FirebaseFirestoreException.Code.PERMISSION_DENIED,
+            "сервер відхилив: $what (${e?.let { it.javaClass.simpleName + " " + it.message?.take(60) } ?: "записалось!"})")
+    }
+
     private suspend fun waitFor(sec: Int = 60, f: suspend () -> Boolean): Boolean =
         withTimeoutOrNull(sec * 1000L) { while (!f()) delay(500); true } ?: false
 
@@ -320,6 +338,56 @@ object E2E {
                 val p = ua.dvoie.chat.ui.MyStickers.own(ctx).first()
                 val f = ua.dvoie.chat.ui.MyStickers.export(ctx, p.name) ?: error("порожній набір")
                 Repo.sendFile(c, f, "${p.title}.${ua.dvoie.chat.ui.MyStickers.EXT}", ua.dvoie.chat.ui.MyStickers.MIME).join(); log("     sharepack ${a[1]}: ${p.title}")
+            }
+            // ---- спільне (нотатки, списки, бажання) і межі розміру в правилах сервера ----
+            "note" -> {   // note <ціль> <текст> — нотатка звичайним шляхом застосунку
+                val c = chatOf(a[1])
+                ok(runCatching { ua.dvoie.chat.data.Shared.saveNote(c, "note", org.json.JSONObject().put("title", "E2E").put("text", rest(2))) }.isSuccess, "нотатку збережено")
+            }
+            "list" -> {   // list <ціль> <пункт> — список покупок з одним пунктом
+                val c = chatOf(a[1])
+                val j = org.json.JSONObject().put("title", "E2E").put("items", org.json.JSONArray().put(org.json.JSONObject().put("t", rest(2)).put("d", false)))
+                ok(runCatching { ua.dvoie.chat.data.Shared.saveNote(c, "list", j) }.isSuccess, "список збережено")
+            }
+            "expectnote" -> {   // expectnote <ціль> <текст> — нотатку співрозмовника розшифровано
+                val c = chatOf(a[1])
+                ok(waitFor(60) { notesOf(c).any { !it.mine && it.data.optString("text") == rest(2) } }, "нотатку отримано: ${rest(2)}")
+            }
+            "toggle" -> {   // toggle <ціль> <пункт> — позначити пункт чужого списку (транзакція), і він позначений
+                val c = chatOf(a[1])
+                var it0: ua.dvoie.chat.data.Shared.Item? = null
+                ok(waitFor(60) { it0 = notesOf(c).firstOrNull { n -> n.kind == "list" && n.data.optJSONArray("items")?.optJSONObject(0)?.optString("t") == rest(2) }; it0 != null }, "список отримано")
+                ok(runCatching { ua.dvoie.chat.data.Shared.toggleItem(c, it0!!.id, 0, rest(2), true) }.isSuccess, "пункт позначено (правила дозволили)")
+                ok(waitFor(30) { notesOf(c).firstOrNull { n -> n.id == it0!!.id }?.data?.optJSONArray("items")?.optJSONObject(0)?.optBoolean("d") == true }, "позначка збереглась")
+            }
+            "wish" -> {   // wish <ціль> <що> — своє бажання
+                val c = chatOf(a[1])
+                ok(runCatching { ua.dvoie.chat.data.Shared.saveWish(c, org.json.JSONObject().put("t", rest(2)).put("n", "").put("l", "").put("pr", "").put("star", true)) }.isSuccess, "бажання збережено")
+            }
+            "expectwish" -> {   // expectwish <ціль> <що> — бажання співрозмовника видно, і його можна таємно забронювати
+                val c = chatOf(a[1])
+                var w: ua.dvoie.chat.data.Shared.Wish? = null
+                ok(waitFor(60) { w = wishesOf(c).firstOrNull { !it.mine && it.data.optString("t") == rest(2) }; w != null }, "бажання отримано: ${rest(2)}")
+                ok(runCatching { ua.dvoie.chat.data.Shared.reserve(c, w!!.id, true) }.isSuccess, "бажання заброньовано (правила дозволили)")
+                ok(waitFor(30) { wishesOf(c).firstOrNull { it.id == w!!.id }?.reservedByMe == true }, "бронь видно собі")
+            }
+            "rulesdeny" -> {   // rulesdeny <ціль> — сервер відхиляє роздуті й чужорідні документи
+                val c = chatOf(a[1])
+                val me = Repo.uid!!
+                val col = { n: String -> com.google.firebase.firestore.FirebaseFirestore.getInstance().collection("chats").document(c).collection(n) }
+                val env = { n: Int -> mapOf("eph" to "e".repeat(44), "iv" to "i".repeat(16), "ct" to "c".repeat(n)) }
+                val note = { n: Int -> mapOf("p" to env(n), "m" to env(n), "author" to me, "kind" to "note", "ts" to 1L, "upd" to 1L) }
+                denied("нотатка 300 тис. знаків") { col("notes").document().set(note(300_000)).await() }
+                denied("нотатка з чужим полем") { col("notes").document().set(note(100) + ("junk" to "x")).await() }
+                denied("бажання 60 тис. знаків") { col("wishes").document().set(mapOf("p" to env(60_000), "m" to env(60_000), "owner" to me, "ts" to 1L)).await() }
+                val peer = Repo.dao.chat(c)!!.peerUid
+                val sig = { n: Int -> mapOf("from" to me, "to" to peer, "kind" to "e2e", "callId" to "e2e", "video" to false, "ts" to 1L,
+                    "eph" to "e".repeat(44), "iv" to "i".repeat(16), "ct" to "c".repeat(n)) }
+                denied("сигнал 250 тис. знаків") { col("signals").document().set(sig(250_000)).await() }
+                denied("сигнал з чужим полем") { col("signals").document().set(sig(100) + ("junk" to "x")).await() }
+                val ref = col("signals").document()
+                ok(runCatching { withTimeoutOrNull(20_000) { ref.set(sig(5_000)).await(); true } == true }.getOrDefault(false), "звичайний сигнал (5 тис.) дозволено")
+                runCatching { ref.delete().await() }
             }
             "expectpack" -> {   // expectpack <ціль> — отриманий набір додано собі
                 val c = chatOf(a[1])

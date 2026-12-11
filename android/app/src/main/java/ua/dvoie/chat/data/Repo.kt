@@ -1848,6 +1848,13 @@ object Repo {
                 fs.collection("users").document(me).collection("private").document("delete_request")
                     .set(mapOf("ts" to System.currentTimeMillis(), "app" to Updater.currentName, "deleteRequested" to true)).await()
             }
+            // із груп виходимо самі: учасники побачать «вийшов», власник передасться (сервер теж прибере — cleanupDeleted,
+            // але без розсилки, тож у наскрізному складі інших людина лишилась би)
+            kotlinx.coroutines.withTimeoutOrNull(30_000) {
+                dao.chats().filter { ua.dvoie.chat.data.Groups.active(it) }.forEach { g ->
+                    runCatching { ua.dvoie.chat.data.Groups.leave(g.chatId) }.onFailure { logError("delete-leave", it) }
+                }
+            }
             // що можемо прибрати самі — одразу: нікнейм (звільняється для інших) і токени сповіщень
             runCatching {
                 val prof = fs.collection("users").document(me).get().await()
