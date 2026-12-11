@@ -356,8 +356,7 @@ sendRound/sendGif` мають `sendAt`; `sendOrHold` або ставить у р
 Lottie у своїх наборах: `MyStickers.addLottie` (JSON перевіряється й перезаписується через org.json, ≤ 500 КБ, тип `lottie`),
 `StickerImage` малює локальний `.json` через Lottie; .dvstk і резервна копія зберігають розширення. Збирання каталогу —
 `tools/stickers/catalog.py` (`curate`: Gemini на Vertex складає `tools/stickers/packs.json` — у git, можна правити руками;
-`build` → `hosting/stickers/v1/`, не в git) і викладання сайту (спершу перевірка `version.json`; живий сайт іде з гілки `main`,
-тож з `release/62` викладати копію живого сайту + `stickers/`, як 11.12 — див. docs/AUDIT.md).
+`build` → `hosting/stickers/v1/`, не в git) і викладання сайту (`firebase deploy --only hosting`, спершу перевірка `version.json`).
 
 ## 7. Правила роботи (для людей і ШІ)
 

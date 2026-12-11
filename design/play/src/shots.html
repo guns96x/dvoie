@@ -18,7 +18,7 @@ html, body { margin: 0; padding: 0; overflow: hidden; background: #120F2B; font-
 .brand { display: inline-flex; align-items: center; gap: 14px; padding: 12px 22px 12px 14px; border-radius: 40px;
   background: rgba(255,255,255,.09); border: 1px solid rgba(255,255,255,.16); backdrop-filter: blur(10px);
   font-size: 30px; font-weight: 600; letter-spacing: .3px; }
-.brand svg { width: 44px; height: 44px; }
+.brand img { height: 48px; width: auto; }
 h1 { margin: 0; font-weight: 700; letter-spacing: -1.5px; line-height: 1.04; }
 h1 em { font-style: normal; background: linear-gradient(90deg, #C9B8FF, #FF8CC6); -webkit-background-clip: text; background-clip: text; color: transparent; }
 .sub { color: #D6CEFF; font-weight: 400; line-height: 1.3; }
@@ -70,7 +70,7 @@ var T = {
     { img: '6_security', h: 'Safe from <em>prying eyes</em>', s: 'Passcode lock, screenshot blocking, emergency wipe.', chip: ['🔐', 'Duress password'], hue: 6 }
   ]
 };
-var tag = { uk: 'Месенджер для близьких', en: 'Messenger for loved ones' };
+var tag = { uk: 'Приватний месенджер', en: 'Private messenger' };
 // Палітри фону: у кожного слайда свій відтінок, але одна родина кольорів
 var PAL = [
   ['#1B1543', '#3A1C6B', '#6A47F5', '#E0559F', '#3D7BE0'],
@@ -82,7 +82,7 @@ var PAL = [
   ['#0F0E25', '#2A1C4F', '#6A47F5', '#3D7BE0', '#C2408A']
 ];
 function brand(size) {
-  return '<div class="brand" style="font-size:' + size + 'px"><svg viewBox="20 20 72 66"><use href="#mark"/></svg>Dvoie</div>';
+  return '<div class="brand" style="font-size:' + size + 'px"><img src="shield.webp">Dvoie</div>';
 }
 function background(p, w, h) {
   return '<div class="bg" style="background:linear-gradient(160deg,' + p[0] + ' 0%,' + p[1] + ' 100%)"></div>' +
@@ -102,7 +102,7 @@ if (P.has('feature')) {
   var p = PAL[0];
   html = '<div class="stage" style="width:1024px;height:500px">' + background(p, 1024, 500) +
     '<div style="position:absolute;left:64px;top:118px;width:520px">' +
-      '<svg viewBox="20 20 72 66" style="width:92px;height:84px"><use href="#mark"/></svg>' +
+      '<img src="shield.webp" style="height:100px;width:auto">' +
       '<h1 style="font-size:64px;margin-top:14px">Dvoie</h1>' +
       '<div class="sub" style="font-size:30px;margin-top:8px;color:#fff;font-weight:600">' + tag[lang] + '</div>' +
       '<div class="sub" style="font-size:21px;margin-top:12px">' + (lang === 'en' ? 'Encrypted · video notes · calls · no ads' : 'Шифрування · кружечки · дзвінки · без реклами') + '</div>' +
@@ -116,7 +116,7 @@ if (P.has('feature')) {
   var p = PAL[0];
   html = '<div class="stage" style="width:1920px;height:1080px;text-align:center">' + background(p, 1920, 1080) +
     '<div style="position:absolute;left:0;right:0;top:220px">' +
-      '<svg viewBox="20 20 72 66" style="width:230px;height:210px"><use href="#mark"/></svg>' +
+      '<img src="shield.webp" style="height:250px;width:auto">' +
       '<h1 style="font-size:150px;margin-top:20px">Dvoie</h1>' +
       '<div class="sub" style="font-size:52px;margin-top:10px;color:#fff;font-weight:600">' + tag[lang] + '</div>' +
       '<div style="display:inline-block;margin-top:56px;padding:26px 54px;border-radius:30px;font-size:42px;font-weight:600;' +

@@ -24,6 +24,9 @@ Claude Code підхоплює цей файл через `CLAUDE.md`; Codex, Ge
 - Доручене доводьте до кінця самі, не перепитуючи; питайте лише там, де без власника фізично не можна (вхід в акаунт,
   оплата, публікація нової версії) — див. docs/DECISIONS.md.
 
+**Гілка одна — `main`** (з 11.12.2026, docs/DECISIONS.md). Працюйте й випускайте з неї; тимчасова гілка — лише на час задачі,
+потім злити в `main` і видалити. Старі невипущені експерименти вигляду — тег `archive/main-2026-12-07`.
+
 **Публікації**
 - **Не публікуйте нову версію застосунку** (`publish.ps1`, випуск AAB у трек Play) без прямої команди власника «публікуй».
   «Не збирай» = лише `:app:compileDebugKotlin`.
@@ -90,5 +93,10 @@ Claude Code підхоплює цей файл через `CLAUDE.md`; Codex, Ge
 | `design/play/` | Графіка й промовідео для Google Play (`render.ps1`, `video.ps1`) |
 | `tools/hooks/` | Хуки Claude Code (див. правило «Нічого не губити») |
 | `tools/diag/` | Звіт про помилки, падіння й відгуки з телефонів + Play vitals (`report.py`) |
+| `tools/qa.sh`, `tools/e2e/` | Перевірка перед випуском (юніт, збірка, переклади, журні) і наскрізні сценарії на локальному сервері — docs/TESTING.md |
+| `tools/genai/` | Vertex AI / Gemini: `gen.py` (токен, генерація), `ask.py` (текстовий запит), `icon.py`, `sheet.py`, `cutout.py`; ключі — docs/SECRETS.md |
+| `tools/audit/` | Рев'ю коду й знімків моделями (`gemini_review.py`), результати — `tools/audit/out/` (не в git); звіт — docs/AUDIT.md |
+| `tools/stickers/` | Каталог безкоштовних стікерів: `catalog.py` (curate/build), набори — `packs.json` |
+| `tools/shots/`, `tools/perf/` | Знімки екранів з емулятора; профілювання й гортання |
 | `releases/` | Старі APK і файли mapping R8 (не в git) |
 | `publish.ps1` | Випуск сайтової версії (лише на «публікуй») |

@@ -37,7 +37,10 @@ $env:JAVA_HOME = "C:\Program Files\Microsoft\jdk-21.0.13.21-hotspot"
 ```powershell
 .\gradlew.bat :app:publishPlayListing   # сторінка магазину (uk, en-US)
 .\gradlew.bat :app:publishPlayBundle    # AAB у закрите тестування (трек alpha) як чернетка
+.\gradlew.bat :app:publishPlayBundle --track=internal --release-status=completed   # внутрішнє тестування (лише власник), одразу доступно
 ```
+Внутрішнє тестування: тестувальники — список розсилки «Власник» (лише пошта власника; список «1» — власник і ще один тестувальник — тут не вибрано).
+Посилання для приєднання — Play Console → Внутрішнє тестування → Тестувальники → «Копіювати посилання».
 Нова мова сторінки: спершу створити її текст (через Play Console або API), потім `publishPlayListing` — інакше картинки
 вантажаться раніше за саму сторінку й плагін падає з «Listing for language … not found».
 
