@@ -18,7 +18,7 @@
 
 | Що | Технологія |
 |---|---|
-| Локальна база | **Room 2.8 (SQLite)**, версія схеми 13 (схеми — `android/app/schemas`), файл `dvoie.db`; окрема `dvoie_decoy.db` для коду під примусом |
+| Локальна база | **Room 2.8 (SQLite), зашифрована SQLCipher 4** (`net.zetetic:sqlcipher-android`, ключ під Android Keystore — `data/DbCrypt.kt`; `sqlite3` на емуляторі її вже не прочитає — дивіться через e2e `dump`), версія схеми 14 (схеми — `android/app/schemas`), файл `dvoie.db`; окрема `dvoie_decoy.db` для коду під примусом |
 | Налаштування | SharedPreferences |
 | Фонові задачі | WorkManager (резервні копії, відкладені дії) |
 | Зображення | Coil 3 + OkHttp (фото, GIF, кадри відео) |

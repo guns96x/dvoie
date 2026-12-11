@@ -71,4 +71,25 @@ class MigrationTest {
             assertNotNull(m); assertEquals("Як справи?", m!!.text)
         } finally { room.close() }
     }
+
+    /** Стара відкрита база при першому запуску нової версії стає зашифрованою (SQLCipher) і читається тим самим кодом. */
+    @Test fun encryptsOldDb() {
+        val name = "migration-test-enc"
+        val ctx = InstrumentationRegistry.getInstrumentation().targetContext
+        ctx.deleteDatabase(name)
+        helper.createDatabase(name, 13).use { d -> d.execSQL(MSG.format("1", "Таємниця")) }
+        val f = ctx.getDatabasePath(name)
+        assertTrue("до: звичайна SQLite", ua.dvoie.chat.data.DbCrypt.isPlain(f))
+        repeat(2) { round ->   // другий раз — уже зашифрована, відкривається без повторного перетворення
+            val room = Room.databaseBuilder(ctx, AppDb::class.java, name)
+                .openHelperFactory(ua.dvoie.chat.data.DbCrypt.factory(ctx, name)).addMigrations(*ALL_MIGRATIONS).build()
+            try {
+                val m = runBlocking { room.dao().msg("m1") }
+                assertNotNull("раунд $round", m); assertEquals("Таємниця", m!!.text)
+            } finally { room.close() }
+            assertTrue("після: файл зашифровано", !ua.dvoie.chat.data.DbCrypt.isPlain(f) && f.length() > 0)
+            assertTrue("текст не видно у файлі", !String(f.readBytes(), Charsets.UTF_8).contains("Таємниця"))
+        }
+        ctx.deleteDatabase(name)
+    }
 }

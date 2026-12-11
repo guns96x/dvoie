@@ -9,6 +9,11 @@
 -keep class org.signal.libsignal.** { *; }
 -dontwarn org.signal.libsignal.**
 
+# SQLCipher (шифрування бази): нативна частина звертається до класів за іменами
+-keep,includedescriptorclasses class net.zetetic.database.** { *; }
+-keep,includedescriptorclasses interface net.zetetic.database.** { *; }
+-dontwarn net.zetetic.database.**
+
 # WebRTC (дзвінки): нативна частина викликає Java-методи за іменами
 -keep class org.webrtc.** { *; }
 -keep class io.getstream.webrtc.** { *; }

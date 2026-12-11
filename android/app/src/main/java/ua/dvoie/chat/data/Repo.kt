@@ -125,7 +125,9 @@ object Repo {
     // тепер для цього є окремий третій код — «код стирання», AppLock.wipe.)
     private const val MAIN_DB = "dvoie.db"
     private const val DECOY_DB = "dvoie_decoy.db"
-    private fun buildDb(name: String) = Room.databaseBuilder(app, AppDb::class.java, name).addMigrations(*ALL_MIGRATIONS).build()
+    // база зашифрована SQLCipher (DbCrypt): відкрита стара переводиться при першому запуску
+    private fun buildDb(name: String) = Room.databaseBuilder(app, AppDb::class.java, name)
+        .openHelperFactory(DbCrypt.factory(app, name)).addMigrations(*ALL_MIGRATIONS).build()
     private var mainDb: AppDb? = null
     /** Номер бази: змінюється при вході/виході з режиму під примусом — інтерфейс перепідписується. */
     private val _dbGen = MutableStateFlow(0)
