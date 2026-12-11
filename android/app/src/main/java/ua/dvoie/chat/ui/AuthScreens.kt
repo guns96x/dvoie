@@ -70,7 +70,7 @@ fun SignInScreen(onDone: () -> Unit) {
     Box(Modifier.fillMaxSize().auroraStatic(DarkChat).systemBarsPadding().padding(32.dp)) {
         Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
             Box(Modifier.size(120.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.18f)), contentAlignment = Alignment.Center) {
-                Image(painterResource(R.drawable.ic_fg), null, Modifier.size(150.dp))
+                Image(painterResource(R.drawable.logo_shield), null, Modifier.size(150.dp))
             }
             Spacer(Modifier.height(24.dp))
             Text("Dvoie", color = Color.White, fontSize = 32.sp, fontWeight = FontWeight.SemiBold)

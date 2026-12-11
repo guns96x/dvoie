@@ -7,11 +7,15 @@ param([string[]]$Langs = @("uk", "en"))
 $ErrorActionPreference = "Stop"
 $dir = $PSScriptRoot
 $edge = @("${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe", "$env:ProgramFiles\Microsoft\Edge\Application\msedge.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
-$tmp = Join-Path $env:TEMP "dvoie-edge"
+$script:n = 0
 function Shot([string]$page, [string]$query, [int]$w, [int]$h, [string]$out) {
+    # Кожен знімок — свій профіль і чекаємо завершення: інакше Edge віддає наступні виклики вже запущеному
+    # примірнику й мовчки нічого не малює (11.12.2026 перемалювався лише перший файл)
+    $script:n++; $ud = Join-Path $env:TEMP "dvoie-edge-$($script:n)"
     $url = ([Uri](Join-Path $dir "src\$page")).AbsoluteUri + "?" + $query
-    & $edge --headless=new --disable-gpu --hide-scrollbars --allow-file-access-from-files --virtual-time-budget=3000 `
-        --user-data-dir=$tmp --window-size="$w,$h" --screenshot="$out" $url 2>$null | Out-Null
+    Start-Process -FilePath $edge -Wait -WindowStyle Hidden -ArgumentList @("--headless=new", "--disable-gpu", "--hide-scrollbars",
+        "--allow-file-access-from-files", "--virtual-time-budget=3000", "--user-data-dir=$ud", "--window-size=$w,$h", "--screenshot=$out", $url)
+    Remove-Item -Recurse -Force $ud -ErrorAction SilentlyContinue
 }
 # (значок — tools/genai/icon.py)
 foreach ($l in $Langs) {
