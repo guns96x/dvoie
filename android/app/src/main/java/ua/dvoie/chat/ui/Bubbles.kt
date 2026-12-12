@@ -260,6 +260,16 @@ fun MetaRow(m: Msg, color: Color) {
     }
 }
 
+/** Прозора накривка в режимі виділення: дотик — вибрати/зняти, довге натискання — вибрати проміжок. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun SelectOverlay(modifier: Modifier, onToggle: () -> Unit, onRange: () -> Unit) {
+    val view = LocalView.current
+    Box(modifier.combinedClickable(
+        interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null,
+        onClick = { Haptic.tick(view); onToggle() }, onLongClick = { Haptic.long(view); onRange() }))
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun Bubble(
@@ -267,6 +277,8 @@ fun Bubble(
     onLong: () -> Unit, onOpen: (Msg) -> Unit, onRetry: (Msg) -> Unit, onSwipeReply: (Msg) -> Unit,
     onReplyClick: (String) -> Unit = {}, highlight: Boolean = false,
     selecting: Boolean = false, selected: Boolean = false, onToggleSelect: () -> Unit = {},
+    /** Довге натискання в режимі виділення: вибрати все від попереднього вибраного до цього. */
+    onSelectRange: () -> Unit = onToggleSelect,
 ) {
     val c = LocalChat.current
     val out = m.fromMe
@@ -311,7 +323,7 @@ fun Bubble(
                 indication = null,
                 onClick = { if (selecting) { Haptic.tick(swipeView); onToggleSelect() } },
                 onDoubleClick = if (selecting) null else ({ Haptic.tick(swipeView); like() }),
-                onLongClick = { if (selecting) { Haptic.tick(swipeView); onToggleSelect() } else { Haptic.long(swipeView); onLong() } },
+                onLongClick = { if (selecting) { Haptic.long(swipeView); onSelectRange() } else { Haptic.long(swipeView); onLong() } },
             )
             .pointerInput(m.id, selecting) {
                 if (selecting) return@pointerInput
@@ -365,7 +377,7 @@ fun Bubble(
             val shape = BubbleShape(out, tail, groupTop, c.look?.corner ?: 17f)
             var bubbleW by remember(m.id) { androidx.compose.runtime.mutableIntStateOf(0) }   // для місця печатки
             val view = LocalView.current
-            val click = if (selecting) Modifier.combinedClickable(onClick = { Haptic.tick(view); onToggleSelect() }, onLongClick = { Haptic.tick(view); onToggleSelect() })
+            val click = if (selecting) Modifier.combinedClickable(onClick = { Haptic.tick(view); onToggleSelect() }, onLongClick = { Haptic.long(view); onSelectRange() })
             else Modifier.combinedClickable(
                 onClick = { if (m.status == -1) onRetry(m) else onOpen(m) },
                 // Подвійний тап лише на тексті: інакше фото/відео/голосові відкривались би із затримкою
@@ -373,8 +385,8 @@ fun Bubble(
                 onLongClick = { Haptic.long(view); onLong() },
             )
             // Хвиля голосового й розшифровка самі ловлять дотик — їм передаємо те саме довге натискання, щоб меню відкривалось звідусіль
-            val longPress: () -> Unit = if (selecting) ({ Haptic.tick(view); onToggleSelect() }) else ({ Haptic.long(view); onLong() })
-            if (!m.once && (bigEmoji || m.type == "sticker" || m.type == "round")) {
+            val longPress: () -> Unit = if (selecting) ({ Haptic.long(view); onSelectRange() }) else ({ Haptic.long(view); onLong() })
+            if (!m.once && (bigEmoji || m.type == "sticker" || m.type == "round")) Box {
                 Column(click.padding(horizontal = 8.dp), horizontalAlignment = Alignment.End) {
                     ForwardedLabel(m, androidx.compose.ui.graphics.Color.White, onScrim = true)
                     // Файл кружечка зник із телефона (почистили пам'ять, збій запису) — замість порожнього чи чорного кола
@@ -415,6 +427,8 @@ fun Bubble(
                     }
                     }
                 }
+                // Кружечок сам ловить дотик (відтворення, перемотування) — у режимі виділення накриваємо його, інакше не вибрати
+                if (selecting) SelectOverlay(Modifier.matchParentSize(), onToggleSelect, onSelectRange)
             } else Box(
                 Modifier.onSizeChanged { bubbleW = it.width }.widthIn(max = 318.dp).then(
                     // Бульбашки «висять» над фоном: вихідні — з кольоровою тінню, вхідні — з м'якою
@@ -482,9 +496,7 @@ fun Bubble(
                     ) { MetaRow(m, Color.White) }
                 }
                 // У режимі виділення дотик по будь-якому місцю бульбашки лише виділяє (кнопки всередині не спрацьовують)
-                if (selecting) Box(Modifier.matchParentSize().clickable(
-                    interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null
-                ) { Haptic.tick(view); onToggleSelect() })
+                if (selecting) SelectOverlay(Modifier.matchParentSize(), onToggleSelect, onSelectRange)
             }
             // Не надіслалось. Текст — як у Telegram: лише червоний «!» біля часу, тап по бульбашці = повтор (і плашка над чатом).
             // Медіа — тихий підпис під бульбашкою (тап по кружечку/відео/голосовому керує плеєром, тож «тап = повтор» там не працює)

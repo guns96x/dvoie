@@ -662,6 +662,13 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
     val selected = remember { androidx.compose.runtime.mutableStateListOf<String>() }
     val selecting = selected.isNotEmpty()
     var deleteSelected by remember { mutableStateOf(false) }
+    var exportMsgs by remember { mutableStateOf<List<Msg>?>(null) }   // «Зберегти архівом»
+    fun startSelect(id: String) {
+        selected.add(id); menuFor = null
+        // підказка про проміжок — перші два рази
+        val p = ctx.getSharedPreferences("ui", Context.MODE_PRIVATE); val n = p.getInt("selectHint", 0)
+        if (n < 2) { p.edit().putInt("selectHint", n + 1).apply(); Toast.makeText(ctx, L("Торкайтесь інших, а довге натискання вибере все між ними"), Toast.LENGTH_LONG).show() }
+    }
     // «Переслати»: що саме (одне з меню чи кілька виділених) — показує вибір чату
     var forwardMsgs by remember { mutableStateOf<List<Msg>?>(null) }
     androidx.activity.compose.BackHandler(selecting) { selected.clear() }
@@ -751,6 +758,15 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
                             selecting = selecting,
                             selected = m.id in selected,
                             onToggleSelect = { if (m.id in selected) selected.remove(m.id) else selected.add(m.id) },
+                            onSelectRange = {
+                                val a = msgs.indexOfFirst { it.id == selected.lastOrNull() }; val b = msgs.indexOfFirst { it.id == m.id }
+                                if (a < 0 || b < 0 || a == b) { if (m.id in selected) selected.remove(m.id) else selected.add(m.id) }
+                                else {
+                                    // останнім лишаємо натиснуте — від нього рахується наступний проміжок
+                                    val range = msgs.subList(minOf(a, b), maxOf(a, b) + 1).filter { it.type != "sys" }.map { it.id }
+                                    selected.removeAll(range.toSet()); selected.addAll(range - m.id); selected.add(m.id)
+                                }
+                            },
                         ) }
                     }
                 }
@@ -824,7 +840,8 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
             ) {
                 IconButton({ selected.clear() }) { Icon(Lu.X, L("Скасувати"), tint = c.onHeader) }
                 Text("${selected.size}", color = c.onHeader, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                IconButton({
+                // лише фото чи файли — «Копіювати» нічого б не зробило
+                if (msgs.any { it.id in selected && it.type == "text" && !it.once && !it.text.isNullOrEmpty() }) IconButton({
                     val picked = msgs.reversed().filter { it.id in selected && !it.text.isNullOrEmpty() && it.type == "text" && !it.once }
                     // Обидві сторони розмови — підписуємо, хто й коли, інакше вставлене не розібрати
                     val both = picked.any { it.fromMe } && picked.any { !it.fromMe }
@@ -842,6 +859,8 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
                 if (savable.isNotEmpty()) IconButton({ saver(savable); Haptic.confirm(view); selected.clear() }) {
                     Icon(Lu.Download, L("Зберегти на телефон"), tint = c.onHeader)
                 }
+                val packable = msgs.filter { it.id in selected && it.type != "sys" && ua.dvoie.chat.media.ChatExport.canExport(it) }
+                if (packable.isNotEmpty()) IconButton({ exportMsgs = packable.reversed() }) { Icon(Lu.Archive, L("Зберегти архівом"), tint = c.onHeader) }
                 val fwdable = msgs.filter { it.id in selected && Repo.canForward(it) }
                 if (fwdable.isNotEmpty()) IconButton({ forwardMsgs = fwdable }) { Icon(Lu.Forward, L("Переслати"), tint = c.onHeader) }
                 IconButton({ deleteSelected = true }) { Icon(Lu.TrashTwo, L("Видалити"), tint = Color(0xFFFF4D67)) }
@@ -1478,6 +1497,9 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
             else nav.navigate("chat/$target") { popUpTo("chats"); launchSingleTop = true }
         }
     }
+    exportMsgs?.let { list ->
+        ExportSheet(ch, list, byId) { done -> exportMsgs = null; if (done) selected.clear() }
+    }
     if (deleteSelected) {
         var both by remember { mutableStateOf(true) }
         // У групі «для всіх» — лише свої (адмін — будь-які): чуже від звичайного учасника інші телефони однаково не стирають,
@@ -1578,9 +1600,9 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
             // Не надіслалось («!»): тап по кружечку/відео керує плеєром, тож повтор має бути й тут
             if (m.fromMe && m.status == -1) MenuItem(Lu.RefreshCw, L("Надіслати ще раз")) { Repo.retry(m); menuFor = null }
             MenuItem(Lu.Reply, L("Відповісти")) { endEdit(); replyTo = m; menuFor = null }
+            MenuItem(Lu.ListChecks, L("Виділити кілька")) { startSelect(m.id) }
             if (Repo.canForward(m)) MenuItem(Lu.Forward, L("Переслати")) { forwardMsgs = listOf(m); menuFor = null }
             if (isGroup && m.fromMe && m.status >= 1) MenuItem(Lu.CheckCheck, L("Хто прочитав")) { readInfo = m; menuFor = null }
-            MenuItem(Lu.CircleCheck, L("Виділити")) { selected.add(m.id); menuFor = null }
             if (m.type == "location") m.text?.split(",")?.let { p -> p.getOrNull(0)?.toDoubleOrNull()?.let { la -> p.getOrNull(1)?.toDoubleOrNull()?.let { lo -> la to lo } } }
                 ?.let { pt -> MenuItem(Lu.Navigation, L("Маршрут")) { routeTo = pt; menuFor = null } }
             if (m.id in Prefs.pinList(chatId)) MenuItem(Lu.Pin, L("Відкріпити")) { Repo.pin(chatId, m.id, false); menuFor = null }

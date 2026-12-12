@@ -42,6 +42,10 @@ object SaveToPhone {
         DOC(Environment.DIRECTORY_DOWNLOADS),
     }
 
+    /** Готовий файл (архів чату) → Завантаження/Dvoie. Не з головного потоку. */
+    fun saveDoc(ctx: Context, f: File, mime: String): Boolean =
+        save(ctx, Msg("export", "", true, "file", ts = System.currentTimeMillis(), localPath = f.path, mime = mime, fileName = f.name))
+
     private fun kindOf(m: Msg) = when (m.type) {
         "image" -> Kind.IMAGE
         "video", "round" -> Kind.VIDEO
@@ -56,7 +60,7 @@ object SaveToPhone {
         else -> android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(f.extension) ?: "application/octet-stream"
     }
 
-    private fun nameOf(m: Msg, f: File): String {
+    internal fun nameOf(m: Msg, f: File): String {
         if (m.type == "file" && !m.fileName.isNullOrBlank()) return m.fileName.replace(Regex("[\\\\/:*?\"<>|]"), "_")
         val stamp = SimpleDateFormat("yyyy-MM-dd_HH-mm-ss", Locale.US).format(Date(m.ts))
         val what = when (m.type) { "image" -> L("Фото"); "video" -> L("Відео"); "round" -> L("Кружечок"); "voice" -> L("Голосове"); else -> L("Файл") }

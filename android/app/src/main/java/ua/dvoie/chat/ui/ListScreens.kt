@@ -816,7 +816,12 @@ private fun NotifCheckDialog(onClose: () -> Unit) {
                 CheckRow(h.channel, L("Канал «Повідомлення» не вимкнено"), L("Відкрити")) {
                     ctx.startActivity(Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
                         .putExtra(Settings.EXTRA_APP_PACKAGE, ctx.packageName)
-                        .putExtra(Settings.EXTRA_CHANNEL_ID, ua.dvoie.chat.push.Notifier.CH_MSG))
+                        .putExtra(Settings.EXTRA_CHANNEL_ID, h.blocked))
+                }
+                // Тиша в самому Dvoie — часта причина «сповіщення не працюють»
+                val quiet = remember(tick) { Quiet.active() }
+                CheckRow(!quiet, if (quiet) L("Увімкнено тихий режим: сповіщення без звуку") else L("Тихий режим вимкнено"), L("Вимкнути")) {
+                    if (Quiet.active()) Quiet.toggle(ctx); tick++
                 }
                 CheckRow(h.battery, L("Без обмежень батареї"), L("Дозволити")) {
                     runCatching { ctx.startActivity(batteryIntent(ctx)) }

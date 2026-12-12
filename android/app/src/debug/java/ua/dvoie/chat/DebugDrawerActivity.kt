@@ -300,6 +300,28 @@ class DebugDrawerActivity : ComponentActivity() {
             ua.dvoie.chat.ui.Capsules.schedule(this@DebugDrawerActivity)
         }
         // Одноразові в чаті «Оксана»: вхідне з таймером 15 с, вхідне «доки не закриють», своє. Щоразу свіжі (update поверх).
+        // Різні повідомлення підряд — для виділення кількох і архіву (media/ChatExport)
+        if (intent.hasExtra("exporttest")) kotlinx.coroutines.runBlocking {
+            val now = System.currentTimeMillis()
+            val dao = ua.dvoie.chat.data.Repo.dao
+            val dir = java.io.File(filesDir, "dbg").apply { mkdirs() }
+            val pdf = java.io.File(dir, "doc.pdf").apply { writeBytes(ByteArray(40_000) { (it % 251).toByte() }) }
+            val mp4 = java.io.File(dir, "round.mp4").apply { writeBytes(ByteArray(9_000)) }
+            val jpg = java.io.File(dir, "exp.jpg")
+            val bmp = android.graphics.Bitmap.createBitmap(1600, 1200, android.graphics.Bitmap.Config.ARGB_8888)
+            android.graphics.Canvas(bmp).apply {
+                drawPaint(android.graphics.Paint().apply { shader = android.graphics.LinearGradient(0f, 0f, 1600f, 1200f, 0xFF3D7BE0.toInt(), 0xFFE0A84A.toInt(), android.graphics.Shader.TileMode.CLAMP) })
+                drawCircle(1150f, 380f, 150f, android.graphics.Paint().apply { color = android.graphics.Color.WHITE; isAntiAlias = true })
+            }
+            jpg.outputStream().use { bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, 88, it) }
+            listOf(
+                ua.dvoie.chat.data.Msg("EX1", "a_b", false, "text", "Оце вам документи, **підпишіть** до п'ятниці: https://example.com/docs?a=1&b=2", now - 5_000, 1, seen = true),
+                ua.dvoie.chat.data.Msg("EX2", "a_b", false, "file", null, now - 4_000, 1, localPath = pdf.path, mime = "application/pdf", fileName = "Договір.pdf", fileSize = pdf.length(), seen = true),
+                ua.dvoie.chat.data.Msg("EX3", "a_b", false, "image", null, now - 3_000, 1, localPath = jpg.path, mime = "image/jpeg", width = 1600, height = 1200, seen = true, reactionMine = "❤️"),
+                ua.dvoie.chat.data.Msg("EX4", "a_b", true, "round", null, now - 2_000, 3, localPath = mp4.path, mime = "video/mp4", width = 480, height = 480, durationMs = 4000, seen = true),
+                ua.dvoie.chat.data.Msg("EX5", "a_b", true, "text", "Усе отримав, дякую <3", now - 1_000, 3, replyTo = "EX2", seen = true),
+            ).forEach { if (dao.insert(it) == -1L) dao.update(it) }
+        }
         if (intent.hasExtra("oncetest")) kotlinx.coroutines.runBlocking {
             val now = System.currentTimeMillis()
             val dao = ua.dvoie.chat.data.Repo.dao

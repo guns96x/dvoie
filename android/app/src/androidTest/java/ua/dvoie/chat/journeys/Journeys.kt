@@ -10,6 +10,8 @@ import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.performClick
@@ -232,6 +234,31 @@ class Journeys {
             rule.waitText(L("Переглянуто · стерто"))
             assertTrue("після змаху тексту не лишилось", rule.onAllNodesWithText("Секрет лише", substring = true).fetchSemanticsNodes().isEmpty())
             assertTrue(Once.open.isEmpty())
+        }
+    }
+
+    /** Виділити кілька різних (фото, файл, кружечок, текст) проміжком → «Зберегти архівом» → у ZIP сторінка чату й папки. */
+    @Test fun selectAndExport() {
+        J.launchFake("exporttest" to "1").use {
+            rule.waitText("Оксана").performClick()
+            rule.waitText("Усе отримав").performTouchInput { longClick() }
+            rule.waitText(L("Виділити кілька")).performClick()
+            rule.waitDesc(L("Зберегти архівом"))
+            // перше з п'яти — під шапкою: підтягуємо стрічку, тоді довге натискання вибирає все між ними
+            rule.waitText("Усе отримав").performTouchInput { swipeDown(startY = 0f, endY = 500f, durationMillis = 400) }
+            rule.waitForIdle()
+            rule.waitText("Оце вам документи").performTouchInput { longClick() }
+            rule.waitDesc(L("Зберегти архівом")).performClick()
+            rule.waitText(L("Чат і файли")).performClick()
+            rule.waitText(L("Зберегти на телефон"))
+            val dir = java.io.File(InstrumentationRegistry.getInstrumentation().targetContext.cacheDir, "export")
+            val names = java.util.zip.ZipFile(dir.listFiles()!!.single()).use { z ->
+                val html = z.getInputStream(z.getEntry(L("Чат") + ".html")).readBytes().decodeToString()
+                assertTrue(html.contains("Оце вам документи") && html.contains("Усе отримав"))
+                z.entries().asSequence().map { it.name }.toList()
+            }
+            assertEquals(4, names.size)
+            assertTrue(names.toString(), names.any { it.startsWith(L("Фото") + "/") } && names.any { it == L("Файли") + "/Договір.pdf" } && names.any { it.startsWith(L("Кружечки") + "/") })
         }
     }
 }

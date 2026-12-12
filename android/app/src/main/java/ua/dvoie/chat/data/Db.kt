@@ -188,6 +188,10 @@ interface MsgDao {
     @Query("SELECT * FROM messages WHERE chatId = :chatId AND fromMe = 0 AND seen = 0 AND deleted = 0 ORDER BY ts DESC LIMIT 7")
     suspend fun unseen(chatId: String): List<Msg>
 
+    /** Скільки всього непрочитаних (у сповіщенні показуємо лише останні 7). */
+    @Query("SELECT COUNT(*) FROM messages WHERE chatId = :chatId AND fromMe = 0 AND seen = 0 AND deleted = 0")
+    suspend fun unseenCount(chatId: String): Int
+
     @Query("SELECT * FROM messages WHERE dl IN (1, 2, 3) AND deleted = 0")
     suspend fun pendingDownloads(): List<Msg>
 

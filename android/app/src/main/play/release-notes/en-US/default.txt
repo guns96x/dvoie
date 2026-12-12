@@ -1,7 +1,4 @@
-New icon: a shield with a heart.
-Sticker catalog: 12 free animated packs with search, saved on your phone, work offline.
-Directions to a place: tap it on the map and open in Google Maps, Waze or another navigator.
-"Pick a place on the map" — send a meeting spot, not only where you are.
-"Notification content": show the text, the name only, or nothing.
-Your chats are stored encrypted on the phone, like in Signal.
-Dozens of stability, privacy and battery fixes.
+Select several messages and save them as an archive: a chat page that looks like Dvoie plus folders with photos, videos and files. Or just the files in folders.
+"Select several" is now at the top of the message menu; a long press selects everything in between.
+Notifications no longer get lost on a weak connection.
+The notification check shows when quiet mode is on.

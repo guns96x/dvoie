@@ -41,9 +41,10 @@ object RichText {
         }
     }
 
-    /** Розібрати розмітку → текст зі стилями + діапазони спойлерів. */
-    fun render(src: String, linkColor: Color, monoBg: Color): Result {
-        data class Seg(val text: String, val styles: Set<Kind>)
+    private class Seg(val text: String, val styles: Set<Kind>)
+
+    /** Розрізати текст на шматки з однаковим стилем. */
+    private fun segments(src: String): List<Seg> {
         val segs = mutableListOf<Seg>()
         val active = linkedSetOf<Kind>()
         val buf = StringBuilder()
@@ -59,7 +60,34 @@ object RichText {
             } else { buf.append(src[i]); i++ }
         }
         flush()
+        return segs
+    }
 
+    /** Те саме, що [render], але в HTML (архів чату). Текст людини завжди екранований; посилання — лише http(s), mailto, tel. */
+    fun html(src: String): String = buildString {
+        val esc = ua.dvoie.chat.media.ChatHtml::esc
+        val tags = mapOf(Kind.Bold to "b", Kind.Italic to "i", Kind.Strike to "s", Kind.Mono to "code")
+        for (s in segments(src)) {
+            val on = s.styles.toList()
+            on.forEach { append(if (it == Kind.Spoiler) "<span class=sp>" else "<${tags[it]}>") }
+            if (Kind.Mono in s.styles || Kind.Spoiler in s.styles) append(esc(s.text))
+            else {
+                var last = 0
+                for (m in linkRegex.findAll(s.text)) {
+                    append(esc(s.text.substring(last, m.range.first)))
+                    val url = if (m.groups[3] != null) m.value else m.value.trimEnd('.', ',', ')', '!', '?')
+                    append("<a href=\"").append(esc(hrefFor(m, url))).append("\" target=_blank rel=noopener>").append(esc(url)).append("</a>")
+                    last = m.range.first + url.length
+                }
+                append(esc(s.text.substring(last)))
+            }
+            on.asReversed().forEach { append(if (it == Kind.Spoiler) "</span>" else "</${tags[it]}>") }
+        }
+    }
+
+    /** Розібрати розмітку → текст зі стилями + діапазони спойлерів. */
+    fun render(src: String, linkColor: Color, monoBg: Color): Result {
+        val segs = segments(src)
         val spoilers = mutableListOf<IntRange>()
         val out = buildAnnotatedString {
             for (s in segs) {

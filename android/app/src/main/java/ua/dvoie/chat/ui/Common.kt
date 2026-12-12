@@ -252,7 +252,7 @@ fun Avatar(name: String, photo: String?, seed: String, size: Dp, modifier: Modif
 private val hm = java.time.format.DateTimeFormatter.ofPattern("HH:mm")
 /** Дати — мовою застосунку (раніше завжди українською: англомовний бачив «5 грудня», «сб»). */
 private val fmts = HashMap<String, SimpleDateFormat>()
-private fun fmtDate(pattern: String, ts: Long): String = synchronized(fmts) {
+internal fun fmtDate(pattern: String, ts: Long): String = synchronized(fmts) {
     val lang = ua.dvoie.chat.I18n.lang
     fmts.getOrPut("$lang|$pattern") { SimpleDateFormat(pattern, Locale(lang)) }.format(Date(ts))
 }

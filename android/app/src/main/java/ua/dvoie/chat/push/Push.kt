@@ -39,6 +39,7 @@ import ua.dvoie.chat.R
 import ua.dvoie.chat.data.Chat
 import ua.dvoie.chat.data.Msg
 import ua.dvoie.chat.data.Repo
+import ua.dvoie.chat.ui.Sounds
 import kotlin.math.abs
 
 /**
@@ -205,9 +206,12 @@ object Notifier {
     private suspend fun avatar(ctx: Context, chat: Chat): Bitmap {
         val size = 128
         chat.peerPhoto?.let { url ->
+            // не довше 1,5 с: без фото в кеші й на слабкому зв'язку сповіщення важливіше за аватар (буде з літерами)
             val bmp = runCatching {
-                ctx.imageLoader.execute(ImageRequest.Builder(ctx).data(url).size(size).allowHardware(false).build())
-                    .image?.toBitmap(size, size)
+                withTimeoutOrNull(1_500) {
+                    ctx.imageLoader.execute(ImageRequest.Builder(ctx).data(url).size(size).allowHardware(false).build())
+                        .image?.toBitmap(size, size)
+                }
             }.getOrNull()
             if (bmp != null) return circle(bmp)
         }
@@ -248,9 +252,11 @@ object Notifier {
         val msgs = Repo.dao.unseen(chatId).reversed()
         if (msgs.isEmpty()) { cancel(ctx, chatId); return }
 
+        val total = Repo.dao.unseenCount(chatId)
+        val ava = avatar(ctx, chat)
         val me = Person.Builder().setName(L("Ви")).build()
         val peer = Person.Builder().setName(chat.peerName).setKey(chat.peerUid)
-            .setIcon(IconCompat.createWithBitmap(avatar(ctx, chat))).build()
+            .setIcon(IconCompat.createWithBitmap(ava)).build()
         val style = NotificationCompat.MessagingStyle(me)
         if (chat.isGroup) {
             // Група: назва — заголовок розмови, кожне повідомлення — від свого автора
@@ -266,7 +272,7 @@ object Notifier {
 
         // «Вміст сповіщень» (Налаштування → Сповіщення): 0 — усе, 1 — лише хто, 2 — нічого
         val level = ua.dvoie.chat.ui.Prefs.notifLevel()
-        val count = if (msgs.size == 1) L("Нове повідомлення") else L("Нових повідомлень: {0}", msgs.size)
+        val count = if (total == 1) L("Нове повідомлення") else L("Нових повідомлень: {0}", total)
         // з кодом на застосунок «Відповісти» не даємо: інакше з чужих рук можна писати від мого імені, не знаючи коду
         val canReply = level == 0 && !ua.dvoie.chat.ui.AppLock.enabled.value && ua.dvoie.chat.data.Groups.canWrite(chat, Repo.uid)
 
@@ -314,8 +320,8 @@ object Notifier {
             .setColor(0xFF7C5CFF.toInt())
             .apply {
                 when (level) {
-                    0 -> setLargeIcon(avatar(ctx, chat)).setStyle(style)
-                    1 -> setLargeIcon(avatar(ctx, chat)).setContentTitle(chat.peerName).setContentText(count)
+                    0 -> setLargeIcon(ava).setStyle(style)
+                    1 -> setLargeIcon(ava).setContentTitle(chat.peerName).setContentText(count)
                     else -> setContentTitle("Dvoie").setContentText(count)
                 }
             }
@@ -327,7 +333,7 @@ object Notifier {
             .setCategory(NotificationCompat.CATEGORY_MESSAGE)
             .setPriority(if (quiet) NotificationCompat.PRIORITY_LOW else NotificationCompat.PRIORITY_HIGH)
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
-            .setNumber(msgs.size)
+            .setNumber(total)
             .setWhen(msgs.last().ts)
             .setShowWhen(true)
             .setSilent(!urgent && (quiet || last.silent || (ua.dvoie.chat.ui.Prefs.isMuted(chatId) && !mentioned)))
@@ -381,22 +387,28 @@ object Notifier {
         try { NotificationManagerCompat.from(ctx).notify(code, n) } catch (_: SecurityException) {}
     }
 
-    /** Стан, від якого залежать сповіщення: для екрана перевірки. */    data class Health(val permission: Boolean, val channel: Boolean, val battery: Boolean)
+    /** Стан, від якого залежать сповіщення: для екрана перевірки. [blocked] — вимкнений чи притишений канал повідомлень. */
+    data class Health(val permission: Boolean, val channel: Boolean, val battery: Boolean, val blocked: String = CH_MSG)
 
     fun health(ctx: Context): Health {
         val nm = ctx.getSystemService(NotificationManager::class.java)
-        val ch = nm.getNotificationChannel(CH_MSG)
+        // Зі своїм звуком повідомлення йдуть іншим каналом (Sounds.channel) — перевіряємо ті, що справді працюють
+        val used = Sounds.channel(ctx, Sounds.MSG, null)
+        val ch = nm.notificationChannels.filter { it.id == used || (it.id.startsWith("msg_") && !it.id.startsWith("msg_all_")) }
+            .firstOrNull { it.importance < NotificationManager.IMPORTANCE_DEFAULT }
         val pm = ctx.getSystemService(android.os.PowerManager::class.java)
         return Health(
             permission = NotificationManagerCompat.from(ctx).areNotificationsEnabled(),
-            channel = ch == null || ch.importance >= NotificationManager.IMPORTANCE_DEFAULT,
+            channel = ch == null,
             battery = pm.isIgnoringBatteryOptimizations(ctx.packageName),
+            blocked = ch?.id ?: used,
         )
     }
 
     /** Тестове сповіщення: показує, що телефон узагалі вміє їх показувати. */
     fun test(ctx: Context) {
-        val n = NotificationCompat.Builder(ctx, CH_MSG)
+        // тим самим каналом, що й справжні повідомлення, — інакше перевірка нічого не доводить
+        val n = NotificationCompat.Builder(ctx, if (ua.dvoie.chat.ui.Quiet.active()) ua.dvoie.chat.ui.Quiet.channel(ctx) else Sounds.channel(ctx, Sounds.MSG, null))
             .setSmallIcon(R.drawable.ic_notif)
             .setColor(0xFF7C5CFF.toInt())
             .setContentTitle("Dvoie")

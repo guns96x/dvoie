@@ -655,6 +655,8 @@ object Repo {
             runCatching { registerToken() }
             runCatching { val h = Notifier.health(app); diag("health", mapOf("perm" to h.permission, "channel" to h.channel, "battery" to h.battery)) }
             resendUnsent()
+            // готові архіви чатів (media/ChatExport) — незашифровані: старші за годину прибираємо
+            runCatching { ua.dvoie.chat.media.ChatExport.cleanup(app, 3_600_000L) }
             downloadPending()
         }
         chatsListener = fs.collection("chats").whereArrayContains("members", me)
@@ -824,15 +826,22 @@ object Repo {
             if (group && pj.optString("_g") != chatId) error("group mismatch")
             if (!group && pj.has("_g")) error("group mismatch")
             val fresh = apply(chatId, msgId, pj, from)
-            runCatching { d.reference.delete().await() }
-            fresh
-            }
-            if (isNew) {
+            // Конверт прибираємо, але підтвердження сервера до сповіщення НЕ чекаємо: на слабкому зв'язку воно не приходить
+            // хвилинами, тайм-аут пуша (9 с) спливав — і повідомлення лежало в чаті без сповіщення (відгук 12.12.2026).
+            val gone = d.reference.delete()
+            // Сповіщення — теж тут, без переривань: повідомлення вже в базі, вдруге про нього ніхто не нагадає
+            if (fresh) {
                 val open = foreground && activeChat == chatId
                 // Відкритий чат — тихий звук і «прочитано»; інакше сповіщення (якщо можна). Група від незнайомого,
                 // поки людина не натиснула «Залишитися», — нічого: ні сповіщення, ні звуку (ревю 05.12)
-                if (open) { if (viewing == chatId) markRead(chatId); ua.dvoie.chat.ui.SoundFx.receive() }
-                else if (Groups.shouldNotify(chatId)) Notifier.showChat(app, chatId)
+                runCatching {
+                    if (open) { if (viewing == chatId) markRead(chatId); ua.dvoie.chat.ui.SoundFx.receive() }
+                    else if (Groups.shouldNotify(chatId)) Notifier.showChat(app, chatId)
+                }.onFailure { logError("notify", it) }
+            }
+            // поки телефон не спить — даємо видаленню дійти; не встигло — піде з черги Firestore, повтор відсіє dao.msg
+            kotlinx.coroutines.withTimeoutOrNull(3_000) { runCatching { gone.await() } }
+            fresh
             }
             return isNew
         } catch (e: CancellationException) {
@@ -856,7 +865,11 @@ object Repo {
 
     suspend fun fetchAndProcess(chatId: String, msgId: String): Boolean {
         val d = chatRef(chatId).collection("messages").document(msgId).get().await()
-        return if (d.exists()) processIncoming(chatId, d) else false
+        val r = if (d.exists()) processIncoming(chatId, d) else false
+        // Це саме повідомлення вже обробляє живий слухач чату: дочекаємось його, інакше onMessageReceived завершиться,
+        // і телефон приспить застосунок раніше, ніж з'явиться сповіщення
+        while (d.id in processing) kotlinx.coroutines.delay(50)
+        return r
     }
 
     /** Утримане від «ще не учасника» — коли його наскрізно додали (Groups.releaseHeld). */
