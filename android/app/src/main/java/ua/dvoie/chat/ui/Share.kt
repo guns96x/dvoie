@@ -142,15 +142,10 @@ object Shortcuts {
     /** Надіслати поділене в чат. */
     fun send(ctx: Context, chatId: String, s: ShareData) {
         used(ctx, chatId)
-        s.uris.forEach { u ->
-            val mime = ctx.contentResolver.getType(u) ?: ""
-            val type = when {
-                mime.startsWith("image/") -> "image"
-                mime.startsWith("video/") -> "video"
-                else -> "file"
-            }
-            Repo.sendMedia(chatId, u, type, null)
-        }
+        // фото й відео — разом (у чаті стануть альбомом), решта — файлами
+        val (media, files) = s.uris.partition { u -> ctx.contentResolver.getType(u).orEmpty().let { it.startsWith("image/") || it.startsWith("video/") } }
+        if (media.isNotEmpty()) Repo.sendAlbum(chatId, media, null)
+        files.forEach { Repo.sendMedia(chatId, it, "file", null) }
         s.text?.let { Repo.sendText(chatId, it, null) }
     }
 }

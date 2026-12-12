@@ -261,4 +261,20 @@ class Journeys {
             assertTrue(names.toString(), names.any { it.startsWith(L("Фото") + "/") } && names.any { it == L("Файли") + "/Договір.pdf" } && names.any { it.startsWith(L("Кружечки") + "/") })
         }
     }
+
+    /** Фото поспіль — один альбом; у виділенні кожне вибирається окремо, кружечок збоку — увесь альбом. */
+    @Test fun photoAlbum() {
+        J.launchFake("albumtest" to "1").use {
+            rule.waitText("Оксана").performClick()
+            rule.waitDesc(L("Фото {0} з {1}", 1, 5))
+            rule.waitDesc(L("Фото {0} з {1}", 2, 3)).performTouchInput { longClick() }
+            rule.waitText(L("Виділити кілька")).performClick()
+            rule.waitText("1")
+            rule.waitDesc(L("Фото {0} з {1}", 1, 3)).performClick()
+            rule.waitText("2")
+            // довге натискання на альбомі вище — усе між ними
+            rule.waitDesc(L("Фото {0} з {1}", 4, 5)).performTouchInput { longClick() }
+            rule.waitText("4")
+        }
+    }
 }

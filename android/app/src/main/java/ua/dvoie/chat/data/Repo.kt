@@ -33,6 +33,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -1335,6 +1336,37 @@ object Repo {
     private suspend fun dispatchHeld(m: Msg) { if (isUpload(m)) sendNow(m.id) else deliver(m) }
 
     fun sendMedia(chatId: String, uri: Uri, type: String, replyTo: String?, sendAt: Long = 0) = scope.launch {
+        val m = prepareMedia(chatId, uri, type, replyTo, sendAt) ?: return@launch
+        dao.insert(m)
+        sendOrHold(m)
+    }
+
+    /**
+     * Кілька фото й відео за раз: готуємо по троє водночас, а в чат ставимо в тому порядку, як вибрали, —
+     * тоді в обох це один альбом ([Albums]). Не підготувалось одне — решта все одно піде.
+     */
+    fun sendAlbum(chatId: String, uris: List<Uri>, replyTo: String?, sendAt: Long = 0) = scope.launch {
+        val gate = kotlinx.coroutines.sync.Semaphore(3)
+        val ready = uris.map { u ->
+            async {
+                gate.acquire()
+                try {
+                    val video = runCatching { app.contentResolver.getType(u) }.getOrNull().orEmpty().startsWith("video/")
+                    prepareMedia(chatId, u, if (video) "video" else "image", replyTo, sendAt)
+                } finally { gate.release() }
+            }
+        }
+        var ts = 0L
+        ready.forEach { r ->
+            val m0 = r.await() ?: return@forEach
+            ts = maxOf(System.currentTimeMillis(), ts + 1)
+            val m = m0.copy(ts = ts)
+            dao.insert(m)
+            sendOrHold(m)
+        }
+    }
+
+    private suspend fun prepareMedia(chatId: String, uri: Uri, type: String, replyTo: String?, sendAt: Long): Msg? {
         val id = uuid()
         activity(chatId, if (type == "image") "photo" else type)
         ua.dvoie.chat.ui.Shortcuts.used(app, chatId)
@@ -1349,15 +1381,18 @@ object Repo {
             if (type == "file" && i.size >= MAX_UPLOAD) {
                 File(i.path).delete()
                 withContext(Dispatchers.Main) { android.widget.Toast.makeText(app, L("Файл завеликий: можна до 200 МБ"), android.widget.Toast.LENGTH_LONG).show() }
-                return@launch
+                return null
             }
-            var m = Msg(id, chatId, true, type, null, System.currentTimeMillis(), 0, replyTo,
+            return Msg(id, chatId, true, type, null, System.currentTimeMillis(), 0, replyTo,
                 localPath = i.path, mime = i.mime, width = i.w, height = i.h, durationMs = i.dur,
                 fileName = i.name, fileSize = i.size, thumb = i.thumb, sendAt = sendAt, once = onceFor(chatId))
-            dao.insert(m)
-            sendOrHold(m)
-        } catch (e: Exception) {
+        } catch (e: CancellationException) { throw e
+        } catch (e: Throwable) {   // і OutOfMemoryError на величезному фото
             logError("sendMedia", e)
+            withContext(Dispatchers.Main) {
+                android.widget.Toast.makeText(app, if (type == "image") L("Не вдалося відкрити фото") else L("Не вдалося підготувати файл"), android.widget.Toast.LENGTH_LONG).show()
+            }
+            return null
         }
     }
 
@@ -1560,8 +1595,8 @@ object Repo {
     /** Надіслати відкладені, яким уже час (з робітника або під час запуску). */
     suspend fun sendDue() {
         val now = System.currentTimeMillis()
-        dao.dueScheduled(now).forEach { m ->
-            val sent = m.copy(ts = now, sendAt = 0)
+        dao.dueScheduled(now).forEachIndexed { i, m ->
+            val sent = m.copy(ts = now + i, sendAt = 0)   // +i — порядок лишається, як надсилали
             dao.update(sent)
             dispatchHeld(sent)
         }
@@ -1579,8 +1614,8 @@ object Repo {
     /** Співрозмовник з'явився в мережі — надсилаємо те, що чекало на нього. */
     private suspend fun flushWhenOnline(chatId: String) {
         val now = System.currentTimeMillis()
-        dao.whenOnline(chatId).forEach { m ->
-            val sent = m.copy(ts = now, sendAt = 0)
+        dao.whenOnline(chatId).forEachIndexed { i, m ->
+            val sent = m.copy(ts = now + i, sendAt = 0)
             dao.update(sent)
             dispatchHeld(sent)
         }

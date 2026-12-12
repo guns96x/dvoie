@@ -108,13 +108,13 @@ fun rememberCalmFling(maxDpPerSec: Dp = 3600.dp): FlingBehavior {
 
 /** Передзавантаження медіа навколо видимої частини стрічки (в обидва боки). */
 @Composable
-fun PrefetchMedia(listState: LazyListState, msgs: List<Msg>, ctx: Context) {
-    LaunchedEffect(listState, msgs) {
+fun PrefetchMedia(listState: LazyListState, feed: ua.dvoie.chat.data.Albums.Feed, ctx: Context) {
+    LaunchedEffect(listState, feed) {
         androidx.compose.runtime.snapshotFlow { listState.firstVisibleItemIndex }.distinctUntilChanged().collect { first ->
-            if (msgs.isEmpty()) return@collect
+            if (feed.items.isEmpty()) return@collect
             val from = (first - 8).coerceAtLeast(0)
-            val to = (first + 24).coerceAtMost(msgs.size)
-            if (from < to) MediaPrefetch.preload(ctx, msgs.subList(from, to))
+            val to = (first + 24).coerceAtMost(feed.items.size)
+            if (from < to) MediaPrefetch.preload(ctx, feed.members(from, to))
         }
     }
 }

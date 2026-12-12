@@ -361,6 +361,8 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
     var initialDone by remember { mutableStateOf(false) }
     var newWhileAway by remember { mutableIntStateOf(0) }
     var highlightId by remember { mutableStateOf<String?>(null) }
+    // рядки стрічки: кілька фото поспіль — один рядок-альбом; усі переходи до повідомлення — за індексами feed, а не msgs
+    val feed = remember(msgs, unreadAnchor) { ua.dvoie.chat.data.Albums.Feed(msgs, unreadAnchor) }
     LaunchedEffect(Unit) {
         unreadAnchor = Repo.dao.firstUnseen(chatId)?.id
         anchorReady = true
@@ -383,7 +385,7 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
 
     LaunchedEffect(anchorReady, msgs.isNotEmpty()) {
         if (!anchorReady || initialDone || msgs.isEmpty()) return@LaunchedEffect
-        val idx = unreadAnchor?.let { a -> msgs.indexOfFirst { it.id == a } } ?: -1
+        val idx = unreadAnchor?.let { feed.indexOf(it) } ?: -1
         if (idx > 2) listState.scrollToItem(idx + typingOffset)
         initialDone = true
     }
@@ -444,7 +446,7 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
         val prev = lastRound
         lastRound = id
         if (prev == null || id == prev) return@LaunchedEffect
-        val idx = msgs.indexOfFirst { it.id == id }
+        val idx = feed.indexOf(id)
         if (idx < 0) return@LaunchedEffect
         val target = idx + typingOffset
         val visible = listState.layoutInfo.visibleItemsInfo.any { it.index == target }
@@ -452,7 +454,7 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
     }
 
     fun jumpTo(id: String) {
-        val idx = msgs.indexOfFirst { it.id == id }
+        val idx = feed.indexOf(id)
         if (idx < 0) { Toast.makeText(ctx, L("Повідомлення недоступне"), Toast.LENGTH_SHORT).show(); return }
         scope.launch {
             // далекий перехід — миттєво (анімація через тисячі повідомлень повільна й вантажить усе підряд)
@@ -672,6 +674,14 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
     // «Переслати»: що саме (одне з меню чи кілька виділених) — показує вибір чату
     var forwardMsgs by remember { mutableStateOf<List<Msg>?>(null) }
     androidx.activity.compose.BackHandler(selecting) { selected.clear() }
+    fun toggle(id: String) { if (id in selected) selected.remove(id) else selected.add(id) }
+    /** Вибрати все від попереднього вибраного до цього; натиснуте лишається останнім — від нього рахується наступний проміжок. */
+    fun selectRange(id: String) {
+        val a = msgs.indexOfFirst { it.id == selected.lastOrNull() }; val b = msgs.indexOfFirst { it.id == id }
+        if (a < 0 || b < 0 || a == b) { toggle(id); return }
+        val range = msgs.subList(minOf(a, b), maxOf(a, b) + 1).filter { it.type != "sys" }.map { it.id }
+        selected.removeAll(range.toSet()); selected.addAll(range - id); selected.add(id)
+    }
 
     // Повноекранні ефекти для окремих емодзі 🎉 ❤️ 🎆 🔥.
     var effect by remember { mutableStateOf<Effects.Effect?>(null) }
@@ -716,40 +726,53 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
                 if (peerBusy != null) item(key = "typing") {
                     Box(Modifier.animateItem()) { TypingBubble(peerBusy) }
                 }
-                itemsIndexed(msgs, key = { _, m -> m.id }, contentType = { _, m -> m.type }) { i, m ->
-                    val older = msgs.getOrNull(i + 1)
-                    val newer = msgs.getOrNull(i - 1)
+                itemsIndexed(feed.items, key = { _, m -> m.id }, contentType = { _, m -> if (feed.album(m) != null) "album" else m.type }) { i, m ->
+                    val album = feed.album(m)
+                    val older = feed.items.getOrNull(i + 1)?.let { feed.album(it)?.last() ?: it }
+                    val newer = feed.items.getOrNull(i - 1)
                     Column(Modifier.animateItem(fadeInSpec = spring(stiffness = 300f), placementSpec = spring(dampingRatio = 0.8f, stiffness = 380f))
                         .riseIn(i == 0 && System.currentTimeMillis() - m.ts < 3_000)) {
                         if (older == null) EncryptionNotice()
                         if (older == null || !sameDay(older.ts, m.ts)) DateChip(dayLabel(m.ts))
                         if (m.id == unreadAnchor) UnreadDivider()
                         val tail = newer == null || newer.fromMe != m.fromMe || !sameDay(newer.ts, m.ts) ||
-                            newer.ts - m.ts > 5 * 60_000 || newer.sender != m.sender || newer.type == "sys"
-                        if (m.type == "sys") SysLine(m.text ?: "") else
+                            newer.ts - (album?.last() ?: m).ts > 5 * 60_000 || newer.sender != m.sender || newer.type == "sys"
+                        val who = if (isGroup) memberName(gMembers.firstOrNull { it.uid == m.sender }) else ch?.peerName ?: ""
+                        val top = older == null || older.fromMe != m.fromMe || !sameDay(older.ts, m.ts) || m.ts - older.ts > 5 * 60_000 ||
+                            older.sender != m.sender || older.type == "sys"
+                        val open: (Msg) -> Unit = {
+                            val k = if (it.type == "text" && !it.once) Effects.kindFor(it.text) else null
+                            if (it.once) {
+                                val why = Once.blocked(it)
+                                if (why != null) Toast.makeText(ctx, why, Toast.LENGTH_SHORT).show()
+                                else if (Once.inline(it)) {
+                                    // спершу заборона знімків, потім показ — щоб не встигли зняти
+                                    (ctx as? android.app.Activity)?.window?.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+                                    Once.reveal(it.id)
+                                } else onceView = it
+                            }
+                            else if (k != null) effect = Effects.Effect(System.nanoTime(), k, it.text!!.trim())
+                            else if (it.type == "sticker" && it.fileName != null && StickerStore.isInstalled(ctx, it.fileName)) packSheet = it.fileName
+                            else if (it.type == "file" && MyStickers.isPackFile(it.fileName, it.mime) && it.localPath != null) packImport = it
+                            else if (it.type == "location" || it.type == "live") nav.navigate("map/${it.id}")
+                            else openMedia(ctx, nav, it)
+                        }
+                        if (m.type == "sys") SysLine(m.text ?: "") else if (album != null)
+                        androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalViewConfiguration provides fastTaps) { AlbumBubble(
+                            album, m.replyTo?.let { byId[it] }, who, tail, top,
+                            onLong = { menuFor = it }, onOpen = open, onRetry = { Repo.retry(it) },
+                            onSwipeReply = { endEdit(); replyTo = it }, onReplyClick = { r -> jumpTo(r) },
+                            highlight = highlightId != null && album.any { it.id == highlightId },
+                            selecting = selecting, selected = { it.id in selected }, onToggle = { toggle(it.id) },
+                            onToggleAll = { val ids = album.map { it.id }; if (selected.containsAll(ids)) selected.removeAll(ids) else { selected.removeAll(ids); selected.addAll(ids) } },
+                            onRange = { selectRange(it.id) },
+                        ) } else
                         androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalViewConfiguration provides fastTaps) { Bubble(
                             m = m, reply = m.replyTo?.let { byId[it] },
-                            peerName = if (isGroup) memberName(gMembers.firstOrNull { it.uid == m.sender }) else ch?.peerName ?: "", tail = tail,
-                            groupTop = older == null || older.fromMe != m.fromMe || !sameDay(older.ts, m.ts) || m.ts - older.ts > 5 * 60_000 ||
-                                older.sender != m.sender || older.type == "sys",
+                            peerName = who, tail = tail,
+                            groupTop = top,
                             onLong = { menuFor = m },
-                            onOpen = {
-                                val k = if (it.type == "text" && !it.once) Effects.kindFor(it.text) else null
-                                if (it.once) {
-                                    val why = Once.blocked(it)
-                                    if (why != null) Toast.makeText(ctx, why, Toast.LENGTH_SHORT).show()
-                                    else if (Once.inline(it)) {
-                                        // спершу заборона знімків, потім показ — щоб не встигли зняти
-                                        (ctx as? android.app.Activity)?.window?.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
-                                        Once.reveal(it.id)
-                                    } else onceView = it
-                                }
-                                else if (k != null) effect = Effects.Effect(System.nanoTime(), k, it.text!!.trim())
-                                else if (it.type == "sticker" && it.fileName != null && StickerStore.isInstalled(ctx, it.fileName)) packSheet = it.fileName
-                                else if (it.type == "file" && MyStickers.isPackFile(it.fileName, it.mime) && it.localPath != null) packImport = it
-                                else if (it.type == "location" || it.type == "live") nav.navigate("map/${it.id}")
-                                else openMedia(ctx, nav, it)
-                            },
+                            onOpen = open,
                             onRetry = { Repo.retry(it) },
                             // одноразове: змах закриває відкрите (і стирає вхідне)
                             onSwipeReply = { if (!it.once) { endEdit(); replyTo = it } else if (Once.isOpen(it.id)) Once.close(it.id) },
@@ -757,16 +780,8 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
                             highlight = highlightId == m.id,
                             selecting = selecting,
                             selected = m.id in selected,
-                            onToggleSelect = { if (m.id in selected) selected.remove(m.id) else selected.add(m.id) },
-                            onSelectRange = {
-                                val a = msgs.indexOfFirst { it.id == selected.lastOrNull() }; val b = msgs.indexOfFirst { it.id == m.id }
-                                if (a < 0 || b < 0 || a == b) { if (m.id in selected) selected.remove(m.id) else selected.add(m.id) }
-                                else {
-                                    // останнім лишаємо натиснуте — від нього рахується наступний проміжок
-                                    val range = msgs.subList(minOf(a, b), maxOf(a, b) + 1).filter { it.type != "sys" }.map { it.id }
-                                    selected.removeAll(range.toSet()); selected.addAll(range - m.id); selected.add(m.id)
-                                }
-                            },
+                            onToggleSelect = { toggle(m.id) },
+                            onSelectRange = { selectRange(m.id) },
                         ) }
                     }
                 }
@@ -802,8 +817,8 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
                 }
             }
             // Швидка навігація датами й передзавантаження медіа навколо видимої частини
-            DateScrubber(listState, msgs, if (peerBusy != null) 1 else 0, topPad, botPad)
-            PrefetchMedia(listState, msgs, ctx)
+            DateScrubber(listState, feed.items, if (peerBusy != null) 1 else 0, topPad, botPad)
+            PrefetchMedia(listState, feed, ctx)
             val downScale by animateFloatAsState(if (showDown) 1f else 0f, label = "down")
             if (downScale > 0.01f) {
                 Box(Modifier.align(Alignment.BottomEnd).padding(end = 14.dp, bottom = botPad + 10.dp).scale(downScale)) {
@@ -1038,7 +1053,7 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
         // одне й видно на екрані — під ним уже є «Повторити», плашка лише дублювала б
         val failedVisible by remember(failed) {
             androidx.compose.runtime.derivedStateOf {
-                failed.size == 1 && listState.layoutInfo.visibleItemsInfo.any { it.key == failed[0].id }
+                failed.size == 1 && listState.layoutInfo.visibleItemsInfo.any { it.key == feed.rowId(failed[0].id) }
             }
         }
         androidx.compose.animation.AnimatedVisibility(failed.isNotEmpty() && !failedVisible && netOn && !selecting,
@@ -1206,10 +1221,7 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
             val media = laterMedia
             laterMedia = null
             if (media != null) {
-                media.forEach { u ->
-                    val mime = ctx.contentResolver.getType(u) ?: ""
-                    Repo.sendMedia(chatId, u, if (mime.startsWith("video/")) "video" else "image", replyTo?.id, sendAt = at)
-                }
+                Repo.sendAlbum(chatId, media, replyTo?.id, sendAt = at)
                 replyTo = null
                 laterToast(at)
             } else armedAt = at
@@ -1264,10 +1276,7 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
             },
             onPickMedia = { uris ->
                 val at = takeArmed()   // кілька фото разом — усі в один час
-                uris.forEach { u ->
-                    val mime = ctx.contentResolver.getType(u) ?: ""
-                    Repo.sendMedia(chatId, u, if (mime.startsWith("video/")) "video" else "image", replyTo?.id, sendAt = at)
-                }
+                Repo.sendAlbum(chatId, uris, replyTo?.id, sendAt = at)
                 replyTo = null
             },
             onPickFile = { uris ->

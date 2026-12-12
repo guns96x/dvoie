@@ -322,6 +322,27 @@ class DebugDrawerActivity : ComponentActivity() {
                 ua.dvoie.chat.data.Msg("EX5", "a_b", true, "text", "Усе отримав, дякую <3", now - 1_000, 3, replyTo = "EX2", seen = true),
             ).forEach { if (dao.insert(it) == -1L) dao.update(it) }
         }
+        // Альбоми: вхідний із 5 фото (різні пропорції) і мій із 3 — останнє ще не надіслалось
+        if (intent.hasExtra("albumtest")) kotlinx.coroutines.runBlocking {
+            val now = System.currentTimeMillis()
+            val dao = ua.dvoie.chat.data.Repo.dao
+            val dir = java.io.File(filesDir, "dbg").apply { mkdirs() }
+            fun pic(n: Int, w: Int, h: Int) = java.io.File(dir, "alb$n.jpg").also { f ->
+                val b = android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ARGB_8888)
+                android.graphics.Canvas(b).apply {
+                    drawColor(android.graphics.Color.HSVToColor(floatArrayOf(n * 43f % 360, 0.5f, 0.75f)))
+                    drawText("$n", w / 2f, h / 2f + 90, android.graphics.Paint().apply { color = android.graphics.Color.WHITE; textSize = 260f; textAlign = android.graphics.Paint.Align.CENTER; isAntiAlias = true })
+                }
+                f.outputStream().use { b.compress(android.graphics.Bitmap.CompressFormat.JPEG, 85, it) }
+            }
+            val sizes = listOf(1600 to 1200, 1200 to 1600, 1200 to 1200, 900 to 1600, 1600 to 900, 1600 to 1000, 1000 to 1400, 1200 to 1200)
+            sizes.forEachIndexed { i, (w, h) ->
+                val f = pic(i + 1, w, h); val mine = i >= 5
+                val m = ua.dvoie.chat.data.Msg("ALB$i", "a_b", mine, "image", null, now - 20_000 + i * 1000, if (!mine) 1 else if (i == 7) -1 else 3,
+                    localPath = f.path, mime = "image/jpeg", width = w, height = h, fileSize = f.length(), seen = true, reactionPeer = if (i == 6) "🔥" else null)
+                if (dao.insert(m) == -1L) dao.update(m)
+            }
+        }
         if (intent.hasExtra("oncetest")) kotlinx.coroutines.runBlocking {
             val now = System.currentTimeMillis()
             val dao = ua.dvoie.chat.data.Repo.dao

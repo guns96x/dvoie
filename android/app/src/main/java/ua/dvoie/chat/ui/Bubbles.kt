@@ -99,7 +99,7 @@ import java.io.File
 import kotlin.math.max
 import kotlin.math.roundToInt
 
-private val TAIL = 6.dp
+internal val TAIL = 6.dp
 
 /** Бульбашка з хвостиком, як у Telegram. Місце під хвостик резервується завжди, щоб бульбашки були рівні. */
 /** [top] — перше повідомлення серії: усередині серії кути з боку відправника менші (повідомлення «зливаються»). */
@@ -870,7 +870,7 @@ private fun FailedRow(fileGone: Boolean, onRetry: () -> Unit) {
 
 /** Завантаження не вдалося: кнопка, що повторює його одразу, а не за розкладом фонової черги. */
 @Composable
-private fun DownloadRetry(id: String) {
+internal fun DownloadRetry(id: String) {
     val lost by Repo.lostMedia.collectAsState()
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Box(
@@ -887,7 +887,7 @@ private fun DownloadRetry(id: String) {
 }
 
 @Composable
-private fun LoadRing(id: String, color: Color, size: androidx.compose.ui.unit.Dp) {
+internal fun LoadRing(id: String, color: Color, size: androidx.compose.ui.unit.Dp) {
     val pr by Repo.progress.collectAsState()
     val p = pr[id]
     Box(contentAlignment = Alignment.Center) {

@@ -199,11 +199,11 @@ interface MsgDao {
     suspend fun unsent(): List<Msg>
 
     /** Відкладені повідомлення, які вже час надіслати. */
-    @Query("SELECT * FROM messages WHERE fromMe = 1 AND status = 0 AND deleted = 0 AND sendAt > 0 AND sendAt <= :now")
+    @Query("SELECT * FROM messages WHERE fromMe = 1 AND status = 0 AND deleted = 0 AND sendAt > 0 AND sendAt <= :now ORDER BY ts")
     suspend fun dueScheduled(now: Long): List<Msg>
 
     /** Повідомлення «надіслати, коли буде в мережі». */
-    @Query("SELECT * FROM messages WHERE chatId = :chatId AND fromMe = 1 AND status = 0 AND deleted = 0 AND sendAt = -1")
+    @Query("SELECT * FROM messages WHERE chatId = :chatId AND fromMe = 1 AND status = 0 AND deleted = 0 AND sendAt = -1 ORDER BY ts")
     suspend fun whenOnline(chatId: String): List<Msg>
 
     /** Журнал дзвінків для вкладки «Дзвінки». */

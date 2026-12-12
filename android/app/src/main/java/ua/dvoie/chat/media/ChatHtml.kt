@@ -2,6 +2,7 @@ package ua.dvoie.chat.media
 
 import ua.dvoie.chat.L
 import ua.dvoie.chat.data.LinkPreview
+import ua.dvoie.chat.data.Albums
 import ua.dvoie.chat.data.Msg
 import ua.dvoie.chat.push.Notifier
 import ua.dvoie.chat.ui.RichText
@@ -47,14 +48,16 @@ object ChatHtml {
         w.write("<div id=warn>${esc(L("Файл не відкрився. Спершу розпакуйте архів цілком — папки мають лежати поруч із цією сторінкою."))}</div><main>")
         val ids = msgs.mapTo(HashSet()) { it.id }
         var lastDay = ""
-        msgs.forEachIndexed { i, m ->
+        var at = 0
+        Albums.group(msgs).forEach { run ->
+            val m = run.first(); val i = at; val end = at + run.size - 1; at += run.size
             val d = day(m.ts)
             val newDay = d != lastDay
             if (newDay) { w.write("<div class=day><span>${esc(d)}</span></div>"); lastDay = d }
-            if (m.type == "sys") { w.write("<div class=day><span>${esc(m.text ?: "")}</span></div>"); return@forEachIndexed }
-            val prev = msgs.getOrNull(i - 1); val next = msgs.getOrNull(i + 1)
+            if (m.type == "sys") { w.write("<div class=day><span>${esc(m.text ?: "")}</span></div>"); return@forEach }
+            val prev = msgs.getOrNull(i - 1); val next = msgs.getOrNull(end + 1)
             fun same(a: Msg?) = a != null && a.fromMe == m.fromMe && a.sender == m.sender && a.type != "sys" && kotlin.math.abs(a.ts - m.ts) <= 5 * 60_000
-            bubble(w, m, refs[m.id], m.replyTo?.let { all[it] }, m.replyTo in ids, if (group) names else null, title,
+            bubble(w, m, run, refs, m.replyTo?.let { all[it] }, m.replyTo in ids, if (group) names else null, title,
                 first = newDay || !same(prev), tail = !same(next) || day(next!!.ts) != d)
         }
         w.write("</main><footer>${esc(L("Збережено з Dvoie"))} · ${esc(day(System.currentTimeMillis()))}</footer><div id=box><img alt=\"\"></div><script>$JS</script></body></html>")
@@ -62,8 +65,10 @@ object ChatHtml {
 
     private fun initials(s: String) = s.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }.take(2).joinToString("") { it.substring(0, it.offsetByCodePoints(0, 1)).uppercase() }.ifEmpty { "?" }
 
-    private fun bubble(w: Writer, m: Msg, ref: ChatExport.Ref?, reply: Msg?, replyHere: Boolean, names: Map<String, String>?, peer: String, first: Boolean, tail: Boolean) {
+    /** [run] — саме повідомлення або весь альбом (фото поспіль), тоді [m] — перше з нього. */
+    private fun bubble(w: Writer, m: Msg, run: List<Msg>, refs: Map<String, ChatExport.Ref>, reply: Msg?, replyHere: Boolean, names: Map<String, String>?, peer: String, first: Boolean, tail: Boolean) {
         fun nameOf(x: Msg) = if (x.fromMe) L("Ви") else names?.get(x.sender) ?: (if (names != null) L("Учасник") else peer)
+        val ref = refs[m.id]
         val src = ref?.let { url(it.path) }
         val bare = m.type == "sticker" || m.type == "round" || m.type == "gif" || (m.type == "text" && reply == null && isEmojiOnly(m.text))
         val media = m.type == "image" || m.type == "video"
@@ -77,7 +82,24 @@ object ChatHtml {
         val gone = "<div class=gone>${esc(Notifier.preview(m.copy(text = null)))}<small>${esc(L("файлу немає на телефоні"))}</small></div>"
         val ratio = if (m.width > 0 && m.height > 0) " style=\"aspect-ratio:${m.width}/${m.height}\"" else ""
         val poster = m.thumb?.takeIf { it.matches(B64) }?.let { " poster=\"data:image/jpeg;base64,$it\"" } ?: ""
-        when (m.type) {
+        if (run.size > 1) {
+            w.write("<div class=alb>")
+            Albums.layout(run.map { Albums.ratio(it) }).forEach { line ->
+                w.write("<div class=al style=\"aspect-ratio:${"%.4f".format(java.util.Locale.US, 1f / line.height)}\">")
+                line.idx.forEach { k ->
+                    val x = run[k]; val r = refs[x.id]; val s = r?.let { url(it.path) }
+                    val ps = x.thumb?.takeIf { it.matches(B64) }?.let { " poster=\"data:image/jpeg;base64,$it\"" } ?: ""
+                    val e = listOfNotNull(x.reactionPeer, x.reactionMine).distinct().joinToString("")
+                    w.write("<div class=c id=\"m${esc(x.id)}-\" style=\"flex:${"%.3f".format(java.util.Locale.US, Albums.ratio(x))}\">" + when {
+                        s == null -> "<div class=gone>${esc(Notifier.preview(x))}<small>${esc(L("файлу немає на телефоні"))}</small></div>"
+                        x.type == "image" -> "<a class=ph href=\"$s\"><img loading=lazy src=\"${r.preview ?: s}\" alt=\"\"></a>"
+                        else -> "<video controls preload=none$ps src=\"$s\"></video>"
+                    } + (if (e.isEmpty()) "" else "<em>${esc(e)}</em>") + "</div>")
+                }
+                w.write("</div>")
+            }
+            w.write("</div>")
+        } else when (m.type) {
             "image" -> w.write(if (src == null) gone else "<a class=ph href=\"$src\"><img loading=lazy$ratio src=\"${ref.preview ?: src}\" alt=\"\"></a>")
             "video" -> w.write(if (src == null) gone else "<video controls preload=none$ratio$poster src=\"$src\"></video>")
             "round" -> w.write(if (src == null) gone else "<div class=rw><video class=round playsinline preload=none$poster src=\"$src\"></video></div>")
@@ -97,8 +119,8 @@ object ChatHtml {
         LinkPreview.parse(m.preview)?.takeIf { it.url.startsWith("http") }?.let {
             w.write("<a class=card href=\"${esc(it.url)}\" target=_blank rel=noopener><small>${esc(it.site)}</small><b>${esc(it.title)}</b><span>${esc(it.desc)}</span></a>")
         }
-        w.write("<div class=meta>${if (m.edited) esc(L("ред.")) + " " else ""}${timeOf(m.ts)}${if (!m.fromMe) "" else when (m.status) { -1 -> " !"; 0 -> " 🕓"; 1 -> " ✓"; else -> " ✓✓" }}</div></div>")
-        val rx = listOfNotNull(m.reactionPeer, m.reactionMine) + (if (names != null) ua.dvoie.chat.data.Groups.reactions(m.rx).values else emptyList())
+        w.write("<div class=meta>${if (m.edited) esc(L("ред.")) + " " else ""}${timeOf(run.last().ts)}${if (!m.fromMe) "" else when (run.minOf { it.status }) { -1 -> " !"; 0 -> " 🕓"; 1 -> " ✓"; else -> " ✓✓" }}</div></div>")
+        val rx = if (run.size > 1) emptyList() else listOfNotNull(m.reactionPeer, m.reactionMine) + (if (names != null) ua.dvoie.chat.data.Groups.reactions(m.rx).values else emptyList())
         if (rx.isNotEmpty()) w.write("<div class=rx>" + rx.groupingBy { it }.eachCount().entries.joinToString("") { (e, n) -> "<span>${esc(e)}${if (n > 1) " $n" else ""}</span>" } + "</div>")
         w.write("</div>\n")
     }
@@ -127,6 +149,7 @@ main{max-width:760px;margin:0 auto;padding:12px 10px;display:flex;flex-direction
 .q{display:block;text-decoration:none;border-left:3px solid ${t.accent};background:${t.accent};background:color-mix(in srgb,${t.accent} 13%,transparent);border-radius:6px;padding:3px 8px;margin-bottom:5px;font-size:14px;color:inherit!important}
 .o .q{border-color:${t.accentOut};background:#ffffff2e}.q b,.q span{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .media .b{padding:3px}.media .tx,.media .fwd{padding:4px 8px 0}.media .meta{padding:0 8px 3px}.ph{display:block}.ph img,.b video:not(.round){display:block;width:300px;max-width:100%;max-height:480px;object-fit:cover;border-radius:14px;background:#0003}
+.alb{display:flex;flex-direction:column;gap:2px;width:380px;max-width:100%;border-radius:14px;overflow:hidden}.al{display:flex;gap:2px;width:100%}.c{position:relative;min-width:0;overflow:hidden;background:#0003}.c .ph{height:100%}.alb .c img,.alb .c video{width:100%;height:100%;max-height:none;border-radius:0}.c em{position:absolute;left:5px;bottom:5px;font-style:normal;background:#0007;border-radius:10px;padding:1px 6px;font-size:14px}
 .bare .b{background:none!important;box-shadow:none;color:inherit!important;padding:2px 4px}.bare .tx{font-size:44px;line-height:1.2}.bare .tr{font-size:14px}.bare .meta{color:inherit;opacity:.65}.st{display:block;max-width:200px;max-height:240px;border-radius:12px}
 .round{display:block;width:230px;height:230px;border-radius:50%;object-fit:cover;background:#0004;cursor:pointer}
 .rw{position:relative;width:230px}.rw::after{content:'▶';position:absolute;inset:88px;display:grid;place-items:center;border-radius:50%;background:#0007;color:#fff;pointer-events:none}.rw.on::after{display:none}
