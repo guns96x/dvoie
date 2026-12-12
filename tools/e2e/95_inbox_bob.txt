@@ -1,0 +1,12 @@
+# Пара до 95_inbox_alice.txt
+expect alice Чую @R
+send alice Глухий @R
+sleep 2
+deaf
+sleep 12
+missing alice Загублене @R
+inbox
+expect alice Загублене @R
+expect alice Загублене два @R
+send alice Знайшов @R
+listen

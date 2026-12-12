@@ -47,6 +47,7 @@ import coil3.request.ImageRequest
 import coil3.request.SuccessResult
 import coil3.request.allowHardware
 import coil3.toBitmap
+import ua.dvoie.chat.BuildConfig
 import ua.dvoie.chat.MainActivity
 import ua.dvoie.chat.R
 import ua.dvoie.chat.data.Chat
@@ -125,6 +126,14 @@ object Shortcuts {
         if (Build.VERSION.SDK_INT < 26) Toast.makeText(ctx, L("Ярлик додано"), Toast.LENGTH_SHORT).show()
     }
 
+    /**
+     * Приймаємо лише чужі файли (content:// іншого застосунку). Інакше шкідливий застосунок міг би «поділитися» з Dvoie
+     * посиланням на наші ж приватні файли (база, ключі, фото) — і ми самі надіслали б їх у вказаний ним чат.
+     */
+    internal fun foreign(scheme: String?, authority: String?) = scheme == "content" && !authority.isNullOrEmpty() &&
+        authority.substringAfter('@').let { it != BuildConfig.APPLICATION_ID && !it.startsWith(BuildConfig.APPLICATION_ID + ".") }
+    private fun foreign(u: Uri) = foreign(u.scheme, u.authority)
+
     /** Розібрати інтент «Поділитися». */
     fun parse(i: Intent?): ShareData? {
         if (i == null || (i.action != Intent.ACTION_SEND && i.action != Intent.ACTION_SEND_MULTIPLE)) return null
@@ -132,7 +141,7 @@ object Shortcuts {
             @Suppress("DEPRECATION")
             if (i.action == Intent.ACTION_SEND) (i.getParcelableExtra<Uri>(Intent.EXTRA_STREAM))?.let { add(it) }
             else i.getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM)?.let { addAll(it) }
-        }
+        }.filter(::foreign)
         val text = i.getStringExtra(Intent.EXTRA_TEXT)?.takeIf { it.isNotBlank() }
         if (uris.isEmpty() && text == null) return null
         val chatId = i.getStringExtra(ShortcutManagerCompat.EXTRA_SHORTCUT_ID)?.removePrefix("chat_")

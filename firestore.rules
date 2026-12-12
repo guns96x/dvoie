@@ -16,10 +16,21 @@ service cloud.firestore {
 
     // Публічний профіль: ім'я, нікнейм, публічний ключ шифрування.
     match /users/{uid} {
-      allow read: if signedIn();
-      allow create, update: if signedIn() && me() == uid
-        && request.resource.data.usernameLower is string
-        && request.resource.data.usernameLower.matches('^[a-z0-9_]{3,24}$');
+      allow get: if signedIn();
+      // лише пошук (застосунок бере до 10): викачати список усіх людей одним запитом не можна
+      allow list: if signedIn() && request.query.limit <= 10;
+      // нікнейм — лише той, що справді мій (запис у usernames): інакше можна вдавати іншу людину в пошуку.
+      // Перевіряємо тільки коли він змінюється, щоб «онлайн» щодві хвилини не коштував зайвого читання
+      function nameOk() {
+        return request.resource.data.usernameLower is string
+          && request.resource.data.usernameLower.matches('^[a-z0-9_]{3,24}$')
+          && request.resource.data.username is string
+          && request.resource.data.username.lower() == request.resource.data.usernameLower
+          && get(/databases/$(db)/documents/usernames/$(request.resource.data.usernameLower)).data.uid == me();
+      }
+      allow create: if signedIn() && me() == uid && nameOk();
+      allow update: if signedIn() && me() == uid
+        && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['username', 'usernameLower']) || nameOk());
       allow delete: if false;
 
       // Приватне (FCM-токени) — лише власник.
@@ -35,6 +46,17 @@ service cloud.firestore {
         && name.matches('^[a-z0-9_]{3,24}$');
       allow delete: if signedIn() && resource.data.uid == me();
       allow update: if false;
+    }
+
+    // Пошук за поштою: id = SHA-256 адреси, усередині лише uid. Хто знає адресу — знайде; перелічити адреси не можна (list заборонено).
+    // Записати можна лише власну підтверджену пошту з входу Google.
+    match /emails/{hash} {
+      allow get: if signedIn();
+      allow create, update: if signedIn()
+        && request.resource.data.keys().hasOnly(['uid']) && request.resource.data.uid == me()
+        && request.auth.token.email_verified == true
+        && hash == hashing.sha256(request.auth.token.email.lower()).toHexString().lower();
+      allow delete: if signedIn() && resource.data.uid == me();
     }
 
     // Встановлені пакети стікерів (заповнює лише сервер).

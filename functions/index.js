@@ -44,19 +44,35 @@ async function push(uid, data, ttlSeconds) {
       tokens: FieldValue.arrayRemove(...dead),
     });
   }
+  // Жоден телефон не отримав через тимчасовий збій Google — помилка: функція з retry повторить
+  const temp = res.responses.filter((r) => r.error && TEMPORARY.has(r.error.code)).length;
+  if (!res.successCount && temp) throw new Error("push: тимчасовий збій " + data.type);
+}
+const TEMPORARY = new Set(["messaging/internal-error", "messaging/server-unavailable", "messaging/unknown-error",
+  "messaging/message-rate-exceeded", "messaging/device-message-rate-exceeded"]);
+
+// Пуш про повідомлення живе стільки ж, скільки конверт на сервері (28 діб — межа FCM): раніше доба, і хто вмикав телефон
+// через два дні, не бачив сповіщення, доки сам не відкриє застосунок.
+const MSG_TTL = 28 * 24 * 3600;
+/** Пуш із повтором: збій (Firestore, FCM) — помилка, і Google запустить функцію ще раз; старшу за 15 хв подію вже не мучимо. */
+async function pushRetry(event, uid, data) {
+  try { await push(uid, data, MSG_TTL); } catch (e) {
+    if (Date.now() - Date.parse(event.time) < 15 * 60 * 1000) throw e;
+    console.error("push: не вдалося", data.type, uid.slice(0, 6), e.message);
+  }
 }
 
-exports.onMessage = onDocumentCreated("chats/{chatId}/messages/{msgId}", async (event) => {
+exports.onMessage = onDocumentCreated({ document: "chats/{chatId}/messages/{msgId}", retry: true }, async (event) => {
   const m = event.data && event.data.data();
   if (!m) return;
-  await push(m.to, { type: "msg", chatId: event.params.chatId, msgId: event.params.msgId, sender: m.from }, 24 * 3600);
+  await pushRetry(event, m.to, { type: "msg", chatId: event.params.chatId, msgId: event.params.msgId, sender: m.from });
 });
 
 // Групи: конверт на кожного учасника — пуш саме йому (тип gmsg, chatId = id групи).
-exports.onGroupMessage = onDocumentCreated("groups/{gid}/messages/{msgId}", async (event) => {
+exports.onGroupMessage = onDocumentCreated({ document: "groups/{gid}/messages/{msgId}", retry: true }, async (event) => {
   const m = event.data && event.data.data();
   if (!m || !m.to) return;
-  await push(m.to, { type: "gmsg", chatId: event.params.gid, msgId: event.params.msgId, sender: m.from }, 24 * 3600);
+  await pushRetry(event, m.to, { type: "gmsg", chatId: event.params.gid, msgId: event.params.msgId, sender: m.from });
 });
 
 exports.onSignal = onDocumentCreated("chats/{chatId}/signals/{sigId}", async (event) => {
@@ -347,6 +363,8 @@ exports.cleanupDeleted = onSchedule("every day 03:30", async () => {
       const prof = await userRef.get();
       const uname = prof.exists && prof.data().usernameLower;
       if (uname) await db.doc(`usernames/${uname}`).delete().catch(() => {});
+      const mails = await db.collection("emails").where("uid", "==", uid).get();
+      await Promise.all(mails.docs.map((d) => d.ref.delete()));
       const priv = await userRef.collection("private").get();
       const batch = db.batch();
       priv.docs.forEach((d) => batch.delete(d.ref));

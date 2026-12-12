@@ -108,7 +108,7 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
                     // над списком чатів рівно один екран: «Назад» одразу повертає до списку
                     nav.navigate(if (id == "@notes") "notes" else "chat/$id") { popUpTo("chats"); launchSingleTop = true }
                 }
-                if (!ua.dvoie.chat.ui.AppLock.locked.value) ua.dvoie.chat.ui.ShareDialog(nav)
+                if (!ua.dvoie.chat.ui.AppLock.locked.value) { ua.dvoie.chat.ui.ShareDialog(nav); with(ua.dvoie.chat.ui.SavedHint) { Overlay() } }
                 if (ua.dvoie.chat.ui.AppLock.locked.value) ua.dvoie.chat.ui.LockScreen()
                 // угода користувача — при першому вході (і при новій версії угоди)
                 if (!ua.dvoie.chat.ui.Agreement.ok()) ua.dvoie.chat.ui.AgreementScreen()

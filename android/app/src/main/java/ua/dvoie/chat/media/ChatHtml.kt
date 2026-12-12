@@ -14,7 +14,7 @@ import java.io.Writer
 import java.net.URLEncoder
 
 /**
- * «Чат.html» для архіву (ChatExport): стрічка як у застосунку — бульбашки, цитати, реакції, галочки, програвачі.
+ * «Чат.html» для збереженого чату (ChatExport): стрічка як у застосунку — бульбашки, цитати, реакції, галочки, програвачі.
  * Один самодостатній файл: без інтернету й сторонніх бібліотек; медіа — відносні посилання на сусідні папки.
  * Усе, що написали люди, екранується ([esc]) — текст повідомлення не може стати розміткою чи скриптом.
  */
@@ -45,7 +45,7 @@ object ChatHtml {
         w.write("<meta name=\"referrer\" content=\"no-referrer\"><title>${esc(title)} — Dvoie</title><style>${css(t)}</style></head><body>")
         w.write("<header>" + (if (photo != null) "<img class=ava src=\"$photo\" alt=\"\">" else "<div class=ava>${esc(initials(title))}</div>") +
             "<div><b>${esc(title)}</b><small>${esc(span)} · ${esc(L("Повідомлень: {0}", msgs.size))}</small></div></header>")
-        w.write("<div id=warn>${esc(L("Файл не відкрився. Спершу розпакуйте архів цілком — папки мають лежати поруч із цією сторінкою."))}</div><main>")
+        w.write("<div id=warn>${esc(L("Цей файл лежить у папці поруч зі сторінкою, а браузер телефона папок не бачить: відкрийте його у «Файлах». На комп'ютері скопіюйте всю папку разом — і все запрацює тут."))}</div><main>")
         val ids = msgs.mapTo(HashSet()) { it.id }
         var lastDay = ""
         var at = 0
@@ -103,7 +103,7 @@ object ChatHtml {
             "image" -> w.write(if (src == null) gone else "<a class=ph href=\"$src\"><img loading=lazy$ratio src=\"${ref.preview ?: src}\" alt=\"\"></a>")
             "video" -> w.write(if (src == null) gone else "<video controls preload=none$ratio$poster src=\"$src\"></video>")
             "round" -> w.write(if (src == null) gone else "<div class=rw><video class=round playsinline preload=none$poster src=\"$src\"></video></div>")
-            "voice" -> w.write(if (src == null) gone else voice(m, src))
+            "voice" -> w.write(if (src == null) gone else voice(m, ref.data ?: src))
             "file" -> w.write(if (src == null) gone else "<a class=file href=\"$src\" target=_blank><i>${esc((m.fileName ?: "").substringAfterLast('.', "").take(4).uppercase().ifEmpty { "•" })}</i>" +
                 "<span><b>${esc(m.fileName ?: L("Файл"))}</b><small>${ua.dvoie.chat.ui.sizeText(m.fileSize)}</small></span></a>")
             "sticker", "gif" -> {

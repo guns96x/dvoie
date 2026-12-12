@@ -1,4 +1,6 @@
 <paths>
     <files-path name="media" path="media/" />
     <cache-path name="cache" path="." />
+    <!-- збережений чат на Android 8–9 (media/ExportSink) -->
+    <external-path name="dvoie" path="Download/Dvoie/" />
 </paths>

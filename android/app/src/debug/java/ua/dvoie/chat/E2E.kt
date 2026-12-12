@@ -54,6 +54,8 @@ object E2E {
             waitFor { id = Repo.dao.chats().firstOrNull { it.isGroup && it.peerName == title }?.chatId; id != null }
             return id ?: error("немає групи $title")
         }
+        // чат уже є на телефоні — без пошуку на сервері: так сценарій працює й без мережі
+        Repo.dao.chats().firstOrNull { !it.isGroup && it.peerName.equals(t, true) }?.let { return it.chatId }
         val p = Repo.search(t).firstOrNull { it.username.equals(t, true) } ?: error("немає користувача $t")
         return Repo.openChatWith(p)
     }
@@ -107,6 +109,14 @@ object E2E {
         val rest = { i: Int -> a.drop(i).joinToString(" ") }
         when (a[0]) {
             "sleep" -> delay(a[1].toLong() * 1000)
+            // «оглухнути» — живих слухачів немає, як коли система приспала застосунок, а пуш не дійшов; inbox — страховка (InboxWorker)
+            "deaf" -> {   // і токен прибрати: локальний сервер шле справжні пуші Google
+                Repo.fs.collection("users").document(Repo.uid!!).collection("private").document("fcm").update("tokens", emptyList<String>()).await()
+                Repo.stopSync(); log("     слухачі й пуші вимкнено")
+            }
+            "inbox" -> { ua.dvoie.chat.data.InboxWorker.enqueue(ctx); log("     перевірка скриньки") }
+            "missing" -> { val c = chatOf(a[1]); ok(find(c, rest(2), false) == null, "ще не отримано: ${rest(2)}") }
+            "listen" -> { ctx.getSharedPreferences("app", 0).edit().remove("fcm_sent").apply(); Repo.startSync(); log("     слухачі й пуші ввімкнено") }
             "send" -> {
                 val c = chatOf(a[1]); Repo.sendText(c, rest(2), null).join(); log("     send ${a[1]}: ${rest(2)}")
                 find(c, rest(2), true)?.takeIf { it.once }?.let { sentOnce[rest(2)] = it.id }

@@ -552,13 +552,11 @@ object Repo {
             val old = fs.collection("users").document(u).get().await().getString("usernameLower")
             if (!existing.exists()) ref.set(mapOf("uid" to u)).await()
             if (old != null && old != lower) runCatching { fs.collection("usernames").document(old).delete().await() }
-            val user = auth.currentUser
             fs.collection("users").document(u).set(
                 mapOf(
                     "name" to name.trim(),
                     "username" to clean,
                     "usernameLower" to lower,
-                    "emailLower" to user?.email?.lowercase(),
                     "key" to Crypto.publicKeyB64(),
                     "online" to true,
                     "lastSeen" to System.currentTimeMillis(),
@@ -566,6 +564,7 @@ object Repo {
                 SetOptions.merge()
             ).await()
             profileReady = true
+            runCatching { publishEmail(u) }
             refreshMe()
             startSync()
             null
@@ -575,6 +574,20 @@ object Repo {
         }
     }
 
+    /** Пошта в пошуку — лише відбитком SHA-256: знайти людину може той, хто вже знає її адресу, а зібрати адреси з профілів — ніхто. */
+    private fun emailId(email: String) = java.security.MessageDigest.getInstance("SHA-256")
+        .digest(email.trim().lowercase(java.util.Locale.ROOT).toByteArray()).joinToString("") { "%02x".format(it) }
+
+    /** Записати відбиток своєї пошти й прибрати саму адресу з профілю (старі версії клали її туди відкрито). */
+    private suspend fun publishEmail(me: String) {
+        val email = auth.currentUser?.email ?: return
+        val id = emailId(email)
+        if (prefs.getString("email_pub", null) == "$me|$id") return
+        fs.collection("emails").document(id).set(mapOf("uid" to me)).await()
+        fs.collection("users").document(me).update("emailLower", FieldValue.delete()).await()
+        prefs.edit().putString("email_pub", "$me|$id").apply()
+    }
+
     suspend fun search(q: String): List<Profile> {
         val me = uid ?: return emptyList()
         val s = q.trim().lowercase().removePrefix("@")
@@ -582,7 +595,9 @@ object Repo {
         val users = fs.collection("users")
         val out = LinkedHashMap<String, Profile>()
         if ('@' in s) {
-            users.whereEqualTo("emailLower", s).limit(5).get().await().documents.forEach { out[it.id] = it.toProfile() }
+            fs.collection("emails").document(emailId(s)).get().await().getString("uid")?.let { u -> fetchProfile(u)?.let { out[u] = it } }
+            // хто ще на старій версії — пошта поки в профілі
+            if (out.isEmpty()) users.whereEqualTo("emailLower", s).limit(5).get().await().documents.forEach { out[it.id] = it.toProfile() }
         }
         users.whereGreaterThanOrEqualTo("usernameLower", s).whereLessThan("usernameLower", s + "")
             .limit(10).get().await().documents.forEach { out[it.id] = it.toProfile() }
@@ -653,6 +668,7 @@ object Repo {
         if (chatsListener != null) return
         scope.launch {
             runCatching { ensureKeyPublished() }
+            if (profileReady) runCatching { publishEmail(me) }
             runCatching { registerToken() }
             runCatching { val h = Notifier.health(app); diag("health", mapOf("perm" to h.permission, "channel" to h.channel, "battery" to h.battery)) }
             resendUnsent()
@@ -662,7 +678,8 @@ object Repo {
         }
         chatsListener = fs.collection("chats").whereArrayContains("members", me)
             .addSnapshotListener { snap, err ->
-                if (err != null) { Log.w(TAG, "chats", err); return@addSnapshotListener }
+                if (err != null) { Log.w(TAG, "chats", err); relisten("chats") { if (chatsListener != null) { stopSync(); startSync() } }; return@addSnapshotListener }
+                if (snap?.metadata?.isFromCache == false) listenFails.remove("chats")
                 snap ?: return@addSnapshotListener
                 for (d in snap.documents) {
                     @Suppress("UNCHECKED_CAST")
@@ -685,7 +702,8 @@ object Repo {
         // Групи — окрема колекція (старі версії застосунку їх не бачать), docs/GROUPS.md
         groupsListener = fs.collection("groups").whereArrayContains("members", me)
             .addSnapshotListener { snap, err ->
-                if (err != null) { Log.w(TAG, "groups", err); return@addSnapshotListener }
+                if (err != null) { Log.w(TAG, "groups", err); relisten("groups") { if (chatsListener != null) { stopSync(); startSync() } }; return@addSnapshotListener }
+                if (snap?.metadata?.isFromCache == false) listenFails.remove("groups")
                 snap ?: return@addSnapshotListener
                 for (ch in snap.documentChanges) {
                     val gid = ch.document.id
@@ -737,7 +755,19 @@ object Repo {
         chatRef(chatId).collection("messages")
             .whereEqualTo("to", me)
             .addSnapshotListener { snap, err ->
-                if (err != null) { Log.w(TAG, "messages", err); return@addSnapshotListener }
+                if (err != null) {
+                    Log.w(TAG, "messages", err)
+                    synchronized(msgListeners) { msgListeners.remove(chatId) }
+                    relisten(chatId) {
+                        scope.launch {
+                            val c = dao.chat(chatId) ?: return@launch   // чату вже немає (або режим під примусом) — слухати нічого
+                            if (c.isGroup && !Groups.active(c)) return@launch
+                            synchronized(msgListeners) { if (chatsListener != null && chatId !in msgListeners) msgListeners[chatId] = listenMessages(chatId, me) }
+                        }
+                    }
+                    return@addSnapshotListener
+                }
+                if (snap?.metadata?.isFromCache == false) listenFails.remove(chatId)
                 if (snap != null && !snap.metadata.isFromCache) Net.proof()
                 snap?.documentChanges?.forEach { ch ->
                     if (ch.type == DocumentChange.Type.ADDED && !ch.document.metadata.hasPendingWrites()) {
@@ -748,7 +778,13 @@ object Repo {
 
     private fun listenPeer(chatId: String, peer: String): ListenerRegistration =
         fs.collection("users").document(peer).addSnapshotListener { d, err ->
-            if (err != null) { Log.w(TAG, "peer", err); return@addSnapshotListener }
+            if (err != null) {
+                Log.w(TAG, "peer", err)
+                synchronized(msgListeners) { peerListeners.remove(peer) }
+                relisten("p$peer") { synchronized(msgListeners) { if (chatsListener != null && peer !in peerListeners) peerListeners[peer] = listenPeer(chatId, peer) } }
+                return@addSnapshotListener
+            }
+            if (d?.metadata?.isFromCache == false) listenFails.remove("p$peer")
             if (d == null || !d.exists()) return@addSnapshotListener
             val online = d.getBoolean("online") ?: false
             val last = d.getLong("lastSeen") ?: 0L
@@ -852,7 +888,8 @@ object Repo {
         } catch (e: Exception) {
             // До розшифрування (немає мережі, профіль не завантажився) — це не зіпсоване повідомлення:
             // конверт лишаємо, наступна спроба (слухач, пуш) його візьме
-            if (!decrypting) { logError("processIncoming_pre", e); return false }
+            // (слухач про цей самий конверт удруге не скаже — тому явно плануємо перевірку скриньки)
+            if (!decrypting) { logError("processIncoming_pre", e); InboxWorker.enqueue(app, 10); return false }
             logError("processIncoming", e)
             dao.insert(Msg(msgId, chatId, false, "text", L("🔒 Не вдалося розшифрувати повідомлення"),
                 d.getTimestamp("ts")?.toDate()?.time ?: System.currentTimeMillis(), 1,
@@ -871,6 +908,40 @@ object Repo {
         // і телефон приспить застосунок раніше, ніж з'явиться сповіщення
         while (d.id in processing) kotlinx.coroutines.delay(50)
         return r
+    }
+
+    /**
+     * Перевірити скриньку: забрати з сервера всі конверти для мене — коли пуш не впорався (слабкий зв'язок, тайм-аут),
+     * Google викинув частину пушів або слухач замовк. [full] — ще й чати, яких на телефоні немає (перше повідомлення).
+     * false — щось не забрали (немає мережі): робітник повторить.
+     */
+    suspend fun syncInbox(full: Boolean): Boolean {
+        val me = uid ?: return true
+        var ok = true
+        val ids = dao.chats().filter { !it.isGroup || Groups.active(it) }.mapTo(LinkedHashSet()) { it.chatId }
+        if (full && !inDecoy) for (col in listOf("chats", "groups")) runCatching {
+            fs.collection(col).whereArrayContains("members", me).get(com.google.firebase.firestore.Source.SERVER).await().documents.forEach { ids += it.id }
+        }.onFailure { if (it is CancellationException) throw it; ok = false }
+        for (id in ids) try {
+            val docs = chatRef(id).collection("messages").whereEqualTo("to", me).get(com.google.firebase.firestore.Source.SERVER).await().documents
+            docs.sortedBy { it.getTimestamp("ts") }.forEach { processIncoming(id, it) }
+            while (docs.any { it.id in processing }) delay(50)
+        } catch (e: CancellationException) { throw e
+        } catch (e: Exception) {
+            // «не учасник» (вийшли з групи, чат видалено) — повтор не допоможе
+            if ((e as? com.google.firebase.firestore.FirebaseFirestoreException)?.code != com.google.firebase.firestore.FirebaseFirestoreException.Code.PERMISSION_DENIED) ok = false
+        }
+        return ok
+    }
+
+    /**
+     * Firestore після помилки (квота, права під час оновлення входу, збій сервера) назавжди вимикає слухача — чат мовчав би
+     * до перезапуску застосунку. Піднімаємо його знову: 5 с, 10 с, 20 с … до 10 хв.
+     */
+    private val listenFails = java.util.concurrent.ConcurrentHashMap<String, Int>()
+    private fun relisten(key: String, again: () -> Unit) {
+        val n = listenFails.merge(key, 1) { a, b -> a + b } ?: 1
+        scope.launch { delay((5_000L shl (n - 1).coerceAtMost(7)).coerceAtMost(600_000L)); if (uid != null) again() }
     }
 
     /** Утримане від «ще не учасника» — коли його наскрізно додали (Groups.releaseHeld). */
@@ -962,7 +1033,7 @@ object Repo {
                 if (j.has("on") && t != null) ua.dvoie.chat.ui.Prefs.setPinned(chatId, t, j.optBoolean("on"))
                 else ua.dvoie.chat.ui.Prefs.setPin(chatId, t)
             }
-            "played" -> dao.msg(j.optString("target"))?.let { if (it.fromMe) dao.markPlayed(it.id) }
+            "played" -> dao.msg(j.optString("target"))?.let { if (it.fromMe && it.chatId == chatId) dao.markPlayed(it.id) }
             // співрозмовник відкрив моє одноразове — стираю й свою копію
             "oview" -> dao.msg(j.optString("target"))?.takeIf { it.fromMe && it.once && it.chatId == chatId }?.let { wipeOnce(it) }
             "ttl" -> {
@@ -977,7 +1048,7 @@ object Repo {
                 if (group) dao.update(it.copy(rx = Groups.withReaction(it.rx, from, j.optString("e").ifEmpty { null })))
                 else dao.update(it.copy(reactionPeer = j.optString("e").ifEmpty { null }))
             }
-            "seal" -> dao.msg(j.optString("target"))?.let {
+            "seal" -> dao.msg(j.optString("target"))?.takeIf { it.chatId == chatId }?.let {
                 val h = j.optString("h").takeIf { s -> ua.dvoie.chat.ui.Seal.validHash(s) }
                 if (h != null) j.optString("img").takeIf { s -> s.isNotEmpty() }?.let { b ->
                     runCatching { ua.dvoie.chat.ui.Seal.store(app, h, Crypto.b64d(b)) }
@@ -1026,7 +1097,11 @@ object Repo {
     internal suspend fun signalBody(peer: String, plain: ByteArray): Map<String, Any>? {
         val bundle = if (ua.dvoie.chat.signal.Sig.hasSession(peer)) null
             else fetchProfile(peer)?.sig?.let { ua.dvoie.chat.signal.Bundle.fromMap(it) }
-        if (!ua.dvoie.chat.signal.Sig.hasSession(peer) && bundle == null) return null
+        if (!ua.dvoie.chat.signal.Sig.hasSession(peer) && bundle == null) {
+            // ключі Signal у людини вже були, а тепер профіль «без них» — так виглядає підміна, а не стара версія
+            if (ua.dvoie.chat.signal.Sig.peerIdentity(peer) != null) throw java.io.IOException("signal keys missing")
+            return null
+        }
         return ua.dvoie.chat.signal.Sig.encrypt(peer, plain, bundle).let { (t, b) -> mapOf("v" to 2, "st" to t, "ct" to Crypto.b64e(b)) }
     }
 
@@ -1040,19 +1115,35 @@ object Repo {
         j.put("_id", docId) // прив'язка до id документа: сервер не зможе «пересадити» шифротекст в інше повідомлення
         val plain = j.toString().toByteArray()
         // Протокол Signal (Double Ratchet + PQXDH). Якщо в співрозмовника ще стара версія без ключів Signal — старий спосіб.
-        val body: Map<String, Any> = runCatching {
-            val bundle = if (ua.dvoie.chat.signal.Sig.hasSession(peer)) null
-                else fetchProfile(peer)?.sig?.let { ua.dvoie.chat.signal.Bundle.fromMap(it) }
-            if (!ua.dvoie.chat.signal.Sig.hasSession(peer) && bundle == null) null
-            else ua.dvoie.chat.signal.Sig.encrypt(peer, plain, bundle).let { (t, b) -> mapOf("v" to 2, "st" to t, "ct" to Crypto.b64e(b)) }
-        }.onFailure { logError("signal-encrypt", it) }.getOrNull() ?: run {
+        // Не вдалося (немає мережі, збій) — помилка й повтор, а НЕ тихий відкат на старий спосіб: він слабший (без зміни ключів).
+        val body: Map<String, Any> = signalBody(peer, plain) ?: run {
             val s = Crypto.seal(plain, Crypto.b64d(chat.peerKey), aad(chatId, me, peer, docId))
             mapOf("eph" to s.eph, "iv" to s.iv, "ct" to s.ct)
         }
-        fs.collection("chats").document(chatId).collection("messages").document(docId).set(
-            mapOf("from" to me, "to" to peer, "ts" to FieldValue.serverTimestamp()) + body
-        ).await()
+        putEnvelope(fs.collection("chats").document(chatId).collection("messages").document(docId),
+            mapOf("from" to me, "to" to peer, "ts" to FieldValue.serverTimestamp()) + body)
     }
+
+    /**
+     * Записати конверт і дочекатись сервера.
+     * - Відповіді немає [WRITE_WAIT] — вважаємо спробу невдалою (фоновий робітник повторить), а не чекаємо вічно з «годинником».
+     *   Сам запис лишається в черзі Firestore й може дійти пізніше.
+     * - Тому повтор може застати свій же конверт на сервері (попередня спроба дійшла, а відповідь загубилась). Правила
+     *   забороняють його перезаписувати — це PERMISSION_DENIED, але повідомлення ДОСТАВЛЕНО: раніше людина бачила «!».
+     */
+    private suspend fun putEnvelope(ref: com.google.firebase.firestore.DocumentReference, data: Map<String, Any>) {
+        try {
+            val ok = kotlinx.coroutines.withTimeoutOrNull(WRITE_WAIT) { ref.set(data).await(); true }
+            if (ok == null) throw java.net.SocketTimeoutException("no server ack")
+        } catch (e: com.google.firebase.firestore.FirebaseFirestoreException) {
+            if (e.code != com.google.firebase.firestore.FirebaseFirestoreException.Code.PERMISSION_DENIED) throw e
+            val mine = runCatching {
+                kotlinx.coroutines.withTimeoutOrNull(10_000) { ref.get(com.google.firebase.firestore.Source.SERVER).await() }?.getString("from") == uid
+            }.getOrDefault(false)
+            if (!mine) throw e
+        }
+    }
+    internal const val WRITE_WAIT = 45_000L
 
     /**
      * Одна спроба одразу; не вдалося через мережу — не «!», а тихий повтор у фоні (SendWorker, до 15 спроб).
@@ -1066,7 +1157,14 @@ object Repo {
             // список міг застаріти: поки чекали, повідомлення вже пішло (робітник) або його видалили
             val cur = dao.msg(m0.id)
             if (cur == null || cur.status >= 1 || cur.deleted) return
-            if (deliverOnce(m0)) return
+            // Страховка ще ДО відповіді сервера: закрили застосунок, поки немає мережі, — повідомлення піде з фону саме,
+            // а не чекатиме, доки його відкриють знову. Зазвичай відповідь приходить за частки секунди й задача не створюється.
+            val guard = scope.launch {
+                if (Net.online.value) delay(3_000)
+                enqueueSend(m0.id, delaySec = 15)
+            }
+            val sent = try { deliverOnce(m0) } finally { guard.cancel() }
+            if (sent) return
             if (dao.msg(m0.id)?.status == 0) enqueueSend(m0.id, delaySec = 10)
         } finally { inFlight.remove(m0.id) }
     }
@@ -1157,6 +1255,7 @@ object Repo {
         } catch (e: Exception) {
             // тип і група — щоб у звіті розробника було видно, що саме не йде (без вмісту й адрес)
             val mb = m0.localPath?.let { File(it).length() / 1_048_576 }?.takeIf { m0.type in MEDIA_TYPES }
+            if (e !is java.net.SocketTimeoutException)   // просто немає відповіді — не помилка, повторимо
             logError("deliver:${m0.type}" + (if (Groups.isGroupId(m0.chatId)) "/g" else "") + (mb?.let { ":${it}МБ" } ?: ""), e)
             setProgress(m0.id, null)
             // безнадійні випадки одразу позначаємо «не надіслано» (людина побачить і зможе повторити),
@@ -1634,7 +1733,8 @@ object Repo {
     }
 
     private suspend fun sendControl(chatId: String, j: JSONObject) {
-        try { sendPayload(chatId, uuid(), j) } catch (e: Exception) { logError("control", e) }
+        try { sendPayload(chatId, uuid(), j) } catch (_: java.net.SocketTimeoutException) { /* запис у черзі Firestore — дійде сам */ }
+        catch (e: Exception) { logError("control", e) }
     }
 
     fun react(m: Msg, emoji: String?) = scope.launch {
@@ -1940,6 +2040,24 @@ class ScheduledWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(
     override suspend fun doWork(): Result = runCatching { Repo.sendDue() }.fold({ Result.success() }, { Result.retry() })
 }
 
+/** Перевірка скриньки у фоні — страховка для пушів ([Repo.syncInbox]): щойно є мережа, навіть якщо застосунок закритий. */
+class InboxWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, params) {
+    override suspend fun doWork(): Result =
+        if (Repo.syncInbox(full = true)) Result.success() else if (runAttemptCount < 8) Result.retry() else Result.success()
+
+    companion object {
+        fun enqueue(ctx: Context, delaySec: Long = 0) {
+            val b = OneTimeWorkRequestBuilder<InboxWorker>()
+                .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+                .setBackoffCriteria(androidx.work.BackoffPolicy.EXPONENTIAL, 15, java.util.concurrent.TimeUnit.SECONDS)
+            if (delaySec > 0) b.setInitialDelay(delaySec, java.util.concurrent.TimeUnit.SECONDS)
+            // «терміново» до Android 12 вимагає показувати сповіщення служби — там досить і звичайної задачі
+            else if (android.os.Build.VERSION.SDK_INT >= 31) b.setExpedited(androidx.work.OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
+            WorkManager.getInstance(ctx).enqueueUniqueWork("inbox", ExistingWorkPolicy.KEEP, b.build())
+        }
+    }
+}
+
 class DownloadWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, params) {
     override suspend fun doWork(): Result =
         if (Repo.downloadPending()) Result.success() else Result.retry()
@@ -1957,7 +2075,7 @@ class SendWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, 
             if (m.type == "video") m = runCatching { Repo.prepareVideo(m) }.getOrDefault(m)
             if (Repo.deliverOnce(m)) return Result.success()
             if ((Repo.dao.msg(id)?.status ?: -1) == -1) return Result.success()   // безнадійно — не повторюємо
-            if (runAttemptCount < 15) return Result.retry()
+            if (runAttemptCount < 20) return Result.retry()
             Repo.dao.setStatus(id, -1)
             if (!Repo.foreground) ua.dvoie.chat.push.Notifier.showSendFailed(applicationContext, m.chatId,
                 Repo.dao.chat(m.chatId)?.peerName?.ifBlank { null } ?: L("співрозмовника"))

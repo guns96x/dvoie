@@ -664,7 +664,7 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
     val selected = remember { androidx.compose.runtime.mutableStateListOf<String>() }
     val selecting = selected.isNotEmpty()
     var deleteSelected by remember { mutableStateOf(false) }
-    var exportMsgs by remember { mutableStateOf<List<Msg>?>(null) }   // «Зберегти архівом»
+    var exportMsgs by remember { mutableStateOf<List<Msg>?>(null) }   // «Зберегти в папку»
     fun startSelect(id: String) {
         selected.add(id); menuFor = null
         // підказка про проміжок — перші два рази
@@ -875,7 +875,7 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
                     Icon(Lu.Download, L("Зберегти на телефон"), tint = c.onHeader)
                 }
                 val packable = msgs.filter { it.id in selected && it.type != "sys" && ua.dvoie.chat.media.ChatExport.canExport(it) }
-                if (packable.isNotEmpty()) IconButton({ exportMsgs = packable.reversed() }) { Icon(Lu.Archive, L("Зберегти архівом"), tint = c.onHeader) }
+                if (packable.isNotEmpty()) IconButton({ exportMsgs = packable.reversed() }) { Icon(Lu.Folder, L("Зберегти в папку"), tint = c.onHeader) }
                 val fwdable = msgs.filter { it.id in selected && Repo.canForward(it) }
                 if (fwdable.isNotEmpty()) IconButton({ forwardMsgs = fwdable }) { Icon(Lu.Forward, L("Переслати"), tint = c.onHeader) }
                 IconButton({ deleteSelected = true }) { Icon(Lu.TrashTwo, L("Видалити"), tint = Color(0xFFFF4D67)) }

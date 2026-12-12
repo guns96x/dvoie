@@ -41,6 +41,9 @@ import ua.dvoie.chat.data.Msg
 import ua.dvoie.chat.data.Repo
 import ua.dvoie.chat.media.ChatExport
 import ua.dvoie.chat.media.ChatHtml
+import ua.dvoie.chat.media.ExportSink
+import ua.dvoie.chat.media.FolderSink
+import ua.dvoie.chat.media.ZipSink
 import ua.dvoie.chat.media.SaveToPhone
 
 private fun css(c: Color): String =
@@ -50,7 +53,10 @@ private fun css(c: Color): String =
 private fun ChatColors.htmlTheme() = ChatHtml.Theme(dark, wallpaper.map(::css), css(header.compositeOver(bg.copy(alpha = 1f))), css(onHeader), outGradient.map(::css), css(textOut),
     css(metaOut), css(bubbleIn.compositeOver(bg.copy(alpha = 1f))), css(text), css(metaIn), css(accent), css(accentOut), css(Color.Black.copy(alpha = if (dark) 0.45f else 0.38f)))
 
-/** «Зберегти архівом»: вибір вигляду → пакування з поступом → зберегти на телефон або поділитися. [msgs] — від старого до нового. */
+/**
+ * «Зберегти» виділене: назва папки → «Чат і файли» або «Лише файли» → Завантаження/Dvoie/<назва>, і зверху [SavedHint] «Відкрити».
+ * Одним файлом (ZIP) — лише щоб поділитися. [msgs] — від старого до нового.
+ */
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 fun ExportSheet(chat: Chat?, msgs: List<Msg>, all: Map<String, Msg>, onClose: (done: Boolean) -> Unit) {
@@ -59,69 +65,66 @@ fun ExportSheet(chat: Chat?, msgs: List<Msg>, all: Map<String, Msg>, onClose: (d
     val scope = rememberCoroutineScope()
     var job by remember { mutableStateOf<Job?>(null) }
     var progress by remember { mutableFloatStateOf(0f) }
-    var result by remember { mutableStateOf<ChatExport.Result?>(null) }
-    var shared by remember { mutableStateOf(false) }
+    val auto = remember { ChatExport.defaultName(chat) }
+    var name by remember { mutableStateOf(auto) }
 
-    fun close(done: Boolean) {
-        job?.cancel()
-        // поділились — файл ще читає інший застосунок: приберемо пізніше (Repo.startSync)
-        if (!shared) Repo.scope.launch { ChatExport.cleanup(ctx.applicationContext) }
-        onClose(done)
-    }
-    fun pack(html: Boolean) {
+    fun close(done: Boolean) { job?.cancel(); onClose(done) }
+    /** [sink] створюємо не на головному потоці: перевіряє, чи така папка вже є. */
+    fun <S : ExportSink> run(html: Boolean, sink: () -> S, after: (S, ChatExport.Result) -> Unit) {
+        if (job != null) return
         if (ChatExport.noSpace(ctx, msgs)) { Toast.makeText(ctx, L("Замало вільного місця на телефоні"), Toast.LENGTH_LONG).show(); return }
         progress = 0f
+        val theme = c.htmlTheme()
         job = scope.launch {
-            try { result = ChatExport.build(ctx.applicationContext, chat, msgs, all, c.htmlTheme(), html) { progress = it } }
-            catch (e: CancellationException) { throw e }
-            catch (e: Exception) { Repo.logError("export", e); Toast.makeText(ctx, L("Не вдалося створити архів"), Toast.LENGTH_LONG).show() }
-            job = null
+            try {
+                val s = withContext(Dispatchers.IO) { sink() }
+                val r = ChatExport.build(ctx.applicationContext, s, chat, msgs, all, theme, html) { progress = it }
+                job = null
+                after(s, r)
+            } catch (e: CancellationException) { throw e
+            } catch (e: Exception) { job = null; Repo.logError("export", e); Toast.makeText(ctx, L("Не вдалося зберегти"), Toast.LENGTH_LONG).show() }
         }
     }
-    fun save(r: ChatExport.Result) {
-        scope.launch {
-            val ok = withContext(Dispatchers.IO) { SaveToPhone.saveDoc(ctx, r.file, "application/zip") }
-            Toast.makeText(ctx, if (ok) L("Збережено в «{0}» → Dvoie", L("Завантаження")) else L("Не вдалося зберегти"), Toast.LENGTH_LONG).show()
-            if (ok) close(true)
+    fun save(html: Boolean) = run(html, { FolderSink(ctx.applicationContext, ChatExport.safeName(name).ifBlank { auto }) }) { s, r ->
+        SavedHint.state.value = SavedHint.Saved(s.name, r.files, r.skipped, r.page?.let { s.lastUri(it) })
+        onClose(true)
+    }
+    fun share() {
+        val f = ChatExport.zipFile(ctx, name)
+        run(true, { ZipSink(f) }) { _, _ ->
+            val uri = ChatExport.shareUri(ctx, f)
+            val send = Intent(Intent.ACTION_SEND).setType("application/zip").putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            send.clipData = ClipData.newRawUri("", uri)
+            // файл ще читатиме інший застосунок — приберемо пізніше (Repo.startSync)
+            runCatching { ctx.startActivity(Intent.createChooser(send, null)) }
+            onClose(true)
         }
     }
+    var wanted by remember { mutableStateOf(true) }
     val perm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
-        if (ok) result?.let { save(it) } else Toast.makeText(ctx, L("Без дозволу не вийде зберегти"), Toast.LENGTH_SHORT).show()
+        if (ok) save(wanted) else Toast.makeText(ctx, L("Без дозволу не вийде зберегти"), Toast.LENGTH_SHORT).show()
+    }
+    fun ask(html: Boolean) {
+        if (SaveToPhone.needsPermission(ctx)) { wanted = html; perm.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE) } else save(html)
     }
 
-    GlassSheet(onDismissRequest = { close(result != null) }, containerColor = c.card) {
+    GlassSheet(onDismissRequest = { close(false) }, containerColor = c.card) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp)) {
-            Text(L("Зберегти архівом"), color = c.text, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
-            val r = result
-            Text(
-                if (r != null) L("Готово: {0}, файлів: {1}", sizeText(r.file.length()), r.files) + (if (r.skipped > 0) ". " + L("Немає на телефоні: {0}", r.skipped) else "")
-                else L("Повідомлень: {0}", msgs.size),
-                color = c.secondary, fontSize = 14.sp, modifier = Modifier.padding(top = 4.dp, bottom = 8.dp))
+            Text(L("Зберегти на телефон"), color = c.text, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+            Text(L("Повідомлень: {0}", msgs.size) + remember(msgs) { ChatExport.sizeOf(msgs) }.let { if (it > 0) " · " + sizeText(it) else "" }, color = c.secondary, fontSize = 14.sp, modifier = Modifier.padding(top = 4.dp, bottom = 10.dp))
+            androidx.compose.material3.OutlinedTextField(name, { name = it.take(80) }, Modifier.fillMaxWidth(), enabled = job == null, singleLine = true,
+                label = { Text(L("Назва папки")) }, supportingText = { Text(L("Завантаження") + " / Dvoie") },
+                trailingIcon = { if (name.isNotEmpty() && job == null) androidx.compose.material3.IconButton({ name = "" }) { androidx.compose.material3.Icon(Lu.X, L("Стерти назву"), tint = c.secondary) } })
         }
-        val r = result
-        when {
-            job != null -> Row(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                LinearProgressIndicator({ progress }, Modifier.weight(1f), color = c.accent)
-                TextButton({ job?.cancel(); job = null }) { Text(L("Скасувати")) }
-            }
-            r != null -> {
-                SettingsItem(Lu.Download, L("Зберегти на телефон"), L("Завантаження") + " → Dvoie", c.accent) {
-                    if (SaveToPhone.needsPermission(ctx)) perm.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE) else save(r)
-                }
-                SettingsItem(Lu.Forward, L("Поділитися"), L("Пошта, хмара, інший застосунок"), Color(0xFF2BB673), divider = false) {
-                    val uri = ChatExport.shareUri(ctx, r.file)
-                    val send = Intent(Intent.ACTION_SEND).setType("application/zip").putExtra(Intent.EXTRA_STREAM, uri)
-                        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                    send.clipData = ClipData.newRawUri("", uri)
-                    runCatching { ctx.startActivity(Intent.createChooser(send, null)); shared = true }
-                }
-            }
-            else -> {
-                SettingsItem(Lu.MessageCircle, L("Чат і файли"), L("Сторінка HTML — як у Dvoie, і папки"), c.accent) { pack(true) }
-                SettingsItem(Lu.Folder, L("Лише файли"), L("Фото, відео, документи по папках"), Color(0xFFF2B33D), divider = false) { pack(false) }
-            }
+        if (job != null) Row(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            LinearProgressIndicator({ progress }, Modifier.weight(1f), color = c.accent)
+            TextButton({ job?.cancel(); job = null }) { Text(L("Скасувати")) }
+        } else {
+            SettingsItem(Lu.MessageCircle, L("Чат і файли"), L("Сторінка HTML — як у Dvoie, і папки"), c.accent) { ask(true) }
+            SettingsItem(Lu.Folder, L("Лише файли"), L("Фото, відео, документи по папках"), Color(0xFFF2B33D)) { ask(false) }
+            SettingsItem(Lu.Forward, L("Поділитися одним файлом"), L("ZIP — пошта, хмара, інший застосунок"), Color(0xFF2BB673), divider = false) { share() }
         }
-        Text(L("Архів не зашифрований: його прочитає кожен, хто матиме файл. Сторінку чату відкривайте після розпакування."),
+        Text(L("Збережене не зашифроване: його побачить кожен, хто матиме доступ до файлів телефона."),
             color = c.secondary, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 24.dp).padding(top = 10.dp))
         Spacer(Modifier.height(28.dp))
     }

@@ -1,0 +1,7 @@
+# Пуш не дійшов, слухачі мовчать: повідомлення забирає страховка (InboxWorker) і сповіщає
+send bob Чую @R
+expect bob Глухий @R
+sleep 6
+send bob Загублене @R
+send bob Загублене два @R
+expect bob Знайшов @R

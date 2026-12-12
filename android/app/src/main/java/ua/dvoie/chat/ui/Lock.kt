@@ -79,8 +79,30 @@ object AppLock {
     /** Задано код стирання: введений замість основного — стирає з телефона все, застосунок як щойно встановлений. */
     val wipe = mutableStateOf(false)
     private var lastBg = 0L
-    private var failed = 0
-    var lockedUntil = mutableLongStateOf(0L)
+    /**
+     * Невдалі спроби зберігаються: інакше досить «змахнути» застосунок — і лічильник починався б з нуля (4 цифри = 10 000 варіантів).
+     * Пауза росте: 5 спроб — 30 с, 10 — 5 хв, 15 — 30 хв, далі по годині. Рахуємо від увімкнення телефона, тож зміна годинника не допоможе.
+     */
+    private var failed: Int
+        get() = sp.getInt("fails", 0)
+        set(v) { if (v != sp.getInt("fails", 0)) sp.edit().putInt("fails", v).commit() }
+    private val waitGen = mutableIntStateOf(0)
+
+    fun waitLeftMs(): Long {
+        waitGen.intValue
+        val wait = sp.getLong("failWait", 0L)
+        if (wait == 0L) return 0L
+        val at = sp.getLong("failAt", 0L); val now = android.os.SystemClock.elapsedRealtime()
+        // телефон перезавантажили — відлік від увімкнення
+        return (if (now >= at) wait - (now - at) else wait - now).coerceAtLeast(0L)
+    }
+    internal fun pauseFor(fails: Int): Long = if (fails % 5 != 0 || fails == 0) 0L else when (fails / 5) { 1 -> 30_000L; 2 -> 300_000L; 3 -> 1_800_000L; else -> 3_600_000L }
+    private fun onFail() {
+        val n = failed + 1
+        val p = pauseFor(n)
+        sp.edit().putInt("fails", n).putLong("failWait", p).putLong("failAt", android.os.SystemClock.elapsedRealtime()).commit()
+        waitGen.intValue++
+    }
 
     fun init(ctx: Context) {
         sp = ctx.getSharedPreferences("lock", Context.MODE_PRIVATE)
@@ -150,7 +172,7 @@ object AppLock {
 
     /** Перевірити код. Викликається не з головного потоку (PBKDF2 і стирання займають час). */
     fun check(pin: String): Boolean {
-        if (System.currentTimeMillis() < lockedUntil.longValue) return false
+        if (waitLeftMs() > 0) return false
         if (isWipe(pin)) {
             // Код стирання: стерти на телефоні все (переписку, контакти, ключі, вхід) — застосунок перезапускається як щойно встановлений
             ua.dvoie.chat.data.Repo.factoryReset()
@@ -171,7 +193,7 @@ object AppLock {
         }
         val salt = Crypto.b64d(sp.getString("salt", null) ?: return false)
         val ok = hash(pin, salt) == sp.getString("hash", null)
-        if (ok) { failed = 0; locked.value = false } else if (++failed >= 5) { failed = 0; lockedUntil.longValue = System.currentTimeMillis() + 30_000 }
+        if (ok) { failed = 0; locked.value = false } else onFail()
         return ok
     }
 
@@ -233,10 +255,10 @@ fun LockScreen() {
     LaunchedEffect(Unit) { if (canBio) AppLock.promptBio(activity!!) { Haptic.confirm(view); AppLock.unlock() } }
     // (у «порожньому» режимі відбиток лише відмикає — переписку повертає тільки основний код)
     LaunchedEffect(Unit) { while (true) { delay(500); now = System.currentTimeMillis() } }
-    val waitSec = ((AppLock.lockedUntil.longValue - now) / 1000).coerceAtLeast(0)
+    val waitMs = remember(now) { AppLock.waitLeftMs() }
 
     fun press(d: String) {
-        if (waitSec > 0 || pin.length >= 4) return
+        if (AppLock.waitLeftMs() > 0 || pin.length >= 4) return
         Haptic.tick(view)
         pin += d
         if (pin.length == 4) {
@@ -263,7 +285,7 @@ fun LockScreen() {
                 Icon(Lu.Lock, null, tint = Color.White, modifier = Modifier.size(34.dp))
             }
             Spacer(Modifier.height(18.dp))
-            Text(if (waitSec > 0) L("Забагато спроб. Зачекайте {0} с", waitSec) else L("Введіть код"), color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+            Text(if (waitMs > 0) L("Забагато спроб. Зачекайте {0}", durText(waitMs + 999)) else L("Введіть код"), color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
             Spacer(Modifier.height(22.dp))
             Row(Modifier.offset { IntOffset(shake.value.roundToInt(), 0) }, horizontalArrangement = Arrangement.spacedBy(18.dp)) {
                 repeat(4) { i ->

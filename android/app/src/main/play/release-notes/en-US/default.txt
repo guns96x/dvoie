@@ -1,4 +1,5 @@
-Select several messages and save them as an archive: a chat page that looks like Dvoie plus folders with photos, videos and files. Or just the files in folders.
-"Select several" is now at the top of the message menu; a long press selects everything in between.
-Notifications no longer get lost on a weak connection.
-The notification check shows when quiet mode is on.
+Several photos and videos in a row now form one album.
+Select messages and save them to a folder: a chat page that looks like Dvoie, with photos, videos and files next to it.
+"Select several" is at the top of the menu; a long press selects everything in between.
+Messages and notifications are more reliable on weak internet: what you send offline goes out by itself.
+Security: stronger lock code protection, email no longer visible in the profile.

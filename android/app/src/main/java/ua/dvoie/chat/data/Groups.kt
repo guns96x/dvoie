@@ -186,17 +186,24 @@ object Groups {
         val plain = j.toString().toByteArray()
         val targets = (only?.toList() ?: recipients(c)).filter { it != me }.distinct()
         val coll = Repo.chatRef(gid).collection("messages")
+        // Учасник без ключів — пропускаємо (повторювати марно). А коли ключі не завантажились через зв'язок — решті надсилаємо,
+        // а наприкінці кидаємо помилку, щоб спроба повторилась: інакше він мовчки лишився б без повідомлення назавжди.
+        var lost: Exception? = null
+        suspend fun bodyFor(t: String): Map<String, Any>? = try { Repo.signalBody(t, plain) }
+            catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            catch (e: com.google.firebase.firestore.FirebaseFirestoreException) { lost = e; null }
+            catch (e: Exception) { Repo.logError("group-encrypt", e); null }
         // Правила читають документ групи на кожен запис — пачками по 10, щоб не впертися в ліміт
         for (part in targets.chunked(10)) {
             val batch = Repo.fs.batch()
             var n = 0
             for (t in part) {
-                val body = runCatching { Repo.signalBody(t, plain) }.onFailure { Repo.logError("group-encrypt", it) }.getOrNull() ?: continue
+                val body = bodyFor(t) ?: continue
                 batch.set(coll.document("$docId.$t"), mapOf("from" to me, "to" to t, "ts" to FieldValue.serverTimestamp()) + body)
                 n++
             }
             if (n == 0) continue
-            try { batch.commit().await() }
+            try { kotlinx.coroutines.withTimeoutOrNull(Repo.WRITE_WAIT) { batch.commit().await(); true } ?: throw java.net.SocketTimeoutException("no server ack") }
             catch (e: com.google.firebase.firestore.FirebaseFirestoreException) {
                 if (e.code != com.google.firebase.firestore.FirebaseFirestoreException.Code.PERMISSION_DENIED) throw e
                 // Повтор після часткового збою: конверт комусь уже лежить (set на нього — update, правила забороняють).
@@ -204,11 +211,12 @@ object Groups {
                 for (t in part) {
                     val ref = coll.document("$docId.$t")
                     if (runCatching { ref.get(com.google.firebase.firestore.Source.SERVER).await().exists() }.getOrDefault(false)) continue
-                    val body = runCatching { Repo.signalBody(t, plain) }.onFailure { Repo.logError("group-encrypt", it) }.getOrNull() ?: continue
+                    val body = bodyFor(t) ?: continue
                     ref.set(mapOf("from" to me, "to" to t, "ts" to FieldValue.serverTimestamp()) + body).await()
                 }
             }
         }
+        lost?.let { throw java.io.IOException("group keys: ${it.message}", it) }
     }
 
     // ---------------- Дії ----------------

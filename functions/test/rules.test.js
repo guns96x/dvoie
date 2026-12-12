@@ -1,0 +1,50 @@
+// Правила Firestore для профілів, нікнеймів, пошти й конвертів. Лише локальний сервер:
+//   FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 node functions/test/rules.test.js
+const crypto = require("crypto");
+const host = process.env.FIRESTORE_EMULATOR_HOST;
+if (!host) { console.error("потрібен FIRESTORE_EMULATOR_HOST (лише локальний сервер!)"); process.exit(2); }
+const P = "dvoie-chat-1611";
+const base = `http://${host}/v1/projects/${P}/databases/(default)/documents`;
+const b64 = (o) => Buffer.from(JSON.stringify(o)).toString("base64url");
+const token = (uid, email, verified = true) => `${b64({ alg: "none", typ: "JWT" })}.${b64({ sub: uid, user_id: uid, email, email_verified: verified,
+  iss: `https://securetoken.google.com/${P}`, aud: P, iat: 1, exp: 9999999999, firebase: { sign_in_provider: "google.com", identities: {} } })}.`;
+const val = (v) => v === null ? { nullValue: null } : Array.isArray(v) ? { arrayValue: { values: v.map(val) } } : typeof v === "number" ? { integerValue: String(v) }
+  : typeof v === "boolean" ? { booleanValue: v } : { stringValue: String(v) };
+const fields = (o) => ({ fields: Object.fromEntries(Object.entries(o).map(([k, v]) => [k, val(v)])) });
+const req = async (t, method, path, body) => (await fetch(base + path, { method, headers: { Authorization: `Bearer ${t}`, "Content-Type": "application/json" }, body: body && JSON.stringify(body) })).status;
+const set = (t, path, o, mask = "") => req(t, "PATCH", path + mask, fields(o));
+let bad = 0;
+const check = async (name, want, p) => { const s = await p; const ok = (s === 200) === want; if (!ok) bad++; console.log(ok ? "OK  " : "FAIL", name, s); };
+const sha = (s) => crypto.createHash("sha256").update(s).digest("hex");
+
+(async () => {
+  const r = Date.now().toString(36), A = "ra" + r, B = "rb" + r, na = "anna_" + r, nb = "bob_" + r, ea = `a${r}@x.ua`;
+  const a = token(A, ea), b = token(B, `b${r}@x.ua`);
+  const prof = (n) => ({ name: "Н", username: n.toUpperCase(), usernameLower: n.toLowerCase(), online: true });
+  await check("профіль без запису нікнейма — ні", false, set(a, `/users/${A}`, prof(na)));
+  await check("свій нікнейм", true, set(a, `/usernames/${na}`, { uid: A }));
+  await check("профіль зі своїм нікнеймом", true, set(a, `/users/${A}`, prof(na)));
+  await check("«онлайн» без перевірки нікнейма", true, set(a, `/users/${A}`, { online: false }, "?updateMask.fieldPaths=online"));
+  await check("Боб узяв свій", true, set(b, `/usernames/${nb}`, { uid: B }));
+  await check("Боб видає себе за Анну — ні", false, set(b, `/users/${B}`, prof(na)));
+  await check("Боб — напис не той, що нікнейм — ні", false, set(b, `/users/${B}`, { ...prof(nb), username: na }));
+  await check("Боб зі своїм", true, set(b, `/users/${B}`, prof(nb)));
+  await check("…і тепер чужий нікнейм оновленням — ні", false, set(b, `/users/${B}`, { usernameLower: na, username: na }, "?updateMask.fieldPaths=usernameLower&updateMask.fieldPaths=username"));
+  await check("чужий профіль читати", true, req(b, "GET", `/users/${A}`));
+  const q = (limit) => ({ structuredQuery: { from: [{ collectionId: "users" }], ...(limit ? { limit } : {}) } });
+  await check("пошук до 10", true, req(b, "POST", ":runQuery", q(10)));
+  await check("усі профілі одним запитом — ні", false, req(b, "POST", ":runQuery", q(0)));
+  await check("своя пошта відбитком", true, set(a, `/emails/${sha(ea)}`, { uid: A }));
+  await check("чужа пошта — ні", false, set(b, `/emails/${sha(ea)}`, { uid: B }));
+  await check("непідтверджена пошта — ні", false, set(token(B, `c${r}@x.ua`, false), `/emails/${sha(`c${r}@x.ua`)}`, { uid: B }));
+  await check("знайти за відбитком", true, req(b, "GET", `/emails/${sha(ea)}`));
+  await check("перелічити пошти — ні", false, req(b, "GET", "/emails"));
+  const id = [A, B].sort().join("_"), env = { from: A, to: B, ct: "x" };
+  await check("чат", true, set(a, `/chats/${id}`, { members: [A, B].sort() }));
+  await check("конверт", true, set(a, `/chats/${id}/messages/m1`, env));
+  await check("повтор того самого конверта — відмова (застосунок має впізнати свій)", false, set(a, `/chats/${id}/messages/m1`, env));
+  await check("відправник бачить, що конверт уже там", true, req(a, "GET", `/chats/${id}/messages/m1`));
+  await check("конверт від чужого імені — ні", false, set(b, `/chats/${id}/messages/m2`, env));
+  console.log(bad ? `ПРОВАЛІВ: ${bad}` : "усі правила — як треба");
+  process.exit(bad ? 1 : 0);
+})();

@@ -301,6 +301,13 @@ class DebugDrawerActivity : ComponentActivity() {
         }
         // Одноразові в чаті «Оксана»: вхідне з таймером 15 с, вхідне «доки не закриють», своє. Щоразу свіжі (update поверх).
         // Різні повідомлення підряд — для виділення кількох і архіву (media/ChatExport)
+        // Дані попереднього тесту (exporttest / albumtest) — на добу раніше, щоб не зсували стрічку нинішнього
+        fun older(vararg ids: String) = kotlinx.coroutines.runBlocking {
+            val dao = ua.dvoie.chat.data.Repo.dao
+            ids.forEach { id -> dao.msg(id)?.let { dao.update(it.copy(ts = System.currentTimeMillis() - 86_400_000L)) } }
+        }
+        if (intent.hasExtra("albumtest")) older("EX1", "EX2", "EX3", "EX4", "EX5")
+        if (intent.hasExtra("exporttest")) older(*Array(8) { "ALB$it" })
         if (intent.hasExtra("exporttest")) kotlinx.coroutines.runBlocking {
             val now = System.currentTimeMillis()
             val dao = ua.dvoie.chat.data.Repo.dao
@@ -412,6 +419,7 @@ class DebugDrawerActivity : ComponentActivity() {
                     val gen by ua.dvoie.chat.data.Repo.dbGen.collectAsState()
                     LaunchedEffect(gen) { if (gen > 0) runCatching { nav.navigate("chats") { popUpTo(0) } } }
                     if (ua.dvoie.chat.ui.AppLock.locked.value) ua.dvoie.chat.ui.LockScreen()
+                    else Box(Modifier.fillMaxSize()) { with(ua.dvoie.chat.ui.SavedHint) { Overlay() } }
                     return@DvoieTheme
                 }
                 val drawer = rememberDrawerState(DrawerValue.Closed)

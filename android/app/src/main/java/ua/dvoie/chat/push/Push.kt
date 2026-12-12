@@ -51,6 +51,9 @@ class PushService : FirebaseMessagingService() {
         Repo.scope.launch { runCatching { Repo.registerToken() } }
     }
 
+    /** Google викинув частину пушів (телефон довго був вимкнений, їх назбиралось понад 100) — забираємо все самі. */
+    override fun onDeletedMessages() { ua.dvoie.chat.data.InboxWorker.enqueue(applicationContext) }
+
     override fun onMessageReceived(message: RemoteMessage) {
         val d = message.data
         runCatching { ua.dvoie.chat.data.BackOnline.onLink(applicationContext, sure = true) }   // пуш дійшов — зв'язок є
@@ -74,18 +77,21 @@ class PushService : FirebaseMessagingService() {
             "msg", "gmsg" -> {
                 val chatId = d["chatId"] ?: return
                 val msgId = d["msgId"] ?: return
-                runBlocking {
+                val done = runBlocking {
                     withTimeoutOrNull(9_000) {
-                        // Тайм-аут і «client is offline» — не помилки: повідомлення підтягне слухач чату, щойно буде зв'язок
-                        try { Repo.fetchAndProcess(chatId, msgId) }
+                        // Тайм-аут і «client is offline» — не помилки: конверт лишається на сервері, його забере InboxWorker
+                        try { Repo.fetchAndProcess(chatId, msgId); true }
                         catch (e: kotlinx.coroutines.CancellationException) { throw e }
                         catch (e: Exception) {
                             val offline = e is com.google.firebase.firestore.FirebaseFirestoreException &&
                                 e.code == com.google.firebase.firestore.FirebaseFirestoreException.Code.UNAVAILABLE
                             if (!offline) Repo.logError("push", e)
+                            false
                         }
                     }
                 }
+                // Не встигли чи немає зв'язку: живий слухач міг би забрати й сам, але система може приспати застосунок раніше
+                if (done != true) ua.dvoie.chat.data.InboxWorker.enqueue(applicationContext)
                 // Невеликі файли (голосові, фото) завантажуємо одразу, поки телефон «прокинувся» від пуша.
                 runBlocking { withTimeoutOrNull(8_000) { runCatching { Repo.downloadPending(maxBytes = 2_000_000L) } } }
                 Repo.scheduleDownloads()
@@ -240,6 +246,9 @@ object Notifier {
         return out
     }
 
+    /** Коли й про що востаннє сповіщали в чаті: час, чи було це фото/відео, від кого. */
+    private val lastAlert = java.util.concurrent.ConcurrentHashMap<String, Triple<Long, Boolean, String?>>()
+
     suspend fun showChat(ctx: Context, chatId: String) {
         // Відкритий саме цей чат — повідомлення й так перед очима. В інших випадках (список чатів, інший чат,
         // налаштування) — звичайне сповіщення зі спливанням, як коли застосунок закритий.
@@ -311,6 +320,11 @@ object Notifier {
         // Мене згадали в групі («@мійнікнейм») — звук попри «Без звуку» для групи (але не попри тихий режим)
         val mentioned = chat.isGroup && ua.dvoie.chat.ui.Mentions.mentions(last.text,
             Repo.me.value?.username ?: ua.dvoie.chat.data.Groups.members(chat).firstOrNull { it.uid == Repo.uid }?.username)
+        // Альбом: фото йдуть одне за одним — звук і вібрація один раз, далі сповіщення лише оновлюється
+        val now = android.os.SystemClock.elapsedRealtime()
+        val prevAlert = lastAlert.put(chatId, Triple(now, last.type == "image" || last.type == "video", last.sender))
+        val burst = prevAlert != null && prevAlert.second && (last.type == "image" || last.type == "video") &&
+            prevAlert.third == last.sender && now - prevAlert.first < 10_000 && !urgent
         val n = NotificationCompat.Builder(ctx, when {
                 urgent -> urgentChannel(ctx)
                 quiet -> ua.dvoie.chat.ui.Quiet.channel(ctx)
@@ -334,6 +348,7 @@ object Notifier {
             .setPriority(if (quiet) NotificationCompat.PRIORITY_LOW else NotificationCompat.PRIORITY_HIGH)
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .setNumber(total)
+            .setOnlyAlertOnce(burst)
             .setWhen(msgs.last().ts)
             .setShowWhen(true)
             .setSilent(!urgent && (quiet || last.silent || (ua.dvoie.chat.ui.Prefs.isMuted(chatId) && !mentioned)))

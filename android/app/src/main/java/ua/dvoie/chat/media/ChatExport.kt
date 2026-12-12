@@ -24,22 +24,22 @@ import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
-import java.util.zip.ZipEntry
-import java.util.zip.ZipOutputStream
 import kotlin.coroutines.coroutineContext
 
 /**
- * Архів виділених повідомлень (ZIP, без шифрування — людина сама вирішує, куди його покласти):
+ * Збереження виділених повідомлень — у папку «Завантаження/Dvoie/<назва>» (12.12, власник: папка, а не архів) або одним ZIP,
+ * щоб поділитися ([ExportSink]). Без шифрування — людина сама вирішує, куди це покласти:
  *  - «Чат і файли»: «Чат.html» — та сама стрічка бульбашок у кольорах застосунку (ChatHtml) + папки з файлами;
  *  - «Лише файли»: файли по папках (Фото, Відео, Кружечки…), а тексти — у «Повідомлення.txt».
- * Одноразове й запечатані капсули в архів не потрапляють ніколи.
+ * Одноразове й запечатані капсули сюди не потрапляють ніколи.
  */
 object ChatExport {
     /** [skipped] — файли, яких немає на телефоні (не завантажені чи видалені). */
-    class Result(val file: File, val files: Int, val skipped: Int)
+    class Result(val files: Int, val skipped: Int, val page: String?)
 
-    /** Файл усередині архіву. [preview] — зменшене фото просто в HTML: видно навіть там, де сусідні папки не відкриваються. */
-    class Ref(val path: String, val preview: String? = null)
+    /** Збережений файл. [preview] — зменшене фото просто в HTML: видно навіть там, де сусідні папки не відкриваються
+     *  (браузер телефона показує саму сторінку, без доступу до папок); [data] — голосове цілком, із тієї ж причини. */
+    class Ref(val path: String, val preview: String? = null, val data: String? = null)
 
     private const val PREVIEW_SIDE = 1080
     private const val PREVIEW_BUDGET = 24L * 1024 * 1024   // більше — браузер телефона захлинеться; решта фото — з папки
@@ -71,61 +71,61 @@ object ChatExport {
 
     fun noSpace(ctx: Context, msgs: List<Msg>) = ctx.cacheDir.usableSpace < sizeOf(msgs) + 50L * 1024 * 1024
 
+    /** Назва папки за замовчуванням: «Оксана 2026-12-12». */
+    fun defaultName(chat: Chat?) = safeName(chat?.peerName ?: "").ifBlank { L("Чат") } + " " + SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+
+    fun zipFile(ctx: Context, name: String): File { cleanup(ctx); return File(dir(ctx), "Dvoie " + safeName(name).ifBlank { L("Чат") } + ".zip") }
+
     /** [msgs] — від старого до нового; [all] — уся стрічка (щоб показати, на що відповідали). [progress] — 0..1. */
-    suspend fun build(ctx: Context, chat: Chat?, msgs: List<Msg>, all: Map<String, Msg>, theme: ChatHtml.Theme, html: Boolean,
+    suspend fun build(ctx: Context, sink: ExportSink, chat: Chat?, msgs: List<Msg>, all: Map<String, Msg>, theme: ChatHtml.Theme, html: Boolean,
                       progress: (Float) -> Unit): Result = withContext(Dispatchers.IO) {
-        cleanup(ctx)
         val list = msgs.filter(::canExport)
-        val stamp = SimpleDateFormat("yyyy-MM-dd_HH-mm", Locale.US).format(Date())
-        val who = safeName(chat?.peerName ?: "").ifBlank { L("Чат") }
-        val out = File(dir(ctx), "Dvoie_${who}_$stamp.zip")
         val refs = HashMap<String, Ref>()
         val taken = HashSet<String>()
         var budget = PREVIEW_BUDGET
         var files = 0; var skipped = 0
+        var page: String? = null
         val total = sizeOf(list).coerceAtLeast(1L)
         var done = 0L
         try {
-            ZipOutputStream(out.outputStream().buffered(1 shl 16)).use { zip ->
-                zip.setLevel(1)   // фото й відео вже стиснені — сильніше стискання лише марнує час
-                for (m in list) {
-                    coroutineContext.ensureActive()
-                    val f = localFile(m)
-                    if (f == null) { if (expectsFile(m)) skipped++; continue }
-                    val path = unique(folder(m) + "/" + safeName(SaveToPhone.nameOf(m, f)), taken)
-                    zip.putNextEntry(ZipEntry(path).apply { time = m.ts })
+            for (m in list) {
+                coroutineContext.ensureActive()
+                val f = localFile(m)
+                if (f == null) { if (expectsFile(m)) skipped++; continue }
+                val job = coroutineContext
+                val path = sink.put(unique(folder(m) + "/" + safeName(SaveToPhone.nameOf(m, f)), taken), m.ts) { o ->
                     f.inputStream().use { i ->
                         val b = ByteArray(1 shl 16)
                         while (true) {
-                            coroutineContext.ensureActive()
+                            job.ensureActive()
                             val n = i.read(b); if (n < 0) break
-                            zip.write(b, 0, n); done += n; progress((done.toFloat() / total).coerceAtMost(0.98f))
+                            o.write(b, 0, n); done += n; progress((done.toFloat() / total).coerceAtMost(0.98f))
                         }
                     }
-                    zip.closeEntry()
-                    files++
-                    val pv = if (html && m.type == "image" && budget > 0) preview(f)?.also { budget -= it.length } else null
-                    refs[m.id] = Ref(path, pv)
                 }
-                if (html) {
-                    val photo = chat?.peerPhoto?.let { avatar(ctx, it) }
-                    val names = if (chat?.isGroup == true) Groups.members(chat).associate { it.uid to it.name.ifEmpty { it.username } } else emptyMap()
-                    zip.putNextEntry(ZipEntry(unique(L("Чат") + ".html", taken)))
-                    val w = zip.writer(Charsets.UTF_8)
-                    ChatHtml.write(w, chat?.peerName ?: L("Чат"), photo, chat?.isGroup == true, names, list, all, refs, theme)
-                    w.flush(); zip.closeEntry()
-                } else {
-                    val txt = plainText(chat, list)
-                    if (txt.isNotEmpty()) {
-                        zip.putNextEntry(ZipEntry(unique(L("Повідомлення") + ".txt", taken)))
-                        // позначка UTF-8: інакше старий «Блокнот» показує кирилицю «кракозябрами»
-                        zip.write(("﻿" + txt).toByteArray()); zip.closeEntry()
-                    }
-                }
+                files++
+                val pv = if (html && m.type == "image" && budget > 0) preview(f)?.also { budget -= it.length } else null
+                val data = if (html && m.type == "voice" && f.length() in 1..1_500_000 && budget > 0)
+                    "data:${if (f.extension == "ogg") "audio/ogg" else "audio/mp4"};base64,${Base64.encodeToString(f.readBytes(), Base64.NO_WRAP)}".also { budget -= it.length } else null
+                refs[m.id] = Ref(path, pv, data)
             }
-        } catch (e: Throwable) { out.delete(); throw e }
+            if (html) {
+                val photo = chat?.peerPhoto?.let { avatar(ctx, it) }
+                val names = if (chat?.isGroup == true) Groups.members(chat).associate { it.uid to it.name.ifEmpty { it.username } } else emptyMap()
+                page = sink.put(unique(L("Чат") + ".html", taken), System.currentTimeMillis()) { o ->
+                    val w = o.writer(Charsets.UTF_8)
+                    ChatHtml.write(w, chat?.peerName ?: L("Чат"), photo, chat?.isGroup == true, names, list, all, refs, theme)
+                    w.flush()
+                }
+            } else {
+                val txt = plainText(chat, list)
+                // позначка UTF-8: інакше старий «Блокнот» показує кирилицю «кракозябрами»
+                if (txt.isNotEmpty()) sink.put(unique(L("Повідомлення") + ".txt", taken), System.currentTimeMillis()) { it.write(("\uFEFF" + txt).toByteArray()) }
+            }
+            sink.finish()
+        } catch (e: Throwable) { sink.abort(); throw e }
         progress(1f)
-        Result(out, files, skipped)
+        Result(files, skipped, page)
     }
 
     private fun plainText(chat: Chat?, list: List<Msg>): String {

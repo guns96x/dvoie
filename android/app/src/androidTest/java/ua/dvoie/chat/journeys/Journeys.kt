@@ -6,6 +6,7 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onLast
@@ -16,6 +17,7 @@ import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -237,28 +239,34 @@ class Journeys {
         }
     }
 
-    /** Виділити кілька різних (фото, файл, кружечок, текст) проміжком → «Зберегти архівом» → у ZIP сторінка чату й папки. */
+    /** Виділити кілька різних (фото, файл, кружечок, текст) проміжком → «Зберегти в папку» → у ZIP сторінка чату й папки. */
     @Test fun selectAndExport() {
         J.launchFake("exporttest" to "1").use {
             rule.waitText("Оксана").performClick()
             rule.waitText("Усе отримав").performTouchInput { longClick() }
             rule.waitText(L("Виділити кілька")).performClick()
-            rule.waitDesc(L("Зберегти архівом"))
+            rule.waitDesc(L("Зберегти в папку"))
             // перше з п'яти — під шапкою: підтягуємо стрічку, тоді довге натискання вибирає все між ними
             rule.waitText("Усе отримав").performTouchInput { swipeDown(startY = 0f, endY = 500f, durationMillis = 400) }
             rule.waitForIdle()
             rule.waitText("Оце вам документи").performTouchInput { longClick() }
-            rule.waitDesc(L("Зберегти архівом")).performClick()
+            rule.waitDesc(L("Зберегти в папку")).performClick()
+            // «Завантаження/Dvoie/<назва>»: назву можна змінити, удруге з тією ж — «(2)»; зверху підказка «Відкрити»
+            val name = "Журні ${System.currentTimeMillis()}"
+            rule.onNode(hasSetTextAction() and hasText(ua.dvoie.chat.media.ChatExport.defaultName(null).takeLast(10), substring = true)).performTextReplacement(name)
             rule.waitText(L("Чат і файли")).performClick()
-            rule.waitText(L("Зберегти на телефон"))
-            val dir = java.io.File(InstrumentationRegistry.getInstrumentation().targetContext.cacheDir, "export")
-            val names = java.util.zip.ZipFile(dir.listFiles()!!.single()).use { z ->
-                val html = z.getInputStream(z.getEntry(L("Чат") + ".html")).readBytes().decodeToString()
+            rule.waitText(L("Відкрити чат"))
+            rule.waitText(L("Відкрити папку"))
+            @Suppress("DEPRECATION")
+            val dir = java.io.File(android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOWNLOADS), "Dvoie/$name")
+            try {
+                val html = java.io.File(dir, L("Чат") + ".html").readText()
                 assertTrue(html.contains("Оце вам документи") && html.contains("Усе отримав"))
-                z.entries().asSequence().map { it.name }.toList()
-            }
-            assertEquals(4, names.size)
-            assertTrue(names.toString(), names.any { it.startsWith(L("Фото") + "/") } && names.any { it == L("Файли") + "/Договір.pdf" } && names.any { it.startsWith(L("Кружечки") + "/") })
+                val names = dir.walkTopDown().filter { it.isFile }.map { it.relativeTo(dir).path }.toList()
+                assertEquals(names.toString(), 4, names.size)
+                assertTrue(names.toString(), names.any { it.startsWith(L("Фото") + "/") } && names.any { it == L("Файли") + "/Договір.pdf" } && names.any { it.startsWith(L("Кружечки") + "/") })
+                assertEquals("$name (2)", ua.dvoie.chat.media.FolderSink(InstrumentationRegistry.getInstrumentation().targetContext, name).name)
+            } finally { dir.deleteRecursively() }
         }
     }
 
