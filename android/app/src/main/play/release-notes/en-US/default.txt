@@ -1,5 +1,5 @@
-Several photos and videos in a row now form one album.
-Select messages and save them to a folder: a chat page that looks like Dvoie, with photos, videos and files next to it.
-"Select several" is at the top of the menu; a long press selects everything in between.
-Messages and notifications are more reliable on weak internet: what you send offline goes out by itself.
-Security: stronger lock code protection, email no longer visible in the profile.
+Tap a message for its menu, press and hold to select it right away.
+All reaction emoji in one list; the category icons follow as you scroll.
+Quick reactions adapt: what you use most moves to the front.
+Double tap adds the reaction you choose in settings.
+Share the selection: photos, files and texts go to any app or folder without saving them first.

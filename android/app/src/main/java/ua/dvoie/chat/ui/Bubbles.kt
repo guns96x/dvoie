@@ -11,7 +11,10 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -36,6 +39,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -62,12 +66,16 @@ import androidx.compose.ui.graphics.PathOperation
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.onLongClick
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.runtime.mutableIntStateOf
@@ -191,7 +199,13 @@ fun TextWithMeta(text: AnnotatedString, color: Color, spoilers: List<IntRange> =
     Layout(content = {
         Text(shown, color = color, fontSize = 16.sp, lineHeight = 21.sp, onTextLayout = { holder[0] = it },
             modifier = if (spoilers.isEmpty()) Modifier else Modifier
-                .pointerInput(spoilers) { detectTapGestures { o -> val l = holder[0] ?: return@detectTapGestures; val off = l.getOffsetForPosition(o); if (spoilers.any { off in it }) revealed = !revealed } }
+                // лише сам прихований шматок: дотик по решті тексту йде бульбашці (меню, подвійний дотик)
+                .pointerInput(spoilers) { awaitEachGesture {
+                    val d = awaitFirstDown()
+                    val off = holder[0]?.getOffsetForPosition(d.position) ?: return@awaitEachGesture
+                    if (spoilers.none { off in it }) return@awaitEachGesture
+                    d.consume(); waitForUpOrCancellation()?.let { it.consume(); revealed = !revealed }
+                } }
                 .drawWithContent {
                     drawContent()
                     val l = holder[0] ?: return@drawWithContent
@@ -260,21 +274,45 @@ fun MetaRow(m: Msg, color: Color) {
     }
 }
 
-/** Прозора накривка в режимі виділення: дотик — вибрати/зняти, довге натискання — вибрати проміжок. */
-@OptIn(ExperimentalFoundationApi::class)
+/**
+ * Довге натискання будь-де на повідомленні. Ловимо першими (Initial), до внутрішніх кнопок: інакше кружечок, карта, ▶ голосового,
+ * посилання чи прихований текст забирали дотик собі — замість виділення відкривалась карта або сайт. Спрацювало — решту дотику
+ * гасимо, тож після відпускання нічого не відкриється.
+ */
 @Composable
-private fun SelectOverlay(modifier: Modifier, onToggle: () -> Unit, onRange: () -> Unit) {
+private fun Modifier.onHold(label: String, action: () -> Unit): Modifier {
+    val act by rememberUpdatedState(action)
+    return pointerInput(Unit) {
+        awaitEachGesture {
+            val down = awaitFirstDown(pass = PointerEventPass.Initial)
+            val ended = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
+                do {
+                    val e = awaitPointerEvent(PointerEventPass.Initial)
+                    val p = e.changes.singleOrNull()
+                } while (p != null && p.pressed && !p.isConsumed && (p.position - down.position).getDistance() <= viewConfiguration.touchSlop)
+            }
+            if (ended != null) return@awaitEachGesture
+            act()
+            do { val e = awaitPointerEvent(PointerEventPass.Initial); e.changes.forEach { it.consume() } } while (e.changes.any { it.pressed })
+        }
+    }.semantics { onLongClick(label) { act(); true } }
+}
+
+/** Прозора накривка в режимі виділення: дотик — вибрати/зняти (довге натискання — проміжок — ловить уся смуга, [onHold]). */
+@Composable
+private fun SelectOverlay(modifier: Modifier, onToggle: () -> Unit) {
     val view = LocalView.current
-    Box(modifier.combinedClickable(
+    Box(modifier.clickable(
         interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null,
-        onClick = { Haptic.tick(view); onToggle() }, onLongClick = { Haptic.long(view); onRange() }))
+        onClick = { Haptic.tick(view); onToggle() }))
 }
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun Bubble(
     m: Msg, reply: Msg?, peerName: String, tail: Boolean, groupTop: Boolean = true,
-    onLong: () -> Unit, onOpen: (Msg) -> Unit, onRetry: (Msg) -> Unit, onSwipeReply: (Msg) -> Unit,
+    /** Короткий дотик збоку від бульбашки — меню повідомлення; [onLong] — довге натискання: виділити. */
+    onMenu: () -> Unit, onLong: () -> Unit, onOpen: (Msg) -> Unit, onRetry: (Msg) -> Unit, onSwipeReply: (Msg) -> Unit,
     onReplyClick: (String) -> Unit = {}, highlight: Boolean = false,
     selecting: Boolean = false, selected: Boolean = false, onToggleSelect: () -> Unit = {},
     /** Довге натискання в режимі виділення: вибрати все від попереднього вибраного до цього. */
@@ -300,15 +338,16 @@ fun Bubble(
     // Щойно надіслане вилітає з поля вводу: знизу, трохи менше, з пружинкою.
     val fresh = remember(m.id) { out && System.currentTimeMillis() - m.ts < 1200 }
     val fly = remember(m.id) { Animatable(if (fresh) 1f else 0f) }
-    // Подвійний тап: велике ❤️ вистрибує над повідомленням (як у Telegram/Instagram)
+    // Подвійний тап: вибрана в налаштуваннях реакція (спершу ❤️) вистрибує над повідомленням (як у Telegram/Instagram)
     val pop = remember(m.id) { Animatable(0f) }
     var popKey by remember(m.id) { androidx.compose.runtime.mutableIntStateOf(0) }
     LaunchedEffect(popKey) { if (popKey > 0) { pop.snapTo(0f); pop.animateTo(1f, androidx.compose.animation.core.tween(750)); pop.snapTo(0f) } }
-    fun like() { if (m.reactionMine != "❤️") Repo.react(m, "❤️"); popKey++ }
+    val loved = Prefs.doubleTap.value
+    fun like() { if (m.reactionMine != loved) Repo.react(m, loved); popKey++ }
     LaunchedEffect(m.id) { if (fresh) fly.animateTo(0f, androidx.compose.animation.core.spring(dampingRatio = 0.62f, stiffness = 420f)) }
 
     Box(
-        Modifier.fillMaxWidth()
+        Modifier.fillMaxWidth().testTag("msg:${m.id}")
             .background(c.accent.copy(alpha = 0.16f * hl + if (selected) 0.14f else 0f))
             .graphicsLayer {
                 translationY = fly.value * 90.dp.toPx()
@@ -316,14 +355,14 @@ fun Bubble(
                 scaleX = s; scaleY = s
                 transformOrigin = androidx.compose.ui.graphics.TransformOrigin(1f, 1f)
             }
-            // Як у Telegram: уся смуга повідомлення чутлива — зажати збоку від бульбашки = меню з реакціями,
-            // подвійний тап = ❤️. Тапи по самій бульбашці обробляє вона (відкрити фото тощо).
+            // Як у Telegram: уся смуга повідомлення чутлива — дотик збоку від бульбашки = меню з реакціями,
+            // подвійний = реакція, довге натискання = виділити. Тапи по самій бульбашці обробляє вона (відкрити фото тощо).
+            .onHold(L("Виділити кілька")) { Haptic.long(swipeView); if (selecting) onSelectRange() else onLong() }
             .combinedClickable(
                 interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
                 indication = null,
-                onClick = { if (selecting) { Haptic.tick(swipeView); onToggleSelect() } },
+                onClick = { Haptic.tick(swipeView); if (selecting) onToggleSelect() else onMenu() },
                 onDoubleClick = if (selecting) null else ({ Haptic.tick(swipeView); like() }),
-                onLongClick = { if (selecting) { Haptic.long(swipeView); onSelectRange() } else { Haptic.long(swipeView); onLong() } },
             )
             .pointerInput(m.id, selecting) {
                 if (selecting) return@pointerInput
@@ -357,7 +396,7 @@ fun Bubble(
             val v = pop.value
             val sc = if (v < 0.35f) 0.3f + 0.95f * (v / 0.35f) else 1.25f - 0.25f * ((v - 0.35f) / 0.65f)
             val al = if (v < 0.7f) 1f else 1f - (v - 0.7f) / 0.3f
-            Text("❤️", fontSize = 54.sp, modifier = Modifier.align(if (out) Alignment.CenterEnd else Alignment.CenterStart)
+            Text(loved, fontSize = 54.sp, modifier = Modifier.align(if (out) Alignment.CenterEnd else Alignment.CenterStart)
                 .zIndex(2f).padding(horizontal = 70.dp).graphicsLayer { scaleX = sc; scaleY = sc; alpha = al })
         }
         // Іконка "відповісти" під час свайпу
@@ -377,15 +416,12 @@ fun Bubble(
             val shape = BubbleShape(out, tail, groupTop, c.look?.corner ?: 17f)
             var bubbleW by remember(m.id) { androidx.compose.runtime.mutableIntStateOf(0) }   // для місця печатки
             val view = LocalView.current
-            val click = if (selecting) Modifier.combinedClickable(onClick = { Haptic.tick(view); onToggleSelect() }, onLongClick = { Haptic.long(view); onSelectRange() })
+            val click = if (selecting) Modifier.clickable { Haptic.tick(view); onToggleSelect() }
             else Modifier.combinedClickable(
                 onClick = { if (m.status == -1) onRetry(m) else onOpen(m) },
                 // Подвійний тап лише на тексті: інакше фото/відео/голосові відкривались би із затримкою
                 onDoubleClick = if (m.type == "text" && !m.once) ({ Haptic.tick(view); like() }) else null,
-                onLongClick = { Haptic.long(view); onLong() },
             )
-            // Хвиля голосового й розшифровка самі ловлять дотик — їм передаємо те саме довге натискання, щоб меню відкривалось звідусіль
-            val longPress: () -> Unit = if (selecting) ({ Haptic.long(view); onSelectRange() }) else ({ Haptic.long(view); onLong() })
             if (!m.once && (bigEmoji || m.type == "sticker" || m.type == "round")) Box {
                 Column(click.padding(horizontal = 8.dp), horizontalAlignment = Alignment.End) {
                     ForwardedLabel(m, androidx.compose.ui.graphics.Color.White, onScrim = true)
@@ -412,7 +448,7 @@ fun Bubble(
                     }
                     if (m.type == "round" && m.transcript != null) Box(Modifier.padding(top = 4.dp).widthIn(max = 260.dp).clip(Rd.s)
                         .background(if (out) c.outBrush else androidx.compose.ui.graphics.SolidColor(c.bubbleIn)).padding(horizontal = 10.dp, vertical = 6.dp)) {
-                        TranscriptText(m, if (out) c.textOut else c.text, onLong = longPress)
+                        TranscriptText(m, if (out) c.textOut else c.text)
                     }
                     Row(verticalAlignment = Alignment.CenterVertically) {
                     if (m.type == "round" && !roundGone && canTranscribe(m)) { TranscribeButton(m, Color.White, c.scrim, 32.dp); Spacer(Modifier.width(6.dp)) }
@@ -428,7 +464,7 @@ fun Bubble(
                     }
                 }
                 // Кружечок сам ловить дотик (відтворення, перемотування) — у режимі виділення накриваємо його, інакше не вибрати
-                if (selecting) SelectOverlay(Modifier.matchParentSize(), onToggleSelect, onSelectRange)
+                if (selecting) SelectOverlay(Modifier.matchParentSize(), onToggleSelect)
             } else Box(
                 Modifier.onSizeChanged { bubbleW = it.width }.widthIn(max = 318.dp).then(
                     // Бульбашки «висять» над фоном: вихідні — з кольоровою тінню, вхідні — з м'якою
@@ -464,9 +500,9 @@ fun Bubble(
                     when (m.type) {
                         "image", "video", "gif" -> {
                             MediaContent(m)
-                            if (m.type == "video") TranscriptText(m, if (out) c.textOut else c.text, Modifier.padding(start = 10.dp, end = 10.dp, top = 6.dp), longPress)
+                            if (m.type == "video") TranscriptText(m, if (out) c.textOut else c.text, Modifier.padding(start = 10.dp, end = 10.dp, top = 6.dp))
                         }
-                        "voice" -> VoiceContent(m, out, if (m.fromMe) L("Ви") else peerName, longPress)
+                        "voice" -> VoiceContent(m, out, if (m.fromMe) L("Ви") else peerName)
                         "file" -> FileContent(m, out)
                         "call" -> CallLogContent(m, out)
                         "location", "live" -> ua.dvoie.chat.geo.LocationBubble(m, out) { onOpen(m) }
@@ -496,7 +532,7 @@ fun Bubble(
                     ) { MetaRow(m, Color.White) }
                 }
                 // У режимі виділення дотик по будь-якому місцю бульбашки лише виділяє (кнопки всередині не спрацьовують)
-                if (selecting) SelectOverlay(Modifier.matchParentSize(), onToggleSelect, onSelectRange)
+                if (selecting) SelectOverlay(Modifier.matchParentSize(), onToggleSelect)
             }
             // Не надіслалось. Текст — як у Telegram: лише червоний «!» біля часу, тап по бульбашці = повтор (і плашка над чатом).
             // Медіа — тихий підпис під бульбашкою (тап по кружечку/відео/голосовому керує плеєром, тож «тап = повтор» там не працює)
@@ -594,7 +630,7 @@ private fun MediaContent(m: Msg) {
 }
 
 @Composable
-private fun VoiceContent(m: Msg, out: Boolean, title: String = "", onLong: () -> Unit = {}) {
+private fun VoiceContent(m: Msg, out: Boolean, title: String = "") {
     val c = LocalChat.current
     val st by AudioPlayer.state.collectAsState()
     val mine = st.id == m.id
@@ -623,7 +659,6 @@ private fun VoiceContent(m: Msg, out: Boolean, title: String = "", onLong: () ->
             Waveform(
                 m.waveform, m.id, if (mine) st.progress else 0f, accent, accent.copy(alpha = 0.35f), m.durationMs,
                 onSeek = { f -> if (ready) AudioPlayer.seek(m.id, m.localPath!!, f, title, m.chatId) },
-                onLong = onLong,
             )
             Spacer(Modifier.height(1.dp))
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -647,7 +682,7 @@ private fun VoiceContent(m: Msg, out: Boolean, title: String = "", onLong: () ->
                 Spacer(Modifier.weight(1f).widthIn(min = 8.dp))
                 if (m.text == null) MetaRow(m, if (out) c.metaOut else c.metaIn)
             }
-            TranscriptText(m, if (out) c.textOut else c.text, Modifier.padding(top = 4.dp), onLong)
+            TranscriptText(m, if (out) c.textOut else c.text, Modifier.padding(top = 4.dp))
         }
         // «в текст» — велика кругла кнопка праворуч, легко влучити
         if (canTranscribe(m)) {
@@ -673,7 +708,7 @@ fun encodeWaveform(samples: List<Float>): String? {
 }
 
 @Composable
-private fun Waveform(code: String?, seed: String, progress: Float, active: Color, inactive: Color, durationMs: Long, onSeek: (Float) -> Unit, onLong: () -> Unit = {}) {
+private fun Waveform(code: String?, seed: String, progress: Float, active: Color, inactive: Color, durationMs: Long, onSeek: (Float) -> Unit) {
     val bars = remember(code, seed, durationMs) {
         val full = if (code != null && code.length >= 8) code.map { (WF.indexOf(it).coerceAtLeast(0) / 35f).coerceIn(0.12f, 1f) }
         else {
@@ -692,7 +727,6 @@ private fun Waveform(code: String?, seed: String, progress: Float, active: Color
         Modifier.height(20.dp).onSizeChanged { widthPx = max(1, it.width) }
             .pointerInput(Unit) {
                 detectTapGestures(
-                    onLongPress = { onLong() },
                     onTap = { o -> Haptic.tick(view); onSeek((o.x / widthPx).coerceIn(0f, 1f)) },
                 )
             }

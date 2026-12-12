@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- «Чужий» застосунок для перевірки «Поділитися»: пакет ua.dvoie.chat.test, свій процес, доступ лише за виданими посиланнями -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <activity android:name="ua.dvoie.chat.receiver.ReceiverActivity" android:exported="true" android:label="Приймач-тест"
+            android:process="ua.dvoie.chat.test.receiver">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="*/*" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>

@@ -49,7 +49,7 @@ object SaveToPhone {
         else -> Kind.DOC
     }
 
-    private fun mimeOf(m: Msg, f: File): String = m.mime ?: when (m.type) {
+    internal fun mimeOf(m: Msg, f: File): String = m.mime ?: when (m.type) {
         "image" -> "image/jpeg"
         "video", "round" -> "video/mp4"
         "voice" -> if (f.extension == "ogg") "audio/ogg" else "audio/mp4"

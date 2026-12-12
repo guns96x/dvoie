@@ -237,7 +237,7 @@ fun SealScreen(nav: NavController) {
             }
             Text(
                 L("Ваш знак, який одним дотиком ставиться на повідомлення — як печатка на листі. ") +
-                    L("Затисніть повідомлення: печатка буде першою в рядку реакцій. Співрозмовник побачить її на бульбашці."),
+                    L("Торкніться повідомлення: печатка буде першою в рядку реакцій. Співрозмовник побачить її на бульбашці."),
                 color = c.secondary, fontSize = 13.sp, modifier = Modifier.padding(vertical = 16.dp, horizontal = 8.dp)
             )
             Column(Modifier.fillMaxWidth().glass(Rd.m, strong = true, depth = 8.dp)) {

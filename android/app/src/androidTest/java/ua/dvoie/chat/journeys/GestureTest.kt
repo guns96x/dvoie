@@ -1,0 +1,166 @@
+package ua.dvoie.chat.journeys
+
+import android.accessibilityservice.AccessibilityService
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.graphics.Bitmap
+import android.graphics.Rect
+import android.view.accessibility.AccessibilityNodeInfo
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.test.TouchInjectionScope
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.doubleClick
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
+import androidx.core.content.ContextCompat
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import ua.dvoie.chat.L
+import ua.dvoie.chat.data.Msg
+import ua.dvoie.chat.data.Repo
+import ua.dvoie.chat.journeys.J.hasDesc
+import ua.dvoie.chat.journeys.J.waitDesc
+import ua.dvoie.chat.journeys.J.waitText
+import ua.dvoie.chat.ui.Prefs
+import java.io.File
+import java.util.concurrent.ArrayBlockingQueue
+import java.util.concurrent.TimeUnit
+
+/**
+ * Жести на повідомленні: кожен вид × дотик (меню) / подвійний (реакція) / довге (виділення, далі «⋮» → меню) — і збоку,
+ * і по самій бульбашці. Та «Поділитися» через справжнє системне меню в інший застосунок (receiver/ReceiverActivity).
+ */
+@RunWith(AndroidJUnit4::class)
+class GestureTest {
+    @get:Rule val rule = createEmptyComposeRule()
+    private val ctx = InstrumentationRegistry.getInstrumentation().targetContext
+    private val ui = InstrumentationRegistry.getInstrumentation().uiAutomation
+    private val dir = File(ctx.filesDir, "media").apply { mkdirs() }
+
+    private fun back() { ui.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK); rule.waitForIdle() }
+    private fun shown(s: String) = rule.onAllNodesWithText(s).fetchSemanticsNodes().isNotEmpty()
+    private fun gone(what: String, s: String) = rule.waitUntil("$what: не зникло «$s»", J.WAIT) { !shown(s) }
+
+    private fun cases(): List<Msg> {
+        val jpg = File(dir, "g.jpg").apply { outputStream().use { Bitmap.createBitmap(800, 600, Bitmap.Config.ARGB_8888).compress(Bitmap.CompressFormat.JPEG, 80, it) } }
+        val bin = File(dir, "g.bin").apply { writeBytes(ByteArray(9_000) { 7 }) }
+        val now = System.currentTimeMillis()
+        fun m(id: String, mine: Boolean, type: String, text: String? = null, status: Int = 3) = Msg("GT$id", "a_b", mine, type, text, now, status, seen = true)
+        return listOf(
+            m("textIn", false, "text", "Вхідний текст"), m("textOut", true, "text", "Мій текст"),
+            m("link", false, "text", "https://example.com/dovge-posylannia-na-storinku"), m("spoiler", false, "text", "||Прихований текст||"),
+            m("image", false, "image").copy(localPath = jpg.path, mime = "image/jpeg", width = 800, height = 600),
+            m("notLoaded", false, "image").copy(dl = 3, width = 800, height = 600),
+            m("video", true, "video").copy(localPath = bin.path, mime = "video/mp4", width = 800, height = 600),
+            m("file", false, "file").copy(localPath = bin.path, fileName = "a.bin"),
+            m("voice", false, "voice").copy(localPath = bin.path, durationMs = 4_000),
+            m("round", true, "round").copy(localPath = bin.path, width = 480, height = 480, durationMs = 3_000),
+            m("location", false, "location", "50.45,30.52"),
+            m("call", false, "call", "ok"),
+            m("emoji", false, "text", "😀"),
+            m("once", true, "text", "Таємниця").copy(once = true),
+            m("scheduled", true, "text", "Заплановане", 0).copy(sendAt = now + 3_600_000),
+            m("failed", true, "text", "Не надіслане", -1),
+        )
+    }
+
+    /** Де меню відкриває й дотик по самій бульбашці (решта видів дотиком відкривається або грає). */
+    private val tapOpensMenu = setOf("GTtextIn", "GTtextOut", "GTemoji", "GTscheduled")
+
+    @Test fun everyTypeEveryGesture() {
+        val problems = ArrayList<String>()
+        J.launchFake().use {
+            rule.waitText("Оксана").performClick()
+            rule.waitUntil(J.WAIT) { rule.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().isNotEmpty() }
+            ctx.mainExecutor.execute { Prefs.setDoubleTap("🔥") }
+            for (c in cases()) {
+                val m = c.copy(ts = System.currentTimeMillis())
+                fun row() = rule.onNodeWithTag("msg:${m.id}", useUnmergedTree = true)
+                fun TouchInjectionScope.side() = Offset(if (m.fromMe) 12f else width - 12f, height / 2f)
+                fun TouchInjectionScope.body() = Offset(if (m.fromMe) width - 110f else 110f, height / 2f)
+                fun menu(what: String) {
+                    rule.waitUntil("$what: меню не відкрилось", J.WAIT) { shown(L("Видалити")) || shown(L("Скасувати відправку")) }
+                    back(); gone(what, if (m.status == 0) L("Скасувати відправку") else L("Видалити"))
+                }
+                fun selected(what: String) {
+                    rule.waitUntil("$what: не виділилось", J.WAIT) { rule.hasDesc(L("Меню повідомлення")) }
+                    assertTrue("$what: меню зайве", !shown(L("Відповісти")))
+                }
+                runCatching {
+                    runBlocking<Unit> { if (Repo.dao.insert(m) == -1L) Repo.dao.update(m) }
+                    rule.waitUntil("${m.id}: не з'явилось", J.WAIT) { runCatching { row().fetchSemanticsNode() }.isSuccess }
+                    rule.waitForIdle()
+                    row().performTouchInput { click(side()) }; menu("${m.id} дотик збоку")
+                    row().performTouchInput { doubleClick(side()) }
+                    rule.waitUntil("${m.id}: реакції немає", J.WAIT) { runBlocking { Repo.dao.msg(m.id)?.reactionMine } == "🔥" }
+                    row().performTouchInput { longClick(side()) }; selected("${m.id} довге збоку")
+                    rule.waitDesc(L("Меню повідомлення")).performClick(); menu("${m.id} меню з виділення")
+                    row().performTouchInput { longClick(body()) }; selected("${m.id} довге по бульбашці")
+                    rule.waitDesc(L("Скасувати")).performClick()
+                    if (m.id in tapOpensMenu) { row().performTouchInput { click(body()) }; menu("${m.id} дотик по бульбашці") }
+                }.onFailure { e ->
+                    problems += "${m.id}: ${e.message?.lineSequence()?.firstOrNull()}"
+                    repeat(2) { if (shown(L("Видалити")) || rule.hasDesc(L("Меню повідомлення"))) back() }
+                }
+                runBlocking<Unit> { Repo.dao.msg(m.id)?.let { Repo.dao.update(it.copy(deleted = true)) } }
+                rule.waitForIdle()
+            }
+            ctx.mainExecutor.execute { Prefs.setDoubleTap("❤️") }
+        }
+        assertTrue(problems.joinToString("\n"), problems.isEmpty())
+    }
+
+    private fun find(text: String): AccessibilityNodeInfo? =
+        ui.windows.asSequence().mapNotNull { it.root }.plus(listOfNotNull(ui.rootInActiveWindow)).flatMap { it.findAccessibilityNodeInfosByText(text) }.firstOrNull()
+
+    private fun sh(cmd: String) { ui.executeShellCommand(cmd).let { p -> android.os.ParcelFileDescriptor.AutoCloseInputStream(p).use { it.readBytes() } } }
+
+    /** Виділити → «Поділитися» → інший застосунок справді отримав файли й тексти; у списку є «Вибрати папку», а Dvoie немає. */
+    @Test fun shareToAnotherApp() {
+        ui.serviceInfo = ui.serviceInfo.apply { flags = flags or android.accessibilityservice.AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS }
+        val got = ArrayBlockingQueue<Intent>(1)
+        val rc = object : BroadcastReceiver() { override fun onReceive(c: Context, i: Intent) { got.offer(i) } }
+        ContextCompat.registerReceiver(ctx, rc, IntentFilter("ua.dvoie.chat.test.RECEIVED"), ContextCompat.RECEIVER_EXPORTED)
+        try {
+            J.launchFake("exporttest" to "1").use {
+                rule.waitText("Оксана").performClick()
+                rule.waitText("Усе отримав").performTouchInput { longClick() }
+                rule.onNodeWithTag("msg:EX3", useUnmergedTree = true).performTouchInput { click(Offset(width - 12f, height / 2f)) }
+                rule.onNodeWithTag("msg:EX2", useUnmergedTree = true).performTouchInput { click(Offset(width - 12f, height / 2f)) }
+                rule.waitText("3")
+                rule.waitDesc(L("Поділитися")).performClick()
+                var folder = false; var target: AccessibilityNodeInfo? = null
+                val end = System.currentTimeMillis() + 20_000
+                while (System.currentTimeMillis() < end && (target == null || !folder)) {
+                    Thread.sleep(700)
+                    folder = folder || find(ctx.getString(ua.dvoie.chat.R.string.save_to_folder)) != null
+                    target = find("Приймач-тест")
+                    if (target == null) sh("input swipe 540 1900 540 900 250")
+                }
+                assertTrue("немає «Вибрати папку»", folder)
+                assertTrue("тестового застосунку немає в меню «Поділитися»", target != null)
+                val r = Rect().also { target!!.getBoundsInScreen(it) }
+                sh("input tap ${r.centerX()} ${r.centerY()}")
+                val i = got.poll(15, TimeUnit.SECONDS) ?: error("інший застосунок нічого не отримав")
+                val items = i.getStringArrayListExtra("items")!!
+                assertEquals(items.toString(), 3, items.size)
+                assertEquals("*/*", i.getStringExtra("type"))
+                assertTrue(items.toString(), items.any { it.startsWith("Договір.pdf|application/pdf|40000") } && items.any { it.contains("|image/jpeg|") } &&
+                    items.any { it.contains(".txt|text/plain|") } && items.none { it.startsWith("ERR") || it.endsWith("|0") })
+            }
+        } finally { ctx.unregisterReceiver(rc) }
+    }
+}

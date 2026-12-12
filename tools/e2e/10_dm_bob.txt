@@ -5,7 +5,7 @@ react alice 👍 Привіт, Бобе @R
 expect alice Друге @R
 read alice
 pin alice Друге @R
-expectreact alice ❤️ Привіт, Алісо @R
+expectreact alice 🧑‍🚀 Привіт, Алісо @R
 expectedit alice Нова @R
 expect alice Видали @R
 expectgone alice Видали @R

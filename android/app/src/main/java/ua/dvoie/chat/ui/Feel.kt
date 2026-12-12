@@ -44,12 +44,17 @@ object Prefs {
     val notifContent = mutableIntStateOf(-1)
     fun notifLevel(): Int = notifContent.intValue.takeIf { it >= 0 } ?: if (AppLock.enabled.value) 1 else 0
 
+    /** Яку реакцію ставить подвійний дотик по повідомленню. */
+    val doubleTap = mutableStateOf("❤️")
+    fun setDoubleTap(e: String) { doubleTap.value = e; sp.edit().putString("doubleTap", e).apply() }
+
     fun init(ctx: Context) {
         sp = ctx.getSharedPreferences("feel", Context.MODE_PRIVATE)
         sounds.value = sp.getBoolean("sounds", true)
         haptics.value = sp.getBoolean("haptics", true)
         theme.intValue = sp.getInt("theme", 0)
         lowData.value = sp.getBoolean("lowData", false)
+        doubleTap.value = sp.getString("doubleTap", null) ?: "❤️"
         notifContent.intValue = sp.getInt("notifContent", -1)
         sp.getString("mutes", "")!!.split(";").mapNotNull { e -> e.split("=").takeIf { it.size == 2 } }
             .forEach { (k, v) -> v.toLongOrNull()?.let { mutes[k] = it } }

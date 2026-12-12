@@ -311,7 +311,7 @@ class DebugDrawerActivity : ComponentActivity() {
         if (intent.hasExtra("exporttest")) kotlinx.coroutines.runBlocking {
             val now = System.currentTimeMillis()
             val dao = ua.dvoie.chat.data.Repo.dao
-            val dir = java.io.File(filesDir, "dbg").apply { mkdirs() }
+            val dir = java.io.File(filesDir, "media").apply { mkdirs() }
             val pdf = java.io.File(dir, "doc.pdf").apply { writeBytes(ByteArray(40_000) { (it % 251).toByte() }) }
             val mp4 = java.io.File(dir, "round.mp4").apply { writeBytes(ByteArray(9_000)) }
             val jpg = java.io.File(dir, "exp.jpg")

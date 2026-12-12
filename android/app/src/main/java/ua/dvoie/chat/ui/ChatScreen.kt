@@ -57,7 +57,7 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.viewinterop.AndroidView
-import androidx.emoji2.emojipicker.EmojiPickerView
+
 import ua.dvoie.chat.media.AudioPlayer
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -167,11 +167,6 @@ import kotlin.math.roundToInt
 
 /** Скільки файлів за раз зі «Скріпка → Файл» (кожен — окреме повідомлення й окреме вивантаження). */
 private const val MAX_FILES = 20
-
-private val REACTIONS = listOf(
-    "❤️", "👍", "😂", "🥰", "😍", "🔥", "😘", "🤗", "😮", "😢", "😭", "🙏", "👏", "🎉", "😁", "🤔",
-    "😡", "🤯", "😴", "🤤", "💋", "💯", "👌", "🥺", "🫶", "😇", "🤣", "👎",
-)
 
 /** Фон чату: м'який градієнт із розмитими кольоровими плямами. */
 fun Modifier.wallpaper(c: ChatColors): Modifier = this
@@ -671,6 +666,8 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
         val p = ctx.getSharedPreferences("ui", Context.MODE_PRIVATE); val n = p.getInt("selectHint", 0)
         if (n < 2) { p.edit().putInt("selectHint", n + 1).apply(); Toast.makeText(ctx, L("Торкайтесь інших, а довге натискання вибере все між ними"), Toast.LENGTH_LONG).show() }
     }
+    // «Поділитися» з іншим застосунком: від старого до нового; виділення знімаємо, коли меню відкрилось
+    fun shareOut(list: List<Msg>) { scope.launch { if (ua.dvoie.chat.media.ShareOut.share(ctx, ch, list)) selected.clear() } }
     // «Переслати»: що саме (одне з меню чи кілька виділених) — показує вибір чату
     var forwardMsgs by remember { mutableStateOf<List<Msg>?>(null) }
     androidx.activity.compose.BackHandler(selecting) { selected.clear() }
@@ -755,12 +752,16 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
                             else if (it.type == "sticker" && it.fileName != null && StickerStore.isInstalled(ctx, it.fileName)) packSheet = it.fileName
                             else if (it.type == "file" && MyStickers.isPackFile(it.fileName, it.mime) && it.localPath != null) packImport = it
                             else if (it.type == "location" || it.type == "live") nav.navigate("map/${it.id}")
+                            // текст, голосове, кружечок, ще не завантажене — відкривати нічого: меню
+                            else if (it.localPath == null || it.type !in OPENABLE) menuFor = it
                             else openMedia(ctx, nav, it)
                         }
                         if (m.type == "sys") SysLine(m.text ?: "") else if (album != null)
                         androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalViewConfiguration provides fastTaps) { AlbumBubble(
                             album, m.replyTo?.let { byId[it] }, who, tail, top,
-                            onLong = { menuFor = it }, onOpen = open, onRetry = { Repo.retry(it) },
+                            onMenu = { menuFor = it }, onLong = { startSelect(it.id) },
+                            onLongAll = { startSelect(album.last().id); selected.addAll(0, album.dropLast(1).map { it.id }) },
+                            onOpen = open, onRetry = { Repo.retry(it) },
                             onSwipeReply = { endEdit(); replyTo = it }, onReplyClick = { r -> jumpTo(r) },
                             highlight = highlightId != null && album.any { it.id == highlightId },
                             selecting = selecting, selected = { it.id in selected }, onToggle = { toggle(it.id) },
@@ -771,7 +772,8 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
                             m = m, reply = m.replyTo?.let { byId[it] },
                             peerName = who, tail = tail,
                             groupTop = top,
-                            onLong = { menuFor = m },
+                            onMenu = { menuFor = m },
+                            onLong = { startSelect(m.id) },
                             onOpen = open,
                             onRetry = { Repo.retry(it) },
                             // одноразове: змах закриває відкрите (і стирає вхідне)
@@ -856,7 +858,7 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
                 IconButton({ selected.clear() }) { Icon(Lu.X, L("Скасувати"), tint = c.onHeader) }
                 Text("${selected.size}", color = c.onHeader, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
                 // лише фото чи файли — «Копіювати» нічого б не зробило
-                if (msgs.any { it.id in selected && it.type == "text" && !it.once && !it.text.isNullOrEmpty() }) IconButton({
+                if (msgs.any { it.id in selected && it.type == "text" && !it.once && !it.text.isNullOrEmpty() }) BarButton({
                     val picked = msgs.reversed().filter { it.id in selected && !it.text.isNullOrEmpty() && it.type == "text" && !it.once }
                     // Обидві сторони розмови — підписуємо, хто й коли, інакше вставлене не розібрати
                     val both = picked.any { it.fromMe } && picked.any { !it.fromMe }
@@ -871,14 +873,20 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
                     Haptic.confirm(view); selected.clear()
                 }) { Icon(Lu.Copy, L("Копіювати"), tint = c.onHeader) }
                 val savable = msgs.filter { it.id in selected && ua.dvoie.chat.media.SaveToPhone.canSave(it) }
-                if (savable.isNotEmpty()) IconButton({ saver(savable); Haptic.confirm(view); selected.clear() }) {
+                if (savable.isNotEmpty()) BarButton({ saver(savable); Haptic.confirm(view); selected.clear() }) {
                     Icon(Lu.Download, L("Зберегти на телефон"), tint = c.onHeader)
                 }
                 val packable = msgs.filter { it.id in selected && it.type != "sys" && ua.dvoie.chat.media.ChatExport.canExport(it) }
-                if (packable.isNotEmpty()) IconButton({ exportMsgs = packable.reversed() }) { Icon(Lu.Folder, L("Зберегти в папку"), tint = c.onHeader) }
+                if (packable.isNotEmpty()) BarButton({ exportMsgs = packable.reversed() }) { Icon(Lu.Folder, L("Зберегти в папку"), tint = c.onHeader) }
                 val fwdable = msgs.filter { it.id in selected && Repo.canForward(it) }
-                if (fwdable.isNotEmpty()) IconButton({ forwardMsgs = fwdable }) { Icon(Lu.Forward, L("Переслати"), tint = c.onHeader) }
-                IconButton({ deleteSelected = true }) { Icon(Lu.TrashTwo, L("Видалити"), tint = Color(0xFFFF4D67)) }
+                if (fwdable.isNotEmpty()) BarButton({ forwardMsgs = fwdable }) { Icon(Lu.Forward, L("Переслати"), tint = c.onHeader) }
+                val sharable = msgs.filter { it.id in selected && ua.dvoie.chat.media.ShareOut.canShare(it) }
+                if (sharable.isNotEmpty()) BarButton({ Haptic.tick(view); shareOut(sharable.reversed()) }) { Icon(Lu.ShareTwo, L("Поділитися"), tint = c.onHeader) }
+                // Вибрано одне — усе меню поруч: фото й файли дотиком відкриваються, тож до їхнього меню найкоротше звідси
+                msgs.firstOrNull { selected.size == 1 && it.id == selected[0] }?.let { one ->
+                    BarButton({ Haptic.tick(view); selected.clear(); menuFor = one }) { Icon(Lu.EllipsisVertical, L("Меню повідомлення"), tint = c.onHeader) }
+                }
+                BarButton({ deleteSelected = true }) { Icon(Lu.TrashTwo, L("Видалити"), tint = Color(0xFFFF4D67)) }
             }
         } else if (searching) {
             // Пошук у чаті: ↑↓ між збігами, кожен підсвічується. ✨ — розумний пошук (питання своїми словами).
@@ -1538,21 +1546,20 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
     }
 
     menuFor?.let { m ->
-        GlassSheet(onDismissRequest = { menuFor = null }, containerColor = c.card) {
-            if (m.fromMe && m.status >= 1) {
+        val menuSheet = androidx.compose.material3.rememberModalBottomSheetState()
+        GlassSheet(onDismissRequest = { menuFor = null }, sheetState = menuSheet, containerColor = c.card) {
+            var allEmoji by remember { mutableStateOf(false) }
+            if (m.fromMe && m.status >= 1 && !allEmoji) {
                 val readLine = if (m.status == 3 && m.readAt > 0) L("✓✓  Прочитано ") + (if (sameDay(m.readAt, System.currentTimeMillis())) L("о ") + timeOf(m.readAt) else dayLower(dayLabel(m.readAt)) + L(" о ") + timeOf(m.readAt))
                     else if (m.status == 3) L("✓✓  Прочитано") else if (m.status == 2) L("✓✓  Доставлено, ще не прочитано") else L("✓  Надіслано о ") + timeOf(m.ts)
                 Text(readLine, color = if (m.status == 3) c.accent else c.secondary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.fillMaxWidth().padding(start = 24.dp, bottom = 10.dp))
             }
-            // Реакції: недавні першими, стрічка гортається, ➕ — будь-який емодзі
+            // Реакції: смужка найуживаніших, ➕ — суцільний список усіх смайликів на місці меню
             val rctx = LocalContext.current
-            val rPrefs = remember { rctx.getSharedPreferences("ui", android.content.Context.MODE_PRIVATE) }
-            val recent = remember { rPrefs.getString("recentReactions", "")!!.split(" ").filter { it.isNotBlank() } }
-            val list = remember { (recent + REACTIONS).distinct() }
-            var allEmoji by remember { mutableStateOf(false) }
+            LaunchedEffect(allEmoji) { if (allEmoji) menuSheet.expand() }
             fun pick(e: String) {
-                rPrefs.edit().putString("recentReactions", (listOf(e) + recent.filter { it != e }).take(8).joinToString(" ")).apply()
+                if (m.reactionMine != e) QuickReactions.used(rctx, e)   // зняття реакції — не застосування
                 Repo.react(m, e); menuFor = null
             }
             Row(
@@ -1567,25 +1574,18 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
                     Modifier.padding(end = 2.dp).size(42.dp).clip(CircleShape)
                         .background(if (m.sealMine != null) c.accent.copy(alpha = 0.25f) else Color.Transparent)
                         .clickable { Haptic.long(sealView); Repo.seal(m); menuFor = null }.padding(4.dp))
-                androidx.compose.foundation.lazy.LazyRow(Modifier.weight(1f)) {
-                    items(list.size) { k ->
-                        val e = list[k]
-                        Text(
-                            e, fontSize = 28.sp,
-                            modifier = Modifier.clip(CircleShape)
-                                .background(if (m.reactionMine == e) c.accent.copy(alpha = 0.25f) else Color.Transparent)
-                                .clickable { pick(e) }.padding(5.dp)
-                        )
-                    }
+                QuickReactionRow(m.reactionMine, { pick(it) }) { e ->
+                    Haptic.long(sealView); Prefs.setDoubleTap(e)
+                    Toast.makeText(ctx, L("Подвійний дотик тепер ставить {0}", e), Toast.LENGTH_SHORT).show()
                 }
                 Box(Modifier.size(40.dp).glass(CircleShape, strong = true, depth = 8.dp).clickable { allEmoji = !allEmoji }, contentAlignment = Alignment.Center) {
                     Icon(if (allEmoji) Lu.X else Lu.Plus, L("Усі емодзі"), tint = c.accent)
                 }
             }
-            if (allEmoji) AndroidView(
-                factory = { vc -> EmojiPickerView(vc).apply { emojiGridColumns = 8; setOnEmojiPickedListener { pick(it.emoji) } } },
-                modifier = Modifier.fillMaxWidth().height(320.dp).padding(horizontal = 8.dp, vertical = 6.dp)
-            )
+            if (allEmoji) {
+                EmojiGrid((androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp * 0.62f).dp, Modifier.padding(start = 8.dp, end = 8.dp, top = 8.dp)) { pick(it) }
+                return@GlassSheet
+            }
             Spacer(Modifier.height(10.dp))
             if (m.fromMe && m.status == 0 && m.sendAt != 0L) {
                 Text(
@@ -1611,6 +1611,7 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
             MenuItem(Lu.Reply, L("Відповісти")) { endEdit(); replyTo = m; menuFor = null }
             MenuItem(Lu.ListChecks, L("Виділити кілька")) { startSelect(m.id) }
             if (Repo.canForward(m)) MenuItem(Lu.Forward, L("Переслати")) { forwardMsgs = listOf(m); menuFor = null }
+            if (ua.dvoie.chat.media.ShareOut.canShare(m)) MenuItem(Lu.ShareTwo, L("Поділитися")) { shareOut(listOf(m)); menuFor = null }
             if (isGroup && m.fromMe && m.status >= 1) MenuItem(Lu.CheckCheck, L("Хто прочитав")) { readInfo = m; menuFor = null }
             if (m.type == "location") m.text?.split(",")?.let { p -> p.getOrNull(0)?.toDoubleOrNull()?.let { la -> p.getOrNull(1)?.toDoubleOrNull()?.let { lo -> la to lo } } }
                 ?.let { pt -> MenuItem(Lu.Navigation, L("Маршрут")) { routeTo = pt; menuFor = null } }
@@ -1705,6 +1706,12 @@ private fun MenuItem(icon: ImageVector, text: String, danger: Boolean = false, o
     }
 }
 
+/** Кнопка панелі виділення: вужча за звичайну (44 замість 48 dp) — усі дії вміщаються й на вузькому телефоні. */
+@Composable
+private fun BarButton(onClick: () -> Unit, content: @Composable () -> Unit) {
+    Box(Modifier.size(width = 44.dp, height = 48.dp).clip(CircleShape).clickable(onClick = onClick), contentAlignment = Alignment.Center) { content() }
+}
+
 /** Тонкий роздільник груп у меню «Ще». */
 @Composable
 private fun MenuGap() {
@@ -1738,6 +1745,9 @@ private fun DateChip(text: String) {
         Box(Modifier.weight(1f).height(1.dp).background(Brush.horizontalGradient(listOf(line, Color.Transparent))))
     }
 }
+
+/** Що відкривається дотиком ([openMedia]); дотик по решті показує меню повідомлення. */
+private val OPENABLE = setOf("image", "video", "file")
 
 internal fun openMedia(ctx: Context, nav: NavController, m: Msg) {
     val path = m.localPath ?: return

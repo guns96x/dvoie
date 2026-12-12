@@ -703,6 +703,10 @@ fun SettingsScreen(nav: NavController, section: String? = null) {
                         ToggleItem(Lu.Vibrate, L("Вібровідгук"), L("Легкі тактильні відгуки на дії"), Prefs.haptics.value, Color(0xFFE5508C)) {
                             Prefs.setHaptics(it); Haptic.tick(view)
                         }
+                        RowDivider()
+                        var pickDouble by remember { mutableStateOf(false) }
+                        SettingsItem(Lu.Heart, L("Реакція подвійним дотиком"), L("Двічі торкніться повідомлення — поставиться {0}", Prefs.doubleTap.value), Color(0xFFFF4D67), divider = false) { pickDouble = true }
+                        if (pickDouble) DoubleTapSheet { pickDouble = false }
                     }
                     SettingsGroup(L("Близькі")) {
                         ToggleItem(Lu.Signal, L("Казати, що я знову на зв'язку"), L("Після 10+ год без інтернету"),

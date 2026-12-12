@@ -218,6 +218,14 @@
             android:taskAffinity="ua.dvoie.chat.call" />
 
         <!-- Повернення з браузера після входу в Dropbox (резервні копії, data/BackupDest.kt) -->
+        <!-- «Поділитися» → «Вибрати папку» (media/ShareOut) -->
+        <activity
+            android:name=".media.SaveToTreeActivity"
+            android:exported="false"
+            android:label="@string/save_to_folder"
+            android:icon="@drawable/ic_folder_save"
+            android:excludeFromRecents="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
         <activity
             android:name=".DropboxAuthActivity"
             android:exported="true"

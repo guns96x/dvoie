@@ -9,7 +9,6 @@ import android.net.Uri
 import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -71,11 +70,11 @@ fun TranscribeButton(m: Msg, tint: Color, bg: Color, size: Dp = 34.dp) {
 /** Текст розшифровки під повідомленням; тап — згорнути/розгорнути. */
 @Composable
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
-fun TranscriptText(m: Msg, color: Color, modifier: Modifier = Modifier, onLong: () -> Unit = {}) {
+fun TranscriptText(m: Msg, color: Color, modifier: Modifier = Modifier) {
     val t = m.transcript ?: return
     var open by remember(m.id) { mutableStateOf(true) }
-    // Тап згортає/розгортає, довге натискання — меню повідомлення (як по всій бульбашці)
-    Column(modifier.widthIn(max = 260.dp).combinedClickable(onClick = { open = !open }, onLongClick = onLong).padding(vertical = 2.dp)) {
+    // Тап згортає/розгортає; довге натискання ловить уся смуга повідомлення (Bubble)
+    Column(modifier.widthIn(max = 260.dp).clickable { open = !open }.padding(vertical = 2.dp)) {
         AiLabel(L("Розшифровка"), color.copy(alpha = 0.6f))
         Text(if (open || t.length <= 70) t else t.take(70) + "…", color = color, fontSize = 14.sp, lineHeight = 18.sp)
     }

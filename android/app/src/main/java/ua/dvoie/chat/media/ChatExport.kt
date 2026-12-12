@@ -46,7 +46,7 @@ object ChatExport {
 
     fun canExport(m: Msg) = !m.once && !m.deleted && m.openAt <= System.currentTimeMillis()
 
-    private fun dir(ctx: Context) = File(ctx.cacheDir, "export").apply { mkdirs() }
+    internal fun dir(ctx: Context) = File(ctx.cacheDir, "export").apply { mkdirs() }
 
     /** Прибрати готові архіви: це незашифрована копія переписки. [olderThan] — не чіпати свіжі (їх ще може читати інший застосунок). */
     fun cleanup(ctx: Context, olderThan: Long = 0) {
@@ -56,10 +56,10 @@ object ChatExport {
 
     fun shareUri(ctx: Context, f: File): Uri = FileProvider.getUriForFile(ctx, ctx.packageName + ".files", f)
 
-    private fun localFile(m: Msg): File? =
+    internal fun localFile(m: Msg): File? =
         m.localPath?.takeIf { m.dl == 0 && m.type in setOf("image", "video", "round", "voice", "file", "sticker") }?.let(::File)?.takeIf { it.exists() }
 
-    private fun expectsFile(m: Msg) = m.type in setOf("image", "video", "round", "voice", "file")
+    internal fun expectsFile(m: Msg) = m.type in setOf("image", "video", "round", "voice", "file")
 
     private fun folder(m: Msg) = when (m.type) {
         "image" -> L("Фото"); "video" -> L("Відео"); "round" -> L("Кружечки")
@@ -128,10 +128,13 @@ object ChatExport {
         Result(files, skipped, page)
     }
 
-    private fun plainText(chat: Chat?, list: List<Msg>): String {
+    /** Чи потрапить текст повідомлення у «Повідомлення.txt». */
+    internal fun hasText(m: Msg) = !m.text.isNullOrEmpty() && m.type !in setOf("call", "live", "sys", "sticker", "gif")
+
+    internal fun plainText(chat: Chat?, list: List<Msg>): String {
         val names = if (chat?.isGroup == true) Groups.members(chat).associate { it.uid to it.name.ifEmpty { it.username } } else emptyMap()
         val fmt = SimpleDateFormat("dd.MM.yyyy HH:mm", Locale.US)
-        return list.filter { !it.text.isNullOrEmpty() && it.type !in setOf("call", "live", "sys", "sticker", "gif") }.joinToString("\r\n\r\n") { m ->
+        return list.filter(::hasText).joinToString("\r\n\r\n") { m ->
             val who = if (m.fromMe) L("Я") else names[m.sender] ?: chat?.peerName ?: L("Співрозмовник")
             val body = if (m.type == "location") ChatHtml.mapUrl(m.text) ?: "" else ua.dvoie.chat.ui.RichText.plain(m.text!!, hideSpoilers = false)
             "${fmt.format(Date(m.ts))}  $who\r\n${body.replace("\n", "\r\n")}"

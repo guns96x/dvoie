@@ -3,7 +3,7 @@ send bob Привіт, Бобе @R
 send bob Друге @R
 expect bob Привіт, Алісо @R
 status bob 3 Друге @R
-react bob ❤️ Привіт, Алісо @R
+react bob 🧑‍🚀 Привіт, Алісо @R
 send bob Стара @R
 sleep 4
 edit bob Стара @R=>Нова @R

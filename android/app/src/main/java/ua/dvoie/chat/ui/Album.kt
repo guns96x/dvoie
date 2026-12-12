@@ -38,6 +38,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -63,7 +64,8 @@ private val SP = 2.dp
 @Composable
 fun AlbumBubble(
     list: List<Msg>, reply: Msg?, peerName: String, tail: Boolean, groupTop: Boolean,
-    onLong: (Msg) -> Unit, onOpen: (Msg) -> Unit, onRetry: (Msg) -> Unit, onSwipeReply: (Msg) -> Unit, onReplyClick: (String) -> Unit,
+    /** Дотик збоку — меню; довге натискання на фото — виділити його ([onLong]), збоку — весь альбом ([onLongAll]). */
+    onMenu: (Msg) -> Unit, onLong: (Msg) -> Unit, onLongAll: () -> Unit, onOpen: (Msg) -> Unit, onRetry: (Msg) -> Unit, onSwipeReply: (Msg) -> Unit, onReplyClick: (String) -> Unit,
     highlight: Boolean, selecting: Boolean, selected: (Msg) -> Boolean, onToggle: (Msg) -> Unit, onToggleAll: () -> Unit, onRange: (Msg) -> Unit,
 ) {
     val c = LocalChat.current
@@ -79,12 +81,12 @@ fun AlbumBubble(
     val allSel = selecting && list.all(selected)
 
     Box(
-        Modifier.fillMaxWidth()
+        Modifier.fillMaxWidth().testTag("msg:${first.id}")
             .background(c.accent.copy(alpha = if (highlight) 0.16f else if (allSel) 0.14f else 0f))
             .combinedClickable(
                 interactionSource = remember { MutableInteractionSource() }, indication = null,
-                onClick = { if (selecting) { Haptic.tick(view); onToggleAll() } },
-                onLongClick = { Haptic.long(view); if (selecting) onRange(list.last()) else onLong(list.last()) },
+                onClick = { Haptic.tick(view); if (selecting) onToggleAll() else onMenu(list.last()) },
+                onLongClick = { Haptic.long(view); if (selecting) onRange(list.last()) else onLongAll() },
             )
             .pointerInput(first.id, selecting) {
                 if (selecting) return@pointerInput

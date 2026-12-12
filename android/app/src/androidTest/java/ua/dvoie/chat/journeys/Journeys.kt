@@ -11,6 +11,7 @@ import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.doubleClick
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.test.swipeLeft
@@ -27,6 +28,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
+import kotlinx.coroutines.flow.first
 import org.junit.runner.RunWith
 import ua.dvoie.chat.L
 import ua.dvoie.chat.MainActivity
@@ -243,8 +245,8 @@ class Journeys {
     @Test fun selectAndExport() {
         J.launchFake("exporttest" to "1").use {
             rule.waitText("Оксана").performClick()
-            rule.waitText("Усе отримав").performTouchInput { longClick() }
-            rule.waitText(L("Виділити кілька")).performClick()
+            rule.waitText("Усе отримав").performTouchInput { longClick() }   // довге натискання одразу виділяє
+            rule.waitDesc(L("Поділитися"))
             rule.waitDesc(L("Зберегти в папку"))
             // перше з п'яти — під шапкою: підтягуємо стрічку, тоді довге натискання вибирає все між ними
             rule.waitText("Усе отримав").performTouchInput { swipeDown(startY = 0f, endY = 500f, durationMillis = 400) }
@@ -276,13 +278,67 @@ class Journeys {
             rule.waitText("Оксана").performClick()
             rule.waitDesc(L("Фото {0} з {1}", 1, 5))
             rule.waitDesc(L("Фото {0} з {1}", 2, 3)).performTouchInput { longClick() }
-            rule.waitText(L("Виділити кілька")).performClick()
             rule.waitText("1")
             rule.waitDesc(L("Фото {0} з {1}", 1, 3)).performClick()
             rule.waitText("2")
             // довге натискання на альбомі вище — усе між ними
             rule.waitDesc(L("Фото {0} з {1}", 4, 5)).performTouchInput { longClick() }
             rule.waitText("4")
+        }
+    }
+
+    /** Дотик — меню; ➕ — суцільний список смайликів, значок типу йде за гортанням і переносить до свого типу; вибране стає в кінець смужки. */
+    @Test fun tapMenuAndReactions() {
+        val ctx = InstrumentationRegistry.getInstrumentation().targetContext
+        ctx.getSharedPreferences("ui", android.content.Context.MODE_PRIVATE).edit().remove("quickReactions").remove("recentReactions").commit()
+        J.launchFake("exporttest" to "1").use {
+            rule.waitText("Оксана").performClick()
+            rule.waitText("Усе отримав").performClick()
+            rule.waitText(L("Відповісти"))
+            rule.waitDesc(L("Усі емодзі")).performClick()
+            rule.waitDesc(L("Прапори"))
+            assertTrue("решту меню сховано", rule.onAllNodesWithText(L("Відповісти")).fetchSemanticsNodes().isEmpty())
+            rule.waitText("😀")
+            rule.waitDesc(L("Їжа й напої")).performClick()
+            rule.waitText("🍇")
+            assertTrue(selectedTab(L("Їжа й напої")))
+            rule.onNode(androidx.compose.ui.test.hasScrollToIndexAction() and androidx.compose.ui.test.hasAnyDescendant(hasText("🍇"))).performTouchInput { swipeDown() }
+            rule.waitForIdle()
+            assertTrue("гортання перемкнуло тип", !selectedTab(L("Їжа й напої")))
+            rule.waitDesc(L("Їжа й напої")).performClick()
+            rule.waitText("🍇").performClick()
+            rule.waitText("🍇")   // реакція на бульбашці
+            assertEquals("🍇", ua.dvoie.chat.ui.QuickReactions.load(ctx).order.last())
+            // подвійний дотик — вибрана реакція
+            ctx.mainExecutor.execute { ua.dvoie.chat.ui.Prefs.setDoubleTap("🔥") }
+            rule.waitForIdle()
+            rule.waitText("Усе отримав").performTouchInput { doubleClick() }
+            rule.waitText("🔥")
+            ctx.mainExecutor.execute { ua.dvoie.chat.ui.Prefs.setDoubleTap("❤️") }
+        }
+    }
+
+    private fun selectedTab(name: String) = rule.onAllNodes(androidx.compose.ui.test.isSelected() and androidx.compose.ui.test.hasAnyDescendant(androidx.compose.ui.test.hasContentDescription(name)), useUnmergedTree = true)
+        .fetchSemanticsNodes().isNotEmpty()
+
+    /** «Поділитися»: файли — як є, тексти всіх вибраних — одним .txt; усе читається ззовні за виданим посиланням. */
+    @Test fun shareOut() = kotlinx.coroutines.runBlocking {
+        val ctx = InstrumentationRegistry.getInstrumentation().targetContext
+        J.launchFake("exporttest" to "1").use {
+            rule.waitText("Оксана").performClick()
+            rule.waitText("Усе отримав")
+            val id = ua.dvoie.chat.data.Repo.dao.chats().first { it.peerName.startsWith("Оксана") }.chatId
+            val msgs = ua.dvoie.chat.data.Repo.dao.messages(id).first().filter { ua.dvoie.chat.media.ShareOut.canShare(it) }.sortedBy { it.ts }
+            val items = ua.dvoie.chat.media.ShareOut.collect(ctx, null, msgs)
+            assertEquals(1, items.count { it.mime == "text/plain" && it.name.endsWith(".txt") })
+            assertTrue(items.map { it.name }.toString(), items.any { it.name == "Договір.pdf" } && items.any { it.mime.startsWith("image/") })
+            items.forEach { i ->
+                assertTrue(i.name, ctx.contentResolver.openInputStream(i.uri)!!.use { it.read() } >= 0)
+                val shown = ctx.contentResolver.query(i.uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)!!.use { it.moveToFirst(); it.getString(0) }
+                assertEquals(i.name, shown)
+            }
+            val txt = ctx.contentResolver.openInputStream(items.last().uri)!!.use { it.readBytes().decodeToString() }
+            assertTrue(txt, txt.contains("Усе отримав") && txt.contains("Оце вам документи"))
         }
     }
 }
