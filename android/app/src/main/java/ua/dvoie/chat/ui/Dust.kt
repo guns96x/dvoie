@@ -63,21 +63,22 @@ private fun particles(src: Bitmap, density: Float): List<Particle> {
     return out
 }
 
-/** Модифікатор для бульбашки: коли [active] — знімає її вигляд і розсипає на частинки. */
-fun Modifier.dust(active: Boolean): Modifier = composed {
+/**
+ * Модифікатор для бульбашки: коли [active] — знімає її вигляд і розсипає на частинки. Поки ні — не коштує нічого: раніше кожна
+ * бульбашка (і кожне фото альбому) тримала графічний шар, анімацію й корутину «про запас», і це гальмувало гортання.
+ */
+fun Modifier.dust(active: Boolean): Modifier = if (!active) this else composed {
     val layer = rememberGraphicsLayer()
     var ps by remember { mutableStateOf<List<Particle>?>(null) }
     val prog = remember { Animatable(0f) }
     val density = androidx.compose.ui.platform.LocalDensity.current.density
-    LaunchedEffect(active) {
-        if (!active) { ps = null; prog.snapTo(0f); return@LaunchedEffect }
+    LaunchedEffect(Unit) {
         withFrameNanos { }            // кадр, щоб вигляд записався у шар
         val bmp = runCatching { layer.toImageBitmap().asAndroidBitmap() }.getOrNull()
         ps = bmp?.let { runCatching { particles(it, density) }.getOrNull() } ?: emptyList()
         prog.animateTo(1f, tween(Dust.DURATION, easing = LinearEasing))
     }
     drawWithContent {
-        if (!active) { drawContent(); return@drawWithContent }
         val list = ps
         if (list == null) {
             layer.record { this@drawWithContent.drawContent() }

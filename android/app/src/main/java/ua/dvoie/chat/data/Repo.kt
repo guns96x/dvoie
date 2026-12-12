@@ -681,7 +681,10 @@ object Repo {
                 if (err != null) { Log.w(TAG, "chats", err); relisten("chats") { if (chatsListener != null) { stopSync(); startSync() } }; return@addSnapshotListener }
                 if (snap?.metadata?.isFromCache == false) listenFails.remove("chats")
                 snap ?: return@addSnapshotListener
-                for (d in snap.documents) {
+                // лише змінені чати: «друкує…» в одному не змушує переписувати в базі всі
+                for (ch in snap.documentChanges) {
+                    if (ch.type == DocumentChange.Type.REMOVED) continue
+                    val d = ch.document
                     @Suppress("UNCHECKED_CAST")
                     val members = d.get("members") as? List<String> ?: continue
                     val peer = members.firstOrNull { it != me } ?: continue
@@ -1225,10 +1228,17 @@ object Repo {
                     }
                     val task = st.reference.child(path).putFile(Uri.fromFile(enc))
                         .addOnProgressListener { s -> if (s.totalByteCount > 0) setProgress(m.id, s.bytesTransferred / s.totalByteCount.toFloat()) }
-                    val snap = try { task.await() } catch (e: CancellationException) { task.cancel(); throw e }
+                    // Загубилась лише остання відповідь («terminated the upload session»): файл уже в хмарі цілий, а повтор завершення
+                    // правила відхиляють (перезапис заборонено). Питаємо сервер, а не вантажимо все наново — так було з кружечками (diag 12.12)
+                    val meta = try { task.await().metadata } catch (e: CancellationException) { task.cancel(); throw e
+                    } catch (e: com.google.firebase.storage.StorageException) {
+                        val there = runCatching { kotlinx.coroutines.withTimeoutOrNull(10_000) { st.reference.child(path).metadata.await() } }.getOrNull()
+                        if (there?.sizeBytes != enc.length()) throw e
+                        there
+                    }
                     // Обрізана копія в хмарі не розшифрується в отримувача (бачили: рівно 2 МБ / 2,75 МБ із ~3,6 МБ).
                     // Розмір звіряємо одразу й такої не надсилаємо — наступна спроба вивантажить наново.
-                    val got = snap.metadata?.sizeBytes ?: -1L
+                    val got = meta?.sizeBytes ?: -1L
                     if (got >= 0 && got != enc.length()) {
                         runCatching { st.reference.child(path).delete().await() }
                         throw java.io.IOException(L("upload truncated: {0} із {1} Б", got, enc.length()))

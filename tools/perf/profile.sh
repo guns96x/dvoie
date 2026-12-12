@@ -33,6 +33,10 @@ for i in 1 2 3; do
   adb shell am start -W -n $D --ez fake true --ez real true --ez long true --es start chat/a_b >/dev/null; sleep 5
   for k in 1 2 3 4 5 6; do swipe 540 700 540 1900; done
   for k in 1 2 3; do swipe 540 1900 540 700; done
+  # альбоми фото
+  adb shell am force-stop $P
+  adb shell am start -W -n $D --ez fake true --ez real true --es albumtest 1 --es start chat/a_b >/dev/null; sleep 4
+  for k in 1 2 3; do swipe 540 700 540 1900; swipe 540 1900 540 700; done
 done
 
 # вивантажити профіль (SAVE_PROFILE — приймач profileinstaller, SIGUSR1 у власний процес)
