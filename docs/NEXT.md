@@ -35,6 +35,10 @@
 3. Лише на команду власника «публікуй»: `.\gradlew.bat :app:publishPlayBundle --release-status completed` (одразу повний випуск;
    без прапорця — чернетка) і скопіювати `mapping.txt` у `releases/mapping/mapping-<versionCode>.txt`. Play API інколи
    відповідає 503 «service unavailable» — повторити з `--rerun` (інакше Gradle вважає завантаження виконаним і нічого не шле).
+4. Після випуску: перевірити, що в треку нова версія (`tools/diag/play_state.py`), рядки «Чекає випуску» → «Випущено», мітка
+   `git tag -a vX.Y.Z <коміт версії> -m "X.Y.Z (код)"` (мітки є від v2.12.1) і копія всієї історії одним файлом:
+   `git bundle create releases/backup/dvoie-git-<дата>.bundle --all`. Відновити: `git clone <файл>.bundle dvoie`. Файл не в git; на
+   GitHub історії від 04.12.2026 немає, тому цю копію власникові варто тримати й поза комп'ютером (разом із ключами — docs/SECRETS.md).
 
 ## Випущено
 
