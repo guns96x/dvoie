@@ -277,6 +277,12 @@ class Journeys {
         J.launchFake("albumtest" to "1").use {
             rule.waitText("Оксана").performClick()
             rule.waitDesc(L("Фото {0} з {1}", 1, 5))
+            // подвійний дотик — вибрана реакція саме на це фото, і воно не відкривається
+            val love = ua.dvoie.chat.ui.Prefs.doubleTap.value
+            assertTrue(rule.onAllNodesWithText(love).fetchSemanticsNodes().isEmpty())
+            rule.waitDesc(L("Фото {0} з {1}", 2, 3)).performTouchInput { doubleClick() }
+            rule.waitText(love)
+            rule.waitForIdle()
             rule.waitDesc(L("Фото {0} з {1}", 2, 3)).performTouchInput { longClick() }
             rule.waitText("1")
             rule.waitDesc(L("Фото {0} з {1}", 1, 3)).performClick()

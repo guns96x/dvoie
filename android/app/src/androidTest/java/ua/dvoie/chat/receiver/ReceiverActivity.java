@@ -15,7 +15,8 @@ public class ReceiverActivity extends Activity {
         super.onCreate(b);
         ArrayList<Uri> uris = new ArrayList<>();
         Intent i = getIntent();
-        if (Intent.ACTION_SEND.equals(i.getAction())) uris.add((Uri) i.getParcelableExtra(Intent.EXTRA_STREAM));
+        Uri one = i.getParcelableExtra(Intent.EXTRA_STREAM);
+        if (Intent.ACTION_SEND.equals(i.getAction())) { if (one != null) uris.add(one); }   // без файлу — лише текст (запрошення)
         else uris = i.getParcelableArrayListExtra(Intent.EXTRA_STREAM);
         ArrayList<String> out = new ArrayList<>();
         for (Uri u : uris) {
@@ -26,7 +27,7 @@ public class ReceiverActivity extends Activity {
                 out.add(c.getString(c.getColumnIndexOrThrow(OpenableColumns.DISPLAY_NAME)) + "|" + getContentResolver().getType(u) + "|" + n);
             } catch (Exception e) { out.add("ERR " + e); }
         }
-        sendBroadcast(new Intent("ua.dvoie.chat.test.RECEIVED").setPackage("ua.dvoie.chat").putExtra("type", i.getType()).putStringArrayListExtra("items", out));
+        sendBroadcast(new Intent("ua.dvoie.chat.test.RECEIVED").setPackage("ua.dvoie.chat").putExtra("type", i.getType()).putExtra("text", i.getStringExtra(Intent.EXTRA_TEXT)).putStringArrayListExtra("items", out));
         finish();
     }
 }

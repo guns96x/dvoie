@@ -18,6 +18,7 @@ import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
 import androidx.core.content.ContextCompat
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -128,39 +129,54 @@ class GestureTest {
 
     private fun sh(cmd: String) { ui.executeShellCommand(cmd).let { p -> android.os.ParcelFileDescriptor.AutoCloseInputStream(p).use { it.readBytes() } } }
 
-    /** Виділити → «Поділитися» → інший застосунок справді отримав файли й тексти; у списку є «Вибрати папку», а Dvoie немає. */
-    @Test fun shareToAnotherApp() {
+    /** Робить [send] (відкриває системне «Поділитися»), вибирає тестовий застосунок і повертає, що той отримав. */
+    private fun received(folderToo: Boolean, send: () -> Unit): Intent {
         ui.serviceInfo = ui.serviceInfo.apply { flags = flags or android.accessibilityservice.AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS }
         val got = ArrayBlockingQueue<Intent>(1)
         val rc = object : BroadcastReceiver() { override fun onReceive(c: Context, i: Intent) { got.offer(i) } }
         ContextCompat.registerReceiver(ctx, rc, IntentFilter("ua.dvoie.chat.test.RECEIVED"), ContextCompat.RECEIVER_EXPORTED)
         try {
-            J.launchFake("exporttest" to "1").use {
-                rule.waitText("Оксана").performClick()
-                rule.waitText("Усе отримав").performTouchInput { longClick() }
-                rule.onNodeWithTag("msg:EX3", useUnmergedTree = true).performTouchInput { click(Offset(width - 12f, height / 2f)) }
-                rule.onNodeWithTag("msg:EX2", useUnmergedTree = true).performTouchInput { click(Offset(width - 12f, height / 2f)) }
-                rule.waitText("3")
-                rule.waitDesc(L("Поділитися")).performClick()
-                var folder = false; var target: AccessibilityNodeInfo? = null
-                val end = System.currentTimeMillis() + 20_000
-                while (System.currentTimeMillis() < end && (target == null || !folder)) {
-                    Thread.sleep(700)
-                    folder = folder || find(ctx.getString(ua.dvoie.chat.R.string.save_to_folder)) != null
-                    target = find("Приймач-тест")
-                    if (target == null) sh("input swipe 540 1900 540 900 250")
-                }
-                assertTrue("немає «Вибрати папку»", folder)
-                assertTrue("тестового застосунку немає в меню «Поділитися»", target != null)
-                val r = Rect().also { target!!.getBoundsInScreen(it) }
-                sh("input tap ${r.centerX()} ${r.centerY()}")
-                val i = got.poll(15, TimeUnit.SECONDS) ?: error("інший застосунок нічого не отримав")
-                val items = i.getStringArrayListExtra("items")!!
-                assertEquals(items.toString(), 3, items.size)
-                assertEquals("*/*", i.getStringExtra("type"))
-                assertTrue(items.toString(), items.any { it.startsWith("Договір.pdf|application/pdf|40000") } && items.any { it.contains("|image/jpeg|") } &&
-                    items.any { it.contains(".txt|text/plain|") } && items.none { it.startsWith("ERR") || it.endsWith("|0") })
+            send()
+            var folder = !folderToo; var target: AccessibilityNodeInfo? = null
+            val end = System.currentTimeMillis() + 20_000
+            while (System.currentTimeMillis() < end && (target == null || !folder)) {
+                Thread.sleep(700)
+                folder = folder || find(ctx.getString(ua.dvoie.chat.R.string.save_to_folder)) != null
+                target = find("Приймач-тест")
+                if (target == null) sh("input swipe 540 1900 540 900 250")
             }
+            assertTrue("немає «Вибрати папку»", folder)
+            assertTrue("тестового застосунку немає в меню «Поділитися»", target != null)
+            val r = Rect().also { target!!.getBoundsInScreen(it) }
+            sh("input tap ${r.centerX()} ${r.centerY()}")
+            return got.poll(15, TimeUnit.SECONDS) ?: error("інший застосунок нічого не отримав")
         } finally { ctx.unregisterReceiver(rc) }
+    }
+
+    /** Налаштування → «Розповісти про Dvoie»: запрошення з посиланням на сайт справді доходить до іншого застосунку. */
+    @Test fun inviteFromSettings() {
+        J.launchFake("start" to "settings").use {
+            val row = rule.waitText(L("Розповісти про Dvoie")).performScrollTo()
+            val i = received(folderToo = false) { row.performClick() }
+            assertEquals("text/plain", i.getStringExtra("type"))
+            assertTrue("немає посилання: ${i.getStringExtra("text")}", i.getStringExtra("text").orEmpty().endsWith(ua.dvoie.chat.ui.SITE))
+        }
+    }
+
+    /** Виділити → «Поділитися» → інший застосунок справді отримав файли й тексти; у списку є «Вибрати папку», а Dvoie немає. */
+    @Test fun shareToAnotherApp() {
+        J.launchFake("exporttest" to "1").use {
+            rule.waitText("Оксана").performClick()
+            rule.waitText("Усе отримав").performTouchInput { longClick() }
+            rule.onNodeWithTag("msg:EX3", useUnmergedTree = true).performTouchInput { click(Offset(width - 12f, height / 2f)) }
+            rule.onNodeWithTag("msg:EX2", useUnmergedTree = true).performTouchInput { click(Offset(width - 12f, height / 2f)) }
+            rule.waitText("3")
+            val i = received(folderToo = true) { rule.waitDesc(L("Поділитися")).performClick() }
+            val items = i.getStringArrayListExtra("items")!!
+            assertEquals(items.toString(), 3, items.size)
+            assertEquals("*/*", i.getStringExtra("type"))
+            assertTrue(items.toString(), items.any { it.startsWith("Договір.pdf|application/pdf|40000") } && items.any { it.contains("|image/jpeg|") } &&
+                items.any { it.contains(".txt|text/plain|") } && items.none { it.startsWith("ERR") || it.endsWith("|0") })
+        }
     }
 }

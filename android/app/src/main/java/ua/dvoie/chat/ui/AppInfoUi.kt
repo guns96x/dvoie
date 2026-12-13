@@ -44,6 +44,28 @@ const val SITE = "https://dvoie-chat-1611.web.app"
 /** Вихідний код Dvoie (AGPL-3.0). Порожньо — репозиторій ще не опубліковано. */
 const val SOURCE_URL = "https://github.com/guns96x/dvoie"
 
+/**
+ * «Розповісти про Dvoie»: системне «Поділитися» з коротким запрошенням. Посилання — на сайт, а не в Play: поки тестування
+ * закрите, сторінка магазину чужим не відкривається, а сайт веде куди треба завжди. [username] — щоб вас одразу знайшли.
+ */
+fun inviteToDvoie(ctx: android.content.Context, username: String?) {
+    val text = L("Напиши мені в Dvoie — приватному месенджері для близьких: усе шифрується, без реклами.") +
+        (if (username.isNullOrEmpty()) "" else "\n" + L("Мій нікнейм: {0}", "@$username")) + "\n" + SITE
+    val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)
+    runCatching {
+        ctx.startActivity(Intent.createChooser(send, null)
+            .putExtra(Intent.EXTRA_EXCLUDE_COMPONENTS, arrayOf(android.content.ComponentName(ctx, ua.dvoie.chat.MainActivity::class.java))))
+    }.onFailure { ua.dvoie.chat.data.Repo.logError("invite", it) }
+}
+
+/** «Оцінити в Google Play»: сторінка застосунку в магазині. Без спливних прохань — лише коли людина сама натисне. */
+fun rateInPlay(ctx: android.content.Context) {
+    val id = ctx.packageName
+    runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=$id")).setPackage("com.android.vending")) }
+        .recoverCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://play.google.com/store/apps/details?id=$id"))) }
+        .onFailure { ua.dvoie.chat.data.Repo.logError("rate", it) }
+}
+
 /** Налаштування → «Ідеї та помилки»: людина пише, що покращити, що зламалось або чого бракує. */
 @Composable
 fun FeedbackSettings() {

@@ -133,7 +133,8 @@ object E2E {
                 val m = find(c, t, false)
                 ok(m != null && ua.dvoie.chat.push.Notifier.preview(m) == L("🔥 Одноразове повідомлення") && m.preview == null, "сповіщення без вмісту: $t")
                 val row = Repo.dao.chatRows().first().firstOrNull { it.chat.chatId == c }
-                ok(row?.lastType == "once" && row.lastText == null, "у списку чатів без вмісту (${row?.lastType}/${row?.lastText})")
+                // наступне (звичайне) повідомлення могло вже прийти й стати останнім — головне, що тексту одноразового у списку немає
+                ok(row != null && (row.lastType != "once" || row.lastText == null) && row.lastText?.contains(t) != true, "у списку чатів без вмісту (${row?.lastType}/${row?.lastText})")
                 ok(Repo.dao.searchAll("%$t%", 10).isEmpty(), "у пошуку немає: $t")
             }
             "openonce" -> {   // openonce <ціль> <текст> — переглянути й закрити: у мене стерто

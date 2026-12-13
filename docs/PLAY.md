@@ -83,59 +83,12 @@ $env:JAVA_HOME = "C:\Program Files\Microsoft\jdk-21.0.13.21-hotspot"
    Промовідео в Play — лише посилання YouTube (завантажити `promo.mp4` як «Не в списку» → «Головна сторінка магазину» → «Відео»).
 Фото на аватарках — picsum.photos (ліцензія Unsplash, можна використовувати).
 
-### Українською (основна мова)
+### Тексти (українська — основна, англійська)
 
-**Назва (≤30):** `Dvoie — месенджер для двох`
-
-**Короткий опис (≤80):** `Приватний месенджер для близьких: шифрування, кружечки, дзвінки й без реклами.`
-
-**Повний опис:**
-```
-Dvoie — месенджер для найближчих: пари, родини, друзів. Усе, що ви пишете, шифрується на вашому телефоні й розшифровується лише в співрозмовника. Ключі ніколи не залишають ваших пристроїв, а листування зберігається тільки на них.
-
-Що вміє Dvoie:
-• Повідомлення, фото, відео, файли й голосові з наскрізним шифруванням
-• Відеокружечки й голосові з автовідтворенням підряд
-• Аудіо- й відеодзвінки
-• Геопозиція — разова або наживо на обраний час
-• Спільні нотатки, списки покупок і нагадування
-• Капсули часу: повідомлення, що відкриється в обрану дату
-• Печатка — ваш знак, що ставиться на повідомлення одним дотиком
-• Стилі оформлення, теми, свої кольори й візерунки
-• Захищений чат, код-пароль, екстрене стирання
-• Резервні копії, які шифруєте ви самі
-
-Помічник ШІ (за бажанням) працює з вашим власним безкоштовним ключем Google Gemini — запити йдуть від вашого телефона напряму в Google, лише коли ви самі натискаєте кнопку.
-
-Без реклами. Ми не продаємо ваші дані й не можемо прочитати ваші чати.
-```
-
-### English
-
-**Title (≤30):** `Dvoie — Messenger for Two`
-
-**Short description (≤80):** `Private messenger for your loved ones: encrypted, video notes, calls, no ads.`
-
-**Full description:**
-```
-Dvoie is a messenger for the people closest to you: partners, family, friends. Everything you write is encrypted on your phone and can only be decrypted by the person you're talking to. Keys never leave your devices, and your chats are stored only on them.
-
-What Dvoie can do:
-• End-to-end encrypted messages, photos, videos, files and voice notes
-• Round video notes and voice messages that play one after another
-• Voice and video calls
-• Location sharing — once or live for a chosen time
-• Shared notes, shopping lists and reminders
-• Time capsules: messages that open on a date you choose
-• Seal — your personal mark, stamped on a message with one tap
-• Styles, themes, custom colors and patterns
-• Protected chats, passcode lock, emergency wipe
-• Backups that you encrypt yourself
-
-The optional AI assistant uses your own free Google Gemini key — requests go from your phone straight to Google, and only when you tap a button.
-
-No ads. We never sell your data and can't read your chats.
-```
+Джерело одне — файли `android/app/src/main/play/listings/{uk,en-US}/`: `title.txt` (≤30), `short-description.txt` (≤80),
+`full-description.txt` (≤4000). Тут їх не дублюємо. Повний опис розширено 13.12.2026 за порадою тестувальників (пошук у Play):
+розділи, природні ключові слова (приватний месенджер, шифрування, групові чати, дзвінки). Не писати назв інших месенджерів, «найкращий», «№1»
+(правила метаданих Play) і функцій, яких ще немає у випущеній версії.
 
 ## 4. Вміст застосунку (App content)
 
@@ -201,6 +154,26 @@ No ads. We never sell your data and can't read your chats.
 Дякую!
 ```
 Тестувальники з сайтовою версією: Play-версія ставиться поверх (той самий ключ), листування лишається.
+
+### Заявка на повний випуск (анкета Play Console)
+
+Умова — 12 тестувальників, підписаних 14 днів поспіль. Групу `testers-community` додано 05.12.2026, тож **не раніше 19.12.2026**; точний
+лічильник — Play Console → «Панель». Подає власник (або агент на його слово). Відповіді — **лише правда**: готова анкета від TestersCommunity
+(13.12.2026) приписувала опитування, сесії з користувачами й «підтвердження виходу», яких не було, — її не копіювати.
+
+Заготовки англійською, до 300 знаків. Перед поданням: версія зі «Розповісти» й «Оцінити» вже має бути випущена.
+
+1. **How did you recruit testers?** (власник: якщо сервіс не оплачено — прибрати «paid»)
+   `I invited people I know, who are the app's real audience, through my own tester group, and used a paid testing provider (Testers Community) to cover more devices and Android versions.`
+2. **How easy was it to recruit testers?** — вибирає власник.
+3. **Engagement:** `Testers installed the app from Google Play and tried chats, photos, stickers, video notes and notifications on their own phones. Some sent comments through the in-app feedback form, and the testing provider sent a written report.`
+4. **Feedback summary and how collected:** `Collected with the in-app "Ideas and bugs" form and a written report. Testers asked for sticker packs, selecting several messages and photos, more reliable notifications, an easy way to share and rate the app, and a fuller store description.`
+5. **Intended audience:** `People aged 16+ who want a private space for their closest ones: couples, families and close friends. Not designed for children or for public communities.`
+6. **Value:** `Private end-to-end encrypted chats and calls for close people, plus things they do together: shared notes and lists, live location, time capsules. Chats are stored only on users' devices. No ads, no data selling.`
+7. **Installs in the first year** — оцінює власник.
+8. **Changes made after the test:** `Added sticker packs from users' own photos, selection of several messages, photo albums, more reliable notifications on weak networks, easier message gestures, "Tell others" and "Rate" options, and rewrote the store description.`
+9. **Why ready:** `Testers reported no crashes in their report. Every release passes unit, interface, database migration and end-to-end tests. Feedback from the closed test is already in the app, and crash and delivery monitoring is in place.`
+10. **What did you do differently this time?** — лише для повторної заявки.
 
 ## 6. Переїзд із сайту в Play
 

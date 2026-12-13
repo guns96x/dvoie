@@ -87,6 +87,7 @@ fun AlbumBubble(
                 interactionSource = remember { MutableInteractionSource() }, indication = null,
                 onClick = { Haptic.tick(view); if (selecting) onToggleAll() else onMenu(list.last()) },
                 onLongClick = { Haptic.long(view); if (selecting) onRange(list.last()) else onLongAll() },
+                onDoubleClick = if (selecting) null else ({ love(list.last(), view) }),
             )
             .pointerInput(first.id, selecting) {
                 if (selecting) return@pointerInput
@@ -154,6 +155,7 @@ fun AlbumBubble(
                                         Cell(m, L("Фото {0} з {1}", i + 1, list.size), selecting, selected(m), Modifier.weight(ratios[i]).fillMaxHeight().combinedClickable(
                                             onClick = { if (selecting) { Haptic.tick(view); onToggle(m) } else if (m.status == -1) onRetry(m) else onOpen(m) },
                                             onLongClick = { Haptic.long(view); if (selecting) onRange(m) else onLong(m) },
+                                            onDoubleClick = if (selecting || m.status == -1) null else ({ love(m, view) }),
                                         ))
                                     }
                                 }
@@ -168,6 +170,13 @@ fun AlbumBubble(
             }
         }
     }
+}
+
+/** Подвійний дотик по фото альбому — вибрана реакція саме на нього (як на звичайному повідомленні, [Bubble]). */
+private fun love(m: Msg, view: android.view.View) {
+    Haptic.tick(view)
+    val e = Prefs.doubleTap.value
+    if (m.reactionMine != e) Repo.react(m, e)
 }
 
 @Composable

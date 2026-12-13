@@ -519,13 +519,16 @@ fun SearchScreen(nav: NavController) {
     var error by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     val focus = remember { FocusRequester() }
+    val ctx = LocalContext.current
+    var myNick by remember { mutableStateOf<String?>(null) }   // для запрошення: щоб без мережі дотик не чекав
 
     LaunchedEffect(Unit) { focus.requestFocus() }
+    LaunchedEffect(Unit) { myNick = runCatching { Repo.myProfile() }.getOrNull()?.username }
     LaunchedEffect(q) {
         error = null
-        if (q.trim().length < 3) { results = emptyList(); return@LaunchedEffect }
+        if (q.trim().length < 3) { results = emptyList(); busy = false; return@LaunchedEffect }
+        busy = true   // ще до паузи: інакше між літерами блимало «Нікого не знайдено»
         delay(350)
-        busy = true
         // скасування (людина друкує далі) — не помилка: інакше під полем лишався текст «…was cancelled»
         results = try { Repo.search(q) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { error = e.message; emptyList() }
         busy = false
@@ -564,6 +567,18 @@ fun SearchScreen(nav: NavController) {
         error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(16.dp)) }
         if (!busy && q.trim().length >= 3 && results.isEmpty() && error == null) {
             Text(L("Нікого не знайдено"), color = c.secondary, modifier = Modifier.padding(16.dp))
+            // Людини ще немає в Dvoie — покликати звідси ж
+            Row(Modifier.fillMaxWidth().clickable { inviteToDvoie(ctx, myNick) }
+                .padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(48.dp).clip(CircleShape).background(c.brand), contentAlignment = Alignment.Center) {
+                    Icon(Lu.UserPlus, null, tint = Color.White, modifier = Modifier.size(24.dp))
+                }
+                Spacer(Modifier.width(12.dp))
+                Column {
+                    Text(L("Запросити в Dvoie"), fontWeight = FontWeight.SemiBold, fontSize = 16.sp, color = c.text)
+                    Text(L("Надіслати посилання будь-яким застосунком"), color = c.secondary, fontSize = 13.sp)
+                }
+            }
         }
         LazyColumn {
             items(results, key = { it.uid }) { p ->
@@ -667,6 +682,8 @@ fun SettingsScreen(nav: NavController, section: String? = null) {
             SettingsGroup(null) {
                 SettingsItem(Lu.AudioLines, L("Зараз грає"), L("Ділитися музикою та іграми"), Color(0xFFE5508C)) { nav.navigate("settings/activity") }
                 SettingsItem(Lu.Lightbulb, L("Ідеї та помилки"), L("Що покращити, чого бракує, що зламалось"), Color(0xFFF2B33D)) { nav.navigate("settings/feedback") }
+                SettingsItem(Lu.UserPlus, L("Розповісти про Dvoie"), L("Запросити близьких посиланням"), Color(0xFF3A8DFF)) { Haptic.tick(view); inviteToDvoie(ctx, profile?.username) }
+                if (ua.dvoie.chat.BuildConfig.PLAY) SettingsItem(Lu.Star, L("Оцінити в Google Play"), L("Кілька слів теж допоможуть"), Color(0xFFFF8A3D)) { Haptic.tick(view); rateInPlay(ctx) }
                 SettingsItem(Lu.Download, L("Застосунок"), L("Версія {0} · оновлення, журнал помилок", ua.dvoie.chat.data.Updater.currentName), Color(0xFF14B8A6), divider = false) { nav.navigate("settings/app") }
             }
             footer()

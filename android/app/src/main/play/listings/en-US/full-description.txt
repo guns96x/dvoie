@@ -1,17 +1,34 @@
-Dvoie is a messenger for the people closest to you: partners, family, friends. Everything you write is encrypted on your phone and can only be decrypted by the person you're talking to. Keys never leave your devices, and your chats are stored only on them.
+Dvoie is a private messenger for the people closest to you: partners, family, friends. Everything you write is encrypted on your phone and can only be decrypted by the person you're talking to. Keys never leave your devices, and your chats are stored only on them.
 
-What Dvoie can do:
-• End-to-end encrypted messages, photos, videos, files and voice notes
+MESSAGING
+• End-to-end encrypted messages, photos, videos, files and voice notes, using the Signal protocol
 • Round video notes and voice messages that play one after another
-• Voice and video calls
-• Location sharing — once or live for a chosen time
+• Group chats for family and friends, up to 50 people
+• Albums, stickers, GIFs, reactions, and sticker packs made from your own photos
+• Send at a chosen time or when the other person comes online, or send silently
+• One-time photos and messages
+
+CALLS
+• Encrypted voice and video calls
+
+FOR COUPLES AND FAMILIES
+• Location sharing, once or live for a chosen time, meeting points on the map and directions to them
 • Shared notes, shopping lists and reminders
 • Time capsules: messages that open on a date you choose
-• Seal — your personal mark, stamped on a message with one tap
+• Seal: your personal mark, stamped on a message with one tap
 • Styles, themes, custom colors and patterns
-• Protected chats, passcode lock, emergency wipe
-• Backups that you encrypt yourself
 
-The optional AI assistant uses your own free Google Gemini key — requests go from your phone straight to Google, and only when you tap a button.
+SECURITY AND PRIVACY
+• Passcode and fingerprint lock, protected chats
+• A separate code that shows an empty app, and an emergency wipe code
+• Chats are encrypted on your phone too
+• Notifications without text or names, if you prefer
+• Backups that you encrypt yourself
+• Save a chat or selected messages to a folder or an archive
+
+OPTIONAL AI ASSISTANT
+Translation, chat search, voice to text. It uses your own free Google Gemini key: requests go from your phone straight to Google, and only when you tap a button. Don't need it? Just leave it off.
 
 No ads. We never sell your data and can't read your chats.
+
+Have an idea, or something isn't working? Settings → Ideas and bugs. We read everything.

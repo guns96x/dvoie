@@ -22,6 +22,7 @@ import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -182,7 +183,9 @@ fun EmojiGrid(height: Dp, modifier: Modifier = Modifier, onPick: (String) -> Uni
                 var tones by remember(it) { mutableStateOf<List<String>?>(null) }
                 val mark = c.secondary.copy(alpha = 0.5f)
                 Box(
-                    Modifier.aspectRatio(1f).clip(CircleShape).combinedClickable(
+                    // чутлива вся клітинка (без clip): з колом дотик у кут між смайликами пропадав
+                    Modifier.aspectRatio(1f).combinedClickable(
+                        interactionSource = null, indication = ripple(bounded = false, radius = 22.dp),
                         onClick = { onPick(it.emoji) },
                         onLongClick = if (it.variants.isEmpty()) null else ({ Haptic.long(view); tones = EmojiData.supported(it.variants) }),
                     ).then(if (it.variants.isEmpty()) Modifier else Modifier.drawBehind {
@@ -217,9 +220,9 @@ fun RowScope.QuickReactionRow(mine: String?, onPick: (String) -> Unit, onSetDoub
     val size = with(LocalDensity.current) { 27.dp.toSp() }
     order.forEach { e ->
         Box(
-            Modifier.weight(1f).height(42.dp).clip(CircleShape)
-                .background(if (mine == e) c.accent.copy(alpha = 0.25f) else Color.Transparent)
-                .combinedClickable(onClick = { onPick(e) }, onLongClick = { onSetDouble(e) }),
+            Modifier.weight(1f).height(42.dp)
+                .background(if (mine == e) c.accent.copy(alpha = 0.25f) else Color.Transparent, CircleShape)
+                .combinedClickable(interactionSource = null, indication = ripple(bounded = false, radius = 21.dp), onClick = { onPick(e) }, onLongClick = { onSetDouble(e) }),
             contentAlignment = Alignment.Center,
         ) { Text(e, fontSize = size, maxLines = 1, softWrap = false) }
     }
