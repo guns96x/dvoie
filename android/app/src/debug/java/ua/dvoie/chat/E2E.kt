@@ -31,6 +31,7 @@ object E2E {
         outFile = File(ctx.filesDir, "e2e.out")
         val f = File(ctx.filesDir, "e2e.txt")
         val lines = f.readLines().map { it.trim() }.filter { it.isNotEmpty() && !it.startsWith("#") }
+        Repo.startSync()   // служба працює без екрана, а живі слухачі сам застосунок вмикає лише на екрані
         Repo.refreshMe()
         log("== @${Repo.me.value?.username ?: Repo.uid} : ${lines.size} команд")
         for (l in lines) {
@@ -114,6 +115,15 @@ object E2E {
                 Repo.fs.collection("users").document(Repo.uid!!).collection("private").document("fcm").update("tokens", emptyList<String>()).await()
                 Repo.stopSync(); log("     слухачі й пуші вимкнено")
             }
+            // згорнутий застосунок: слухачі вимкнено, повідомлення приносить лише пуш (справжній, через Google)
+            "background" -> { Repo.pauseSync(); ok(!Repo.synced, "у фоні: слухачі вимкнено") }
+            // дзвінок без WebRTC: лише сигнали — подзвонити, покласти слухавку, чи дзвонить мені
+            "ring", "unring" -> {
+                val c = chatOf(a[1]); val peer = Repo.dao.chat(c)!!.peerUid
+                ua.dvoie.chat.call.CallManager.send(c, peer, if (a[0] == "ring") "offer" else "hangup", "e2e" + a[2], false, org.json.JSONObject().put("sdp", "x"))
+                log("     ${a[0]} ${a[1]}")
+            }
+            "expectcall" -> { val on = a[1] == "on"; ok(waitFor(30) { (ua.dvoie.chat.call.CallManager.incoming.value != null) == on }, if (on) "дзвонить" else "дзвінок прибрано") }
             "inbox" -> { ua.dvoie.chat.data.InboxWorker.enqueue(ctx); log("     перевірка скриньки") }
             "missing" -> { val c = chatOf(a[1]); ok(find(c, rest(2), false) == null, "ще не отримано: ${rest(2)}") }
             "listen" -> { ctx.getSharedPreferences("app", 0).edit().remove("fcm_sent").apply(); Repo.startSync(); log("     слухачі й пуші ввімкнено") }

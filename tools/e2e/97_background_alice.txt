@@ -1,0 +1,11 @@
+# Згорнутий застосунок bob: слухачів немає, усе приносить пуш; відповідь у групу з фону
+send bob Привіт @R
+group Фон-@R bob
+expect g:Фон-@R Бачу @R
+sleep 8
+send bob Перше @R
+send bob Друге @R
+expect bob Почув @R
+send g:Фон-@R Групове @R
+expect g:Фон-@R З фону @R
+status bob 2 Друге @R

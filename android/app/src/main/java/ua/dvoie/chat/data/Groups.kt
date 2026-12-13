@@ -36,6 +36,8 @@ object Groups {
     data class Server(val members: List<String>, val admins: List<String>, val owner: String, val addAll: Boolean)
 
     private val server = ConcurrentHashMap<String, Server>()
+    /** Слухачі вимкнено ([Repo.pauseSync]) — збережений склад застаріє: далі питаємо сервер. */
+    internal fun forgetServer() = server.clear()
     /** Хто з учасників друкує (chatId → uid) — для «Оксана друкує…». */
     private val _typingWho = MutableStateFlow<Map<String, String>>(emptyMap())
     val typingWho = _typingWho.asStateFlow()

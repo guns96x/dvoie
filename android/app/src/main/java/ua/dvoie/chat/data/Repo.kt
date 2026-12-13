@@ -68,7 +68,8 @@ object Repo {
     /** Чат, який людина зараз реально бачить: на екрані, без блокування кодом, прогорнутий донизу. */
     @Volatile var viewing: String? = null
 
-    data class Presence(val online: Boolean, val lastSeen: Long)
+    /** [away] — людина сама вийшла із застосунку (а не «давно не відмічалась»): показувати їй «друкує…» нікому. */
+    data class Presence(val online: Boolean, val lastSeen: Long, val away: Boolean = false)
 
     /** chatId -> мітка часу, коли співрозмовник востаннє друкував. */
     internal val _typing = MutableStateFlow<Map<String, Long>>(emptyMap())
@@ -104,16 +105,18 @@ object Repo {
             when (e) {
                 Lifecycle.Event.ON_START -> {
                     foreground = true; ua.dvoie.chat.ui.AppLock.onForeground(); startHeartbeat()
+                    pauseJob?.cancel()
+                    if (uid != null && profileReady) startSync()
                     // Людина повернулась у застосунок — не чекаємо паузи фонової черги
                     if (uid != null) scope.launch { downloadPending() }
                     // …і не надіслане (зокрема «!» після слабкого інтернету) пробуємо ще раз саме, без кнопки
                     if (uid != null && Net.online.value && ::db.isInitialized) scope.launch { runCatching { resendUnsent() } }
                 }
-                Lifecycle.Event.ON_STOP -> { foreground = false; Metrics.flush(); ua.dvoie.chat.ui.AppLock.onBackground(); heartbeat?.cancel(); setPresence(false) }
+                Lifecycle.Event.ON_STOP -> { foreground = false; Metrics.flush(); ua.dvoie.chat.ui.AppLock.onBackground(); heartbeat?.cancel(); setPresence(false); pauseSyncLater() }
                 else -> {}
             }
         })
-        auth.addAuthStateListener { if (it.currentUser != null && profileReady) startSync() }
+        auth.addAuthStateListener { if (it.currentUser != null && profileReady) { if (foreground) startSync() else startBackground() } }
         ua.dvoie.chat.ui.ChatSafety.init(a)
         // Автовидалення: перевіряємо щохвилини, поки процес живий (і одразу після запуску)
         scope.launch { while (true) { runCatching { purgeExpired() }; delay(60_000) } }
@@ -323,10 +326,10 @@ object Repo {
     /** Діагностика доставки (users/{uid}/private/diag), щоб бачити, чи доходять пуші. */
     fun diag(field: String, extra: Map<String, Any?> = emptyMap()) {
         val me = uid ?: return
-        // те саме (напр. «lastPush» на кожен пуш, «health» на кожен старт процесу) — не частіше разу на годину
+        // те саме (напр. «lastPush» на кожен пуш, «health» на кожен старт процесу) — не частіше разу на 6 годин
         val sig = extra.toString().hashCode()
         val now = System.currentTimeMillis()
-        if (prefs.getInt("diag_h_$field", 0) == sig && now - prefs.getLong("diag_t_$field", 0L) < 3_600_000) return
+        if (prefs.getInt("diag_h_$field", 0) == sig && now - prefs.getLong("diag_t_$field", 0L) < 6 * 3_600_000L) return
         prefs.edit().putInt("diag_h_$field", sig).putLong("diag_t_$field", now).apply()
         runCatching {
             fs.collection("users").document(me).collection("private").document("diag").set(
@@ -662,10 +665,62 @@ object Repo {
 
     // ---------------- Синхронізація ----------------
 
+    // Живі слухачі Firestore — лише поки застосунок на екрані (і ще [SYNC_GRACE] після згортання). Кожне ввімкнення —
+    // це 20–30 платних читань, а процес у фоні будить кожен пуш; до того ж згорнутий застосунок Android «заморожує»,
+    // тож слухачі там однаково мовчать. У фоні повідомлення приносить пуш ([fetchAndProcess]), страхують InboxWorker і LinkWorker.
+    private const val SYNC_GRACE = 3 * 60_000L
+    private var pauseJob: Job? = null
+    /** Слухачі ввімкнено. */
+    val synced: Boolean get() = chatsListener != null
+
+    private fun pauseSyncLater() {
+        pauseJob?.cancel()
+        pauseJob = scope.launch {
+            delay(SYNC_GRACE)
+            while (ua.dvoie.chat.call.CallManager.busy) delay(15_000)   // під час дзвінка слухачі потрібні
+            pauseSync()
+        }
+    }
+
+    /** Застосунок згорнуто: слухачів вимикаємо (на екран повернувся, поки чекали, — ні). */
+    @Synchronized
+    internal fun pauseSync() {
+        if (foreground || chatsListener == null) return
+        Log.d(TAG, "слухачі: вимкнено, застосунок згорнуто")
+        stopSync()
+        Groups.forgetServer()   // склад груп із сервера далі не оновлюється — надсилання у фоні спитає свіжий
+        scope.launch { listenAwaited() }
+    }
+
+    /** Процес підняли у фоні (пуш, робітник): усе, що треба, — без живих слухачів. */
+    private fun startBackground() {
+        uid ?: return
+        if (synced) return
+        Log.d(TAG, "слухачі: не вмикаємо, процес у фоні")
+        scope.launch {
+            // ключі й версія в профілі — раз на добу: на кожен пуш читати свій профіль ні до чого
+            val day = System.currentTimeMillis() / 86_400_000L
+            if (prefs.getLong("keys_day", 0L) != day && runCatching { ensureKeyPublished() }.isSuccess) prefs.edit().putLong("keys_day", day).apply()
+            runCatching { registerToken() }
+            resendUnsent()
+            downloadPending()
+            listenAwaited()
+        }
+    }
+
+    /** «Надіслати, коли буде в мережі» чекає й у фоні: слухаємо лише тих, на кого справді щось чекає. */
+    private suspend fun listenAwaited() {
+        val chats = dao.awaitingOnline().mapNotNull { dao.chat(it) }.filter { !it.isGroup }
+        synchronized(msgListeners) {
+            if (!synced) chats.forEach { c -> if (c.peerUid !in peerListeners) peerListeners[c.peerUid] = listenPeer(c.chatId, c.peerUid) }
+        }
+    }
+
     @Synchronized
     fun startSync() {
         val me = uid ?: return
         if (chatsListener != null) return
+        Log.d(TAG, "слухачі: увімкнено")
         scope.launch {
             runCatching { ensureKeyPublished() }
             if (profileReady) runCatching { publishEmail(me) }
@@ -792,7 +847,7 @@ object Repo {
             val online = d.getBoolean("online") ?: false
             val last = d.getLong("lastSeen") ?: 0L
             val fresh = online && System.currentTimeMillis() - last < 150_000
-            _presence.value = _presence.value + (peer to Presence(fresh, last))
+            _presence.value = _presence.value + (peer to Presence(fresh, last, away = !online))
             if (fresh) scope.launch { flushWhenOnline(chatId) }
             scope.launch { onPeerProfile(chatId, d.toProfile()) }
         }
@@ -905,36 +960,46 @@ object Repo {
     }
 
     suspend fun fetchAndProcess(chatId: String, msgId: String): Boolean {
-        val d = chatRef(chatId).collection("messages").document(msgId).get().await()
-        val r = if (d.exists()) processIncoming(chatId, d) else false
+        val me = uid ?: return false
+        val col = chatRef(chatId).collection("messages")
+        val server = com.google.firebase.firestore.Source.SERVER
+        // Не лише названий конверт, а й те в цьому чаті, про що пуш загубився: у фоні слухачів немає. Коштує так само —
+        // платимо за кожен знайдений документ. Межа — щоб довга черга не перечитувалась на кожен із її пушів.
+        val docs = col.whereEqualTo("to", me).limit(10).get(server).await().documents.toMutableList()
+        if (docs.size >= 10 && docs.none { it.id == msgId }) col.document(msgId).get(server).await().takeIf { it.exists() }?.let { docs += it }
+        var r = false
+        docs.sortedBy { it.getTimestamp("ts") }.forEach { if (processIncoming(chatId, it)) r = true }
         // Це саме повідомлення вже обробляє живий слухач чату: дочекаємось його, інакше onMessageReceived завершиться,
         // і телефон приспить застосунок раніше, ніж з'явиться сповіщення
-        while (d.id in processing) kotlinx.coroutines.delay(50)
+        while (msgId in processing || docs.any { it.id in processing }) kotlinx.coroutines.delay(50)
         return r
     }
 
     /**
      * Перевірити скриньку: забрати з сервера всі конверти для мене — коли пуш не впорався (слабкий зв'язок, тайм-аут),
-     * Google викинув частину пушів або слухач замовк. [full] — ще й чати, яких на телефоні немає (перше повідомлення).
+     * Google викинув частину пушів або слухач замовк. Один запит на всі чати й групи (collection group `messages`, індекс
+     * `to` — firestore.indexes.json): порожня скринька коштує одне читання, а не по одному-два на кожен чат.
      * false — щось не забрали (немає мережі): робітник повторить.
      */
-    suspend fun syncInbox(full: Boolean): Boolean {
+    suspend fun syncInbox(): Boolean {
         val me = uid ?: return true
-        var ok = true
-        val ids = dao.chats().filter { !it.isGroup || Groups.active(it) }.mapTo(LinkedHashSet()) { it.chatId }
-        if (full && !inDecoy) for (col in listOf("chats", "groups")) runCatching {
-            fs.collection(col).whereArrayContains("members", me).get(com.google.firebase.firestore.Source.SERVER).await().documents.forEach { ids += it.id }
-        }.onFailure { if (it is CancellationException) throw it; ok = false }
-        for (id in ids) try {
-            val docs = chatRef(id).collection("messages").whereEqualTo("to", me).get(com.google.firebase.firestore.Source.SERVER).await().documents
-            docs.sortedBy { it.getTimestamp("ts") }.forEach { processIncoming(id, it) }
-            while (docs.any { it.id in processing }) delay(50)
+        val docs = try {
+            fs.collectionGroup("messages").whereEqualTo("to", me).get(com.google.firebase.firestore.Source.SERVER).await().documents
         } catch (e: CancellationException) { throw e
         } catch (e: Exception) {
-            // «не учасник» (вийшли з групи, чат видалено) — повтор не допоможе
-            if ((e as? com.google.firebase.firestore.FirebaseFirestoreException)?.code != com.google.firebase.firestore.FirebaseFirestoreException.Code.PERMISSION_DENIED) ok = false
+            val offline = (e as? com.google.firebase.firestore.FirebaseFirestoreException)?.code == com.google.firebase.firestore.FirebaseFirestoreException.Code.UNAVAILABLE
+            if (!offline) logError("inbox", e)   // правила чи індекс: страховка не працює — це має бути видно в звіті
+            return false
         }
-        return ok
+        docs.sortedBy { it.getTimestamp("ts") }.forEach { d ->
+            val chatId = d.reference.parent.parent?.id ?: return@forEach
+            // група, з якої вийшли чи вилучили: запізнілі конверти не показуємо — їх прибере сервер
+            val c = dao.chat(chatId)
+            if (c != null && c.isGroup && !Groups.active(c)) return@forEach
+            processIncoming(chatId, d)
+        }
+        while (docs.any { it.id in processing }) delay(50)
+        return true
     }
 
     /**
@@ -1922,10 +1987,18 @@ object Repo {
         runCatching { chatRef(chatId).update(upd).await() }.onFailure { readSent.remove(chatId) }
     }
 
+    /** Співрозмовник точно не в застосунку: «друкує…» ніхто не побачить, а кожна позначка — платний запис і читання. Група — не знаємо. */
+    private fun peerAway(chatId: String): Boolean {
+        if (Groups.isGroupId(chatId)) return false
+        val peer = chatId.split('_').firstOrNull { it != uid } ?: return false
+        return _presence.value[peer]?.away == true
+    }
+
     private var lastTypingSent = 0L
     fun typing(chatId: String) {
         val me = uid ?: return
         val now = System.currentTimeMillis()
+        if (peerAway(chatId)) return
         if (now - lastTypingSent < 4000) return   // показ у співрозмовника — 6 с після позначки
         lastTypingSent = now
         chatRef(chatId).update("typing.$me", now)
@@ -1936,6 +2009,7 @@ object Repo {
     fun activity(chatId: String, kind: String) {
         val me = uid ?: return
         val now = System.currentTimeMillis()
+        if (peerAway(chatId)) return
         if (now - lastActSent < 4000) return
         lastActSent = now
         chatRef(chatId).update("act.$me", mapOf("k" to kind, "t" to now))
@@ -2053,7 +2127,7 @@ class ScheduledWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(
 /** Перевірка скриньки у фоні — страховка для пушів ([Repo.syncInbox]): щойно є мережа, навіть якщо застосунок закритий. */
 class InboxWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, params) {
     override suspend fun doWork(): Result =
-        if (Repo.syncInbox(full = true)) Result.success() else if (runAttemptCount < 8) Result.retry() else Result.success()
+        if (Repo.syncInbox()) Result.success() else if (runAttemptCount < 8) Result.retry() else Result.success()
 
     companion object {
         fun enqueue(ctx: Context, delaySec: Long = 0) {

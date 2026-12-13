@@ -1,0 +1,7 @@
+# Дзвінок на згорнутий застосунок: пуш показує його, «поклав слухавку» — прибирає
+expect bob Чекаю @R
+sleep 3
+ring bob @R
+sleep 8
+unring bob @R
+expect bob Бачив @R

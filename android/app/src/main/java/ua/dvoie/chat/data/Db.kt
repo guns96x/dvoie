@@ -206,6 +206,10 @@ interface MsgDao {
     @Query("SELECT * FROM messages WHERE chatId = :chatId AND fromMe = 1 AND status = 0 AND deleted = 0 AND sendAt = -1 ORDER BY ts")
     suspend fun whenOnline(chatId: String): List<Msg>
 
+    /** Чати, де щось чекає, поки співрозмовник з'явиться в мережі. */
+    @Query("SELECT DISTINCT chatId FROM messages WHERE fromMe = 1 AND status = 0 AND deleted = 0 AND sendAt = -1")
+    suspend fun awaitingOnline(): List<String>
+
     /** Журнал дзвінків для вкладки «Дзвінки». */
     @Query("SELECT * FROM messages WHERE type = 'call' AND deleted = 0 ORDER BY ts DESC LIMIT 300")
     fun calls(): Flow<List<Msg>>

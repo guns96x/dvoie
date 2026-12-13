@@ -110,6 +110,11 @@ service cloud.firestore {
       }
     }
 
+    // Скринька: усі конверти для мене одним запитом — з усіх чатів і груп (застосунок перевіряє її у фоні, docs/COSTS.md)
+    match /{path=**}/messages/{msgId} {
+      allow list: if signedIn() && resource.data.to == me();
+    }
+
     match /chats/{chatId} {
       allow read: if signedIn() && me() in resource.data.members;
       allow create: if signedIn()
@@ -124,15 +129,16 @@ service cloud.firestore {
 
       // Повідомлення — лише шифротекст. Отримувач забирає й видаляє.
       match /messages/{msgId} {
-        allow read: if isMember(chatId);
+        // Читати й видаляти — за самим конвертом: перевірка складу чату (isMember) — ще одне платне читання на кожну дію,
+        // а «кому» й «від кого» вже перевірено при створенні. Немає документа — його вже забрали, це не помилка.
+        allow get, delete: if signedIn() && (resource == null || resource.data.to == me() || resource.data.from == me());
+        allow list: if signedIn() && (resource.data.to == me() || resource.data.from == me());
         allow create: if isMember(chatId)
           && request.resource.data.from == me()
           && request.resource.data.to in chat(chatId).members
           && request.resource.data.to != me()
           && request.resource.data.ct is string
           && request.resource.data.ct.size() < 900000;
-        allow delete: if isMember(chatId)
-          && (resource.data.to == me() || resource.data.from == me());
         allow update: if false;
       }
 
@@ -163,11 +169,12 @@ service cloud.firestore {
 
       // Сигналінг дзвінків
       match /signals/{sigId} {
-        allow read: if isMember(chatId);
+        allow get, delete: if signedIn() && (resource == null || resource.data.to == me() || resource.data.from == me());
+        allow list: if signedIn() && (resource.data.to == me() || resource.data.from == me());
         allow create: if isMember(chatId) && request.resource.data.from == me()
+          && request.resource.data.to in chat(chatId).members   // інакше «дзвінок» полетів би пушем сторонній людині
           && request.resource.data.keys().hasOnly(['from', 'to', 'kind', 'callId', 'video', 'ts', 'eph', 'iv', 'ct'])
           && request.resource.data.ct is string && request.resource.data.ct.size() < 200000;   // SDP з кандидатами — кілька КБ
-        allow delete: if isMember(chatId);
         allow update: if false;
       }
     }

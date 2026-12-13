@@ -442,6 +442,8 @@ object CallManager {
     val incoming = _incoming.asStateFlow()
     private val _session = MutableStateFlow<CallSession?>(null)
     val session = _session.asStateFlow()
+    /** Іде дзвінок або хтось дзвонить. */
+    val busy: Boolean get() = _session.value != null || _incoming.value != null
     private val earlyIce = mutableMapOf<String, MutableList<IceCandidate>>()
     private val handled = Collections.synchronizedSet(mutableSetOf<String>())
     private val listeners = mutableMapOf<String, ListenerRegistration>()
@@ -466,7 +468,7 @@ object CallManager {
         }.onFailure { Log.w(TAG, "send $kind", it) }
     }
 
-    /** Слухаємо сигнали в кожному чаті (поки застосунок живий). */
+    /** Слухаємо сигнали в кожному чаті, поки застосунок на екрані; у фоні про дзвінок каже пуш — і слухаємо лише той чат. */
     private val listenRetries = java.util.concurrent.ConcurrentHashMap<String, Int>()
     @Volatile private var listenGen = 0   // після stopListening відкладені повтори вже не вмикають слухачів
 
@@ -538,10 +540,12 @@ object CallManager {
                 val inc = Incoming(chatId, callId, from, video, j.getString("sdp"))
                 _incoming.value = inc
                 IncomingUi.show(app, inc)
+                listen(chatId)   // з фону: «поклав слухавку» й дані з'єднання — наживо, не лише пушем
                 // ніхто не відповів і сигнал «поклав слухавку» загубився — прибираємо самі
                 Repo.scope.launch(Dispatchers.Main) {
                     kotlinx.coroutines.delay(55_000)
                     if (_incoming.value?.callId == callId) { _incoming.value = null; IncomingUi.cancel(app) }
+                    if (!busy && !Repo.synced) stopListening()
                 }
             }
             "answer" -> if (s?.callId == callId) s.onAnswer(j.getString("sdp"))

@@ -1,0 +1,13 @@
+# Пара до 97_background_alice.txt
+expect alice Привіт @R
+expectgroup Фон-@R 2
+send g:Фон-@R Бачу @R
+sleep 3
+background
+expect alice Перше @R
+expect alice Друге @R
+expectnotif alice loud Друге @R
+send alice Почув @R
+expect g:Фон-@R Групове @R
+send g:Фон-@R З фону @R
+sleep 5

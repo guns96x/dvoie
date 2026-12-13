@@ -1,0 +1,6 @@
+# Пара до 98_callbg_alice.txt
+send alice Чекаю @R
+background
+expectcall on
+expectcall off
+send alice Бачив @R

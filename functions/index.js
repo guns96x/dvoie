@@ -396,15 +396,20 @@ exports.onNote = onDocumentWritten("chats/{chatId}/notes/{noteId}", async (event
 });
 
 // Прибирання: недоставлене старше 30 днів, сигналінг старше доби, медіа старше 14 днів.
-exports.cleanup = onSchedule("every day 04:00", async () => {
+exports.cleanup = onSchedule({ schedule: "every day 04:00", timeoutSeconds: 540 }, async () => {
   const now = Date.now();
   const old = Timestamp.fromMillis(now - 30 * 864e5);
   const oldSig = Timestamp.fromMillis(now - 864e5);
   for (const [group, cutoff] of [["messages", old], ["signals", oldSig]]) {
-    const snap = await db.collectionGroup(group).where("ts", "<", cutoff).limit(500).get();
-    const batch = db.batch();
-    snap.docs.forEach((d) => batch.delete(d.ref));
-    if (!snap.empty) await batch.commit();
+    // по 500, доки не скінчиться (раніше — лише 500 за ніч: решта лежала б і накопичувалась); межа — 50 тис. за раз
+    for (let i = 0; i < 100; i++) {
+      const snap = await db.collectionGroup(group).where("ts", "<", cutoff).limit(500).get();
+      if (snap.empty) break;
+      const batch = db.batch();
+      snap.docs.forEach((d) => batch.delete(d.ref));
+      await batch.commit();
+      if (snap.size < 500) break;
+    }
   }
   const [files] = await admin.storage().bucket().getFiles({ prefix: "media/" });
   const [gfiles] = await admin.storage().bucket().getFiles({ prefix: "gmedia/" });
