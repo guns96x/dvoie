@@ -7,6 +7,7 @@ g() { git -c core.quotepath=off "$@" 2>/dev/null; }
 dirty=$(g status --short | head -20)
 ahead=$(g rev-list --count '@{u}..HEAD')
 next=$(awk '/^## Чекає випуску/{f=1;next} /^## /{f=0} f' docs/NEXT.md 2>/dev/null | sed '/^[[:space:]]*$/d' | head -30)
+todo=$(awk '/^## Далі/{f=1;next} /^## /{f=0} f' docs/NEXT.md 2>/dev/null | sed '/^[[:space:]]*$/d' | head -20)
 
 ctx="Стан репозиторію Dvoie на початку сесії:"
 if [ -n "$dirty" ]; then ctx="$ctx
@@ -18,6 +19,9 @@ $dirty"; else ctx="$ctx
 if [ -n "$next" ]; then ctx="$ctx
 - Чекає наступного випуску застосунку (docs/NEXT.md):
 $next"; fi
+if [ -n "$todo" ]; then ctx="$ctx
+- Звідки продовжити (docs/NEXT.md → «Далі»):
+$todo"; fi
 
 # --text — звичайний текст для людей та інших ШІ (Codex, Gemini…); без нього — JSON для хука Claude Code
 if [ "$1" = "--text" ]; then printf '%s\n' "$ctx"; exit 0; fi
