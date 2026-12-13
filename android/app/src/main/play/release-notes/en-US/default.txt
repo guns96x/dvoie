@@ -1,6 +1,6 @@
-Tap a message for its menu, press and hold to select it right away.
-All reaction emoji in one list; the category icons follow as you scroll.
-Quick reactions adapt: what you use most moves to the front.
-Double tap adds the reaction you choose in settings.
-Share the selection: photos, files and texts go to any app or folder without saving them first.
-Invite your loved ones right from settings or people search.
+Dvoie does less work and uses less data in the background; notifications arrive as before.
+Recently added:
+• tap a message for its menu, press and hold to select it;
+• all reaction emoji in one list, double tap adds your chosen reaction;
+• share the selection to any app or folder;
+• invite your loved ones from settings or people search.
