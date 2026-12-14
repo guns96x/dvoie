@@ -31,4 +31,7 @@ Translation, chat search, voice to text. It uses your own free Google Gemini key
 
 No ads. We never sell your data and can't read your chats.
 
+OPEN SOURCE
+Dvoie is free software under the GNU AGPL v3. Source code of every version: https://dvoie-chat-1611.web.app/source.html
+
 Have an idea, or something isn't working? Settings → Ideas and bugs. We read everything.

@@ -41,7 +41,7 @@
    `git tag -a vX.Y.Z <коміт версії> -m "X.Y.Z (код)"` (мітки є від v2.12.1) і копія всієї історії одним файлом:
    `git bundle create releases/backup/dvoie-git-<дата>.bundle --all`. Відновити: `git clone <файл>.bundle dvoie`. Файл не в git; тримайте
    копію й поза комп'ютером (разом із ключами — docs/SECRETS.md).
-5. **Код випуску — відкрити одразу (AGPL):** перевірити, що в нових комітах немає особистого й секретів → `git push origin main vX.Y.Z` →
+5. **Код випуску — відкрити одразу (AGPL):** перевірити, що в нових комітах немає особистого й секретів → `git -c credential.helper= -c credential.helper='!gh auth git-credential' push origin main vX.Y.Z` (звичайний `git push` зависає на вікні входу) →
    `bash tools/source.sh X.Y.Z` → коміт `hosting/source.html` → перевірка `version.json` → `firebase deploy --only hosting`.
 
 ## Випущено
