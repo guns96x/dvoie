@@ -1,6 +1,6 @@
 # Dvoie
 
-Приватний месенджер для Android «на двох» — пари, родини, близьких. Наскрізне шифрування (Signal), дзвінки, голосові,
+Приватний месенджер для Android — для пар, родин і близьких. Наскрізне шифрування (Signal), дзвінки, голосові,
 кружечки, капсули часу, тихий режим, зашифровані резервні копії у власне сховище.
 
 **Почніть звідси → [docs/GUIDE.md](docs/GUIDE.md)** — що де лежить, як зібрати й опублікувати, як усе влаштовано.
@@ -10,6 +10,14 @@
 - код застосунку — `android/` (Kotlin, Jetpack Compose);
 - хмарні функції — `functions/`, сайт з оновленнями — `hosting/`;
 - публікація — `.\publish.ps1 -Notes "Що нового"` (лише за командою власника).
+
+## Код випущеної версії
+
+Кожен випуск позначено міткою `vX.Y.Z`; архів чинної версії — https://dvoie-chat-1611.web.app/source.html
+(source code of every released version: tags `vX.Y.Z`).
+
+Зібрати: JDK 21, Android SDK, у папці `android` — `gradlew :app:assembleDebug`; потрібні власні `android/app/google-services.json`
+(Firebase) і `android/keys.properties` (KLIPY, MapTiler, Dropbox — docs/SECRETS.md).
 
 ## Ліцензія
 

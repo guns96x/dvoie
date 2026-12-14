@@ -338,6 +338,9 @@ internal fun SearchField(q: String, hint: String, onQ: (String) -> Unit) {
     }
 }
 
+/** Саме такий напис, будь-якою мовою застосунку, — обов'язкова умова KLIPY (docs.klipy.com/attribution). */
+private const val KLIPY_HINT = "Search KLIPY"
+
 /** GIF: пошук; без запиту — "Недавні" стрічкою зверху і тренди нижче. */
 @Composable
 private fun GifTab(onPick: (Klipy.Item) -> Unit) {
@@ -347,7 +350,7 @@ private fun GifTab(onPick: (Klipy.Item) -> Unit) {
     val recents = remember { StickerStore.recents(ctx, "gifs") }
     val favs = remember { StickerStore.favorites(ctx, "gifs") }
     Column(Modifier.fillMaxSize()) {
-        SearchField(q, L("Пошук GIF")) { q = it }
+        SearchField(q, KLIPY_HINT) { q = it }
         KlipyGrid("gifs", q, columns = 2, header = if (q.isBlank() && recents.isNotEmpty()) recents else null, favs = if (q.isBlank()) favs else null, onPick = onPick)
     }
 }
@@ -418,7 +421,7 @@ private fun StickerTab(onSharePack: ((java.io.File, String) -> Unit)?, onPick: (
                 sel == -1 -> if (recents.isEmpty()) Hint(L("Тут з'являться стікери, які ви надсилали"))
                     else LocalGrid(recents, 4, "stickers", onPick) { favs = StickerStore.favorites(ctx, "stickers") }
                 sel == -2 -> if (!Klipy.enabled) NoKey() else Column {
-                    SearchField(q, L("Пошук стікерів")) { q = it }
+                    SearchField(q, KLIPY_HINT) { q = it }
                     KlipyGrid("stickers", q, columns = 4, onPick = onPick)
                 }
                 sel == -4 -> Hint(L("Зробіть свій набір стікерів із власних фото й картинок: натисніть ＋ унизу"))

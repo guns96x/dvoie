@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="uk" data-title-en="Source code — Dvoie">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Вихідний код — Dvoie</title>
+<style>
+  :root { --bg:#f5f4fb; --card:#ffffff; --text:#1f2a33; --muted:#5f6b78; --accent:#6a4ff0; --line:#e6e3f3; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#0f0e17; --card:#1a1927; --text:#eef1f5; --muted:#9aa6b3; --accent:#9b87ff; --line:#2b2940; } }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:16px/1.6 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; padding:16px; }
+  main { max-width:760px; margin:0 auto; background:var(--card); border-radius:18px; padding:28px 22px; box-shadow:0 8px 30px rgba(0,0,0,.08); }
+  h1 { margin:0 0 4px; font-size:28px; }
+  h2 { margin:28px 0 8px; font-size:19px; }
+  .muted { color:var(--muted); font-size:14px; }
+  a { color:var(--accent); }
+  li { margin:4px 0; }
+  nav { max-width:760px; margin:0 auto 12px; display:flex; gap:14px; flex-wrap:wrap; font-size:14px; }
+  table { width:100%; border-collapse:collapse; font-size:14px; }
+  td, th { border-bottom:1px solid var(--line); text-align:left; padding:8px 6px; vertical-align:top; }
+</style>
+</head>
+<body>
+<div data-lang="uk">
+<main>
+<h1>Вихідний код Dvoie</h1>
+<p>Dvoie — вільна програма під ліцензією <a href="https://www.gnu.org/licenses/agpl-3.0.html">GNU AGPL v3</a>. Ви можете читати, змінювати й поширювати її код на умовах цієї ліцензії.</p>
+<h2>Версія @V@ — чинна</h2>
+<p><a href="source/dvoie-@V@-source.zip">Завантажити код одним архівом</a> (ZIP, @M@ МБ) · <a href="https://github.com/guns96x/dvoie/tree/v@V@">той самий код на GitHub</a></p>
+<h2>Інші версії</h2>
+<p>Кожна випущена версія позначена міткою «v…» на <a href="https://github.com/guns96x/dvoie/tags">GitHub</a>: відкрийте мітку з номером вашої версії (він у застосунку: Налаштування → Застосунок).</p>
+<h2>Як зібрати</h2>
+<p>Потрібні JDK 21 і Android SDK. У папці <code>android</code>: <code>gradlew :app:assembleDebug</code>. Ключі сервісів і підпис застосунку до коду не входять — додайте власний <code>google-services.json</code> (Firebase) і <code>keys.properties</code>.</p>
+<p class="muted">Не вдалося отримати код? Напишіть: guns96x@gmail.com.</p>
+</main>
+</div>
+
+<div data-lang="en" hidden>
+<main>
+<h1>Dvoie source code</h1>
+<p>Dvoie is free software under the <a href="https://www.gnu.org/licenses/agpl-3.0.html">GNU AGPL v3</a>. You may read, modify and share its code under the terms of that license.</p>
+<h2>Version @V@ — current</h2>
+<p><a href="source/dvoie-@V@-source.zip">Download the code as one archive</a> (ZIP, @M@ MB) · <a href="https://github.com/guns96x/dvoie/tree/v@V@">the same code on GitHub</a></p>
+<h2>Other versions</h2>
+<p>Every released version has a “v…” tag on <a href="https://github.com/guns96x/dvoie/tags">GitHub</a>: open the tag with your version number (shown in the app: Settings → App).</p>
+<h2>How to build</h2>
+<p>You need JDK 21 and the Android SDK. In the <code>android</code> folder: <code>gradlew :app:assembleDebug</code>. Service keys and the app signature are not part of the code — add your own <code>google-services.json</code> (Firebase) and <code>keys.properties</code>.</p>
+<p class="muted">Could not get the code? Write to guns96x@gmail.com.</p>
+</main>
+</div>
+<script src="/nav.js"></script>
+<script src="/lang.js"></script>
+</body>
+</html>

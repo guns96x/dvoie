@@ -41,7 +41,7 @@ import kotlinx.coroutines.launch
 import ua.dvoie.chat.data.Feedback
 
 const val SITE = "https://dvoie-chat-1611.web.app"
-/** Вихідний код Dvoie (AGPL-3.0). Порожньо — репозиторій ще не опубліковано. */
+/** Вихідний код Dvoie. AGPL-3.0 вимагає код саме тієї версії, яку людина має: мітки vX.Y.Z — тут, архів — на сайті (/source.html). */
 const val SOURCE_URL = "https://github.com/guns96x/dvoie"
 
 /**
@@ -128,6 +128,7 @@ private val licenses = listOf(
     "AndroidX, Jetpack Compose, CameraX, Media3, Room, WorkManager" to "Apache-2.0 · Google",
     "Google Tink" to "Apache-2.0", "Guava" to "Apache-2.0",
     "Coil" to "Apache-2.0", "Lottie" to "Apache-2.0 · Airbnb", "Haze" to "Apache-2.0 · Chris Banes",
+    "SQLCipher" to "BSD-3-Clause · © ZETETIC LLC",
     "MapLibre Native" to "BSD-2-Clause · MapLibre contributors", "OkHttp, Okio" to "Apache-2.0 · Square",
     L("Мапи — MapTiler") to L("© MapTiler · дані карт © учасники OpenStreetMap (ODbL)"),
     "Lucide Icons" to "ISC", "Material Symbols" to "Apache-2.0 · Google",
@@ -160,8 +161,11 @@ fun LicensesSettings() {
         }
     }
     SettingsGroup(null) {
-        SettingsItem(Lu.ExternalLink, L("Повні тексти ліцензій"), "$SITE/licenses.html", Color(0xFF3A8DFF), divider = false) {
+        SettingsItem(Lu.ExternalLink, L("Повні тексти ліцензій"), "$SITE/licenses.html", Color(0xFF3A8DFF)) {
             runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("$SITE/licenses.html"))) }
+        }
+        SettingsItem(Lu.ExternalLink, L("Код цієї версії"), "$SITE/source.html", Color(0xFF2BB673), divider = false) {
+            runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("$SITE/source.html"))) }
         }
     }
     Spacer(Modifier.size(8.dp))

@@ -30,7 +30,8 @@ Claude Code підхоплює цей файл через `CLAUDE.md`; Codex, Ge
 **Публікації**
 - **Не публікуйте нову версію застосунку** (`publish.ps1`, випуск AAB у трек Play) без прямої команди власника «публікуй».
   «Не збирай» = лише `:app:compileDebugKotlin`.
-- Пуш на GitHub — лише на «запуш».
+- Код випущеної версії має бути відкритий (AGPL, рішення 14.12.2026): після кожного випуску — пуш `main` і мітки на GitHub та
+  `tools/source.sh` + сайт (docs/NEXT.md, крок 5). Між випусками пуш — лише на «запуш». Перед пушем — чи немає особистого й секретів.
 - Перед викладанням сайту (`firebase deploy --only hosting`) перевірте, що `versionCode` у живому `version.json` = локальному,
   інакше разом із сайтом підете й нова версія APK для самооновлення.
 
@@ -97,6 +98,7 @@ Claude Code підхоплює цей файл через `CLAUDE.md`; Codex, Ge
 | `tools/qa.sh`, `tools/test-one.sh`, `tools/e2e/` | Перевірка перед випуском (юніт, збірка, переклади, журні), окремий тест інтерфейсу і наскрізні сценарії на локальному сервері — docs/TESTING.md |
 | `tools/genai/` | Vertex AI / Gemini: `gen.py` (токен, генерація), `ask.py` (текстовий запит), `icon.py`, `sheet.py`, `cutout.py`; ключі — docs/SECRETS.md |
 | `tools/audit/` | Рев'ю коду й знімків моделями (`gemini_review.py`), результати — `tools/audit/out/` (не в git); звіт — docs/AUDIT.md |
+| `tools/source.sh` | Код випущеної версії для сайту: архів із мітки й сторінка `hosting/source.html` (вимога AGPL) |
 | `tools/stickers/` | Каталог безкоштовних стікерів: `catalog.py` (curate/build), набори — `packs.json` |
 | `tools/shots/`, `tools/perf/` | Знімки екранів з емулятора; профілювання й гортання |
 | `releases/` | Старі APK і файли mapping R8 (не в git) |
