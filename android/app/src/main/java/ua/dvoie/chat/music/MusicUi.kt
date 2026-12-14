@@ -21,7 +21,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -37,7 +36,6 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -56,7 +54,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 import ua.dvoie.chat.ui.Haptic
 import ua.dvoie.chat.ui.LocalChat
 
@@ -79,7 +76,6 @@ private fun Cover(t: Music.Track, size: Dp, game: Boolean = false) {
 fun ActivityBar(chatId: String, peerName: String) {
     val c = LocalChat.current
     val view = LocalView.current
-    val scope = rememberCoroutineScope()
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) { while (true) { delay(30_000); now = System.currentTimeMillis() } }
     val track = Music.peerTrack[chatId]?.takeIf { now - it.ts < TRACK_FRESH }
@@ -89,7 +85,6 @@ fun ActivityBar(chatId: String, peerName: String) {
     if (track == null && game == null) return
     Column(Modifier.padding(horizontal = 12.dp, vertical = 4.dp).fillMaxWidth().glass(ua.dvoie.chat.ui.Rd.m, depth = 8.dp)) {
         track?.let { t ->
-            val playing = Music.previewPlaying.value == Music.key(t)
             Row(Modifier.fillMaxWidth().clickable { openTrack = t }.padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
                 verticalAlignment = Alignment.CenterVertically) {
                 Cover(t, 36.dp)
@@ -100,10 +95,9 @@ fun ActivityBar(chatId: String, peerName: String) {
                         maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 Box(Modifier.size(40.dp).clip(CircleShape).clickable {
-                    Haptic.tick(view); scope.launch { if (!Music.togglePreview(t)) Music.listen(view.context, t) }
+                    Haptic.tick(view); Music.listen(view.context, t)
                 }, contentAlignment = Alignment.Center) {
-                    if (Music.previewLoading.value) CircularProgressIndicator(color = c.accent, strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
-                    else Icon(if (playing) ua.dvoie.chat.ui.Lu.PauseFill else ua.dvoie.chat.ui.Lu.PlayFill, if (playing) L("Пауза") else L("Прослухати"), tint = c.accent)
+                    Icon(ua.dvoie.chat.ui.Lu.PlayFill, L("Слухати повністю"), tint = c.accent)
                 }
             }
         }
@@ -128,9 +122,6 @@ fun ActivityBar(chatId: String, peerName: String) {
 private fun TrackSheet(t: Music.Track, peerName: String, onDismiss: () -> Unit) {
     val c = LocalChat.current
     val ctx = LocalContext.current
-    val scope = rememberCoroutineScope()
-    var noPreview by remember { mutableStateOf(false) }
-    val playing = Music.previewPlaying.value == Music.key(t)
     ua.dvoie.chat.ui.GlassSheet(onDismissRequest = onDismiss, containerColor = c.card) {
         Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 24.dp, vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Cover(t, 200.dp)
@@ -139,20 +130,10 @@ private fun TrackSheet(t: Music.Track, peerName: String, onDismiss: () -> Unit) 
             if (t.artist.isNotBlank()) Text(t.artist, color = c.secondary, fontSize = 16.sp, textAlign = TextAlign.Center)
             Text(L("{0} слухає в {1}", peerName, t.appName), color = c.secondary, fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp))
             Spacer(Modifier.height(20.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                SheetButton(if (playing) ua.dvoie.chat.ui.Lu.PauseFill else ua.dvoie.chat.ui.Lu.PlayFill,
-                    if (Music.previewLoading.value) L("Шукаю…") else if (playing) L("Пауза") else L("Уривок 30 с"), filled = false, modifier = Modifier.weight(1f)) {
-                    scope.launch { noPreview = !Music.togglePreview(t) }
-                }
-                SheetButton(ua.dvoie.chat.ui.Lu.MusicTwo, L("Слухати повністю"), filled = true, modifier = Modifier.weight(1f)) {
-                    Music.stopPreview(); Music.listen(ctx, t)
-                }
-            }
-            if (noPreview) Text(L("Уривка не знайшлося — відкрийте повністю"), color = c.secondary, fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp))
+            SheetButton(ua.dvoie.chat.ui.Lu.MusicTwo, L("Слухати повністю"), filled = true, modifier = Modifier.fillMaxWidth()) { Music.listen(ctx, t) }
             Spacer(Modifier.height(20.dp))
         }
     }
-    DisposableEffect(Unit) { onDispose { Music.stopPreview() } }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)

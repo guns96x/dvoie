@@ -95,6 +95,11 @@
 новий короткий тест у `Journeys.kt`; дрібниці й рідкісні екрани — без тестів. CI на GitHub не ведемо (один розробник, пуш
 рідко); збірка без `keystore.properties` все одно можлива (debug — стандартним ключем).
 
+**Провал журні — чи це застосунок?** Тестовий чат живе між запусками: дотики руками (надіслана гіфка, ненадіслане) ламають `GestureTest`.
+Спершу `adb -s emulator-5554 shell pm clear --user 0 ua.dvoie.chat` і ще раз. Емулятором може користуватися інша сесія —
+`adb shell dumpsys window | grep mCurrentFocus`. Вкладку «GIF» журні не перевіряє: у тестовому середовищі Compose сітка після
+завантаження з мережі вимірюється у фоновому потоці й падає («performMeasureAndLayout called during measure layout»); у застосунку — головний потік.
+
 ## Юніт-тести (без емулятора)
 
 `cd android; .\gradlew.bat :app:testDebugUnitTest` — `app/src/test`: Signal (сесії, PQXDH), згадки `@`, JSON складу групи й реакцій,

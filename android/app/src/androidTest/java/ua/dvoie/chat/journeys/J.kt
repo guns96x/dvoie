@@ -41,4 +41,14 @@ object J {
     fun ComposeTestRule.hasDesc(s: String) = onAllNodesWithContentDescription(s).fetchSemanticsNodes().isNotEmpty()
 
     fun t(uk: String) = L(uk)
+
+    /** Знімок екрана, щоб глянути очима: /sdcard/Android/data/ua.dvoie.chat/files/shots/<name>.png. */
+    fun shot(name: String) {
+        val ins = InstrumentationRegistry.getInstrumentation()
+        Thread.sleep(600)   // анімація панелі
+        runCatching {
+            val f = java.io.File(ins.targetContext.getExternalFilesDir("shots"), "$name.png")
+            f.outputStream().use { ins.uiAutomation.takeScreenshot().compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+        }
+    }
 }

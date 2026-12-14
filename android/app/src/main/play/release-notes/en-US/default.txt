@@ -1,5 +1,6 @@
 Dvoie does less work and uses less data in the background; notifications arrive as before.
 Recently added:
+• the song your loved one is playing now opens in full in your music app;
 • tap a message for its menu, press and hold to select it;
 • all reaction emoji in one list, double tap adds your chosen reaction;
 • share the selection to any app or folder;

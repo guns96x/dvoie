@@ -112,6 +112,25 @@ class Journeys {
         }
     }
 
+    /** «Оксана слухає»: смужка під шапкою → картка пісні з «Слухати повністю» (без уривків: умови iTunes, docs/LEGAL.md). */
+    @Test fun nowPlayingSheet() {
+        val ins = InstrumentationRegistry.getInstrumentation()
+        val track = ua.dvoie.chat.music.Music.Track("Журні-пісня", "Журні-гурт", "com.spotify.music", "Spotify", null, System.currentTimeMillis())
+        try {
+            J.launchFake().use {
+                rule.waitText("Оксана").performClick()
+                rule.waitUntil(J.WAIT) { rule.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().isNotEmpty() }
+                ins.runOnMainSync { ua.dvoie.chat.music.Music.peerTrack["a_b"] = track }
+                rule.waitDesc(t("Слухати повністю"))
+                rule.waitText("Журні-пісня").performClick()
+                rule.waitText(t("Слухати повністю"))
+                J.shot("music")
+            }
+        } finally {
+            ins.runOnMainSync { ua.dvoie.chat.music.Music.peerTrack.remove("a_b") }
+        }
+    }
+
     /** Свій набір стікерів: є у вкладці «Стікери» з кнопками «Додати стікери» й «Надіслати набір»; ＋ відкриває створення нового. */
     @Test fun stickerPackFlow() {
         val ctx = InstrumentationRegistry.getInstrumentation().targetContext

@@ -15,9 +15,7 @@ import android.content.pm.ApplicationInfo
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
-import android.media.AudioAttributes
 import android.media.MediaMetadata
-import android.media.MediaPlayer
 import android.media.session.MediaController
 import android.media.session.MediaSession
 import android.media.session.MediaSessionManager
@@ -225,7 +223,7 @@ object Music {
 
     /**
      * Назви з YouTube «брудні»: «Артист - Пісня (Official Video)», канал «АртистVEVO» / «Артист - Topic».
-     * Повертає чисті (назва, виконавець) — для смужки, пошуку уривка й відкриття треку.
+     * Повертає чисті (назва, виконавець) — для смужки й відкриття треку.
      */
     fun normalize(title: String, artist: String): Pair<String, String> {
         var a = artist.replace(Regex("(?i)\\s*-\\s*topic$"), "").replace(Regex("(?i)vevo$"), "")
@@ -330,54 +328,6 @@ object Music {
     }
 
     private fun installed(ctx: Context, pkg: String) = runCatching { ctx.packageManager.getPackageInfo(pkg, 0); true }.getOrDefault(false)
-
-    // ---------- Уривок (30 с) прямо в Dvoie ----------
-    val previewPlaying = mutableStateOf<String?>(null) // ключ треку, що зараз грає
-    val previewLoading = mutableStateOf(false)
-    private var player: MediaPlayer? = null
-
-    fun key(t: Track) = t.title + "|" + t.artist
-
-    /** Знаходимо 30-секундний уривок у відкритому каталозі iTunes і граємо його. */
-    suspend fun togglePreview(t: Track): Boolean {
-        if (previewPlaying.value == key(t)) { stopPreview(); return true }
-        stopPreview()
-        // номер запиту: подвійний тап чи «стоп» під час пошуку уривка — застарілий запит не створює другого плеєра
-        val gen = previewGen
-        previewLoading.value = true
-        val url = withContext(Dispatchers.IO) {
-            runCatching {
-                val q = Uri.encode("${t.artist} ${t.title}".trim())
-                val c = URL("https://itunes.apple.com/search?term=$q&entity=song&limit=1").openConnection() as HttpURLConnection
-                c.connectTimeout = 8000; c.readTimeout = 8000
-                val j = JSONObject(c.inputStream.bufferedReader().use { it.readText() })
-                j.optJSONArray("results")?.optJSONObject(0)?.optString("previewUrl")?.ifEmpty { null }
-            }.getOrNull()
-        }
-        if (gen != previewGen) return true
-        if (url == null) { previewLoading.value = false; return false }
-        ua.dvoie.chat.media.AudioPlayer.stop()
-        player = MediaPlayer().apply {
-            setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build())
-            setDataSource(url)
-            setOnPreparedListener { previewLoading.value = false; previewPlaying.value = key(t); it.start() }
-            setOnCompletionListener { stopPreview() }
-            setOnErrorListener { _, _, _ -> stopPreview(); true }
-            prepareAsync()
-        }
-        return true
-    }
-
-    @Volatile private var previewGen = 0
-
-    fun stopPreview() {
-        previewGen++
-        runCatching { player?.stop() }
-        runCatching { player?.release() }
-        player = null
-        previewPlaying.value = null
-        previewLoading.value = false
-    }
 }
 
 /**
