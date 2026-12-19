@@ -237,7 +237,12 @@ object Media {
                     }
                 }
                 handler.post(poll)
-                cont.invokeOnCancellation { tr.cancel() }
+                // Скасування приходить з потоку того, хто скасовує (фоновий робітник), а Transformer приймає виклики лише
+                // з головного потоку — інакше виняток в обробнику валить застосунок (diag 18–19.12, 2.18.1)
+                cont.invokeOnCancellation {
+                    handler.removeCallbacks(poll)
+                    handler.post { runCatching { tr.cancel() } }
+                }
             }
         }
 

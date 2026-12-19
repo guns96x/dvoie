@@ -1,3 +1,4 @@
+Fixed a crash while sending videos.
 Dvoie does less work and uses less data in the background; notifications arrive as before.
 Recently added:
 • the song your loved one is playing now opens in full in your music app;
