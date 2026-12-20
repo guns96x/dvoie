@@ -1,5 +1,6 @@
 New: Dvoie Mesh — messages get through without internet via phones with Dvoie nearby (Settings → “Without internet”).
 Fixed a crash while sending videos, video message recording and late call signals.
+“Shared” and the wishlist are now separate for each person, not one for everyone.
 Hide purchased items or reuse a shopping list with fresh checkboxes.
 Turn a shared note into a reminder for both of you in one tap.
 Songs your loved one is playing open in full in your music app.

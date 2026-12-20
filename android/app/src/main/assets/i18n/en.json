@@ -1571,5 +1571,14 @@
  "Увімкнено: телефон допомагає доставляти й сам знайде шлях": "On: your phone helps deliver and finds a way itself",
  "Немає інтернету — повідомлення піде на телефони з Dvoie поруч (Bluetooth, Wi‑Fi). Хто першим вийде на зв'язок, той і доставить. А ваш телефон так само допомагатиме іншим.": "No internet? Your message hops to phones with Dvoie nearby (Bluetooth, Wi‑Fi). Whoever gets a signal first delivers it. Your phone helps others the same way.",
  "Прочитати повідомлення може лише отримувач: телефони по дорозі не бачать ні тексту, ні кому воно.": "Only the recipient can read it: phones along the way see neither the text nor who it is for.",
- "Чесно: увімкнений телефон подає радіосигнал, і поруч його можна засікти. Там, де це небезпечно, вимикайте мережу — у сповіщенні є кнопка «Вимкнути».": "To be honest: when on, your phone emits a radio signal that can be detected nearby. Where that is dangerous, turn the mesh off — there is a “Turn off” button in the notification."
+ "Чесно: увімкнений телефон подає радіосигнал, і поруч його можна засікти. Там, де це небезпечно, вимикайте мережу — у сповіщенні є кнопка «Вимкнути».": "To be honest: when on, your phone emits a radio signal that can be detected nearby. Where that is dangerous, turn the mesh off — there is a “Turn off” button in the notification.",
+ "Поки порожньо": "Nothing here yet",
+ "Нотатки: {0}": "Notes: {0}",
+ "Купити: {0}": "To buy: {0}",
+ "Списки: {0}": "Lists: {0}",
+ "Нагадування: {0}": "Reminder: {0}",
+ "З кожною людиною — свій список бажань.": "Each person has their own wishlist with you.",
+ "З кожною людиною — свій спільний простір: нотатки, покупки, нагадування.": "A separate shared space with each person: notes, shopping, reminders.",
+ "Мої: {0} · {1}: {2}": "Mine: {0} · {1}: {2}",
+ "З ким поділитися?": "Share with whom?"
 }

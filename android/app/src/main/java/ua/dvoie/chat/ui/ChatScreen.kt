@@ -1395,7 +1395,9 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
                             DropdownMenuItem(text = { Text(L("Перейти до дати")) }, leadingIcon = { Icon(Lu.CalendarSearch, null, tint = c.accent) },
                                 onClick = { chatMenu = false; expanded = false; datePick = true })
                             if (!isGroup) DropdownMenuItem(text = { Text(L("Спільні нотатки")) }, leadingIcon = { Icon(Lu.NotebookPen, null, tint = c.accent) },
-                                onClick = { chatMenu = false; expanded = false; nav.navigate("notes") })
+                                onClick = { chatMenu = false; expanded = false; nav.navigate("notes/$chatId") })
+                            if (!isGroup) DropdownMenuItem(text = { Text(L("Список бажань")) }, leadingIcon = { Icon(Lu.Gift, null, tint = c.accent) },
+                                onClick = { chatMenu = false; expanded = false; nav.navigate("wishes/$chatId") })
                             if (!isGroup && ua.dvoie.chat.music.Music.peerSharing[chatId] != true) DropdownMenuItem(
                                 text = { Text(L("Попросити ділитися музикою")) },
                                 leadingIcon = { Icon(Lu.MusicTwo, null, tint = c.accent) },

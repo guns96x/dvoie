@@ -9,6 +9,7 @@ import ua.dvoie.chat.ui.DvoieTheme
 import ua.dvoie.chat.ui.NoteCard
 import ua.dvoie.chat.ui.NoteDraft
 import ua.dvoie.chat.ui.NoteEditor
+import ua.dvoie.chat.ui.notesLine
 import android.view.WindowManager
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -90,6 +91,19 @@ class Journeys {
                 assertEquals("Квитки", draft.value!!.data!!.getString("text"))
                 assertTrue(draft.value!!.original == null)
             }
+        }
+    }
+
+    /** «Спільне» з кількома людьми: картка огляду показує, скільки купити й найближче нагадування (свій простір у кожного чату). */
+    @Test fun sharedSummary() {
+        val now = System.currentTimeMillis()
+        val items = listOf(
+            Shared.Item("l", "a", "list", 1L, JSONObject("""{"title":"Вечеря","items":[{"t":"Хліб","d":true},{"t":"Сир","d":false}]}"""), true),
+            Shared.Item("r", "a", "reminder", 2L, JSONObject().put("text", "Квитки").put("at", now + 3_600_000), true))
+        J.launchFake().use {
+            val line = notesLine(items, now)
+            assertTrue(line, line.contains(L("Купити: {0}", 1)) && line.contains(L("Нагадування: {0}", "").trim()))
+            assertEquals(L("Поки порожньо"), notesLine(emptyList(), now))
         }
     }
 

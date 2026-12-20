@@ -87,9 +87,11 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
                     screen("view/{id}") { MediaViewer(nav, it.arguments!!.getString("id")!!) }
                     screen("security") { ua.dvoie.chat.ui.SecurityScreen(nav) }
                     screen("notes") { ua.dvoie.chat.ui.NotesScreen(nav) }
+                    screen("notes/{chat}") { ua.dvoie.chat.ui.NotesScreen(nav, it.arguments?.getString("chat")) }
                     screen("appearance") { ua.dvoie.chat.ui.AppearanceScreen(nav) }
                     screen("seal") { ua.dvoie.chat.ui.SealScreen(nav) }
                     screen("wishes") { ua.dvoie.chat.ui.WishesScreen(nav) }
+                    screen("wishes/{chat}") { ua.dvoie.chat.ui.WishesScreen(nav, it.arguments?.getString("chat")) }
                     screen("map/{id}") { ua.dvoie.chat.geo.MapScreen(nav, it.arguments!!.getString("id")!!) }
                 }
                 // Код під примусом / основний код перемкнули базу — заново відкриваємо список, щоб усе перечиталось з неї
@@ -106,7 +108,11 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
                     pendingChat.value = null
                     if (route == "chat/{id}" && cur?.arguments?.getString("id") == id) return@LaunchedEffect   // уже тут
                     // над списком чатів рівно один екран: «Назад» одразу повертає до списку
-                    nav.navigate(if (id == "@notes") "notes" else "chat/$id") { popUpTo("chats"); launchSingleTop = true }
+                    nav.navigate(when {
+                        id == "@notes" -> "notes"
+                        id.startsWith("@notes:") -> "notes/" + id.removePrefix("@notes:")
+                        else -> "chat/$id"
+                    }) { popUpTo("chats"); launchSingleTop = true }
                 }
                 if (!ua.dvoie.chat.ui.AppLock.locked.value) { ua.dvoie.chat.ui.ShareDialog(nav); with(ua.dvoie.chat.ui.SavedHint) { Overlay() } }
                 if (ua.dvoie.chat.ui.AppLock.locked.value) ua.dvoie.chat.ui.LockScreen()
@@ -131,7 +137,7 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
     private fun handleIntent(i: Intent?) {
         i?.getStringExtra("jump")?.let { ua.dvoie.chat.ui.AiJump.pending = it }
         i?.getStringExtra("chatId")?.let { pendingChat.value = it }
-        if (i?.getBooleanExtra("notes", false) == true) pendingChat.value = "@notes"
+        if (i?.getBooleanExtra("notes", false) == true) pendingChat.value = i.getStringExtra("notesChat")?.let { "@notes:$it" } ?: "@notes"
         if (i?.getBooleanExtra("update", false) == true) pendingUpdate.value = true
         ua.dvoie.chat.ui.Shortcuts.parse(i)?.let { pendingShare.value = it }
     }

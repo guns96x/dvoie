@@ -147,7 +147,7 @@ object Shared {
             "list" -> L("🛒 Список: ") + j.optString("title")
             else -> "📝 " + j.optString("title").ifBlank { j.optString("text").take(60) }
         }
-        Reminders.notify(ctx, noteId.hashCode(), L("{0} · спільне", name), text)
+        Reminders.notify(ctx, noteId.hashCode(), L("{0} · спільне", name), text, notesChat = chatId)
     }
 
     // ---------------- Список бажань ----------------
@@ -270,10 +270,11 @@ object Reminders {
         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
     )
 
-    fun notify(ctx: Context, nid: Int, title: String, text: String, chat: String? = null, msg: String? = null) {
+    /** [notesChat] — тап відкриває «Спільне» саме з цим чатом (без нього — огляд). */
+    fun notify(ctx: Context, nid: Int, title: String, text: String, chat: String? = null, msg: String? = null, notesChat: String? = null) {
         val target = Intent(ctx, ua.dvoie.chat.MainActivity::class.java)
-            .apply { if (chat != null) putExtra("chatId", chat).putExtra("jump", msg) else putExtra("notes", true) }
-        val open = PendingIntent.getActivity(ctx, if (chat != null) nid else 77, target
+            .apply { if (chat != null) putExtra("chatId", chat).putExtra("jump", msg) else putExtra("notes", true).putExtra("notesChat", notesChat) }
+        val open = PendingIntent.getActivity(ctx, if (chat != null || notesChat != null) nid else 77, target
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val n = NotificationCompat.Builder(ctx, CH).setSmallIcon(R.drawable.ic_notif).setColor(0xFF7C5CFF.toInt())
             .setContentTitle(title).setContentText(text).setStyle(NotificationCompat.BigTextStyle().bigText(text))

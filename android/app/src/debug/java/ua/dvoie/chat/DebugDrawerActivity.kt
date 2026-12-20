@@ -404,6 +404,8 @@ class DebugDrawerActivity : ComponentActivity() {
                         screen("settings") { ua.dvoie.chat.ui.SettingsScreen(nav) }
                         screen("notes") { ua.dvoie.chat.ui.NotesScreen(nav) }
                         screen("wishes") { ua.dvoie.chat.ui.WishesScreen(nav) }
+                        screen("notes/{chat}") { ua.dvoie.chat.ui.NotesScreen(nav, it.arguments?.getString("chat")) }
+                        screen("wishes/{chat}") { ua.dvoie.chat.ui.WishesScreen(nav, it.arguments?.getString("chat")) }
                         screen("search") { ua.dvoie.chat.ui.SearchScreen(nav) }
                         screen("chat/{id}") { ua.dvoie.chat.ui.ChatScreen(nav, it.arguments!!.getString("id")!!) }
                         screen("peer/{id}") { ua.dvoie.chat.ui.PeerScreen(nav, it.arguments!!.getString("id")!!) }
