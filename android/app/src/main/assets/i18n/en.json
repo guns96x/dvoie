@@ -1546,5 +1546,13 @@
  "Двічі торкніться повідомлення — поставиться {0}": "Double-tap a message to add {0}",
  "Меню повідомлення": "Message menu",
  "Немає чим поділитися: файл ще не завантажено": "Nothing to share: the file isn't downloaded yet",
- "Ще не завантажено, тому не додано: {0}": "Not downloaded yet, so not included: {0}"
+ "Ще не завантажено, тому не додано: {0}": "Not downloaded yet, so not included: {0}",
+ "Усе куплено": "All bought",
+ "Куплено {0} із {1}": "Bought {0} of {1}",
+ "Показати все": "Show all",
+ "Лише решта": "Still needed",
+ "Повторити список": "Reuse list",
+ "Додайте покупки через ＋. Позначати куплене зможете обоє.": "Tap ＋ to add groceries. You can both check off items.",
+ "Натисніть ＋, щоб залишити записку для вас обох.": "Tap ＋ to leave a note for both of you.",
+ "Додайте нагадування через ＋. Воно прийде вам обом.": "Tap ＋ to set a reminder for both of you."
 }

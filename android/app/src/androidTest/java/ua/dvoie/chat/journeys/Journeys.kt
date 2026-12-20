@@ -1,6 +1,14 @@
 package ua.dvoie.chat.journeys
 
 import android.content.Intent
+import androidx.activity.compose.setContent
+import androidx.compose.runtime.mutableStateOf
+import org.json.JSONObject
+import ua.dvoie.chat.data.Shared
+import ua.dvoie.chat.ui.DvoieTheme
+import ua.dvoie.chat.ui.NoteCard
+import ua.dvoie.chat.ui.NoteDraft
+import ua.dvoie.chat.ui.NoteEditor
 import android.view.WindowManager
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -46,6 +54,44 @@ import ua.dvoie.chat.ui.Skins
 @RunWith(AndroidJUnit4::class)
 class Journeys {
     @get:Rule val rule = createEmptyComposeRule()
+
+    /** Реальні картки й редактори на локальному наборі даних, без запису в хмару. */
+    @Test fun sharedDrafts() {
+        val source = Shared.Item("demo", "a", "list", 1L,
+            JSONObject("""{"title":"Вечеря","at":1000,"items":[{"t":"Хліб","d":true},{"t":"Сир","d":false}]}"""), true)
+        val card = mutableStateOf(source)
+        val draft = mutableStateOf<NoteDraft?>(null)
+        J.launchFake().use { scenario ->
+            scenario.onActivity { activity ->
+                activity.setContent {
+                    DvoieTheme {
+                        NoteCard(card.value, "Оксана", {}, { draft.value = it }, {}, {})
+                        draft.value?.let { NoteEditor(it, { draft.value = null }) {} }
+                    }
+                }
+            }
+            rule.waitText(t("Лише решта")).performClick()
+            rule.waitText(t("Показати все"))
+            assertTrue(rule.onAllNodesWithText("Хліб").fetchSemanticsNodes().isEmpty())
+            rule.waitText(t("Повторити список")).performClick()
+            rule.waitText(t("Додати пункт"))
+            rule.runOnIdle {
+                val copy = draft.value!!
+                assertTrue(copy.original == null && !copy.data!!.has("at"))
+                assertFalse(copy.data!!.getJSONArray("items").getJSONObject(0).getBoolean("d"))
+                assertTrue(source.data.getJSONArray("items").getJSONObject(0).getBoolean("d"))
+                draft.value = null
+                card.value = source.copy(kind = "note", data = JSONObject().put("text", "Квитки"))
+            }
+            rule.waitText(t("Нагадати обом")).performClick()
+            rule.waitText(t("Нагадування"))
+            rule.runOnIdle {
+                assertEquals("reminder", draft.value!!.kind)
+                assertEquals("Квитки", draft.value!!.data!!.getString("text"))
+                assertTrue(draft.value!!.original == null)
+            }
+        }
+    }
 
     /** Звичайний запуск застосунку не падає (як падіння при першому вході в 2.14.0): за 6 с активність жива. */
     @Test fun appStarts() {

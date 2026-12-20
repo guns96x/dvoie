@@ -15,6 +15,10 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.semantics.Role
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -110,7 +114,7 @@ fun NotesScreen(nav: NavController) {
     var items by remember { mutableStateOf<List<Shared.Item>>(emptyList()) }
     var filter by remember { mutableIntStateOf(0) }
     var addMenu by remember { mutableStateOf(false) }
-    var editing by remember { mutableStateOf<Pair<String, Shared.Item?>?>(null) }
+    var editing by remember { mutableStateOf<NoteDraft?>(null) }
 
     val chatId = pair?.first
     DisposableEffect(chatId) {
@@ -138,12 +142,18 @@ fun NotesScreen(nav: NavController) {
                     }
                 }
                 if (shown.isEmpty()) item {
-                    Text(L("Тут поки порожньо. Натисніть ＋, щоб додати нотатку, список покупок чи нагадування."), color = c.secondary,
+                    Text(when (kinds[filter].first) {
+                        "list" -> L("Додайте покупки через ＋. Позначати куплене зможете обоє.")
+                        "note" -> L("Натисніть ＋, щоб залишити записку для вас обох.")
+                        "reminder" -> L("Додайте нагадування через ＋. Воно прийде вам обом.")
+                        else -> L("Тут поки порожньо. Натисніть ＋, щоб додати нотатку, список покупок чи нагадування.")
+                    }, color = c.secondary,
                         modifier = Modifier.padding(vertical = 30.dp, horizontal = 12.dp))
                 }
                 items(shown, key = { it.id }) { it2 ->
                     NoteCard(it2, pair.second,
-                        onEdit = { editing = it2.kind to it2 },
+                        onEdit = { editing = NoteDraft(it2.kind, it2) },
+                        onNew = { editing = it },
                         onToggle = { idx ->
                             val o = it2.data.optJSONArray("items")?.optJSONObject(idx)
                             if (o != null) {
@@ -158,10 +168,14 @@ fun NotesScreen(nav: NavController) {
                 }
             }
         }
-        // ＋
-        Box(
+        // Без співрозмовника немає куди зберігати.
+        if (chatId != null) Box(
             Modifier.align(Alignment.BottomEnd).navigationBarsPadding().padding(end = 22.dp, bottom = 96.dp).size(56.dp).clip(Rd.m)
-                .background(c.brand).clickable { addMenu = true },
+                .background(c.brand).clickable {
+                    Haptic.tick(view)
+                    val kind = kinds[filter].first
+                    if (kind == null) addMenu = true else editing = NoteDraft(kind)
+                },
             contentAlignment = Alignment.Center
         ) {
             Icon(Lu.Plus, L("Додати"), tint = Color.White)
@@ -169,16 +183,18 @@ fun NotesScreen(nav: NavController) {
         AppDock(nav, 2, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 12.dp))
     }
 
-    if (addMenu) GlassSheet(onDismissRequest = { addMenu = false }, containerColor = c.card) {
-        AddRow(Lu.StickyNote, L("Нотатка"), L("Текст для вас обох"), listOf(Color(0xFFFFB86B), Color(0xFFFF7A59))) { addMenu = false; editing = "note" to null }
-        AddRow(Lu.ShoppingCart, L("Список покупок"), L("Відмічайте куплене — бачать обоє"), listOf(Color(0xFF6EE7A8), Color(0xFF2BB673))) { addMenu = false; editing = "list" to null }
-        AddRow(Lu.AlarmClock, L("Нагадування"), L("Сповіщення прийде вам обом у вказаний час"), listOf(Color(0xFF6FD6FF), Color(0xFF3A8DFF))) { addMenu = false; editing = "reminder" to null }
+    if (addMenu && chatId != null) GlassSheet(onDismissRequest = { addMenu = false }, containerColor = c.card) {
+        AddRow(Lu.StickyNote, L("Нотатка"), L("Текст для вас обох"), listOf(Color(0xFFFFB86B), Color(0xFFFF7A59))) { addMenu = false; editing = NoteDraft("note") }
+        AddRow(Lu.ShoppingCart, L("Список покупок"), L("Відмічайте куплене — бачать обоє"), listOf(Color(0xFF6EE7A8), Color(0xFF2BB673))) { addMenu = false; editing = NoteDraft("list") }
+        AddRow(Lu.AlarmClock, L("Нагадування"), L("Сповіщення прийде вам обом у вказаний час"), listOf(Color(0xFF6FD6FF), Color(0xFF3A8DFF))) { addMenu = false; editing = NoteDraft("reminder") }
         Spacer(Modifier.height(26.dp))
     }
 
-    editing?.let { (kind, item) ->
-        if (chatId != null) NoteEditor(kind, item, onDismiss = { editing = null }) { data ->
+    editing?.let { draft ->
+        val (kind, item) = draft
+        if (chatId != null) NoteEditor(draft, onDismiss = { editing = null }) { data ->
             editing = null
+            if (kinds[filter].first != null && kinds[filter].first != kind) filter = 0
             scope.launch { runCatching { Shared.saveNote(chatId, kind, data, item?.id, item?.ts) }.onFailure { Toast.makeText(ctx, L("Не вдалося зберегти"), Toast.LENGTH_SHORT).show() } }
         }
     }
@@ -196,10 +212,12 @@ private fun AddRow(icon: ImageVector, title: String, sub: String, g: List<Color>
 }
 
 @Composable
-private fun NoteCard(it: Shared.Item, peerName: String, onEdit: () -> Unit, onToggle: (Int) -> Unit, onDelete: () -> Unit) {
+internal fun NoteCard(it: Shared.Item, peerName: String, onEdit: () -> Unit, onNew: (NoteDraft) -> Unit, onToggle: (Int) -> Unit, onDelete: () -> Unit) {
     val c = LocalChat.current
     var ask by remember { mutableStateOf(false) }
     val d = it.data
+    val view = LocalView.current
+    var remaining by rememberSaveable(it.id) { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth().glass(Rd.m, strong = true, depth = 10.dp).clickable { onEdit() }
         .padding(14.dp).animateContentSize()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -221,9 +239,19 @@ private fun NoteCard(it: Shared.Item, peerName: String, onEdit: () -> Unit, onTo
             "note" -> if (d.optString("title").isNotBlank()) Text(d.optString("text"), color = c.text, fontSize = 15.sp, maxLines = 8, overflow = TextOverflow.Ellipsis)
             "list" -> {
                 val arr = d.optJSONArray("items") ?: JSONArray()
+                val done = (0 until arr.length()).count { arr.optJSONObject(it)?.optBoolean("d") == true }
+                if (arr.length() > 0) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text(if (done == arr.length()) L("Усе куплено") else L("Куплено {0} із {1}", done, arr.length()),
+                        color = c.accent, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                    TextButton({ Haptic.tick(view); remaining = !remaining }) {
+                        Text(if (remaining) L("Показати все") else L("Лише решта"))
+                    }
+                }
                 for (i in 0 until arr.length()) {
                     val o = arr.optJSONObject(i) ?: continue
-                    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).clickable { onToggle(i) }.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (remaining && o.optBoolean("d")) continue
+                    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(8.dp))
+                        .toggleable(o.optBoolean("d"), role = Role.Checkbox) { onToggle(i) }.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                         Icon(if (o.optBoolean("d")) Lu.SquareCheck else Lu.Square, null, tint = if (o.optBoolean("d")) c.accent else c.secondary, modifier = Modifier.size(22.dp))
                         Spacer(Modifier.width(8.dp))
                         Text(o.optString("t"), color = if (o.optBoolean("d")) c.secondary else c.text, fontSize = 15.sp,
@@ -240,6 +268,17 @@ private fun NoteCard(it: Shared.Item, peerName: String, onEdit: () -> Unit, onTo
                 Text((if (at < System.currentTimeMillis()) L("Було ") else "") + dayLabel(at) + L(" о ") + timeOf(at), color = if (at < System.currentTimeMillis()) c.secondary else c.accent, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
             }
         }
+        if (it.kind == "list" || it.kind == "note") {
+            val source = it
+            TextButton({
+                Haptic.tick(view)
+                onNew(freshDraft(source))
+            }) {
+                Icon(if (it.kind == "list") Lu.Copy else Lu.Bell, null, modifier = Modifier.size(17.dp))
+                Spacer(Modifier.width(8.dp))
+                Text(if (it.kind == "list") L("Повторити список") else L("Нагадати обом"))
+            }
+        }
         Text((if (it.mine) L("Ви") else peerName) + " · " + dayLower(dayLabel(it.ts)), color = c.secondary, fontSize = 11.sp, modifier = Modifier.padding(top = 6.dp))
     }
     if (ask) GlassDialog(onDismissRequest = { ask = false }, containerColor = c.card, title = { Text(L("Видалити для обох?")) },
@@ -247,12 +286,32 @@ private fun NoteCard(it: Shared.Item, peerName: String, onEdit: () -> Unit, onTo
         dismissButton = { TextButton({ ask = false }) { Text(L("Скасувати")) } })
 }
 
+internal data class NoteDraft(val kind: String, val original: Shared.Item? = null, val data: JSONObject? = original?.data)
+
+/** Копія не успадковує ані ідентифікатор, ані час чи відмітки попередньої покупки. */
+internal fun freshDraft(source: Shared.Item): NoteDraft {
+    val d = source.data
+    if (source.kind == "note") {
+        val text = listOf(d.optString("title"), d.optString("text")).filter(String::isNotBlank).joinToString("\n")
+        return NoteDraft("reminder", data = JSONObject().put("text", text))
+    }
+    val items = JSONArray()
+    d.optJSONArray("items")?.let { arr ->
+        for (i in 0 until arr.length()) {
+            val row = arr.optJSONObject(i) ?: continue
+            items.put(JSONObject().put("t", row.optString("t")).put("d", false))
+        }
+    }
+    return NoteDraft("list", data = JSONObject().put("title", d.optString("title")).put("items", items))
+}
+
 /** Редактор нотатки / списку / нагадування. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun NoteEditor(kind: String, item: Shared.Item?, onDismiss: () -> Unit, onSave: (JSONObject) -> Unit) {
+internal fun NoteEditor(draft: NoteDraft, onDismiss: () -> Unit, onSave: (JSONObject) -> Unit) {
     val c = LocalChat.current
-    val d = item?.data
+    val kind = draft.kind
+    val d = draft.data
     var title by remember { mutableStateOf(d?.optString("title") ?: "") }
     var text by remember { mutableStateOf(d?.optString("text") ?: "") }
     val list = remember {
@@ -339,7 +398,11 @@ private fun NoteEditor(kind: String, item: Shared.Item?, onDismiss: () -> Unit, 
             }
         },
         confirmButton = {
-            TextButton({
+            TextButton(enabled = when (kind) {
+                "list" -> newItem.isNotBlank() || list.any { it.first.isNotBlank() } || title.isNotBlank()
+                "note" -> title.isNotBlank() || text.isNotBlank()
+                else -> text.isNotBlank()
+            }, onClick = {
                 val j = JSONObject()
                 when (kind) {
                     "note" -> j.put("title", title.trim()).put("text", text.trim())
@@ -472,7 +535,7 @@ fun WishesScreen(nav: NavController) {
             onDismissRequest = { edit = null }, containerColor = c.card,
             title = { Text(if (w == null) L("Нове бажання") else L("Бажання")) },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(t, { t = it }, placeholder = { Text(L("Що хочеться")) }, singleLine = true, modifier = Modifier.fillMaxWidth())
                     OutlinedTextField(n, { n = it }, placeholder = { Text(L("Деталі: колір, розмір…")) }, modifier = Modifier.fillMaxWidth())
                     OutlinedTextField(l, { l = it }, placeholder = { Text(L("Посилання")) }, singleLine = true, modifier = Modifier.fillMaxWidth())
