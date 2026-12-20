@@ -1,8 +1,5 @@
-Fixed a crash while sending videos.
-Dvoie does less work and uses less data in the background; notifications arrive as before.
-Recently added:
-• the song your loved one is playing now opens in full in your music app;
-• tap a message for its menu, press and hold to select it;
-• all reaction emoji in one list, double tap adds your chosen reaction;
-• share the selection to any app or folder;
-• invite your loved ones from settings or people search.
+Try Postcards in Themes and colors to filter chats by unread conversations or drafts.
+Hide purchased items or reuse a shopping list with fresh checkboxes. Turn a shared note into a reminder for both of you.
+Fixed a crash during video compression and improved how video messages finish recording and calls handle delayed signals.
+Songs open in full in your music app.
+Temporary records are kept if a local database transfer fails.
