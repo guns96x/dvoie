@@ -169,7 +169,7 @@ GIF, геопозиція), іде з `o: true`. У чаті — лише «об
 
 ## 6. Функції (що є і де)
 
-**Мережа Dvoie** (з 20.12, головна функція; усе — docs/MESH.md). Налаштування → «Без інтернету» → «Мережа Dvoie» (`MeshSettingsGroup`:
+**Мережа Dvoie** (з 20.12, головна функція; усе — docs/MESH.md). Налаштування → нагорі «Без інтернету» → «Мережа Dvoie» (`MeshSettingsGroup`:
 попередження про радіо, дозволи `MeshPerms`, служба `MeshService` зі сповіщенням і кнопкою «Вимкнути»). `Repo.sendPayload`: немає мережі
 чи відповіді — `Mesh.offerOwn` (той самий шифротекст Signal — `Mesh.bodyFor`); успіх — `Mesh.ownSent` + `shareKeyIfNeeded` (службове
 `meshk`). Прийом напряму — `Mesh.receive` → `Repo.receiveMesh` → `processInbound` (`Inbound` — конверт із Firestore чи з мережі).
