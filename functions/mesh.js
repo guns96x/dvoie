@@ -23,6 +23,12 @@ function open(key, blob, aad) {
   return Buffer.concat([d.update(blob.subarray(12, blob.length - 16)), d.final()]);
 }
 
+/** Підтвердження доставки: його можуть обчислити лише ті, хто знає CK (сервер і адресат), а носії — лише перевірити
+ *  за «зобов'язанням» `a` у конверті (sha256 від токена). Так ніхто з носіїв не «погасить» чужий конверт підробленим підтвердженням. */
+function ackToken(ck) {
+  return crypto.createHmac("sha256", ck).update("dvoie-mesh-ack").digest().subarray(0, 16).toString("base64");
+}
+
 async function authUid(req) {
   const tok = String(req.headers.authorization || "").replace("Bearer ", "");
   return (await admin.auth().verifyIdToken(tok)).uid;
@@ -81,11 +87,11 @@ async function unpack(e, now, keys) {
   const pair = [h.from, h.to].sort();
   if (h.chat !== pair[0] + "_" + pair[1]) throw new Error("chat");
   if (h.v !== 2 || !Number.isInteger(h.st) || typeof h.ct !== "string" || h.ct.length > 900000) throw new Error("body");
-  return { id, kid, chat: h.chat, doc: { from: h.from, to: h.to, v: 2, st: h.st, ct: h.ct, mesh: true } };
+  return { id, kid, chat: h.chat, ack: ackToken(ck), doc: { from: h.from, to: h.to, v: 2, st: h.st, ct: h.ct, mesh: true } };
 }
 
 // Телефон, що має інтернет, віддає конверти, які приніс від інших. Відповідь: ok — прийняті або вже відомі
-// (носії їх прибирають і розносять підтвердження), bad — зіпсовані (просто викинути).
+// з токенами підтвердження [{i, a}] (носії їх прибирають і розносять підтвердження), bad — зіпсовані (просто викинути).
 exports.meshRelay = onRequest({ invoker: "public", memory: "256MiB", maxInstances: 3 }, async (req, res) => {
   let relay;
   try { relay = await authUid(req); } catch (e) { res.status(401).json({ error: "auth" }); return; }
@@ -108,11 +114,11 @@ exports.meshRelay = onRequest({ invoker: "public", memory: "256MiB", maxInstance
       // повтор (той самий конверт від іншого носія чи вдруге) — тихо «прийнято»
       try {
         await db().collection("meshSeen").doc(p.id).create({ exp: Timestamp.fromMillis(now + 9 * DAY) });
-      } catch (dup) { ok.push(p.id); continue; }
+      } catch (dup) { ok.push({ i: p.id, a: p.ack }); continue; }
       try {
         await chat.ref.collection("messages").doc(p.id).create({ ...p.doc, ts: FieldValue.serverTimestamp() });
       } catch (exists) { /* відправник уже сам надіслав — отримувач відсіє дубль */ }
-      ok.push(p.id);
+      ok.push({ i: p.id, a: p.ack });
     } catch (err) {
       console.warn("meshRelay", err.message);
     }

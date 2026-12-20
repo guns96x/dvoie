@@ -20,7 +20,9 @@ function seal(key, plain, aad) {
 }
 function env(id, kidKey, h, exp = Date.now() + 86400000) {
   const ck = crypto.randomBytes(32);
+  const tok = crypto.createHmac("sha256", ck).update("dvoie-mesh-ack").digest().subarray(0, 16);
   return {
+    a: crypto.createHash("sha256").update(tok).digest().subarray(0, 16).toString("base64"),
     i: id, e: exp, h: 0, k: kidKey.kid,
     ws: seal(Buffer.from(kidKey.key, "base64"), ck, "dvoie-mesh-ws|" + id),
     c: seal(ck, Buffer.from(JSON.stringify(h)), "dvoie-mesh-c|" + id),
@@ -48,14 +50,17 @@ function call(fn, uid, body) {
   const h = { chat, from: A, to: B, v: 2, st: 1, ct: "Y2lwaGVy" };
   const good = env(`m${run}1`, kA, h);
   let r = await call(mesh.meshRelay, C, { env: [good] });
-  assert.deepStrictEqual(r.j, { ok: [good.i], bad: [] });
+  assert.deepStrictEqual(r.j.bad, []);
+  assert.strictEqual(r.j.ok[0].i, good.i);
+  // токен підтвердження збігається із «зобов'язанням» у конверті
+  assert.strictEqual(crypto.createHash("sha256").update(Buffer.from(r.j.ok[0].a, "base64")).digest().subarray(0, 16).toString("base64"), good.a);
   const doc = (await db.doc(`chats/${chat}/messages/${good.i}`).get()).data();
   assert.strictEqual(doc.from, A); assert.strictEqual(doc.to, B); assert.strictEqual(doc.ct, h.ct); assert.strictEqual(doc.mesh, true);
 
   // повтор від іншого носія: «прийнято», але отримувач уже забрав — нового конверта не з'являється
   await db.doc(`chats/${chat}/messages/${good.i}`).delete();
   r = await call(mesh.meshRelay, B, { env: [good] });
-  assert.deepStrictEqual(r.j.ok, [good.i]);
+  assert.deepStrictEqual(r.j.ok.map((x) => x.i), [good.i]);
   assert.ok(!(await db.doc(`chats/${chat}/messages/${good.i}`).get()).exists, "повтор не відтворює конверт");
 
   // підроблене: C видає себе за A (свій kid, але from = A) — відхилено

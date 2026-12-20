@@ -50,13 +50,26 @@ object MeshCrypto {
         return enc(m.doFinal("dvoie-mesh-tag|$day".toByteArray()).copyOf(8))
     }
 
+    /** Токен підтвердження доставки: знають лише сервер і адресат (ті, хто розгорнув CK). */
+    fun ackToken(ck: ByteArray): String {
+        val m = Mac.getInstance("HmacSHA256")
+        m.init(SecretKeySpec(ck, "HmacSHA256"))
+        return enc(m.doFinal("dvoie-mesh-ack".toByteArray()).copyOf(16))
+    }
+
+    /** «Зобов'язання» в конверті: носій перевіряє ним підтвердження, але сам підробити його не може. */
+    fun commit(token: String): String = enc(java.security.MessageDigest.getInstance("SHA-256").digest(dec(token)).copyOf(16))
+
+    /** Чи справжнє підтвердження [token] для конверта з зобов'язанням [a]. */
+    fun ackValid(a: String, token: String): Boolean = runCatching { commit(token) == a }.getOrDefault(false)
+
     /**
      * Скласти конверт. [header] — `{chat, to, from, v, st, ct}` (той самий шифротекст Signal, що пішов би у Firestore).
      * [pairKey] — мій ключ для цього чату, який співрозмовник уже отримав (`meshk`); null — лише через сервер.
      */
     fun build(id: String, exp: Long, kid: String, relayKey: ByteArray, pairKey: ByteArray?, header: JSONObject, now: Long): JSONObject {
         val ck = random(32)
-        return JSONObject().put("i", id).put("e", exp).put("h", 0).put("k", kid)
+        return JSONObject().put("i", id).put("e", exp).put("h", 0).put("k", kid).put("a", commit(ackToken(ck)))
             .put("ws", seal(relayKey, ck, "dvoie-mesh-ws|$id"))
             .put("c", seal(ck, header.toString().toByteArray(), "dvoie-mesh-c|$id"))
             .apply {
@@ -67,11 +80,13 @@ object MeshCrypto {
             }
     }
 
+    class Opened(val header: JSONObject, val ack: String)
+
     /** Розгорнути конверт ключем пари (я — адресат). Не мій або зіпсований — null. */
-    fun openDirect(env: JSONObject, pairKey: ByteArray): JSONObject? = runCatching {
+    fun openDirect(env: JSONObject, pairKey: ByteArray): Opened? = runCatching {
         val id = env.getString("i")
         val ck = open(pairKey, env.getString("wp"), "dvoie-mesh-wp|$id")
-        JSONObject(String(open(ck, env.getString("c"), "dvoie-mesh-c|$id")))
+        Opened(JSONObject(String(open(ck, env.getString("c"), "dvoie-mesh-c|$id"))), ackToken(ck))
     }.getOrNull()
 
     /** Мітки цього ключа за весь можливий строк життя конверта (сьогодні й 8 днів назад). */
@@ -83,7 +98,7 @@ object MeshCrypto {
         val e = env.getLong("e")
         id.matches(Regex("[A-Za-z0-9_-]{8,64}")) && e > now && e < now + 8 * DAY &&
             env.optInt("h", 0) in 0..MAX_HOPS && env.getString("k").length in 8..32 &&
-            env.getString("ws").isNotEmpty() && env.getString("c").isNotEmpty() &&
+            env.getString("ws").isNotEmpty() && env.getString("c").isNotEmpty() && env.getString("a").length in 16..32 &&
             env.toString().length <= maxBytes
     }.getOrDefault(false)
 }

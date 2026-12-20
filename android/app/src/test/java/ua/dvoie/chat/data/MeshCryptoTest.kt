@@ -28,7 +28,10 @@ class MeshCryptoTest {
     @Test fun directRoundTrip() {
         val env = MeshCrypto.build("msg-123456789", now + MeshCrypto.DAY, "kid-abcdefgh", relay, pair, header, now)
         assertTrue(MeshCrypto.sane(env, now))
-        assertEquals(header.toString(), MeshCrypto.openDirect(env, pair).toString())
+        val o = MeshCrypto.openDirect(env, pair)!!
+        assertEquals(header.toString(), o.header.toString())
+        assertTrue("адресат підтверджує справжнім токеном", MeshCrypto.ackValid(env.getString("a"), o.ack))
+        assertFalse("підроблене підтвердження", MeshCrypto.ackValid(env.getString("a"), MeshCrypto.enc(MeshCrypto.random(16))))
         assertNull("чужий ключ", MeshCrypto.openDirect(env, MeshCrypto.random(32)))
         assertTrue(env.getString("t") in MeshCrypto.tagsFor(pair, now + 3 * MeshCrypto.DAY))
         assertFalse(env.toString().contains("\"a_b\""))   // заголовок не видно носієві
