@@ -46,3 +46,4 @@ tools/audit/out/
 # каталог стікерів: оригінали й зібрані файли (відтворюються tools/stickers/catalog.py build)
 tools/stickers/cache/
 hosting/stickers/
+design/play/*.mp4

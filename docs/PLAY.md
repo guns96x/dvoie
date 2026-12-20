@@ -131,7 +131,8 @@ $env:JAVA_HOME = "C:\Program Files\Microsoft\jdk-21.0.13.21-hotspot"
   `location` — «Геопозиція наживо: людина сама вмикає трансляцію на обраний час». Для кожної — коротке відео (запис екрана емулятора чи телефона).
 - **Мережа Dvoie (docs/MESH.md), до першого випуску з нею:** служба `connectedDevice` — «Мережа Dvoie: людина сама вмикає
   передачу зашифрованих повідомлень телефонам поруч без інтернету (Bluetooth/Wi‑Fi через Nearby Connections); сповіщення
-  постійне, з кнопкою «Вимкнути»» + відео. Дозволи `BLUETOOTH_SCAN/ADVERTISE/CONNECT`, `NEARBY_WIFI_DEVICES` (на Android ≤ 12 —
+  постійне, з кнопкою «Вимкнути»» + відео (`design/play/mesh_fgs.mp4`, не в git: запис емулятора 20.12 — увімкнення, дозвіл, сповіщення, вимкнення).
+  Без цієї декларації Play не приймає збірку з 2.19.0 (70): «You must let us know whether your app uses any Foreground Service permissions». Дозволи `BLUETOOTH_SCAN/ADVERTISE/CONNECT`, `NEARBY_WIFI_DEVICES` (на Android ≤ 12 —
   геопозиція: її вимагає пошук Bluetooth; координати мережа не використовує). Data safety: нових даних не збираємо — конверти
   зашифровані, сервер бачить лише те саме, що й для звичайного повідомлення (від кого, кому). У політиці конфіденційності — абзац про мережу.
 - **Повноекранні сповіщення (`USE_FULL_SCREEN_INTENT`):** вхідні дзвінки.
