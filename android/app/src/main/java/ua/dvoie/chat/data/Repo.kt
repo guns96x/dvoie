@@ -108,6 +108,8 @@ object Repo {
             when (e) {
                 Lifecycle.Event.ON_START -> {
                     foreground = true; ua.dvoie.chat.ui.AppLock.onForeground(); startHeartbeat()
+                    // мережа Dvoie: з фону Android 12+ службу не запускає — піднімаємо, щойно застосунок відкрили
+                    if (ua.dvoie.chat.data.mesh.Mesh.on.value) ua.dvoie.chat.data.mesh.MeshService.start(app)
                     pauseJob?.cancel()
                     if (uid != null && profileReady) startSync()
                     // Людина повернулась у застосунок — не чекаємо паузи фонової черги

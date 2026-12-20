@@ -725,6 +725,7 @@ fun SettingsScreen(nav: NavController, section: String? = null) {
                         SettingsItem(Lu.Heart, L("Реакція подвійним дотиком"), L("Двічі торкніться повідомлення — поставиться {0}", Prefs.doubleTap.value), Color(0xFFFF4D67), divider = false) { pickDouble = true }
                         if (pickDouble) DoubleTapSheet { pickDouble = false }
                     }
+                    MeshSettingsGroup()
                     SettingsGroup(L("Близькі")) {
                         ToggleItem(Lu.Signal, L("Казати, що я знову на зв'язку"), L("Після 10+ год без інтернету"),
                             ua.dvoie.chat.data.BackOnline.share.value, Color(0xFF2BB673)) { ua.dvoie.chat.data.BackOnline.setShare(ctx, it); Haptic.tick(view) }

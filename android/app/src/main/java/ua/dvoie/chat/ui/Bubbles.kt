@@ -255,6 +255,12 @@ fun MetaRow(m: Msg, color: Color) {
             Text(if (m.sendAt == -1L) L("коли в мережі") else timeOf(m.sendAt), color = color, fontSize = 12.sp)
             return@Row
         }
+        // Іде мережею Dvoie (телефони поруч понесуть до того, хто має зв'язок) — docs/MESH.md
+        if (m.fromMe && m.status == 0 && ua.dvoie.chat.data.mesh.Mesh.waiting.intValue >= 0 && ua.dvoie.chat.data.mesh.Mesh.isOffered(m.id)) {
+            Icon(Lu.RadioTower, null, tint = color, modifier = Modifier.padding(end = 3.dp).size(11.dp))
+            Text(L("у мережі Dvoie"), color = color, fontSize = 12.sp)
+            return@Row
+        }
         // Немає інтернету — чесно пишемо, що повідомлення чекає мережі (надішлеться само)
         if (m.fromMe && m.status == 0 && !netOn) {
             Icon(Lu.WifiOff, null, tint = color, modifier = Modifier.padding(end = 3.dp).size(11.dp))

@@ -1554,5 +1554,22 @@
  "Повторити список": "Reuse list",
  "Додайте покупки через ＋. Позначати куплене зможете обоє.": "Tap ＋ to add groceries. You can both check off items.",
  "Натисніть ＋, щоб залишити записку для вас обох.": "Tap ＋ to leave a note for both of you.",
- "Додайте нагадування через ＋. Воно прийде вам обом.": "Tap ＋ to set a reminder for both of you."
+ "Додайте нагадування через ＋. Воно прийде вам обом.": "Tap ＋ to set a reminder for both of you.",
+ "Мережа Dvoie": "Dvoie Mesh",
+ "Повідомлення без інтернету через телефони поруч": "Messages without internet via phones nearby",
+ "ваших чекають: {0}": "yours waiting: {0}",
+ "несу чужих: {0}": "carrying for others: {0}",
+ "поруч: {0}": "nearby: {0}",
+ "Допомагає доставляти повідомлення без інтернету": "Helping deliver messages without internet",
+ "Мережа Dvoie увімкнена": "Dvoie Mesh is on",
+ "у мережі Dvoie": "in Dvoie Mesh",
+ "Без інтернету": "Without internet",
+ "Потрібен дозвіл на пристрої поруч": "Nearby devices permission needed",
+ "Повідомлення дійде через телефони з Dvoie поруч, навіть коли немає зв'язку": "Messages get through via phones with Dvoie nearby, even with no signal",
+ "ваших у дорозі: {0}": "yours on the way: {0}",
+ "допоміг доставити: {0}": "helped deliver: {0}",
+ "Увімкнено: телефон допомагає доставляти й сам знайде шлях": "On: your phone helps deliver and finds a way itself",
+ "Немає інтернету — повідомлення піде на телефони з Dvoie поруч (Bluetooth, Wi‑Fi). Хто першим вийде на зв'язок, той і доставить. А ваш телефон так само допомагатиме іншим.": "No internet? Your message hops to phones with Dvoie nearby (Bluetooth, Wi‑Fi). Whoever gets a signal first delivers it. Your phone helps others the same way.",
+ "Прочитати повідомлення може лише отримувач: телефони по дорозі не бачать ні тексту, ні кому воно.": "Only the recipient can read it: phones along the way see neither the text nor who it is for.",
+ "Чесно: увімкнений телефон подає радіосигнал, і поруч його можна засікти. Там, де це небезпечно, вимикайте мережу — у сповіщенні є кнопка «Вимкнути».": "To be honest: when on, your phone emits a radio signal that can be detected nearby. Where that is dangerous, turn the mesh off — there is a “Turn off” button in the notification."
 }
