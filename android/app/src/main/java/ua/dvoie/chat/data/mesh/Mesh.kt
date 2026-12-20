@@ -171,7 +171,7 @@ object Mesh {
             f.writeText(JSONObject().put("env", env).put("body", JSONObject(body)).put("chat", chatId).toString())
         }
         recount()
-        MeshLink.kick()
+        MeshLink.kick(fresh = true)
     }
 
     /** Сервер прийняв звичайну відправку — конверт більше не потрібен, а носіям — «доставлено». */
@@ -250,7 +250,7 @@ object Mesh {
             trim()
         }
         recount()
-        if (Net.online.value) scope.launch { flush() }
+        if (Net.online.value) scope.launch { flush() } else MeshLink.kick(fresh = true)
     }
 
     // ---------- шлюз ----------

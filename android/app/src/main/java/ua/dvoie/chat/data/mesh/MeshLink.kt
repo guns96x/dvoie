@@ -65,11 +65,18 @@ object MeshLink {
         Mesh.near.intValue = 0
     }
 
-    /** З'явилось що передати — почати шукати сусідів (і заново обмінятись із уже відомими). */
-    fun kick() {
+    /**
+     * Чи шукати сусідів. Ощадно: свої в дорозі — безперервно; лише чужі — коли немає інтернету (з ним віддаємо шлюзом),
+     * по 30 с із кожних 2 хв ([duty] — з таймера служби). Нічого передавати — лише «видно» (слабке оголошення).
+     * [fresh] — з'явився новий конверт: з уже відомими сусідами обмінятись заново, не чекаючи RESYNC.
+     */
+    fun kick(fresh: Boolean = false, duty: Boolean = true) {
         if (!running) return
-        if (Mesh.waiting.intValue + Mesh.carrying.intValue == 0) { stopDiscovery(); return }
-        lastSync.clear()
+        if (fresh) lastSync.clear()
+        // свої в дорозі — шукаємо й з «інтернетом»: вони тут саме тому, що сервер не відповідав (ледь живий зв'язок)
+        val want = Mesh.waiting.intValue > 0 ||
+            (!ua.dvoie.chat.data.Net.online.value && Mesh.carrying.intValue > 0 && duty)
+        if (!want) { stopDiscovery(); return }
         if (discovering) return
         discovering = true
         client.startDiscovery(SERVICE, discovery, DiscoveryOptions.Builder().setStrategy(strategy).setLowPower(false).build())
@@ -164,7 +171,6 @@ object MeshLink {
             connected.remove(id)
             lastSync[p.name] = System.currentTimeMillis()
             Mesh.near.intValue = connected.size
-            kick()
         }
     }
 }

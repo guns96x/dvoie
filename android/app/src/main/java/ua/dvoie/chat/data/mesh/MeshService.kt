@@ -34,7 +34,9 @@ class MeshService : Service() {
         fun start(ctx: Context) {
             if (!MeshPerms.granted(ctx)) return
             runCatching { ContextCompat.startForegroundService(ctx, Intent(ctx, MeshService::class.java)) }
-                .onFailure { Repo.logError("mesh-start", it) }   // з фону Android 12+ не дає — запустимо, коли відкриють застосунок
+                .onFailure {   // з фону Android 12+ не дає — запустимо, коли відкриють застосунок (це не помилка)
+                    if (it.javaClass.simpleName != "ForegroundServiceStartNotAllowedException") Repo.logError("mesh-start", it)
+                }
         }
 
         fun stop(ctx: Context) {
@@ -55,9 +57,10 @@ class MeshService : Service() {
             .onFailure { Repo.logError("mesh-fgs", it); stopSelf(); return START_NOT_STICKY }
         runCatching { MeshLink.start(this) }.onFailure { Repo.logError("mesh-link", it) }
         if (loop?.isActive != true) loop = scope.launch {
+            var tick = 0
             while (isActive) {
                 if (Net.online.value) runCatching { Mesh.flush() }
-                MeshLink.kick()
+                MeshLink.kick(duty = tick++ % 4 == 0)   // чужі — 30 с пошуку з кожних 2 хв
                 runCatching { getSystemService(NotificationManager::class.java).notify(ID, note()) }
                 delay(30_000)
             }
