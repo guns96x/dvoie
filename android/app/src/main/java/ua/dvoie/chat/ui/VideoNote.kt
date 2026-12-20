@@ -143,9 +143,8 @@ class VideoNoteController(private val ctx: Context) {
         .build()
     private val capture = VideoCapture.Builder(recorder).setMirrorMode(MirrorMode.MIRROR_MODE_ON_FRONT_ONLY).build()
     private var recording: Recording? = null
-    private var file: File? = null
-    private var onFinal: ((File?, Long) -> Unit)? = null
-    private var sendOnFinal = false
+    // CameraX завершує запис асинхронно, іноді вже після початку наступного.
+    private var take: RoundTake? = null
 
     /** Знімок останнього кадру — показуємо, поки нова камера запускається (без чорного кола). */
     var flipShot by mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null)
@@ -203,36 +202,63 @@ class VideoNoteController(private val ctx: Context) {
         camera?.cameraControl?.enableTorch(!front && flash)
     }
 
+    suspend fun start(owner: LifecycleOwner, id: String) {
+        if (recording != null) return
+        val current = RoundTake(File(Media.dir(ctx), "$id.mp4"))
+        take = current
+        this.owner = owner
+        try {
+            if (provider == null) provider = ProcessCameraProvider.getInstance(ctx).await()
+            if (take !== current || current.stopped) return // відпустили кнопку до готовності камери
+            begin(current)
+        } catch (e: Exception) {
+            if (take === current) {
+                take = null
+                active = false
+                ua.dvoie.chat.media.MediaFocus.release("rec")
+                unbind()
+            }
+            throw e
+        }
+    }
+
+    private fun unbind() {
+        camera?.cameraInfo?.zoomState?.removeObserver(zoomWatch)
+        provider?.unbindAll()
+        camera = null
+    }
+
     @SuppressLint("MissingPermission")
     @OptIn(ExperimentalPersistentRecording::class)
-    suspend fun start(owner: LifecycleOwner, id: String) {
-        this.owner = owner
-        if (provider == null) provider = ProcessCameraProvider.getInstance(ctx).await()
+    private fun begin(current: RoundTake) {
         // свій запис — чужий кружечок чи голосове, що грає, зупиняємо
         ua.dvoie.chat.media.MediaFocus.recording()
         active = true; locked = false; cancelDrag = 0f; lockDrag = 0f
         // Кожен новий кружечок — з селфі-камери, без спалаху (останню камеру не запам'ятовуємо)
         front = true; flash = false
         bind()
-        val f = File(Media.dir(ctx), "$id.mp4")
-        file = f
+        val f = current.file
         startedAt = System.currentTimeMillis()
         recording = capture.output.prepareRecording(ctx, FileOutputOptions.Builder(f).build())
             .withAudioEnabled()
             .asPersistentRecording()
             .start(ContextCompat.getMainExecutor(ctx)) { ev ->
-                if (ev is VideoRecordEvent.Status) {
+                if (ev is VideoRecordEvent.Status && take === current && !current.stopped) {
                     level = runCatching { (ev.recordingStats.audioStats.audioAmplitude * 4.0).toFloat().coerceIn(0f, 1f) }.getOrDefault(0f)
                 }
                 if (ev is VideoRecordEvent.Finalize) {
-                    level = 0f
+                    if (take === current) {
+                        take = null
+                        recording = null
+                        if (active) ua.dvoie.chat.media.MediaFocus.release("rec")
+                        active = false
+                        locked = false
+                        level = 0f
+                        unbind()
+                    }
                     val dur = ev.recordingStats.recordedDurationNanos / 1_000_000
                     val ok = !ev.hasError() || ev.error == VideoRecordEvent.Finalize.ERROR_DURATION_LIMIT_REACHED
-                    if (sendOnFinal && ok && dur > 700) onFinal?.invoke(file, dur) else { file?.delete(); onFinal?.invoke(null, 0) }
-                    onFinal = null
-                    camera?.cameraInfo?.zoomState?.removeObserver(zoomWatch)
-                    provider?.unbindAll()
-                    camera = null
+                    current.complete(ok, dur)
                 }
             }
     }
@@ -243,26 +269,34 @@ class VideoNoteController(private val ctx: Context) {
         flipShot = runCatching { previewView.bitmap?.asImageBitmap() }.getOrNull()
         flipSeq++
         front = !front
-        previewView.post { runCatching { bind() } }
+        val current = take
+        previewView.post { if (active && take === current) runCatching { bind() } }
     }
     fun toggleFlash() { flash = !flash; applyTorch() }
 
     /** Завершити запис. send=false — скасувати і видалити файл. */
     fun finish(send: Boolean, done: (File?, Long) -> Unit) {
         ua.dvoie.chat.media.MediaFocus.release("rec")
-        val r = recording ?: run { active = false; done(null, 0); return }
+        val r = recording ?: run {
+            if (take?.stopped == false) take = null
+            active = false
+            done(null, 0)
+            return
+        }
         recording = null
-        sendOnFinal = send
-        onFinal = done
+        take?.stop(send, done)
         active = false; locked = false
         camera?.cameraControl?.enableTorch(false)
         r.stop()
     }
 
     fun release() {
-        recording?.let { sendOnFinal = false; it.stop() }
+        take = null
+        if (active) ua.dvoie.chat.media.MediaFocus.release("rec")
+        active = false
+        recording?.stop()
         recording = null
-        provider?.unbindAll()
+        unbind()
         previewView.previewStreamState.removeObserver(streamObs)
     }
 }
