@@ -85,6 +85,19 @@ object Crypto {
         return key
     }
 
+    /** Сховати секрет ключем Android Keystore (для prefs): iv ‖ шифротекст, base64. */
+    fun ksSeal(plain: ByteArray): String {
+        val c = Cipher.getInstance("AES/GCM/NoPadding")
+        c.init(Cipher.ENCRYPT_MODE, masterKey())
+        return b64e(c.iv + c.doFinal(plain))
+    }
+    fun ksOpen(s: String): ByteArray {
+        val b = b64d(s)
+        val c = Cipher.getInstance("AES/GCM/NoPadding")
+        c.init(Cipher.DECRYPT_MODE, masterKey(), GCMParameterSpec(128, b, 0, 12))
+        return c.doFinal(b, 12, b.size - 12)
+    }
+
     fun publicKey(): ByteArray = X25519.publicFromPrivate(privateKey())
     fun publicKeyB64(): String = b64e(publicKey())
 
