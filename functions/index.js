@@ -10,6 +10,7 @@ const { FieldValue, Timestamp } = require("firebase-admin/firestore");
 const zlib = require("zlib");
 const crypto = require("crypto");
 const { leaveAllGroups } = require("./groups");
+const mesh = require("./mesh");
 const PACK_VERSION = 2; // 2 = відеостікери конвертуються в анімований WebP
 
 admin.initializeApp();
@@ -347,6 +348,10 @@ exports.iceServers = onRequest({ invoker: "public", memory: "256MiB" }, async (r
   res.json({ iceServers: servers, ttl: 43200 });
 });
 
+// Мережа Dvoie (docs/MESH.md): ключ відправника для шлюзу й сам шлюз.
+exports.meshKey = mesh.meshKey;
+exports.meshRelay = mesh.meshRelay;
+
 // Видалення акаунтів за запитом із застосунку (вимога Google Play): users/{uid}/private/delete_request (deleteRequested=true).
 // Раз на добу стираємо профіль, нікнейм, приватні записи (токени, журнали, статистику, пропозиції) і сам акаунт входу.
 // Переписки на сервері немає (лише недоставлені шифровані конверти — їх прибирає cleanup за 30 днів).
@@ -365,6 +370,10 @@ exports.cleanupDeleted = onSchedule("every day 03:30", async () => {
       if (uname) await db.doc(`usernames/${uname}`).delete().catch(() => {});
       const mails = await db.collection("emails").where("uid", "==", uid).get();
       await Promise.all(mails.docs.map((d) => d.ref.delete()));
+      // мережа Dvoie: ключ відправника для шлюзу
+      const mo = await db.doc(`meshOwners/${uid}`).get();
+      if (mo.exists) await db.doc(`meshKeys/${mo.get("kid")}`).delete().catch(() => {});
+      await mo.ref.delete().catch(() => {});
       const priv = await userRef.collection("private").get();
       const batch = db.batch();
       priv.docs.forEach((d) => batch.delete(d.ref));
@@ -411,6 +420,7 @@ exports.cleanup = onSchedule({ schedule: "every day 04:00", timeoutSeconds: 540 
       if (snap.size < 500) break;
     }
   }
+  await mesh.meshSweep().catch((e) => console.warn("meshSweep", e.message));
   const [files] = await admin.storage().bucket().getFiles({ prefix: "media/" });
   const [gfiles] = await admin.storage().bucket().getFiles({ prefix: "gmedia/" });
   await Promise.all(files.concat(gfiles)
