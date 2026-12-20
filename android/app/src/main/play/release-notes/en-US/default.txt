@@ -1,3 +1,4 @@
+New: Dvoie Mesh — messages get through without internet via phones with Dvoie nearby (Settings → “Without internet”).
 Fixed a crash while sending videos, video message recording and late call signals.
 Hide purchased items or reuse a shopping list with fresh checkboxes.
 Turn a shared note into a reminder for both of you in one tap.

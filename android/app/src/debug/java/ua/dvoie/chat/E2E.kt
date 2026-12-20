@@ -87,6 +87,32 @@ object E2E {
             "сервер відхилив: $what (${e?.let { it.javaClass.simpleName + " " + it.message?.take(60) } ?: "записалось!"})")
     }
 
+    // ---- «ефір» мережі Dvoie для перевірок: документи _radio на локальному Firestore, REST «Bearer owner» (обходить правила, лише емулятор) ----
+    private val radio = "http://10.0.2.2:8080/v1/projects/dvoie-chat-1611/databases/(default)/documents/_radio"
+    private fun radioReq(method: String, url: String, body: String? = null): String = kotlinx.coroutines.runBlocking(kotlinx.coroutines.Dispatchers.IO) {
+        val c = java.net.URL(url).openConnection() as java.net.HttpURLConnection
+        c.requestMethod = method; c.setRequestProperty("Authorization", "Bearer owner")
+        if (body != null) { c.doOutput = true; c.setRequestProperty("Content-Type", "application/json"); c.outputStream.use { it.write(body.toByteArray()) } }
+        val code = c.responseCode
+        (if (code in 200..299) c.inputStream else c.errorStream)?.bufferedReader()?.use { it.readText() } ?: ""
+    }
+    private fun radioPut(id: String, j: String) {
+        radioReq("PATCH", "$radio/${java.net.URLEncoder.encode(id, "UTF-8")}",
+            org.json.JSONObject().put("fields", org.json.JSONObject().put("j", org.json.JSONObject().put("stringValue", j))).toString())
+    }
+    private fun radioClear() {
+        val docs = org.json.JSONObject(radioReq("GET", "$radio?pageSize=500").ifEmpty { "{}" }).optJSONArray("documents") ?: return
+        for (n in 0 until docs.length()) radioReq("DELETE", "http://10.0.2.2:8080/v1/" + docs.getJSONObject(n).getString("name"))
+    }
+    private suspend fun radioPull() {
+        val docs = org.json.JSONObject(radioReq("GET", "$radio?pageSize=500").ifEmpty { "{}" }).optJSONArray("documents") ?: return
+        for (n in 0 until docs.length()) {
+            val j = org.json.JSONObject(docs.getJSONObject(n).getJSONObject("fields").getJSONObject("j").getString("stringValue"))
+            if (j.has("acks")) ua.dvoie.chat.data.mesh.Mesh.onAcks(j.getJSONArray("acks"))
+            else ua.dvoie.chat.data.mesh.Mesh.receive(j)
+        }
+    }
+
     private suspend fun waitFor(sec: Int = 60, f: suspend () -> Boolean): Boolean =
         withTimeoutOrNull(sec * 1000L) { while (!f()) delay(500); true } ?: false
 
@@ -527,6 +553,34 @@ object E2E {
                 val c = chatOf(a[1]); val t = rest(2)
                 val first = Repo.dao.lastIn(c, 500).minByOrNull { it.ts }
                 ok(first?.text?.contains(t) == true, "першим у ${a[1]}: …$t… (є «${first?.text}»)")
+            }
+            // ---- мережа Dvoie (docs/MESH.md) без радіо: «ефір» — колекція _radio на локальному Firestore (REST з правами власника) ----
+            "meshon" -> { ua.dvoie.chat.data.mesh.Mesh.on.value = true; log("     мережа ввімкнена (без радіо)") }
+            "meshonly" -> { ua.dvoie.chat.data.mesh.Mesh.testNoServer = a[1] == "on"; log("     лише мережа: ${a[1]}") }
+            "meshclear" -> { radioClear(); log("     ефір очищено") }
+            "meshair" -> {   // віддати в «ефір» усе, що маю (свої й чужі конверти) і підтвердження
+                val envs = ua.dvoie.chat.data.mesh.Mesh.toSend(emptySet())
+                envs.forEach { radioPut(it.getString("i"), it.toString()) }
+                radioPut("acks_" + Repo.uid, org.json.JSONObject().put("acks", ua.dvoie.chat.data.mesh.Mesh.ackList()).toString())
+                log("     в ефір: конвертів ${envs.size}")
+            }
+            "meshlisten" -> {   // meshlisten <n> — почути з ефіру щонайменше n нових конвертів (понести чи отримати напряму)
+                val m = ua.dvoie.chat.data.mesh.Mesh
+                val before = m.carrying.intValue + m.direct
+                ok(waitFor(90) { radioPull(); m.carrying.intValue + m.direct - before >= a[1].toInt() }, "з ефіру: ${a[1]} (несу ${m.carrying.intValue}, напряму ${m.direct})")
+            }
+            "meshflush" -> {   // віддати чуже серверу (я — шлюз)
+                val m = ua.dvoie.chat.data.mesh.Mesh
+                ok(waitFor(60) { m.flush(); m.carrying.intValue == 0 }, "шлюз віддав усе (несу ${m.carrying.intValue}, допоміг ${m.helped.intValue})")
+            }
+            "meshwait" -> {   // meshwait <n> — своїх конвертів у дорозі стало n (підтвердження з ефіру прибирають доставлені)
+                val m = ua.dvoie.chat.data.mesh.Mesh
+                ok(waitFor(90) { radioPull(); m.waiting.intValue == a[1].toInt() }, "своїх у мережі: ${m.waiting.intValue} (чекали ${a[1]})")
+            }
+            "meshdirect" -> ok(waitFor(60) { radioPull(); ua.dvoie.chat.data.mesh.Mesh.direct >= a[1].toInt() }, "отримано напряму: ${ua.dvoie.chat.data.mesh.Mesh.direct}")
+            "meshlabel" -> {   // meshlabel <ціль> <текст> — моє повідомлення позначене «у мережі Dvoie»
+                val c = chatOf(a[1]); val t = rest(2)
+                ok(waitFor(30) { find(c, t, true)?.let { ua.dvoie.chat.data.mesh.Mesh.isOffered(it.id) } == true }, "у мережі Dvoie: $t")
             }
             "dump" -> {
                 val cs = Repo.dao.chats().filter { a.size < 2 || it.chatId == chatOf(a[1]) }

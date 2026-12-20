@@ -1,0 +1,7 @@
+# Мережа Dvoie: bob — адресат. Перше приходить сервером (через шлюз cat), друге — напряму з «ефіру»
+expect alice Мережа звичайне @R
+expect alice Через товариша @R
+meshon
+meshdirect 1
+expect alice Напряму @R
+meshair

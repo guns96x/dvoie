@@ -41,6 +41,7 @@
 - Шлюз мережі Dvoie: `FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 node functions/test/mesh.test.js` (або `firebase emulators:exec --only firestore "node functions/test/mesh.test.js"`).
 - Правила Firestore окремо (профілі, нікнейми, пошта, конверти): `FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 node functions/test/rules.test.js`.
 - Надсилання без мережі: `adb shell svc wifi disable; svc data disable` → надіслати → `run-as … kill -9` → мережу ввімкнути: конверт має з'явитись на сервері сам.
+Відомо (20.12): у `40_misc` падає «друкує в bob» і з вимкненою мережею — схоже, з 13.12 (слухачі чату лише на відкритому екрані, `e70fbe3`), E2E чат не відкриває.
 `@R` у тексті сценарію — мітка прогону, щоб повідомлення не збігались зі старими.
 
 | Сценарій | Що перевіряє |
@@ -58,6 +59,7 @@
 | `90_notify` | сповіщення: у групі «Без звуку» звичайне — беззвучне, згадка `@bob` — зі звуком; особисте — зі звуком (`mute`, `expectnotif`) |
 | `97_background` | застосунок згорнуто (`background` — слухачів немає): повідомлення й група приходять лише справжнім пушем зі сповіщенням, відповідь із фону в чат і групу. Потрібен інтернет |
 | `98_callbg` | дзвінок на згорнутий застосунок: пуш показує вхідний, «поклав слухавку» прибирає (`ring`, `unring`, `expectcall`; лише сигнали, без WebRTC) |
+| `99_mesh` | мережа Dvoie без радіо («ефір» — колекція `_radio` локального Firestore): alice без сервера (`meshonly on`) → конверт у мережу, у бульбашці «у мережі Dvoie»; cat чує, несе й віддає шлюзом `meshRelay`; bob отримує сервером, а друге — напряму ключем пари; підтвердження доставки повертаються до alice (`meshon`, `meshair`, `meshlisten`, `meshflush`, `meshwait`, `meshdirect`, `meshlabel`) |
 | `50_visual` | лише дані для огляду інтерфейсу вручну (знімки: `adb exec-out screencap -p`) |
 
 Команди сценаріїв — у `android/app/src/debug/java/ua/dvoie/chat/E2E.kt` (`send`, `expect`, `status`, `react`, `edit`, `del`, `pin`,

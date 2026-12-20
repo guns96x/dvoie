@@ -47,7 +47,7 @@ async function within(id, add, limit) {
 }
 
 // Видати (або повернути вже виданий) ключ відправника для сервера: kid — псевдонім, а не uid.
-exports.meshKey = onRequest({ invoker: "public", memory: "256MiB" }, async (req, res) => {
+exports.meshKey = onRequest({ region: "europe-central2", maxInstances: 3, invoker: "public", memory: "256MiB" }, async (req, res) => {
   let uid;
   try { uid = await authUid(req); } catch (e) { res.status(401).json({ error: "auth" }); return; }
   const own = db().collection("meshOwners").doc(uid);
@@ -92,7 +92,7 @@ async function unpack(e, now, keys) {
 
 // Телефон, що має інтернет, віддає конверти, які приніс від інших. Відповідь: ok — прийняті або вже відомі
 // з токенами підтвердження [{i, a}] (носії їх прибирають і розносять підтвердження), bad — зіпсовані (просто викинути).
-exports.meshRelay = onRequest({ invoker: "public", memory: "256MiB", maxInstances: 3 }, async (req, res) => {
+exports.meshRelay = onRequest({ region: "europe-central2", invoker: "public", memory: "256MiB", maxInstances: 3 }, async (req, res) => {
   let relay;
   try { relay = await authUid(req); } catch (e) { res.status(401).json({ error: "auth" }); return; }
   const list = Array.isArray(req.body && req.body.env) ? req.body.env.slice(0, MAX_PER_CALL) : [];

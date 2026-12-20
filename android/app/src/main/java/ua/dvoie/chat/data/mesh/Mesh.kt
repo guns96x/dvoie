@@ -42,6 +42,10 @@ object Mesh {
     val waiting = mutableIntStateOf(0)
     /** Скільки чужих повідомлень уже допомогли доставити. */
     val helped = mutableIntStateOf(0)
+    /** Скільки отримано напряму (без сервера) — для перевірок. */
+    @Volatile var direct = 0
+    /** Лише для наскрізних перевірок (E2E): сервер «недоступний», усе — у мережу. */
+    @Volatile var testNoServer = false
 
     private val scope = safeScope("mesh", Dispatchers.IO)
     private val lock = Mutex()
@@ -234,7 +238,9 @@ object Mesh {
         if (chatId != null) {
             val pk = peerKey(chatId)
             val o = pk?.let { MeshCrypto.openDirect(env, it) }
+            val had = o != null && Repo.dao.msg(id) != null   // уже прийшло сервером — лише підтвердити
             if (o != null && Repo.receiveMesh(chatId, id, o.header)) {
+                if (!had) direct++
                 addAck(id, o.ack, env.getLong("e"))
                 return
             }

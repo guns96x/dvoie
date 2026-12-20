@@ -1,0 +1,17 @@
+# Мережа Dvoie без радіо (docs/MESH.md; «ефір» — _radio на локальному Firestore). Сторона alice:
+# сервер «недоступний» → конверт у мережу → cat несе й віддає шлюзом → bob; потім bob отримує напряму, без сервера
+meshclear
+meshon
+send bob Мережа звичайне @R
+status bob 1 Мережа звичайне @R
+sleep 5
+meshonly on
+send bob Через товариша @R
+meshlabel bob Через товариша @R
+meshair
+meshwait 0
+send bob Напряму @R
+meshlabel bob Напряму @R
+meshair
+meshwait 0
+meshonly off

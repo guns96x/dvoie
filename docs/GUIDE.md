@@ -64,6 +64,7 @@ D:\messenger
 | **media/** | `Media.kt` — імпорт/стиснення медіа, запис і програвач голосових; `RoundPlayer.kt` — кружечки (грають підряд); `ChatExport.kt` + `ExportSink.kt` + `ChatHtml.kt` — збереження виділеного; `SaveToPhone.kt` — «Зберегти на телефон» |
 | **ai/** | `Gemini.kt` — помічник ШІ на власному ключі людини (переклад, підказки відповідей, переписування, текст із фото, підсумок); `Assistant.kt` — розумний пошук по чату |
 | **push/** | `Push.kt` — FCM, сповіщення, відповідь зі шторки |
+| **data/mesh/** | **Мережа Dvoie** без інтернету (docs/MESH.md): `MeshCrypto` — конверт, `Mesh` — сховище, ключі, шлюз, `MeshLink` — радіо Nearby, `MeshService` — служба; вимикач — `ui/MeshUi.kt` |
 | **geo/** | Геолокація разова й наживо, мапа (MapLibre + MapTiler: `GeoMap`, мініатюра `StaticMap`, підписи `GeoAttribution`) |
 | **music/** | «Зараз грає» — ділитися музикою/іграми; пісня відкривається в музичному застосунку, у Dvoie нічого не грає |
 | **ui/** | Усі екрани. Найважливіші: `ChatScreen.kt` (чат, поле вводу, меню повідомлень), `Bubbles.kt` (бульбашки), `ListScreens.kt` (список чатів, налаштування, профіль співрозмовника), `VideoNote.kt` (запис і показ кружечків), `Skins.kt`/`Looks.kt`/`Aurora.kt`/`Common.kt` (стилі, кольори, скло), `Lock.kt` (код-пароль, примус, маскування), `Quiet*.kt` (тихий режим), `Capsule.kt` (капсула часу), `BackupUi.kt` (екран копій), `ImageEditor.kt`, `Attach.kt` (вкладення), `Lucide.kt` (власні іконки) |
@@ -167,6 +168,12 @@ GIF, геопозиція), іде з `o: true`. У чаті — лише «об
 Додаючи поле в `Msg` — **обов'язково міграція** в `Db.kt` (+1 до `version`) і, якщо поле має бути в копіях, — у `Backup.msgJson/msgFrom`.
 
 ## 6. Функції (що є і де)
+
+**Мережа Dvoie** (з 20.12, головна функція; усе — docs/MESH.md). Налаштування → «Без інтернету» → «Мережа Dvoie» (`MeshSettingsGroup`:
+попередження про радіо, дозволи `MeshPerms`, служба `MeshService` зі сповіщенням і кнопкою «Вимкнути»). `Repo.sendPayload`: немає мережі
+чи відповіді — `Mesh.offerOwn` (той самий шифротекст Signal — `Mesh.bodyFor`); успіх — `Mesh.ownSent` + `shareKeyIfNeeded` (службове
+`meshk`). Прийом напряму — `Mesh.receive` → `Repo.receiveMesh` → `processInbound` (`Inbound` — конверт із Firestore чи з мережі).
+Шлюз — `Mesh.flush` → функція `meshRelay`. Бульбашка — «у мережі Dvoie» (`MetaRow`). Перевірка без радіо — E2E `99_mesh`.
 
 **Перенесення з тимчасової бази.** `Repo.leaveDecoy` викликає `mergeTemporaryChats`. У разі помилки
 перемикання переривається, стан режиму і дані відновлення лишаються. Після усунення причини можна

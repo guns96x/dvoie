@@ -1215,7 +1215,8 @@ object Repo {
         // Немає інтернету — одразу й у мережу Dvoie (телефони поруч понесуть); ледь живий (немає відповіді) — теж
         val mesh = ua.dvoie.chat.data.mesh.Mesh
         val forMesh = mesh.on.value && j.optString("k", "msg") == "msg"   // лише самі повідомлення, не службове
-        if (forMesh && !Net.online.value) mesh.offerOwn(chatId, docId, me, peer, body)
+        if (forMesh && (!Net.online.value || mesh.testNoServer)) mesh.offerOwn(chatId, docId, me, peer, body)
+        if (mesh.testNoServer && j.optString("k", "msg") == "msg") throw java.net.SocketTimeoutException("test: no server")
         try {
             putEnvelope(fs.collection("chats").document(chatId).collection("messages").document(docId),
                 mapOf("from" to me, "to" to peer, "ts" to FieldValue.serverTimestamp()) + body)
