@@ -147,8 +147,15 @@ class GestureTest {
             }
             assertTrue("немає «Вибрати папку»", folder)
             assertTrue("тестового застосунку немає в меню «Поділитися»", target != null)
-            val r = Rect().also { target!!.getBoundsInScreen(it) }
-            sh("input tap ${r.centerX()} ${r.centerY()}")
+            // Системне меню ще змінює розкладку після появи ярликів. Натискаємо сам вузол приймача.
+            ui.waitForIdle(300, 4_000)
+            val label = find("Приймач-тест") ?: error("приймач зник із меню")
+            val button = generateSequence(label) { it.parent }.firstOrNull { it.isClickable }
+            if (button?.performAction(AccessibilityNodeInfo.ACTION_CLICK) != true) {
+                val r = Rect().also { label.getBoundsInScreen(it) }
+                check(label.isVisibleToUser && !r.isEmpty) { "приймач поза екраном" }
+                sh("input tap ${r.centerX()} ${r.centerY()}")
+            }
             return got.poll(15, TimeUnit.SECONDS) ?: error("інший застосунок нічого не отримав")
         } finally { ctx.unregisterReceiver(rc) }
     }
