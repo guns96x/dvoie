@@ -350,15 +350,17 @@ class CallSession(
         if (ending.get()) return
         p.awaitSet { p.setLocalDescription(it, offer) }
         if (ending.get()) return
+        // Навіть запис сигналу може зависнути без мережі. Таймер не має чекати на Firestore.
+        ringTimeout = scope.launch { delay(45_000); if (phase.value == Phase.Ringing) hangup("timeout") }
         CallManager.send(chatId, peerUid, "offer", callId, video, JSONObject().put("sdp", offer.description))
         if (phase.value != Phase.Ringing || ending.get()) return
         CallTones.ringback()
-        ringTimeout = scope.launch { delay(45_000); if (phase.value == Phase.Ringing) hangup("timeout") }
     }
 
     suspend fun acceptIncoming(offerSdp: String, earlyIce: List<IceCandidate>) {
         createPc()
         val p = pc ?: return
+        armConnectTimeout()
         p.awaitSet { p.setRemoteDescription(it, SessionDescription(SessionDescription.Type.OFFER, offerSdp)) }
         remoteSet = true
         if (ending.get()) return
@@ -369,9 +371,6 @@ class CallSession(
         p.awaitSet { p.setLocalDescription(it, answer) }
         if (ending.get()) return
         CallManager.send(chatId, peerUid, "answer", callId, video, JSONObject().put("sdp", answer.description))
-        if (ending.get()) return
-        if (phase.value == Phase.Ringing) phase.value = Phase.Connecting
-        armConnectTimeout()
     }
 
     suspend fun onAnswer(sdp: String) {
