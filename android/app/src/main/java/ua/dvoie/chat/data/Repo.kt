@@ -28,6 +28,9 @@ import com.google.firebase.firestore.firestore
 import com.google.firebase.messaging.FirebaseMessaging
 import com.google.firebase.storage.storage
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -77,7 +80,7 @@ object Repo {
     /** msgId -> прогрес 0..1 (стиснення, відправка, завантаження) — для відсотків на бульбашці. */
     private val _progress = MutableStateFlow<Map<String, Float>>(emptyMap())
     val progress = _progress.asStateFlow()
-    private fun setProgress(id: String, p: Float?) { _progress.value = if (p == null) _progress.value - id else _progress.value + (id to p) }
+    private fun setProgress(id: String, p: Float?) { _progress.update { if (p == null) it - id else it + (id to p) } }
 
     /** chatId -> (вид дії, час): voice | round | photo | file. */
     internal val _activity = MutableStateFlow<Map<String, Pair<String, Long>>>(emptyMap())
@@ -1291,22 +1294,27 @@ object Repo {
                         }
                         throw PermanentSendError("too large: ${enc.length() / 1_048_576} МБ")
                     }
-                    val task = st.reference.child(path).putFile(Uri.fromFile(enc))
+                    currentCoroutineContext().ensureActive()
+                    val ref = st.reference.child(path)
+                    val expected = enc.length()
+                    val task = ref.putFile(Uri.fromFile(enc))
                         .addOnProgressListener { s -> if (s.totalByteCount > 0) setProgress(m.id, s.bytesTransferred / s.totalByteCount.toFloat()) }
                     // Загубилась лише остання відповідь («terminated the upload session»): файл уже в хмарі цілий, а повтор завершення
                     // правила відхиляють (перезапис заборонено). Питаємо сервер, а не вантажимо все наново — так було з кружечками (diag 12.12)
-                    val meta = try { task.await().metadata } catch (e: CancellationException) { task.cancel(); throw e
-                    } catch (e: com.google.firebase.storage.StorageException) {
-                        val there = runCatching { kotlinx.coroutines.withTimeoutOrNull(10_000) { st.reference.child(path).metadata.await() } }.getOrNull()
-                        if (there?.sizeBytes != enc.length()) throw e
-                        there
+                    val reported = try { task.await().metadata?.sizeBytes }
+                    catch (e: CancellationException) { task.cancel(); throw e }
+                    catch (e: com.google.firebase.storage.StorageException) {
+                        // Після помилки завершення довіряємо лише підтвердженню зі сховища.
+                        withFallback<Long?>(null) {
+                            kotlinx.coroutines.withTimeoutOrNull(10_000) { ref.metadata.await().sizeBytes }
+                        } ?: throw e
                     }
-                    // Обрізана копія в хмарі не розшифрується в отримувача (бачили: рівно 2 МБ / 2,75 МБ із ~3,6 МБ).
-                    // Розмір звіряємо одразу й такої не надсилаємо — наступна спроба вивантажить наново.
-                    val got = meta?.sizeBytes ?: -1L
-                    if (got >= 0 && got != enc.length()) {
-                        runCatching { st.reference.child(path).delete().await() }
-                        throw java.io.IOException(L("upload truncated: {0} із {1} Б", got, enc.length()))
+                    // Навіть успішна задача може не містити метаданих. Не віддаємо неперевірене посилання.
+                    val got = reported ?: kotlinx.coroutines.withTimeoutOrNull(10_000) { ref.metadata.await().sizeBytes }
+                        ?: throw java.io.IOException("upload metadata timeout")
+                    if (got != expected) {
+                        withFallback(Unit) { ref.delete().await(); Unit }
+                        throw java.io.IOException(L("upload truncated: {0} із {1} Б", got, expected))
                     }
                     // шифрування й вивантаження окремо — видно, що саме гальмує (і з якою швидкістю мережі)
                     Metrics.timing("upload_${m.type}", System.currentTimeMillis() - t0, mapOf("bytes" to enc.length(), "encMs" to tEnc))
@@ -1366,15 +1374,22 @@ object Repo {
         enqueueSend(id, delaySec = 20)
         if (!inFlight.add(id)) return@launch
         try {
-            var m = dao.msg(id) ?: return@launch
+            val m = dao.msg(id) ?: return@launch
             if (m.status >= 1 || m.deleted) return@launch
-            if (m.type == "video") m = runCatching { prepareVideo(m) }.getOrDefault(m)
-            deliverOnce(dao.msg(id) ?: m)
+            if (m.type == "video") withFallback(m) { prepareVideo(m) }
+            val ready = dao.msg(id) ?: return@launch
+            if (!ready.deleted && ready.status == 0) deliverOnce(ready)
         } finally { inFlight.remove(id) }
     }
 
     /** Важке відео стискаємо до 720p (як Telegram) — у робітнику, тож переживе закриття застосунку. */
-    internal suspend fun prepareVideo(m0: Msg): Msg {
+    internal suspend fun prepareVideo(m0: Msg): Msg = try {
+        prepareVideoFile(m0)
+    } finally {
+        setProgress(m0.id, null)
+    }
+
+    private suspend fun prepareVideoFile(m0: Msg): Msg {
         var m = m0
         if (m.localPath == null || m.remotePath != null) return m
         if (m.localPath!!.endsWith("_c.mp4")) {
@@ -1401,13 +1416,11 @@ object Repo {
                 setProgress(m.id, 0f)
                 val out = File(Media.dir(app), "${m.id}_c.mp4")
                 val tc = System.currentTimeMillis()
-                val ok = runCatching { Media.compressVideo(app, File(m.localPath!!), out, m.width, m.height, { p -> setProgress(m.id, p * 0.5f) }, side, if (low) 700_000 else 1_500_000) }.getOrDefault(false)
+                val ok = withFallback(false) { Media.compressVideo(app, File(m.localPath!!), out, m.width, m.height, { p -> setProgress(m.id, p * 0.5f) }, side, if (low) 700_000 else 1_500_000) }
                 Metrics.timing("compress_video", System.currentTimeMillis() - tc, mapOf("ok" to ok, "in" to m.fileSize, "out" to out.length(),
                     "dur" to m.durationMs, "w" to m.width, "h" to m.height, "inKbps" to bitrate / 1000))
                 if (ok && out.length() in 1 until m.fileSize) {
-                    // Оригінал лишаємо, лише якщо стиснене все ще завелике — для другого проходу (fitVideo);
-                    // інакше видаляємо одразу: якщо систему зупинять посеред роботи, він не лишиться сиротою (ревю 07.12)
-                    if (out.length() < MAX_UPLOAD) File(m.localPath!!).delete()
+                    // Видаляємо джерело лише після запису нового шляху в Room.
                     val meta = runCatching { Media.videoMeta(out) }.getOrNull()
                     m = m.copy(localPath = out.path, mime = "video/mp4", fileSize = out.length(),
                         width = meta?.w ?: m.width, height = meta?.h ?: m.height)
@@ -1417,7 +1430,6 @@ object Repo {
             } else {
                 val out = File(Media.dir(app), "${m.id}_c.mp4")
                 if (Media.stripVideo(File(m.localPath!!), out)) {
-                    File(m.localPath!!).delete()
                     m = m.copy(localPath = out.path, mime = "video/mp4", fileSize = out.length())
                     dao.update(m)
                 } else out.delete()
@@ -1451,18 +1463,18 @@ object Repo {
         val out = File(Media.dir(app), "${m.id}_f_c.mp4")
         setProgress(m.id, 0.5f)
         val t = System.currentTimeMillis()
-        val ok = runCatching {
+        val ok = withFallback(false) {
             Media.compressVideo(app, src, out, sw, sh, { p -> setProgress(m.id, 0.5f + p * 0.5f) }, side, (kbps * 1000).toInt())
-        }.getOrDefault(false)
+        }
         val fits = ok && out.length() in 1 until MAX_UPLOAD
         Metrics.timing("compress_video_fit", System.currentTimeMillis() - t, mapOf("ok" to fits, "in" to src.length(), "out" to out.length(),
             "dur" to m.durationMs, "kbps" to kbps, "side" to side))
         if (fits) {
-            if (cur != orig) cur.delete() // проміжний _c.mp4 першого проходу
             val meta = runCatching { Media.videoMeta(out) }.getOrNull()
             m = m.copy(localPath = out.path, mime = "video/mp4", fileSize = out.length(),
                 width = meta?.w ?: m.width, height = meta?.h ?: m.height)
             dao.update(m)
+            if (cur != orig) cur.delete()
         } else out.delete()
         setProgress(m.id, null)
         return m
@@ -2121,7 +2133,7 @@ object Repo {
 }
 
 class ScheduledWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, params) {
-    override suspend fun doWork(): Result = runCatching { Repo.sendDue() }.fold({ Result.success() }, { Result.retry() })
+    override suspend fun doWork(): Result = withFallback(Result.retry()) { Repo.sendDue(); Result.success() }
 }
 
 /** Перевірка скриньки у фоні — страховка для пушів ([Repo.syncInbox]): щойно є мережа, навіть якщо застосунок закритий. */
@@ -2156,7 +2168,12 @@ class SendWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, 
         try {
             var m = Repo.dao.msg(id) ?: return Result.success()
             if (m.status >= 1 || m.deleted) return Result.success()
-            if (m.type == "video") m = runCatching { Repo.prepareVideo(m) }.getOrDefault(m)
+            if (m.type == "video") {
+                withFallback(m) { Repo.prepareVideo(m) }
+                m = Repo.dao.msg(id) ?: return Result.success()
+                if (m.status >= 1 || m.deleted) return Result.success()
+            }
+            currentCoroutineContext().ensureActive()
             if (Repo.deliverOnce(m)) return Result.success()
             if ((Repo.dao.msg(id)?.status ?: -1) == -1) return Result.success()   // безнадійно — не повторюємо
             if (runAttemptCount < 20) return Result.retry()
