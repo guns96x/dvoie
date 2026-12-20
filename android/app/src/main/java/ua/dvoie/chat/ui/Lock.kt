@@ -181,12 +181,12 @@ object AppLock {
             // Тихо відкриваємо «порожній» застосунок; основний код потім усе поверне
             if (!ua.dvoie.chat.data.Repo.inDecoy)
                 sp.edit().putString("rsalt", sp.getString("salt", null)).putString("rhash", sp.getString("hash", null)).commit()
-            runCatching { ua.dvoie.chat.data.Repo.enterDecoy() }
+            if (runCatching { ua.dvoie.chat.data.Repo.enterDecoy() }.isFailure) return false
             failed = 0; locked.value = false
             return true
         }
         if (ua.dvoie.chat.data.Repo.inDecoy && isRestorePin(pin)) {
-            runCatching { ua.dvoie.chat.data.Repo.leaveDecoy() }
+            if (runCatching { ua.dvoie.chat.data.Repo.leaveDecoy() }.isFailure) return false
             sp.edit().remove("rsalt").remove("rhash").apply()
             failed = 0; locked.value = false
             return true

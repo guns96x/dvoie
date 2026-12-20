@@ -136,6 +136,16 @@ object Repo {
     private fun buildDb(name: String) = Room.databaseBuilder(app, AppDb::class.java, name)
         .openHelperFactory(DbCrypt.factory(app, name)).addMigrations(*ALL_MIGRATIONS).build()
     private var mainDb: AppDb? = null
+    // До наступного відкриття цієї ж бази треба закрити попередній екземпляр.
+    private var retiringDecoy: AppDb? = null
+
+    @Synchronized
+    private fun closeRetired(decoy: AppDb) {
+        if (retiringDecoy !== decoy) return
+        decoy.close()
+        retiringDecoy = null
+        app.deleteDatabase(DECOY_DB)
+    }
     /** Номер бази: змінюється при вході/виході з режиму під примусом — інтерфейс перепідписується. */
     private val _dbGen = MutableStateFlow(0)
     val dbGen = _dbGen.asStateFlow()
@@ -144,6 +154,7 @@ object Repo {
     @Synchronized
     fun enterDecoy() {
         if (inDecoy) return
+        retiringDecoy?.let { closeRetired(it) }
         mainDb = db
         app.deleteDatabase(DECOY_DB)
         db = buildDb(DECOY_DB)
@@ -158,7 +169,7 @@ object Repo {
     fun leaveDecoy() {
         if (!inDecoy) return
         val decoy = db
-        val main = mainDb ?: buildDb(MAIN_DB)
+        val main = mainDb ?: buildDb(MAIN_DB).also { mainDb = it }
         kotlinx.coroutines.runBlocking {
             // що прийшло, поки був «порожній» застосунок, — у справжню базу
             runCatching {
@@ -170,14 +181,17 @@ object Repo {
                     page.forEach { main.dao().insert(it) }
                     off += page.size
                 }
-            }.onFailure { logError("decoy-merge", it) }
+            // За помилки зберігаємо обидві бази й режим до наступного введення основного коду.
+            // Повторне копіювання вже перенесених повідомлень безпечне (INSERT IGNORE).
+            }.onFailure { logError("decoy-merge", it) }.getOrThrow()
         }
         db = main; mainDb = null
         prefs.edit().putBoolean("decoy", false).commit()
         _dbGen.value++
         // заново підписуємось: слухачі віддадуть усе, що чекало на сервері
         if (chatsListener != null) { stopSync(); startSync() }
-        scope.launch { delay(3_000); runCatching { decoy.close() }; app.deleteDatabase(DECOY_DB) }
+        retiringDecoy = decoy
+        scope.launch { delay(3_000); closeRetired(decoy) }
         Metrics.count("decoy_off")
     }
 
