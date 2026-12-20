@@ -61,6 +61,7 @@ class DvoieApp : Application(), SingletonImageLoader.Factory {
         ua.dvoie.chat.ui.Capsules.schedule(this)
         ua.dvoie.chat.ui.Memories.init(this)
         ua.dvoie.chat.data.BackOnline.init(this)
+        ua.dvoie.chat.data.mesh.Mesh.init(this)
     }
 
     override fun newImageLoader(context: PlatformContext): ImageLoader =

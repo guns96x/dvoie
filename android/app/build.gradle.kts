@@ -162,6 +162,7 @@ dependencies {
     implementation("androidx.biometric:biometric:1.1.0")
     implementation("org.maplibre.gl:android-sdk:13.8.0")   // векторні мапи (BSD-2-Clause), стиль MapTiler
     implementation("com.google.android.gms:play-services-location:21.3.0")
+    implementation("com.google.android.gms:play-services-nearby:19.5.1") // мережа Dvoie: телефон до телефона без інтернету
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")
     implementation("dev.chrisbanes.haze:haze:1.6.10") // справжнє матове скло (розмиття того, що під панеллю)
     implementation("org.signal:libsignal-android:0.86.5") // протокол Signal (Double Ratchet + PQXDH)

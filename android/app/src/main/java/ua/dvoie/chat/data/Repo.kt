@@ -871,7 +871,21 @@ object Repo {
         }
     }
 
-    suspend fun processIncoming(chatId: String, d: DocumentSnapshot): Boolean {
+    suspend fun processIncoming(chatId: String, d: DocumentSnapshot): Boolean = processInbound(chatId, Inbound.of(d))
+
+    /** Вхідний конверт: з Firestore або напряму з мережі Dvoie (docs/MESH.md) — далі однаково. */
+    internal class Inbound(val id: String, private val data: Map<String, Any?>, val tsMs: Long?,
+                           private val ref: com.google.firebase.firestore.DocumentReference?) {
+        fun getString(k: String) = data[k] as? String
+        fun getLong(k: String) = (data[k] as? Number)?.toLong()
+        /** Прибрати конверт із сервера (з мережі — нічого прибирати). */
+        fun delete(): com.google.android.gms.tasks.Task<Void> = ref?.delete() ?: com.google.android.gms.tasks.Tasks.forResult(null)
+        companion object {
+            fun of(d: DocumentSnapshot) = Inbound(d.id, d.data ?: emptyMap(), d.getTimestamp("ts")?.toDate()?.time, d.reference)
+        }
+    }
+
+    internal suspend fun processInbound(chatId: String, d: Inbound): Boolean {
         val me = uid ?: return false
         val group = Groups.isGroupId(chatId)
         // у групі конверт на кожного учасника: id документа = «<id повідомлення>.<uid отримувача>»
@@ -880,11 +894,11 @@ object Repo {
         if (!processing.add(d.id)) return false
         var decrypting = false
         try {
-            if (dao.msg(msgId) != null) { runCatching { d.reference.delete() }; return false }
+            if (dao.msg(msgId) != null) { runCatching { d.delete() }; return false }
             val from = d.getString("from") ?: return false
             if (group && d.getString("to") != me) return false
             // заблокований — конверт прибираємо, нічого не показуємо
-            if (Blocks.isBlocked(from)) { runCatching { d.reference.delete().await() }; return false }
+            if (Blocks.isBlocked(from)) { runCatching { d.delete().await() }; return false }
             var chat = (if (group) Groups.ensureLocal(chatId, from) else ensureChat(chatId, from)) ?: return false
             // Від розшифрування до запису в базу — без переривань: Signal уже зрушив ключі, і перерване посередині
             // (тайм-аут пуша — 9 с) повідомлення вдруге не розшифрувалось би й пропало б.
@@ -895,7 +909,7 @@ object Repo {
                 val out = try {
                     ua.dvoie.chat.signal.Sig.decrypt(from, (d.getLong("st") ?: 2L).toInt(), Crypto.b64d(d.getString("ct")!!))
                 } catch (e: org.signal.libsignal.protocol.DuplicateMessageException) {
-                    runCatching { d.reference.delete().await() }; return@withContext false
+                    runCatching { d.delete().await() }; return@withContext false
                 } catch (e: Exception) {
                     // Сесія розійшлась (перевстановлення, втрачене повідомлення) — скидаємо й будуємо нову:
                     // наше наступне повідомлення піде з новими ключами, і співрозмовник прийме його.
@@ -929,7 +943,7 @@ object Repo {
             val fresh = apply(chatId, msgId, pj, from)
             // Конверт прибираємо, але підтвердження сервера до сповіщення НЕ чекаємо: на слабкому зв'язку воно не приходить
             // хвилинами, тайм-аут пуша (9 с) спливав — і повідомлення лежало в чаті без сповіщення (відгук 12.12.2026).
-            val gone = d.reference.delete()
+            val gone = d.delete()
             // Сповіщення — теж тут, без переривань: повідомлення вже в базі, вдруге про нього ніхто не нагадає
             if (fresh) {
                 val open = foreground && activeChat == chatId
@@ -956,9 +970,9 @@ object Repo {
             if (!decrypting) { logError("processIncoming_pre", e); InboxWorker.enqueue(app, 10); return false }
             logError("processIncoming", e)
             dao.insert(Msg(msgId, chatId, false, "text", L("🔒 Не вдалося розшифрувати повідомлення"),
-                d.getTimestamp("ts")?.toDate()?.time ?: System.currentTimeMillis(), 1,
+                d.tsMs ?: System.currentTimeMillis(), 1,
                 sender = if (group) d.getString("from") else null))
-            runCatching { d.reference.delete() }
+            runCatching { d.delete() }
             return false
         } finally {
             processing.remove(d.id)
@@ -1029,7 +1043,7 @@ object Repo {
         // у групі — лише те, що має сенс для кількох людей; службове про склад — у Groups
         if (group && k in Groups.CONTROL) { Groups.onControl(chatId, from, k, j); return false }
         // «oview» у групі не стирає копію автора: її ще не бачили інші учасники
-        if (group && k in setOf("clear", "buzz", "npreq", "ttl", "secure", "noai", "back", "oview")) return false
+        if (group && k in setOf("clear", "buzz", "npreq", "ttl", "secure", "noai", "back", "oview", "meshk")) return false
         // від того, кого наскрізно не додавали («привид» або «gop add» ще в дорозі), — тримаємо, а не показуємо (ревю 05.12)
         if (group && Groups.holdIfStranger(chatId, docId, j, from)) return false
         // «писати можуть лише адміни»: звичайне повідомлення від не-адміна не показуємо (як від не-учасника)
@@ -1091,6 +1105,7 @@ object Repo {
                     withContext(Dispatchers.Main) { ua.dvoie.chat.ui.Dust.done(victim.id) }
                 }
             }
+            "meshk" -> ua.dvoie.chat.data.mesh.Mesh.onPeerKey(chatId, j.optString("key"))
             "clear" -> dao.clearChat(chatId)
             "buzz" -> {
                 val gaps = j.optString("g").split(",").mapNotNull { it.trim().toLongOrNull() }
@@ -1190,12 +1205,41 @@ object Repo {
         val plain = j.toString().toByteArray()
         // Протокол Signal (Double Ratchet + PQXDH). Якщо в співрозмовника ще стара версія без ключів Signal — старий спосіб.
         // Не вдалося (немає мережі, збій) — помилка й повтор, а НЕ тихий відкат на старий спосіб: він слабший (без зміни ключів).
-        val body: Map<String, Any> = signalBody(peer, plain) ?: run {
+        // Уже пішло мережею Dvoie — той самий шифротекст (інакше ключі Signal зрушились би вдруге, а отримувач — два варіанти)
+        val body: Map<String, Any> = ua.dvoie.chat.data.mesh.Mesh.bodyFor(docId) ?: signalBody(peer, plain) ?: run {
             val s = Crypto.seal(plain, Crypto.b64d(chat.peerKey), aad(chatId, me, peer, docId))
             mapOf("eph" to s.eph, "iv" to s.iv, "ct" to s.ct)
         }
-        putEnvelope(fs.collection("chats").document(chatId).collection("messages").document(docId),
-            mapOf("from" to me, "to" to peer, "ts" to FieldValue.serverTimestamp()) + body)
+        // Немає інтернету — одразу й у мережу Dvoie (телефони поруч понесуть); ледь живий (немає відповіді) — теж
+        val mesh = ua.dvoie.chat.data.mesh.Mesh
+        val forMesh = mesh.on.value && j.optString("k", "msg") == "msg"   // лише самі повідомлення, не службове
+        if (forMesh && !Net.online.value) mesh.offerOwn(chatId, docId, me, peer, body)
+        try {
+            putEnvelope(fs.collection("chats").document(chatId).collection("messages").document(docId),
+                mapOf("from" to me, "to" to peer, "ts" to FieldValue.serverTimestamp()) + body)
+        } catch (e: java.net.SocketTimeoutException) {
+            if (forMesh) mesh.offerOwn(chatId, docId, me, peer, body)
+            throw e
+        }
+        mesh.ownSent(docId)
+        if (forMesh) mesh.shareKeyIfNeeded(chatId)
+    }
+
+    /** Передати співрозмовникові мій ключ пари мережі Dvoie (через Signal). true — сервер прийняв. */
+    internal suspend fun sendMeshKey(chatId: String, key: String): Boolean = runCatching {
+        sendPayload(chatId, uuid(), JSONObject().put("k", "meshk").put("key", key)); true
+    }.getOrDefault(false)
+
+    /** Конверт мережі Dvoie, розгорнутий ключем пари: мій, від співрозмовника цього чату — показати як звичайний. */
+    internal suspend fun receiveMesh(chatId: String, id: String, h: JSONObject): Boolean {
+        val me = uid ?: return false
+        val chat = dao.chat(chatId) ?: return false
+        if (chat.isGroup || h.optString("chat") != chatId || h.optString("to") != me || h.optString("from") != chat.peerUid) return false
+        if (dao.msg(id) != null) return true
+        val data = mapOf<String, Any?>("from" to h.optString("from"), "to" to me, "v" to h.optLong("v"),
+            "st" to h.optLong("st"), "ct" to h.optString("ct"))
+        processInbound(chatId, Inbound(id, data, System.currentTimeMillis(), null))
+        return dao.msg(id) != null
     }
 
     /**
