@@ -206,6 +206,7 @@ class CallSession(
             bundlePolicy = PeerConnection.BundlePolicy.MAXBUNDLE
             rtcpMuxPolicy = PeerConnection.RtcpMuxPolicy.REQUIRE
         }
+        if (ending.get()) return // Поки чекали на TURN, могли покласти слухавку.
         pc = f.createPeerConnection(cfg, object : PeerConnection.Observer {
             override fun onSignalingChange(s: PeerConnection.SignalingState?) {}
             override fun onIceConnectionChange(s: PeerConnection.IceConnectionState?) {}
@@ -214,6 +215,7 @@ class CallSession(
             override fun onIceCandidate(c: IceCandidate) {
                 localTypes.merge(typeOf(c.sdp), 1, Int::plus)
                 scope.launch {
+                    if (ending.get()) return@launch
                     CallManager.send(chatId, peerUid, "ice", callId, video,
                         JSONObject().put("mid", c.sdpMid).put("idx", c.sdpMLineIndex).put("c", c.sdp))
                 }
@@ -228,6 +230,7 @@ class CallSession(
             }
             override fun onConnectionChange(s: PeerConnection.PeerConnectionState) {
                 scope.launch {
+                    if (ending.get()) return@launch
                     when (s) {
                         PeerConnection.PeerConnectionState.CONNECTED -> {
                             disconnectJob?.cancel()
@@ -244,6 +247,10 @@ class CallSession(
                             disconnectJob = scope.launch { delay(12_000); hangup("lost") }
                         }
                         PeerConnection.PeerConnectionState.FAILED -> {
+                            if (phase.value == Phase.Active) {
+                                hangup("lost")
+                                return@launch
+                            }
                             ua.dvoie.chat.data.Metrics.count("call_failed")
                             Repo.logError("call-ice", IllegalStateException(L("з'єднання не встановилось (") + diagnosis() + L(", вихідний: {0}, відео: {1})", outgoing, video)))
                             hangup("failed")
@@ -334,41 +341,55 @@ class CallSession(
 
     suspend fun startOutgoing() {
         createPc()
-        val p = pc!!
+        val p = pc ?: return
         val c = MediaConstraints().apply {
             mandatory.add(MediaConstraints.KeyValuePair("OfferToReceiveAudio", "true"))
             mandatory.add(MediaConstraints.KeyValuePair("OfferToReceiveVideo", video.toString()))
         }
         val offer = p.awaitSdp { p.createOffer(it, c) }
+        if (ending.get()) return
         p.awaitSet { p.setLocalDescription(it, offer) }
+        if (ending.get()) return
         CallManager.send(chatId, peerUid, "offer", callId, video, JSONObject().put("sdp", offer.description))
+        if (phase.value != Phase.Ringing || ending.get()) return
         CallTones.ringback()
         ringTimeout = scope.launch { delay(45_000); if (phase.value == Phase.Ringing) hangup("timeout") }
     }
 
     suspend fun acceptIncoming(offerSdp: String, earlyIce: List<IceCandidate>) {
         createPc()
-        val p = pc!!
+        val p = pc ?: return
         p.awaitSet { p.setRemoteDescription(it, SessionDescription(SessionDescription.Type.OFFER, offerSdp)) }
         remoteSet = true
+        if (ending.get()) return
         earlyIce.forEach { remoteTypes.merge(typeOf(it.sdp), 1, Int::plus); p.addIceCandidate(it) }
         flushIce()
         val answer = p.awaitSdp { p.createAnswer(it, MediaConstraints()) }
+        if (ending.get()) return
         p.awaitSet { p.setLocalDescription(it, answer) }
+        if (ending.get()) return
         CallManager.send(chatId, peerUid, "answer", callId, video, JSONObject().put("sdp", answer.description))
+        if (ending.get()) return
         if (phase.value == Phase.Ringing) phase.value = Phase.Connecting
         armConnectTimeout()
     }
 
     suspend fun onAnswer(sdp: String) {
         val p = pc ?: return
+        if (ending.get() || !outgoing || phase.value != Phase.Ringing) return
         ringTimeout?.cancel()
         CallTones.stop()
         phase.value = Phase.Connecting
-        p.awaitSet { p.setRemoteDescription(it, SessionDescription(SessionDescription.Type.ANSWER, sdp)) }
+        armConnectTimeout()
+        try {
+            p.awaitSet { p.setRemoteDescription(it, SessionDescription(SessionDescription.Type.ANSWER, sdp)) }
+        } catch (e: Exception) {
+            if (!ending.get()) hangup("failed")
+            throw e
+        }
+        if (ending.get()) return
         remoteSet = true
         flushIce()
-        armConnectTimeout()
     }
 
     fun onIce(c: IceCandidate) {
@@ -444,7 +465,8 @@ object CallManager {
     val session = _session.asStateFlow()
     /** Іде дзвінок або хтось дзвонить. */
     val busy: Boolean get() = _session.value != null || _incoming.value != null
-    private val earlyIce = mutableMapOf<String, MutableList<IceCandidate>>()
+    // Кандидати можуть прийти раніше за пропозицію або вже після відбою.
+    private val earlyIce = LinkedHashMap<String, MutableList<IceCandidate>>()
     private val handled = Collections.synchronizedSet(mutableSetOf<String>())
     private val listeners = mutableMapOf<String, ListenerRegistration>()
     private lateinit var app: Context
@@ -551,9 +573,15 @@ object CallManager {
             "answer" -> if (s?.callId == callId) s.onAnswer(j.getString("sdp"))
             "ice" -> {
                 val c = IceCandidate(j.optString("mid"), j.optInt("idx"), j.getString("c"))
-                if (s?.callId == callId) s.onIce(c) else synchronized(earlyIce) { earlyIce.getOrPut(callId) { mutableListOf() }.add(c) }
+                if (s?.callId == callId) s.onIce(c)
+                else if (System.currentTimeMillis() - ts <= 60_000) synchronized(earlyIce) {
+                    val candidates = earlyIce.getOrPut(callId) { mutableListOf() }
+                    if (candidates.size < 64) candidates.add(c)
+                    if (earlyIce.size > 16) earlyIce.remove(earlyIce.keys.first())
+                }
             }
             "hangup", "decline", "busy" -> {
+                synchronized(earlyIce) { earlyIce.remove(callId) }
                 if (s?.callId == callId) s.hangup(if (kind == "busy") "busy_remote" else if (kind == "decline") "declined_remote" else "remote")
                 if (_incoming.value?.callId == callId) {
                     _incoming.value = null
@@ -622,7 +650,11 @@ object CallManager {
     val lastEnded = MutableStateFlow<CallSession?>(null)
 
     fun onSessionEnded(s: CallSession) {
-        if (_session.value === s) { lastEnded.value = s; _session.value = null }
+        // Запізнілий відбій не має зупинити службу вже наступного дзвінка.
+        if (_session.value !== s) return
+        lastEnded.value = s
+        _session.value = null
+        pollJob?.cancel()
         CallService.stop(app)
     }
 }
