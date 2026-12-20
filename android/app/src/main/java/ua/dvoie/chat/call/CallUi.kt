@@ -4,7 +4,6 @@ import ua.dvoie.chat.ui.Rd
 
 import ua.dvoie.chat.L
 
-import ua.dvoie.chat.ui.auroraStatic
 import android.Manifest
 import android.app.Notification
 import android.app.NotificationChannel

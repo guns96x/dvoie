@@ -13,6 +13,10 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import ua.dvoie.chat.data.ALL_MIGRATIONS
 import ua.dvoie.chat.data.AppDb
+import ua.dvoie.chat.data.Chat
+import ua.dvoie.chat.data.Msg
+import ua.dvoie.chat.data.MsgDao
+import ua.dvoie.chat.data.mergeTemporaryChats
 
 /**
  * Оновлення бази не губить листування (воно є лише на телефоні — найдорожча поломка).
@@ -27,6 +31,36 @@ class MigrationTest {
         "VALUES ('m1', 'c1', %s, 'text', '%s', 1, 1, 0, 0, 0, 0, 0, 0, 0, 1)"
 
     @get:Rule val helper = MigrationTestHelper(InstrumentationRegistry.getInstrumentation(), AppDb::class.java)
+
+    /** Збій запису й повторне перенесення. Обидві бази існують лише в пам’яті цього тесту. */
+    @Test fun temporaryMergeAfterFailure() = runBlocking {
+        val ctx = InstrumentationRegistry.getInstrumentation().targetContext
+        fun emptyDb() = Room.inMemoryDatabaseBuilder(ctx, AppDb::class.java).build()
+        val source = emptyDb()
+        val target = emptyDb()
+        try {
+            val a = source.dao()
+            val b = target.dao()
+            a.upsertChat(Chat("c", "u", "Тест", "u", null, ""))
+            val first = Msg("1", "c", false, "text", "Запис", 1L)
+            a.insert(first)
+            a.insert(first.copy(id = "2", ts = 2L))
+            val failing = object : MsgDao by b {
+                override suspend fun insert(m: Msg): Long {
+                    if (m.id == "2") throw java.io.IOException("test")
+                    return b.insert(m)
+                }
+            }
+            assertTrue(runCatching { mergeTemporaryChats(a, failing) }.exceptionOrNull() is java.io.IOException)
+            assertEquals(2, a.page(10, 0).size)
+            assertEquals(1, b.page(10, 0).size)
+            mergeTemporaryChats(a, b)
+            assertEquals(listOf("1", "2"), b.page(10, 0).map { it.id })
+        } finally {
+            source.close()
+            target.close()
+        }
+    }
 
     /** 12 → 13: повідомлення лишається, нове поле onceSec = 0, схема точно як у свіжої бази. */
     @Test fun migrate12to13() {

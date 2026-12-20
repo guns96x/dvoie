@@ -170,21 +170,10 @@ object Repo {
         if (!inDecoy) return
         val decoy = db
         val main = mainDb ?: buildDb(MAIN_DB).also { mainDb = it }
-        kotlinx.coroutines.runBlocking {
-            // що прийшло, поки був «порожній» застосунок, — у справжню базу
-            runCatching {
-                decoy.dao().chats().forEach { c -> if (main.dao().chat(c.chatId) == null) main.dao().upsertChat(c) }
-                var off = 0
-                while (true) {
-                    val page = decoy.dao().page(500, off)
-                    if (page.isEmpty()) break
-                    page.forEach { main.dao().insert(it) }
-                    off += page.size
-                }
-            // За помилки зберігаємо обидві бази й режим до наступного введення основного коду.
-            // Повторне копіювання вже перенесених повідомлень безпечне (INSERT IGNORE).
-            }.onFailure { logError("decoy-merge", it) }.getOrThrow()
-        }
+        // За помилки зберігаємо обидві бази й режим до наступного введення основного коду.
+        runCatching {
+            kotlinx.coroutines.runBlocking { mergeTemporaryChats(decoy.dao(), main.dao()) }
+        }.onFailure { logError("decoy-merge", it) }.getOrThrow()
         db = main; mainDb = null
         prefs.edit().putBoolean("decoy", false).commit()
         _dbGen.value++
@@ -2206,5 +2195,19 @@ class SendWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, 
         val n = androidx.core.app.NotificationCompat.Builder(applicationContext, "sending")
             .setSmallIcon(ua.dvoie.chat.R.drawable.ic_notif).setContentTitle(L("Надсилання…")).setOngoing(true).setSilent(true).build()
         return androidx.work.ForegroundInfo(4711, n)
+    }
+}
+
+/** Після переривання переносимо з початку. Вставка IGNORE зберігає наявну версію повідомлення. */
+internal suspend fun mergeTemporaryChats(source: MsgDao, destination: MsgDao) {
+    source.chats().forEach { chat ->
+        if (destination.chat(chat.chatId) == null) destination.upsertChat(chat)
+    }
+    var offset = 0
+    while (true) {
+        val page = source.page(500, offset)
+        if (page.isEmpty()) break
+        page.forEach { destination.insert(it) }
+        offset += page.size
     }
 }
