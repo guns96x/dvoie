@@ -211,8 +211,8 @@ fun PinnedBackBar(title: String, progress: () -> Float, onBack: (() -> Unit)?, m
     val c = LocalChat.current
     val base = Aurora.base(c)
     Box(modifier.fillMaxWidth()) {
-        Box(Modifier.matchParentSize().graphicsLayer { alpha = ((progress() - 0.7f) / 0.3f).coerceIn(0f, 1f) }
-            .background(Brush.verticalGradient(listOf(base, base.copy(alpha = 0.92f), base.copy(alpha = 0f)))))
+        Box(Modifier.matchParentSize().graphicsLayer { alpha = ((progress() - 0.6f) / 0.2f).coerceIn(0f, 1f) }
+            .background(Brush.verticalGradient(0f to base, 0.88f to base, 1f to base.copy(alpha = 0f))))
         Row(Modifier.statusBarsPadding().padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 14.dp), verticalAlignment = Alignment.CenterVertically) {
             // null — екран-вкладка нижньої панелі (Налаштування): «Назад» там зайве (аудит 07.12)
             if (onBack != null) {
