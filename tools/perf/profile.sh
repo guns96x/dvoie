@@ -20,17 +20,18 @@ for i in 1 2 3; do
   adb shell am force-stop $P; adb shell am start -W -n $P/.MainActivity >/dev/null; sleep 3
   # список чатів → чат → гортання → панель «вкласти» → назад; вкладки
   adb shell am force-stop $P
-  adb shell am start -W -n $D --ez fake true --ez real true >/dev/null; sleep 4
+  adb shell am start -W -n $D --ez fake true --ez real true --es skin aurora >/dev/null; sleep 4
   swipe 540 1600 540 900; swipe 540 900 540 1600
-  tap 500 535 3                                               # перший чат
+  tap 500 760 3                                               # перший чат
   for k in 1 2 3; do swipe 540 700 540 1900; done
   for k in 1 2 3; do swipe 540 1900 540 700; done
-  tap 613 2248 1.5; adb shell input keyevent BACK; sleep 1   # «вкласти»
+  swipe 500 200 500 1100; adb shell input keyevent BACK; sleep 1   # шторка чату, обидва рівні
+  tap 716 2248 1.5; adb shell input keyevent BACK; sleep 1   # «вкласти»
   adb shell input keyevent BACK; sleep 1.5
-  tap 438 2240; tap 643 2240; tap 848 2240; tap 233 2240     # «Дзвінки», «Нотатки», «Налаштування», «Чати»
+  tap 525 2240; tap 725 2240; tap 929 2240; tap 150 2240     # «Дзвінки», «Нотатки», «Налаштування», «Чати»
   # довгий чат із фото й кружечками
   adb shell am force-stop $P
-  adb shell am start -W -n $D --ez fake true --ez real true --ez long true --es start chat/a_b >/dev/null; sleep 5
+  adb shell am start -W -n $D --ez fake true --ez real true --ez long true --es skin horizon --es start chat/a_b >/dev/null; sleep 5
   for k in 1 2 3 4 5 6; do swipe 540 700 540 1900; done
   for k in 1 2 3; do swipe 540 1900 540 700; done
   # альбоми фото

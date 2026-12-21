@@ -101,5 +101,5 @@ Claude Code підхоплює цей файл через `CLAUDE.md`; Codex, Ge
 | `tools/audit/` | Рев'ю коду й знімків моделями (`gemini_review.py`), результати — `tools/audit/out/` (не в git); звіт — docs/AUDIT.md |
 | `tools/source.sh` | Код випущеної версії для сайту: архів із мітки й сторінка `hosting/source.html` (вимога AGPL) |
 | `tools/stickers/` | Каталог безкоштовних стікерів: `catalog.py` (curate/build), набори — `packs.json` |
-| `tools/shots/`, `tools/perf/` | Знімки екранів з емулятора; профілювання й гортання |
+| `tools/shots/`, `tools/perf/` | Знімки екранів з емулятора (`play.sh` — для сторінки Play); профілювання й гортання |
 | `releases/` | Старі APK і файли mapping R8 (не в git) |
