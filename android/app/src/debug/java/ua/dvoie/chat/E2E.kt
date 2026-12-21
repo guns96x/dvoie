@@ -3,7 +3,9 @@ package ua.dvoie.chat
 import android.content.Context
 import android.net.Uri
 import android.util.Log
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withTimeoutOrNull
@@ -27,6 +29,7 @@ object E2E {
     private fun ok(cond: Boolean, what: String) { if (!cond) fails++; log((if (cond) "OK   " else "FAIL ") + what) }
 
     suspend fun run(ctx: Context) {
+        began = System.currentTimeMillis()
         out.clear(); fails = 0
         outFile = File(ctx.filesDir, "e2e.out")
         val f = File(ctx.filesDir, "e2e.txt")
@@ -113,6 +116,9 @@ object E2E {
         }
     }
 
+    /** Початок прогону: чат той самий, а повідомлення попередніх прогонів рахувати не треба. */
+    @Volatile private var began = 0L
+
     private suspend fun waitFor(sec: Int = 60, f: suspend () -> Boolean): Boolean =
         withTimeoutOrNull(sec * 1000L) { while (!f()) delay(500); true } ?: false
 
@@ -149,6 +155,18 @@ object E2E {
                 ua.dvoie.chat.call.CallManager.send(c, peer, if (a[0] == "ring") "offer" else "hangup", "e2e" + a[2], false, org.json.JSONObject().put("sdp", "x"))
                 log("     ${a[0]} ${a[1]}")
             }
+            "callout" -> { val c = chatOf(a[1]); val peer = Repo.dao.chat(c)!!.peerUid
+                withContext(Dispatchers.Main) { runCatching { ua.dvoie.chat.call.CallManager.startOutgoing(ctx, c, peer, false) } }; log("     дзвоню ${a[1]}") }
+            "callaccept" -> { withContext(Dispatchers.Main) { ua.dvoie.chat.call.CallManager.accept(ctx) }; log("     прийнято") }
+            "callend" -> { withContext(Dispatchers.Main) { ua.dvoie.chat.call.CallManager.session.value?.hangup("local") }; log("     поклав слухавку") }
+            "expectactive" -> {   // розмова триває, рацію вимкнено, мікрофон пише
+                ok(waitFor(40) { ua.dvoie.chat.call.CallManager.session.value?.phase?.value == ua.dvoie.chat.call.CallSession.Phase.Active }, "розмова триває")
+                ok(ua.dvoie.chat.call.Radio.chat == null, "рацію на час дзвінка вимкнено")
+                val n = java.util.concurrent.atomic.AtomicInteger(); ua.dvoie.chat.call.Rtc.onSamples = { n.incrementAndGet() }
+                delay(2000); ua.dvoie.chat.call.Rtc.onSamples = null
+                if (a.getOrNull(2) != "nomic") ok(n.get() > 50, "мікрофон у дзвінку працює: ${n.get()} порцій за 2 с")   // nomic: мікрофон на емуляторі один, дістається тому, хто приймає
+            }
+            "expectended" -> ok(waitFor(30) { !ua.dvoie.chat.call.CallManager.busy || ua.dvoie.chat.call.CallManager.session.value?.phase?.value == ua.dvoie.chat.call.CallSession.Phase.Ended }, "дзвінок завершено")
             "expectcall" -> { val on = a[1] == "on"; ok(waitFor(30) { (ua.dvoie.chat.call.CallManager.incoming.value != null) == on }, if (on) "дзвонить" else "дзвінок прибрано") }
             "inbox" -> { ua.dvoie.chat.data.InboxWorker.enqueue(ctx); log("     перевірка скриньки") }
             "missing" -> { val c = chatOf(a[1]); ok(find(c, rest(2), false) == null, "ще не отримано: ${rest(2)}") }
@@ -331,15 +349,58 @@ object E2E {
                 val f = File(ua.dvoie.chat.media.Media.dir(ctx), "$id.m4a").apply { writeBytes(kotlin.random.Random.nextBytes(20_000)) }
                 Repo.sendVoice(c, id, f, 3000, null, null).join(); log("     voice ${a[1]}")
             }
-            "radio" -> { ua.dvoie.chat.ui.Radio.set(chatOf(a[1]), a[2] == "on"); log("     рація ${a[1]}: ${a[2]}") }
+            "radio" -> { val c = chatOf(a[1]); withContext(Dispatchers.Main) { ua.dvoie.chat.call.Radio.set(c, a[2] == "on") }; log("     рація ${a[1]}: ${a[2]}") }
             "radiosay" -> {   // radiosay <ціль> — голосове з рації
                 val c = chatOf(a[1]); val id = Repo.uuid()
                 val f = File(ua.dvoie.chat.media.Media.dir(ctx), "$id.m4a").apply { writeBytes(kotlin.random.Random.nextBytes(20_000)) }
                 Repo.sendVoice(c, id, f, 3000, null, null, radio = true).join(); log("     radiosay ${a[1]}")
             }
-            "expectnoradio" -> { val c = chatOf(a[1]); ok(ua.dvoie.chat.ui.Radio.calling[c] != true, "рація мовчить: ${a[1]}") }
-            "expectradio" -> { val c = chatOf(a[1]); ok(waitFor { ua.dvoie.chat.ui.Radio.calling[c] == true }, "рація кличе: ${a[1]}")
-                val v = Repo.dao.lastIn(c, 20).firstOrNull { !it.fromMe && it.type == "voice" }; ok(v?.localPath != null && v.remotePath == null, "голос прямо в повідомленні") }   // у нас вимкнена
+            "radioflap" -> {   // radioflap <ціль> <разів> — вмикаємо й вимикаємо посеред з'єднання, у різні моменти: не має впасти
+                val c = chatOf(a[1])
+                repeat(a[2].toInt()) { i ->
+                    withContext(Dispatchers.Main) { ua.dvoie.chat.call.Radio.set(c, true) }; delay(150L + i * 170L % 2600)
+                    withContext(Dispatchers.Main) { ua.dvoie.chat.call.Radio.set(c, false) }; delay(120)
+                }
+                ok(ua.dvoie.chat.call.Radio.chat == null, "рацію вимкнено після ${a[2]} перемикань")
+            }
+            "expectnoradio" -> { val c = chatOf(a[1]); ok(waitFor(8) { c !in ua.dvoie.chat.call.Radio.invites }, "рація мовчить: ${a[1]}") }
+            "expectring" -> { val c = chatOf(a[1]); ok(waitFor { c in ua.dvoie.chat.call.Radio.invites }, "кличуть на рацію: ${a[1]}") }
+            "radiolater" -> { val c = chatOf(a[1]); withContext(Dispatchers.Main) { ua.dvoie.chat.call.Radio.later(c) }; log("     не зараз ${a[1]}") }
+            "expectlater" -> { ok(waitFor { ua.dvoie.chat.call.Radio.peers.values.any { it.later } }, "знаю, що приєднається пізніше: ${a[1]}") }
+            "expectlive" -> {   // expectlive <ціль> [скільки людей] — живе з'єднання
+                val n = a.getOrNull(2)?.toIntOrNull() ?: 1
+                ok(waitFor(60) { ua.dvoie.chat.call.Radio.peers.values.count { it.net == ua.dvoie.chat.call.Radio.Net.Live } >= n }, "рація наживо: ${a[1]} ($n)")
+                ok(ua.dvoie.chat.call.Radio.peers.values.any { it.battery >= 0 }, "заряд співрозмовника відомий")
+            }
+            "radiotalk" -> {   // radiotalk <ціль> <с> [voice] — тримаємо кнопку; voice — ще ніхто не приєднався
+                val ok = withContext(Dispatchers.Main) { ua.dvoie.chat.call.Radio.press() }
+                ok(ok && ua.dvoie.chat.call.Radio.liveTalk == (a.getOrNull(3) != "voice"), if (a.getOrNull(3) == "voice") "записую голосове: ${a[1]}" else "говорю наживо: ${a[1]}")
+                val t0 = System.currentTimeMillis(); val marks = StringBuilder()
+                while (System.currentTimeMillis() - t0 < a[2].toLong() * 1000) { delay(500); marks.append(ua.dvoie.chat.call.Radio.ms).append(' ') }
+                log("     записано кожні 0,5 с: $marks")
+                val ms = ua.dvoie.chat.call.Radio.ms
+                withContext(Dispatchers.Main) { ua.dvoie.chat.call.Radio.release(true) }
+                ok(ms > a[2].toLong() * 800, "мікрофон записав $ms мс")
+            }
+            "expecttalk" -> {   // хтось говорить наживо, звук надходить; потім замовк
+                val R = ua.dvoie.chat.call.Radio
+                var u: String? = null
+                ok(waitFor(60) { u = R.peers.entries.firstOrNull { it.value.talking }?.key; u != null }, "чую, що говорять: ${a[1]}")
+                val t0 = System.currentTimeMillis(); val was = R.received(u ?: "")
+                ok(waitFor { R.peers.values.none { it.talking } }, "замовк")
+                delay(300); val got = (R.received(u ?: "") - was) * 20; val sec = System.currentTimeMillis() - t0
+                ok(got > 1500, "звук іде наживо: $got мс звуку за $sec мс")   // пакет Opus — 20 мс
+            }
+            "voices" -> {   // voices <ціль> <n> — скільки голосових від співрозмовника (рація наживо їх не лишає)
+                val c = chatOf(a[1]); delay(3000)
+                val n = Repo.dao.lastIn(c, 50).count { !it.fromMe && it.type == "voice" && it.ts > began }; ok(n == a[2].toInt(), "голосових від ${a[1]}: $n, чекали ${a[2]}")
+            }
+            "expectradio" -> { val c = chatOf(a[1]); ok(waitFor { c in ua.dvoie.chat.call.Radio.invites }, "рація кличе: ${a[1]}")
+                var v: Msg? = null   // запит приходить раніше за саме голосове
+                waitFor(20) { v = Repo.dao.lastIn(c, 20).firstOrNull { !it.fromMe && it.type == "voice" && it.ts > began }; v?.localPath != null }
+                ok(v.let { it?.localPath != null && it.remotePath == null }, "голос прямо в повідомленні") }   // у нас вимкнена
+            "video" -> { Repo.sendMedia(chatOf(a[1]), Uri.fromFile(File(ctx.filesDir, a[2])), "video", null).join(); log("     video ${a[1]}") }   // video <ціль> <файл у files/>
+            "round" -> { val id = Repo.uuid(); val f = File(ua.dvoie.chat.media.Media.dir(ctx), "$id.mp4"); File(ctx.filesDir, a[2]).copyTo(f); Repo.sendRound(chatOf(a[1]), id, f, 6000, null).join(); log("     round ${a[1]}") }
             "bigfile" -> {   // bigfile <ціль> <КБ> — файл через хмарне сховище (більший за вбудовування)
                 val c = chatOf(a[1])
                 val f = File(ctx.cacheDir, "e2e_${System.currentTimeMillis()}.bin").apply { writeBytes(kotlin.random.Random.nextBytes(a[2].toInt() * 1024)) }
@@ -408,6 +469,21 @@ object E2E {
             "shared" -> {   // shared <ціль> <note|list> <json> — довільна спільна нотатка чи список (знімки для Play)
                 val c = chatOf(a[1])
                 ok(runCatching { ua.dvoie.chat.data.Shared.saveNote(c, a[2], org.json.JSONObject(rest(3))) }.isSuccess, "спільне збережено")
+            }
+            "ownnote" -> {   // ownnote <ціль> <текст> — своя нотатка → поділитися → забрати назад → знову поділитися
+                val c = chatOf(a[1]); val dao = Repo.dao; val N = ua.dvoie.chat.data.Notes
+                val own: suspend () -> ua.dvoie.chat.data.Note? = { dao.notes().firstOrNull { rest(2) in it.data } }
+                val shared: suspend () -> ua.dvoie.chat.data.Shared.Item? = { notesOf(c).firstOrNull { it.data.optString("text") == rest(2) } }
+                val data = org.json.JSONObject().put("text", rest(2)).put("at", System.currentTimeMillis() + 3_600_000).put("rep", "d")
+                N.save(null, "reminder", data)
+                ok(own() != null && shared() == null, "своя нотатка лише на телефоні")
+                fun item(n: ua.dvoie.chat.data.Note) = ua.dvoie.chat.data.Shared.Item(n.id, Repo.uid ?: "", n.kind, n.ts, org.json.JSONObject(n.data), true)
+                N.save(c, "reminder", data, item(own()!!))
+                ok(own() == null && shared()?.data?.optString("rep") == "d", "поділено: у спільному є, на телефоні копії немає")
+                N.save(null, "reminder", data, shared()!!)
+                ok(own() != null && shared() == null, "забрано назад: у спільному немає")
+                N.save(c, "reminder", data, item(own()!!))
+                ok(own() == null && shared() != null, "знову поділено")
             }
             "expectnote" -> {   // expectnote <ціль> <текст> — нотатку співрозмовника розшифровано
                 val c = chatOf(a[1])

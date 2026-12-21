@@ -319,21 +319,24 @@ fun OnceViewer(m: Msg, onClose: () -> Unit) {
 private fun OnceVideo(path: String, round: Boolean) {
     var progress by remember { mutableFloatStateOf(0f) }
     var vv by remember { mutableStateOf<VideoView?>(null) }
+    // Пропорції — до створення програвача, інакше перші кадри сплющені (як у MediaViewer)
+    val ratio by androidx.compose.runtime.produceState<Float?>(null, path) { value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { videoRatio(path) } }
     LaunchedEffect(vv) {
         val v = vv ?: return@LaunchedEffect
         while (true) { if (v.duration > 0) progress = v.currentPosition / v.duration.toFloat(); delay(100) }
     }
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        AndroidView(
+        ratio?.let { r -> AndroidView(
             factory = { c -> VideoView(c).apply {
                 setVideoPath(path)
                 setOnPreparedListener { it.isLooping = false; start() }
                 setOnClickListener { if (isPlaying) pause() else start() }
                 vv = this
             } },
-            modifier = if (round) Modifier.size(300.dp).clip(CircleShape) else Modifier.fillMaxWidth().aspectRatio(9f / 16f, matchHeightConstraintsFirst = true),
+            modifier = if (round) Modifier.size(300.dp).clip(CircleShape) 
+                else (if (r > 0f) r else 9f / 16f).let { Modifier.weight(1f, fill = false).aspectRatio(it, matchHeightConstraintsFirst = it < 1f) },
             onRelease = { it.stopPlayback() }
-        )
+        ) }
         Spacer(Modifier.height(12.dp))
         LinearProgressIndicator({ progress }, Modifier.width(220.dp), color = Color.White, trackColor = Color.White.copy(alpha = 0.25f))
     }

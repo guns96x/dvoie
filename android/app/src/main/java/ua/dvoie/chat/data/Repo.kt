@@ -156,6 +156,7 @@ object Repo {
     @Synchronized
     fun enterDecoy() {
         if (inDecoy) return
+        ua.dvoie.chat.call.Radio.forget()
         retiringDecoy?.let { closeRetired(it) }
         mainDb = db
         app.deleteDatabase(DECOY_DB)
@@ -278,6 +279,7 @@ object Repo {
         dao.clearMessages()
         dao.clearDrafts()
         ua.dvoie.chat.data.mesh.Mesh.forgetOwn()
+        ua.dvoie.chat.call.Radio.forget()
         Media.dir(app).deleteRecursively()
         // кеш картинок чистимо через сам завантажувач (він тримає папку відкритою), решту кешу — повністю
         runCatching { coil3.SingletonImageLoader.get(app).diskCache?.clear() }
@@ -696,7 +698,7 @@ object Repo {
         pauseJob?.cancel()
         pauseJob = scope.launch {
             delay(SYNC_GRACE)
-            while (ua.dvoie.chat.call.CallManager.busy) delay(15_000)   // під час дзвінка слухачі потрібні
+            while (ua.dvoie.chat.call.CallManager.busy || ua.dvoie.chat.call.Radio.chat != null) delay(15_000)   // під час дзвінка й рації слухачі потрібні
             pauseSync()
         }
     }
@@ -1107,7 +1109,7 @@ object Repo {
                 if (inserted && m.openAt > 0) ua.dvoie.chat.ui.Capsules.schedule(app)
                 if (inserted && m.dl == 1) { scheduleDownloads(); scope.launch { downloadPending() } }
                 if (inserted) ackDelivered(chatId, m.ts)
-                if (inserted && m.type == "voice" && !m.once && j.optBoolean("ra")) ua.dvoie.chat.ui.Radio.arrived(chatId, docId, m.ts)
+                if (inserted && m.type == "voice" && !m.once && j.optBoolean("ra")) ua.dvoie.chat.call.Radio.arrived(chatId, docId, m.ts, from, j)
                 return inserted
             }
             "edit" -> dao.msg(j.optString("target"))?.let {
@@ -1122,6 +1124,7 @@ object Repo {
                     withContext(Dispatchers.Main) { ua.dvoie.chat.ui.Dust.done(victim.id) }
                 }
             }
+            "radio" -> ua.dvoie.chat.call.Radio.onSignal(chatId, from, j)
             "meshk" -> ua.dvoie.chat.data.mesh.Mesh.onPeerKey(chatId, j.optString("key"))
             "clear" -> dao.clearChat(chatId)
             "buzz" -> {
@@ -1179,7 +1182,7 @@ object Repo {
         if (once) j.put("o", true)
         if (once && onceSec > 0) j.put("os", onceSec)
         if (fwd) j.put("fw", true)
-        if (type == "voice" && ua.dvoie.chat.ui.Radio.isMine(id)) j.put("ra", true)   // з рації: в іншого звучить одразу
+        if (type == "voice" && ua.dvoie.chat.call.Radio.isMine(id)) ua.dvoie.chat.call.Radio.mark(id, j)   // з рації: в іншого звучить одразу
         if (remotePath != null) {
             j.put("m", JSONObject()
                 .put("p", remotePath).put("k", mediaKey).put("mime", mime)
@@ -1335,7 +1338,7 @@ object Repo {
             val needsFile = f != null && m.remotePath == null && m.type in MEDIA_TYPES
             // у групі файл один на всіх у сховищі; рація ж має звучати одразу — короткий голос кладемо кожному в його конверт
             val inline = needsFile && f!!.length() > 0 && if (Groups.isGroupId(m.chatId))
-                ua.dvoie.chat.ui.Radio.isMine(m.id) && f.length() * Groups.membersOf(m.chatId).size <= RADIO_GROUP_MAX
+                ua.dvoie.chat.call.Radio.isMine(m.id) && f.length() * Groups.membersOf(m.chatId).size <= RADIO_GROUP_MAX
             else m.type in setOf("voice", "image", "sticker") && f.length() <= INLINE_MAX
             if (inline) {
                 val j = m.payload().put("m", JSONObject()
@@ -1656,7 +1659,7 @@ object Repo {
 
     fun sendVoice(chatId: String, id: String, file: File, durationMs: Long, waveform: String?, replyTo: String?, sendAt: Long = 0, radio: Boolean = false) = scope.launch {
         Metrics.count(if (radio) "send_radio" else "send_voice")
-        if (radio) ua.dvoie.chat.ui.Radio.sent(id)
+        if (radio) ua.dvoie.chat.call.Radio.sent(id)
         ua.dvoie.chat.ui.Shortcuts.used(app, chatId)
         val m = Msg(id, chatId, true, "voice", null, System.currentTimeMillis(), 0, replyTo,
             localPath = file.path, mime = if (file.extension == "ogg") "audio/ogg" else "audio/mp4", durationMs = durationMs, fileSize = file.length(), waveform = waveform, played = false,
@@ -1807,11 +1810,12 @@ object Repo {
         runCatching { sendControl(m.chatId, JSONObject().put("k", "oview").put("target", id)) }
     }
 
-    /** Я прослухав / переглянув вхідне голосове чи кружечок: позначаємо й повідомляємо відправника. */
+    /** Я прослухав / переглянув вхідне голосове чи кружечок: позначаємо й повідомляємо відправника. Відео — лише в себе: там позначки в бульбашці немає. */
     fun markPlayed(id: String) = scope.launch {
         val m = dao.msg(id) ?: return@launch
         if (m.fromMe || m.played) return@launch
         dao.markPlayed(id)
+        if (m.type == "video") return@launch
         runCatching { sendControl(m.chatId, JSONObject().put("k", "played").put("target", id)) }
     }
 
@@ -1890,6 +1894,12 @@ object Repo {
         val sent = (dao.msg(m.id) ?: m).copy(ts = System.currentTimeMillis(), sendAt = 0)
         dao.update(sent)
         dispatchHeld(sent)
+    }
+
+    /** Сигнал рації: співрозмовнику, усій групі чи одному її учаснику [to]. */
+    fun radioSignal(chatId: String, j: JSONObject, to: String?) = scope.launch {
+        if (to != null && Groups.isGroupId(chatId)) runCatching { Groups.fanout(chatId, uuid(), j, listOf(to)) }.onFailure { logError("radio-signal", it) }
+        else sendControl(chatId, j)
     }
 
     private suspend fun sendControl(chatId: String, j: JSONObject) {
@@ -2199,6 +2209,7 @@ object Repo {
         stopSync()
         dao.clearMessages(); dao.clearChats()
         ua.dvoie.chat.data.mesh.Mesh.forgetAccount()
+        ua.dvoie.chat.call.Radio.forget()
         Media.dir(app).deleteRecursively()
         profileReady = false
         _me.value = null

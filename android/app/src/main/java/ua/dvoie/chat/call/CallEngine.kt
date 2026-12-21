@@ -62,6 +62,8 @@ private const val TAG = "DvoieCall"
 object Rtc {
     val egl: EglBase by lazy { EglBase.create() }
     @Volatile private var factory: PeerConnectionFactory? = null
+    /** Рація: копія того, що записує мікрофон (див. PcmTake). */
+    @Volatile var onSamples: ((JavaAudioDeviceModule.AudioSamples) -> Unit)? = null
 
     fun factory(ctx: Context): PeerConnectionFactory = factory ?: synchronized(this) {
         factory ?: run {
@@ -69,6 +71,7 @@ object Rtc {
             val adm = JavaAudioDeviceModule.builder(ctx.applicationContext)
                 .setUseHardwareAcousticEchoCanceler(true)
                 .setUseHardwareNoiseSuppressor(true)
+                .setSamplesReadyCallback { s -> onSamples?.invoke(s) }
                 .createAudioDeviceModule()
             PeerConnectionFactory.builder()
                 .setAudioDeviceModule(adm)
@@ -119,7 +122,7 @@ object Rtc {
     }
 }
 
-private suspend fun PeerConnection.awaitSdp(create: (SdpObserver) -> Unit): SessionDescription =
+internal suspend fun PeerConnection.awaitSdp(create: (SdpObserver) -> Unit): SessionDescription =
     suspendCancellableCoroutine { cont ->
         create(object : SdpObserver {
             override fun onCreateSuccess(s: SessionDescription) { if (cont.isActive) cont.resume(s) }
@@ -129,7 +132,7 @@ private suspend fun PeerConnection.awaitSdp(create: (SdpObserver) -> Unit): Sess
         })
     }
 
-private suspend fun PeerConnection.awaitSet(set: (SdpObserver) -> Unit) =
+internal suspend fun PeerConnection.awaitSet(set: (SdpObserver) -> Unit) =
     suspendCancellableCoroutine { cont ->
         set(object : SdpObserver {
             override fun onCreateSuccess(s: SessionDescription?) {}
@@ -282,6 +285,7 @@ class CallSession(
             }
         }) ?: error(L("PeerConnection не створено"))
 
+        pc!!.setAudioRecording(true)   // рація вимикає запис для всіх з'єднань (RadioLink)
         val audioSrc = f.createAudioSource(MediaConstraints())
         audioTrack = f.createAudioTrack("a0", audioSrc).also { pc!!.addTrack(it, listOf("s0")) }
         if (video) openCamera(f)?.let { pc!!.addTrack(it, listOf("s0")) }
@@ -569,7 +573,7 @@ class CallSession(
             // гудок «завершено» ще звучить — режим зв'язку знімаємо трохи пізніше
             Repo.scope.launch(Dispatchers.Main) {
                 kotlinx.coroutines.delay(700)
-                if (CallManager.session.value == null) {
+                if (CallManager.session.value == null && !Radio.live) {
                     runCatching { am.mode = AudioManager.MODE_NORMAL }
                     if (Build.VERSION.SDK_INT >= 31) runCatching { am.clearCommunicationDevice() }
                 }
@@ -751,6 +755,7 @@ object CallManager {
 
     fun startOutgoing(ctx: Context, chatId: String, peerUid: String, video: Boolean) {
         _session.value?.let { old -> if (old.phase.value == CallSession.Phase.Ended) _session.value = null else return }
+        Radio.stop()   // мікрофон і звук — дзвінку
         val sess = CallSession(ctx.applicationContext, chatId, peerUid, Repo.uuid(), video, outgoing = true)
         _session.value = sess
         CallService.start(ctx, video)
@@ -765,6 +770,7 @@ object CallManager {
         val inc = _incoming.value ?: return
         _incoming.value = null
         IncomingUi.cancel(ctx)
+        Radio.stop()
         val sess = CallSession(ctx.applicationContext, inc.chatId, inc.peerUid, inc.callId, inc.video, outgoing = false)
         _session.value = sess
         CallService.start(ctx, inc.video)

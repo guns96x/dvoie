@@ -127,7 +127,7 @@ internal fun InboxFilters(current: InboxFilter, unread: Int, choose: (InboxFilte
                     Text(name, color = if (selected) c.onAccent else c.secondary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                     if (item == InboxFilter.UNREAD && unread > 0) {
                         Spacer(Modifier.width(7.dp))
-                        Text(unread.toString(), color = if (selected) c.onAccent else if (c.horizon) c.accent2 else c.accent, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                        RollingCount(unread, if (selected) c.onAccent else if (c.horizon) c.accent2 else c.accent, 14.sp, FontWeight.Bold)
                     }
                 }
             }
@@ -147,12 +147,12 @@ internal fun BottomDock(current: Int, modifier: Modifier, unread: Int, go: (Int)
             val on = i == current
             Row(Modifier.weight(if (on) 1.85f else 1f).clip(CircleShape)
                 .background(if (!on) Color.Transparent else if (c.horizon) Color(0xFF393F68) else c.accent.copy(alpha = if (c.dark) .24f else .12f))
-                .selectable(on, role = Role.Tab) { if (!on) { Haptic.tick(view); go(i) } }
+                .selectable(on, role = Role.Tab) { Haptic.tick(view); go(i) }
                 .heightIn(min = 48.dp).padding(horizontal = 6.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
                 Box {
-                    Icon(icon, label, tint = if (!on) c.secondary else if (c.horizon) Color(0xFFDBD8FF) else if (c.dark) c.accent else c.text, modifier = Modifier.size(22.dp))
-                    if (i == 0 && unread > 0 && !on) Box(Modifier.align(Alignment.TopEnd).size(8.dp)
+                    Icon(icon, label, tint = if (!on) c.secondary else if (c.horizon) Color(0xFFDBD8FF) else if (c.dark) c.accent else c.text, modifier = with(DockFx) { Modifier.dockIcon(i) }.size(22.dp))
+                    if (i == 0 && unread > 0 && !on) Box(Modifier.align(Alignment.TopEnd).hopOnMore(unread, 6.dp).size(8.dp)
                         .background(if (c.horizon) Color(0xFFFFB39E) else c.accent, CircleShape))
                 }
                 if (on) Text(label, fontSize = 13.sp, color = c.text, fontWeight = FontWeight.SemiBold,

@@ -219,11 +219,12 @@ class Journeys {
         }
     }
 
-    /** Рація: шторка → «Рація» → тримаємо велику кнопку й відпускаємо — голосове пішло; чуже звучить саме; вимкнена — лише пропонує. */
+    /** Рація: кличуть — картка з вибором звуку; «Не зараз» — рядок, з якого приєднуємось; тримаємо кнопку й відпускаємо — без живого
+     *  зв'язку пішло голосове; чуже звучить саме; панель згортається в рядок; вимкнена сама не говорить. */
     @Test fun radio() {
         val inst = InstrumentationRegistry.getInstrumentation()
         val ctx = inst.targetContext
-        val radio = ua.dvoie.chat.ui.Radio; val repo = ua.dvoie.chat.data.Repo
+        val radio = ua.dvoie.chat.call.Radio; val repo = ua.dvoie.chat.data.Repo
         inst.uiAutomation.grantRuntimePermission(ctx.packageName, android.Manifest.permission.RECORD_AUDIO)
         val run = "RA" + System.currentTimeMillis()   // повторний запуск — нові id
         fun mine() = kotlinx.coroutines.runBlocking { repo.dao.lastIn("a_b", 30).filter { it.fromMe && it.type == "voice" && it.id != "v2" } }
@@ -240,12 +241,14 @@ class Journeys {
             try {
                 rule.waitText("Оксана").performClick()
                 rule.waitDesc(t("Розгорнути"))
-                hear("_0"); rule.waitText(t("Увімкніть, щоб голосові звучали одразу"))
+                kotlinx.coroutines.runBlocking { repo.applyHeld("a_b", run + "_hi", org.json.JSONObject().put("k", "radio").put("op", "hi").put("ts", System.currentTimeMillis()).put("b", 15), "b") }
+                rule.waitText(t("Приєднайтеся, щоб чути наживо"))
+                J.shot("radio_invite")
+                hear("_0"); Thread.sleep(800)
                 assertTrue("вимкнена рація заговорила сама", !plays("_0"))
-                rule.onNodeWithContentDescription(t("Не зараз")).performClick()
-                rule.waitDesc(t("Розгорнути")).performClick()
-                rule.waitDesc(t("Усі функції чату")).performClick()
-                rule.waitText(t("Рація")).performClick()
+                rule.waitText(t("Не зараз")).performClick()
+                rule.waitUntil("картка не згорнулась у рядок", J.WAIT) { rule.onAllNodes(hasText(t("Не зараз"))).fetchSemanticsNodes().isEmpty() }
+                rule.waitText(t("Приєднатися")).performClick()
                 val before = mine().size
                 rule.waitDesc(t("Утримуйте, щоб говорити")).performTouchInput { down(center) }
                 rule.waitText(t("Говоріть…"))
@@ -260,10 +263,15 @@ class Journeys {
                 J.shot("radio_hear")
                 hear("_3", ago = 600_000); rule.waitUntil("не дограло", J.WAIT) { !plays("_2") }
                 Thread.sleep(500); assertTrue("старе заговорило саме", !plays("_3"))
-                rule.onNodeWithContentDescription(t("Вимкнути рацію")).performClick()
+                rule.onNodeWithContentDescription(t("Згорнути рацію")).performClick()
+                rule.waitUntil("згорнута рація не дає писати", J.WAIT) { rule.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().isNotEmpty() }
+                assertTrue("згорнута рація вимкнулась", radio.on("a_b"))
+                J.shot("radio_folded")
+                rule.waitDesc(t("Розгорнути рацію")).performClick()
+                rule.waitDesc(t("Вимкнути рацію")).performClick()
                 rule.waitUntil("поле вводу не повернулось", J.WAIT) { rule.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().isNotEmpty() }
             } finally {
-                inst.runOnMainSync { radio.set("a_b", false); radio.calling.clear(); ua.dvoie.chat.media.AudioPlayer.stop() }
+                inst.runOnMainSync { radio.set("a_b", false); radio.forget(); ua.dvoie.chat.media.AudioPlayer.stop() }
                 kotlinx.coroutines.runBlocking { repo.dao.lastIn("a_b", 30).filter { it.id.startsWith("RA") || it.fromMe && it.type == "voice" && it.id != "v2" }.forEach { repo.dao.update(it.copy(deleted = true)) } }
             }
         }
@@ -550,6 +558,85 @@ class Journeys {
             rule.waitDesc(L("Фото {0} з {1}", 4, 5)).performTouchInput { longClick() }
             rule.waitText("4")
         }
+    }
+
+    private fun put(vararg m: ua.dvoie.chat.data.Msg) = kotlinx.coroutines.runBlocking { m.forEach { if (ua.dvoie.chat.data.Repo.dao.insert(it) == -1L) ua.dvoie.chat.data.Repo.dao.update(it) } }
+
+    /** Довгий дотик по чату в списку: підглядання (нічого не позначає прочитаним) і меню; закріпити й відкріпити. */
+    @Test fun chatPeek() {
+        val dao = ua.dvoie.chat.data.Repo.dao
+        put(ua.dvoie.chat.data.Msg("PEEK1", "a_b", false, "text", "Підглянь мене", System.currentTimeMillis(), 1))
+        try {
+            J.launchFake().use {
+                rule.waitText("Оксана").performTouchInput { longClick() }
+                rule.waitText(t("Перегляд без позначки «прочитано»"))
+                J.shot("chat_peek")
+                assertTrue("підглядання позначило прочитаним", !kotlinx.coroutines.runBlocking { dao.msg("PEEK1")!!.seen })
+                rule.waitText(t("Закріпити чат")).performClick()
+                rule.waitDesc(t("Закріплений чат"))
+                assertTrue("a_b" in ua.dvoie.chat.ui.Prefs.chatPins)
+                rule.waitText("Оксана").performTouchInput { longClick() }
+                rule.waitText(t("Відкріпити чат")).performClick()
+                rule.waitUntil(J.WAIT) { "a_b" !in ua.dvoie.chat.ui.Prefs.chatPins }
+            }
+        } finally { InstrumentationRegistry.getInstrumentation().runOnMainSync { ua.dvoie.chat.ui.Prefs.setChatPin("a_b", false) }; kotlinx.coroutines.runBlocking { dao.update(dao.msg("PEEK1")!!.copy(deleted = true)) } }
+    }
+
+    /** «Непрослухані»: у шторці — кнопка з числом; список; вибір і «Показати в чаті»; «Позначити всі» спорожнює. */
+    @Test fun unheard() {
+        val dao = ua.dvoie.chat.data.Repo.dao; val now = System.currentTimeMillis()
+        val wave = ua.dvoie.chat.ui.encodeWaveform(List(48) { 0.4f })
+        kotlinx.coroutines.runBlocking { dao.unheardList(ua.dvoie.chat.ui.Unheard.videoSince).forEach { dao.markPlayed(it.id) } }
+        put(ua.dvoie.chat.data.Msg("UNH1", "a_b", false, "voice", null, now - 2_000, 1, seen = true, durationMs = 4_000, waveform = wave),
+            ua.dvoie.chat.data.Msg("UNH2", "a_b", false, "voice", null, now - 1_000, 1, seen = true, durationMs = 7_000, waveform = wave))
+        try {
+            J.launchFake().use {
+                rule.waitText("Оксана").performClick()
+                rule.waitDesc(t("Розгорнути")).performClick()
+                rule.waitDesc(t("Усі функції чату")).performClick()
+                rule.waitText(t("Не слухали"))
+                J.shot("panel_unheard")
+                rule.waitText(t("Не слухали")).performClick()
+                rule.waitText("0:07").performTouchInput { longClick() }
+                rule.waitDesc(t("Показати в чаті"))
+                J.shot("unheard")
+                rule.waitDesc(t("Скасувати")).performClick()
+                rule.waitDesc(t("Позначити всі прослуханими")).performClick()
+                rule.waitUntil(J.WAIT) { kotlinx.coroutines.runBlocking { dao.unheardList(ua.dvoie.chat.ui.Unheard.videoSince).isEmpty() } }
+            }
+        } finally { kotlinx.coroutines.runBlocking { listOf("UNH1", "UNH2").forEach { dao.update(dao.msg(it)!!.copy(deleted = true)) } } }
+    }
+
+    /** Медіа в профілі: довгий дотик вибирає, наступний додає, «Показати в чаті» веде до повідомлення. */
+    @Test fun profilePick() {
+        J.launchFake("albumtest" to "1", "start" to "peer/a_b").use {
+            rule.waitUntil("немає медіа", J.WAIT) { rule.onAllNodes(androidx.compose.ui.test.hasTestTag("media")).fetchSemanticsNodes().size >= 2 }
+            val pics = rule.onAllNodes(androidx.compose.ui.test.hasTestTag("media"))
+            pics[0].performScrollTo().performTouchInput { longClick() }
+            rule.waitDesc(t("Показати в чаті"))
+            pics[1].performClick()
+            rule.waitUntil(J.WAIT) { !rule.hasDesc(t("Показати в чаті")) }   // кілька — перейти нема куди
+            rule.waitDesc(t("Переслати")); J.shot("profile_pick")
+            pics[1].performClick()
+            rule.waitDesc(t("Показати в чаті")).performClick()
+            rule.waitDesc(t("Розгорнути"))
+        }
+    }
+
+    /** Кубик показує те саме, що задає номер повідомлення; галочки кажуть справжній стан. */
+    @Test fun diceAndTicks() {
+        val dao = ua.dvoie.chat.data.Repo.dao; val now = System.currentTimeMillis()
+        fun own(s: Int) = ua.dvoie.chat.data.Msg("TICK1", "a_b", true, "text", "Галочки", now + 2, s)
+        put(ua.dvoie.chat.data.Msg("DICE1", "a_b", false, "text", "🎲", now, 1, seen = true), ua.dvoie.chat.data.Msg("COIN1", "a_b", false, "text", "🪙", now + 1, 1, seen = true), own(1))
+        try {
+            J.launchFake().use {
+                rule.waitText("Оксана").performClick()
+                val say = L("Кубик: {0}", ua.dvoie.chat.ui.chance("DICE1", 6) + 1)
+                rule.waitDesc(say).performClick(); Thread.sleep(1300); rule.waitDesc(say)
+                J.shot("dice")
+                rule.waitDesc(t("Надіслано")); put(own(2)); rule.waitDesc(t("Доставлено")); put(own(3)); rule.waitDesc(t("Прочитано"))
+            }
+        } finally { kotlinx.coroutines.runBlocking { listOf("DICE1", "COIN1", "TICK1").forEach { dao.update(dao.msg(it)!!.copy(deleted = true)) } } }
     }
 
     /** Дотик — меню; ➕ — суцільний список смайликів, значок типу йде за гортанням і переносить до свого типу; вибране стає в кінець смужки. */

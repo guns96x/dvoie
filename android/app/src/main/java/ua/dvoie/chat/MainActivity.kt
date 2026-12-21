@@ -88,6 +88,8 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
                     screen("peer/{id}") { PeerScreen(nav, it.arguments!!.getString("id")!!) }
                     screen("view/{id}") { MediaViewer(nav, it.arguments!!.getString("id")!!) }
                     screen("security") { ua.dvoie.chat.ui.SecurityScreen(nav) }
+                    screen("unheard") { ua.dvoie.chat.ui.UnheardScreen(nav, null) }
+                    screen("unheard/{chat}") { ua.dvoie.chat.ui.UnheardScreen(nav, it.arguments?.getString("chat")) }
                     screen("notes") { ua.dvoie.chat.ui.NotesScreen(nav) }
                     screen("notes/{chat}") { ua.dvoie.chat.ui.NotesScreen(nav, it.arguments?.getString("chat")) }
                     screen("appearance") { ua.dvoie.chat.ui.AppearanceScreen(nav) }
@@ -112,6 +114,8 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
                     // над списком чатів рівно один екран: «Назад» одразу повертає до списку
                     nav.navigate(when {
                         id == "@notes" -> "notes"
+                        id == "@unheard" -> "unheard"
+                        id.startsWith("@unheard:") -> "unheard/" + id.removePrefix("@unheard:")
                         id.startsWith("@notes:") -> "notes/" + id.removePrefix("@notes:")
                         else -> "chat/$id"
                     }) { popUpTo("chats"); launchSingleTop = true }
@@ -138,7 +142,12 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
 
     private fun handleIntent(i: Intent?) {
         i?.getStringExtra("jump")?.let { ua.dvoie.chat.ui.ChatJump.pending = it }
-        i?.getStringExtra("chatId")?.let { pendingChat.value = it }
+        i?.getStringExtra("chatId")?.let { id ->
+            pendingChat.value = id
+            // «Приєднатися» в сповіщенні рації — лише якщо справді кликали
+            if (i.getBooleanExtra("radio", false) && id in ua.dvoie.chat.call.Radio.invites) ua.dvoie.chat.call.Radio.joinAsked = id
+        }
+        i?.getStringExtra("unheard")?.let { pendingChat.value = if (it == "*") "@unheard" else "@unheard:$it" }
         if (i?.getBooleanExtra("notes", false) == true) pendingChat.value = i.getStringExtra("notesChat")?.let { "@notes:$it" } ?: "@notes"
         ua.dvoie.chat.ui.Shortcuts.parse(i)?.let { pendingShare.value = it }
     }

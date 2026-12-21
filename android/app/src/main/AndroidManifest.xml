@@ -263,6 +263,12 @@
             android:exported="false"
             android:foregroundServiceType="microphone|camera" />
 
+        <!-- Рація: звук співрозмовника чути й зі згорнутим застосунком; мікрофон — лише поки тримають кнопку -->
+        <service
+            android:name=".call.RadioService"
+            android:exported="false"
+            android:foregroundServiceType="microphone" />
+
         <service
             android:name=".data.mesh.MeshService"
             android:exported="false"
@@ -274,6 +280,13 @@
 
         <receiver
             android:name=".call.CallActionReceiver"
+            android:exported="false" />
+        <receiver
+            android:name=".call.RadioActionReceiver"
+            android:exported="false" />
+
+        <receiver
+            android:name=".ui.UnheardHush"
             android:exported="false" />
 
         <receiver

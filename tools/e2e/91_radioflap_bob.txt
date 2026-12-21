@@ -1,0 +1,8 @@
+# Пара до 91_radioflap_alice.txt
+expect alice С @R
+radio alice on
+send alice Г @R
+expect alice Кінець @R
+expectlive alice
+sleep 3
+radio alice off

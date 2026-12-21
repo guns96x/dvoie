@@ -1,17 +1,30 @@
-# Рація (PTT): позначка `ra` доходить через сервер. Сторона alice
+# Рація: запит приєднатися, живий звук, «не зараз» → голосове. Сторона alice
 send bob Старт @R
 expect bob Готовий @R
 voice bob
 send bob Звичайне голосове надіслано @R
 expect bob Без рації @R
 radio bob on
+expectlater bob
 radiosay bob
+expect bob Отримав голосом @R
+expectlive bob
+radiotalk bob 4
+expect bob Чув наживо @R
+expecttalk bob
 radio bob off
+send bob Кінець рації @R
 expect bob Чую @R
 group Рація-@R bob,cat
 expectgroup Рація-@R 3
 send g:Рація-@R Усі на рацію @R
 expect g:Рація-@R Кіт тут @R
 expect g:Рація-@R Боб тут @R
+radio g:Рація-@R on
 radiosay g:Рація-@R
 expect g:Рація-@R Кіт чує @R
+expectlive g:Рація-@R 2
+radiotalk g:Рація-@R 4
+expect g:Рація-@R Кіт чув наживо @R
+expect g:Рація-@R Боб чув наживо @R
+radio g:Рація-@R off

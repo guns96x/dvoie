@@ -318,7 +318,7 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
     DisposableEffect(chatId) {
         AudioPlayer.onStart = { id -> Repo.markPlayed(id) }
         // рація сама грає лише те, що щойно сказали: інакше після чужого заговорило б моє власне
-        AudioPlayer.next = { id -> if (Radio.on(chatId)) null else Repo.dao.msg(id)?.let { cur -> Repo.dao.nextVoice(chatId, cur.ts) }?.let { it.id to it.localPath!! } }
+        AudioPlayer.next = { id -> if (ua.dvoie.chat.call.Radio.on(chatId)) null else Repo.dao.msg(id)?.let { cur -> Repo.dao.nextVoice(chatId, cur.ts) }?.let { it.id to it.localPath!! } }
         ua.dvoie.chat.media.RoundPlayer.next = { id ->
             Repo.dao.msg(id)?.let { cur -> Repo.dao.nextRound(chatId, cur.ts) }?.let { n ->
                 if (!n.fromMe) Repo.markPlayed(n.id)
@@ -605,6 +605,7 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
         if (res.values.all { it }) chat?.let { ua.dvoie.chat.call.CallManager.startOutgoing(ctx, chatId, it.peerUid, pendingVideo) }
         else Toast.makeText(ctx, L("Для дзвінка потрібен доступ до мікрофона") + if (pendingVideo) L(" і камери") else "", Toast.LENGTH_LONG).show()
     }
+    val joinRadio = rememberRadioJoin(chatId)
     fun startCall(video: Boolean) {
         val peer = chat?.peerUid ?: return
         pendingVideo = video
@@ -1139,9 +1140,10 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
         }
 
         // ---- Поле вводу ----
-        if (Radio.calling[chatId] == true && !selecting) RadioInvite(chatId, ch?.peerName ?: L("Співрозмовник"))
+        if (!selecting && ch != null) RadioInvite(ch)
         val unreadCount = remember(unreadAnchor, msgs.size) { unreadAnchor?.let { a -> msgs.indexOfFirst { it.id == a } + 1 } ?: 0 }
         if (isGroup) ch?.let { GroupBanners(nav, it) }
+        if (ch != null && ua.dvoie.chat.call.Radio.on(chatId) && ua.dvoie.chat.call.Radio.folded && !selecting) RadioFolded(ch)
         // Згадки: набрали «@…» у кінці — підказки з учасників
         if (isGroup && ch != null && ua.dvoie.chat.data.Groups.active(ch)) {
             val q = remember(input) { Mentions.query(input) }
@@ -1151,7 +1153,7 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
         }
         if (isGroup && ch != null && !ua.dvoie.chat.data.Groups.active(ch)) GroupClosedBar(ch) else
         if (isGroup && ch != null && !ua.dvoie.chat.data.Groups.canWrite(ch, Repo.uid)) GroupReadOnlyBar() else
-        if (Radio.on(chatId)) RadioBar(chatId, ch?.peerName ?: "") else
+        if (ch != null && ua.dvoie.chat.call.Radio.on(chatId) && !ua.dvoie.chat.call.Radio.folded) RadioBar(ch) else
         InputBar(
             chatId = chatId,
             text = input,
@@ -1243,6 +1245,7 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
                             }
                         }
                         Spacer(Modifier.height(14.dp))
+                        val unheardN = remember(msgs) { Unheard.ready(msgs.filter { !it.fromMe && !it.played && !it.once && (it.type == "voice" || it.type == "round" || it.type == "video" && it.ts > Unheard.videoSince) }).size }
                         val muted = Prefs.isMuted(chatId); val ttl = ChatSafety.ttlOf(chatId)
                         fun go(act: () -> Unit): () -> Unit = { expanded = false; act() }
                         PanelBody(buildList {
@@ -1251,7 +1254,8 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
                                 add(PanelButton(PanelFn.VIDEO, go { startCall(true) }))
                             }
                             if (!isGroup || (ch != null && ua.dvoie.chat.data.Groups.active(ch) && ua.dvoie.chat.data.Groups.canWrite(ch, Repo.uid)))
-                                add(PanelButton(PanelFn.RADIO, go { Radio.set(chatId, !Radio.on(chatId)) }, on = Radio.on(chatId)))
+                                add(PanelButton(PanelFn.RADIO, go { if (ua.dvoie.chat.call.Radio.on(chatId)) ua.dvoie.chat.call.Radio.set(chatId, false) else joinRadio() }, on = ua.dvoie.chat.call.Radio.on(chatId)))
+                            add(PanelButton(PanelFn.UNHEARD, go { nav.navigate("unheard/$chatId") }, count = unheardN))
                             add(PanelButton(PanelFn.SEARCH, go { searching = true }))
                             // значок — поточний стан (дзвоник / перекреслений і підсвічений), підпис — дія (аудит 07.12)
                             add(PanelButton(PanelFn.MUTE, { if (muted) Prefs.setMute(chatId, 0) else muteMenu = true }, if (muted) Lu.BellOff else Lu.Bell,
@@ -1326,41 +1330,8 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
     packSheet?.let { name ->
         PackSheet(name, onDismiss = { packSheet = null }) { g -> Repo.sendGif(chatId, g.url, g.w, g.h, true, replyTo?.id, g.pack, sendAt = takeArmed()); replyTo = null }
     }
-    if (muteMenu) {
-        GlassDialog(
-            onDismissRequest = { muteMenu = false }, containerColor = c.card,
-            title = { Text(L("Вимкнути сповіщення")) },
-            text = {
-                Column {
-                    listOf(L("На 1 годину") to 3_600_000L, L("На 8 годин") to 8 * 3_600_000L, L("На 2 дні") to 2 * 86_400_000L, L("Назавжди") to -1L).forEach { (l, d) ->
-                        Text(l, color = c.text, fontSize = 16.sp, modifier = Modifier.fillMaxWidth().clip(Rd.s).clickable {
-                            Prefs.setMute(chatId, if (d < 0) Long.MAX_VALUE else System.currentTimeMillis() + d); muteMenu = false
-                            Toast.makeText(ctx, L("Сповіщення вимкнено ") + l.lowercase(), Toast.LENGTH_SHORT).show()
-                        }.padding(vertical = 12.dp, horizontal = 4.dp))
-                    }
-                }
-            },
-            confirmButton = {}, dismissButton = { TextButton({ muteMenu = false }) { Text(L("Скасувати")) } }
-        )
-    }
-    if (clearAsk) {
-        var both by remember { mutableStateOf(false) }
-        GlassDialog(
-            onDismissRequest = { clearAsk = false }, containerColor = c.card,
-            title = { Text(L("Очистити історію?")) },
-            text = {
-                Column {
-                    Text(L("Усі повідомлення й медіа цього чату буде видалено з телефона."), color = c.secondary, fontSize = 14.sp)
-                    Row(Modifier.clickable { both = !both }, verticalAlignment = Alignment.CenterVertically) {
-                        Checkbox(both, { both = it }); Text(L("Також для {0}", ch?.peerName ?: L("співрозмовника")))
-                    }
-                }
-            },
-            confirmButton = { TextButton({ Repo.clearHistory(chatId, both); clearAsk = false }) { Text(L("Очистити"), color = MaterialTheme.colorScheme.error) } },
-            dismissButton = { TextButton({ clearAsk = false }) { Text(L("Скасувати")) } }
-        )
-    }
-
+    if (muteMenu) MuteDialog(chatId) { muteMenu = false }
+    if (clearAsk) ClearDialog(chatId, ch?.peerName) { clearAsk = false }
     forwardMsgs?.let { list ->
         ForwardDialog(chatId, list.size, onDismiss = { forwardMsgs = null }) { target ->
             Repo.forward(list, listOf(target))

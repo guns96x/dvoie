@@ -58,6 +58,7 @@ object Prefs {
         notifContent.intValue = sp.getInt("notifContent", -1)
         sp.getString("mutes", "")!!.split(";").mapNotNull { e -> e.split("=").takeIf { it.size == 2 } }
             .forEach { (k, v) -> v.toLongOrNull()?.let { mutes[k] = it } }
+        chatPins.clear(); chatPins.addAll(sp.getString("chatPins", "")!!.split(",").filter { it.isNotBlank() })
         sp.getString("pins", "")!!.split(";").mapNotNull { e -> e.split("=").takeIf { it.size == 2 } }.forEach { (k, v) -> pins[k] = v }
     }
 
@@ -69,6 +70,13 @@ object Prefs {
     fun setMute(chatId: String, until: Long) {
         if (until <= 0) mutes.remove(chatId) else mutes[chatId] = until
         sp.edit().putString("mutes", mutes.entries.joinToString(";") { "${it.key}=${it.value}" }).apply()
+    }
+
+    /** Чати, закріплені вгорі списку (лише на цьому телефоні). */
+    val chatPins = androidx.compose.runtime.mutableStateListOf<String>()
+    fun setChatPin(chatId: String, on: Boolean) {
+        chatPins.remove(chatId); if (on) chatPins.add(chatId)
+        sp.edit().putString("chatPins", chatPins.joinToString(",")).apply()
     }
 
     /** Закріплені повідомлення: chatId -> msgId. */
@@ -145,7 +153,7 @@ object SoundFx {
 
     fun init(ctx: Context) {
         am = ctx.getSystemService(AudioManager::class.java)
-        val p = SoundPool.Builder().setMaxStreams(2).setAudioAttributes(
+        val p = SoundPool.Builder().setMaxStreams(3).setAudioAttributes(
             AudioAttributes.Builder()
                 .setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
                 .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build()
@@ -162,7 +170,36 @@ object SoundFx {
         recStopId = gen("rec_stop_v1.wav") { tone(990.0, 660.0, 0.07) }
         lockId = gen("lock_v1.wav") { click() }
         trashId = gen("trash_v1.wav") { swoosh() }
+        radioOnId = gen("radio_on_v1.wav") { chirp(880.0, 1320.0) }
+        radioOffId = gen("radio_off_v1.wav") { chirp(1320.0, 740.0) }
+        radioJoinId = gen("radio_join_v1.wav") { chirp(1047.0, 1397.0, 1760.0) }
+        radioOpenId = gen("radio_open_v1.wav") { squelch(0.07, null) }
+        radioOverId = gen("radio_over_v1.wav") { squelch(0.16, 1250.0) }
+        radioLowId = gen("radio_low_v1.wav") { chirp(620.0, 620.0, 440.0) }
+        radioCallId = p.load(ctx, ua.dvoie.chat.R.raw.radio_call, 1)
         pool = p
+    }
+
+    // ---- рація: клац «в ефірі», «прийом» наприкінці, приєднався / вийшов, малий заряд ----
+    private var radioOnId = 0; private var radioOffId = 0; private var radioJoinId = 0; private var radioOpenId = 0
+    private var radioOverId = 0; private var radioLowId = 0; private var radioCallId = 0
+    private fun radio(id: Int, v: Float) { if (allowed()) pool?.play(id, v, v, 2, 0, 1f) }
+    fun radioOn() = radio(radioOnId, 0.5f)
+    fun radioOff() = radio(radioOffId, 0.5f)
+    fun radioJoin() = radio(radioJoinId, 0.6f)
+    fun radioOpen() = radio(radioOpenId, 0.5f)
+    fun radioOver() = radio(radioOverId, 0.5f)
+    fun radioLow() = radio(radioLowId, 0.6f)
+    fun radioCall() = radio(radioCallId, 0.8f)
+
+    /** Короткі тони один за одним. */
+    private fun chirp(vararg f: Double): ShortArray = f.map { tone(it, it, 0.075) }.reduce { a, b -> a + b }
+
+    /** Шумок ефіру; [beep] — тон «прийом» після нього. */
+    private fun squelch(dur: Double, beep: Double?): ShortArray {
+        val r = java.util.Random(11); var lp = 0.0; val n = (RATE * 0.07).toInt()
+        val hiss = ShortArray(n) { i -> lp += 0.5 * ((r.nextDouble() * 2 - 1) - lp); (lp * 0.45 * min(1.0, i / 150.0) * (1 - i / n.toDouble()) * Short.MAX_VALUE).toInt().toShort() }
+        return if (beep == null) hiss else tone(beep, beep, dur - 0.07) + hiss
     }
 
     private fun allowed() = Prefs.sounds.value && !Quiet.active() && ::am.isInitialized && am.ringerMode == AudioManager.RINGER_MODE_NORMAL

@@ -546,7 +546,13 @@ fun RoundVideo(
                                     if (p == null) return true
                                     p.release(st); return false
                                 }
-                                override fun onSurfaceTextureUpdated(st: SurfaceTexture) { if (!shown) post { shown = true } }
+                                override fun onSurfaceTextureUpdated(st: SurfaceTexture) {
+                                    if (shown) return
+                                    // перший кадр показуємо, лише коли він уже обрізаний під коло, — інакше на мить сплющений
+                                    val (w, h) = if (active) ua.dvoie.chat.media.RoundPlayer.state.value.let { it.videoW to it.videoH } else preview[0]?.size ?: (0 to 0)
+                                    if (w == 0 || h == 0) return
+                                    centerCrop(this@apply, w, h); post { shown = true }
+                                }
                             }
                         }
                     },
@@ -612,13 +618,16 @@ class RoundPreview(private val tv: TextureView) {
     private var p: androidx.media3.exoplayer.ExoPlayer? = null
     private var lis: androidx.media3.common.Player.Listener? = null
     @Volatile private var dead = false
+    /** Розмір кадру; 0 — ще не відомий. */
+    @Volatile var size = 0 to 0
+        private set
 
     fun start(path: String, sf: Surface) { PreviewPool.h.post {
         if (dead) return@post
         val pl = PreviewPool.take() ?: return@post          // усі плеєри зайняті — лишається перший кадр
         val l = object : androidx.media3.common.Player.Listener {
             override fun onVideoSizeChanged(v: androidx.media3.common.VideoSize) {
-                val w = v.width; val hh = v.height; tv.post { centerCrop(tv, w, hh) }
+                val w = v.width; val hh = v.height; size = w to hh; tv.post { centerCrop(tv, w, hh) }
             }
         }
         runCatching {

@@ -350,15 +350,22 @@ fun Bubble(
     LaunchedEffect(popKey) { if (popKey > 0) { pop.snapTo(0f); pop.animateTo(1f, androidx.compose.animation.core.tween(750)); pop.snapTo(0f) } }
     val loved = Prefs.doubleTap.value
     fun like() { if (m.reactionMine != loved) Repo.react(m, loved); popKey++ }
+    // Перейшли до цього повідомлення (цитата, закріплене, пошук) — воно саме підстрибує назустріч
+    val jump = remember(m.id) { Animatable(0f) }
+    LaunchedEffect(highlight) { if (highlight) { kotlinx.coroutines.delay(90); jump.hop(); jump.hop(0.45f) } }
+    // Свайп-відповідь: до порога йде за пальцем, далі тягнеться, як гумка; значок «вистрілює», коли вже можна відпускати
+    val pull = remember { floatArrayOf(0f) }
+    val ready = remember { Animatable(0f) }
     LaunchedEffect(m.id) { if (fresh) fly.animateTo(0f, androidx.compose.animation.core.spring(dampingRatio = 0.62f, stiffness = 420f)) }
 
     Box(
         Modifier.fillMaxWidth().testTag("msg:${m.id}")
             .background(c.accent.copy(alpha = 0.16f * hl + if (selected) 0.14f else 0f))
             .graphicsLayer {
-                translationY = fly.value * 90.dp.toPx()
+                val j = jump.value
+                translationY = fly.value * 90.dp.toPx() - j.coerceAtLeast(0f) * 13.dp.toPx()
                 val s = 1f - 0.12f * fly.value
-                scaleX = s; scaleY = s
+                scaleX = s; scaleY = s * (1f + 0.12f * j.coerceAtMost(0f))
                 transformOrigin = androidx.compose.ui.graphics.TransformOrigin(1f, 1f)
             }
             // Як у Telegram: уся смуга повідомлення чутлива — дотик збоку від бульбашки = меню з реакціями,
@@ -374,16 +381,20 @@ fun Bubble(
                 if (selecting) return@pointerInput
                 var fired = false
                 detectHorizontalDragGestures(
-                    onDragStart = { fired = false },
+                    onDragStart = { fired = false; pull[0] = drag.value },
                     onDragEnd = {
                         if (drag.value <= -trigger) onSwipeReply(m)
-                        scope.launch { drag.animateTo(0f) }
+                        scope.launch { ready.animateTo(0f) }
+                        scope.launch { drag.animateTo(0f, androidx.compose.animation.core.spring(dampingRatio = 0.5f, stiffness = 420f)) }
                     },
-                    onDragCancel = { scope.launch { drag.animateTo(0f) } },
+                    onDragCancel = { scope.launch { ready.animateTo(0f) }; scope.launch { drag.animateTo(0f) } },
                     onHorizontalDrag = { ch, dx ->
                         ch.consume()
-                        val v = (drag.value + dx).coerceIn(-limit, 0f)
-                        if (!fired && v <= -trigger) { fired = true; Haptic.threshold(swipeView) }
+                        pull[0] = (pull[0] + dx).coerceAtMost(0f)
+                        val over = (-pull[0] - trigger).coerceAtLeast(0f)
+                        val v = if (over == 0f) pull[0] else -(trigger + (limit * 1.5f - trigger) * (1f - 1f / (1f + over / (limit * 1.6f))))
+                        if (!fired && v <= -trigger) { fired = true; Haptic.threshold(swipeView); scope.launch { ready.animateTo(1f, androidx.compose.animation.core.spring(dampingRatio = 0.35f, stiffness = 600f)) } }
+                        else if (fired && v > -trigger) { fired = false; scope.launch { ready.animateTo(0f) } }
                         scope.launch { drag.snapTo(v) }
                     }
                 )
@@ -408,7 +419,10 @@ fun Bubble(
         // Іконка "відповісти" під час свайпу
         Box(
             Modifier.align(Alignment.CenterEnd).padding(end = 12.dp).size(32.dp)
-                .alpha((-drag.value / trigger).coerceIn(0f, 1f)).clip(CircleShape).background(c.chip),
+                .graphicsLayer {
+                    val k = (-drag.value / trigger).coerceIn(0f, 1f); alpha = k
+                    val s = 0.5f + 0.4f * k + 0.25f * ready.value; scaleX = s; scaleY = s; rotationZ = (1f - k) * 60f
+                }.clip(CircleShape).background(androidx.compose.ui.graphics.lerp(c.chip.copy(alpha = 1f), c.accent, ready.value.coerceIn(0f, 1f))),
             contentAlignment = Alignment.Center
         ) { Icon(Lu.Reply, null, tint = Color.White, modifier = Modifier.size(18.dp)) }
 
@@ -455,7 +469,9 @@ fun Bubble(
                                 if (m.fromMe && m.status == 0 && m.sendAt == 0L) RoundUploadRing(m.id, 230.dp, c.accent)
                             }
                         }
-                        else -> Text(m.text!!, fontSize = 44.sp, lineHeight = 52.sp)
+                        else -> BigEmoji(m.id, m.text!!, remember(m.id) { System.currentTimeMillis() - m.ts < 8_000 }, !selecting, { like() }) {
+                            if (m.status == -1) onRetry(m) else if (Effects.kindFor(m.text) != null) onOpen(m)
+                        }
                     }
                     if (m.type == "round" && m.transcript != null) Box(Modifier.padding(top = 4.dp).widthIn(max = 260.dp).clip(Rd.s)
                         .background(if (out) c.outBrush else androidx.compose.ui.graphics.SolidColor(c.bubbleIn)).padding(horizontal = 10.dp, vertical = 6.dp)) {
@@ -579,21 +595,24 @@ fun Bubble(
                 prevMine.value = nm; prevPeer.value = np
             }
             burst?.let { (e, k) -> Box(Modifier.height(0.dp)) { ReactionBurst(e, k, Modifier.offset(y = (-60).dp)) } }
+            val born = remember(m.id) { reactions.toSet() }
             if (reactions.isNotEmpty()) {
                 Row(Modifier.padding(top = 2.dp, start = 8.dp, end = 8.dp)) {
-                    reactions.distinct().forEach { e ->
+                    reactions.distinct().forEach { e -> androidx.compose.runtime.key(e) {
                         val count = reactions.count { it == e }
                         val mine = m.reactionMine == e
+                        val grow = remember { Animatable(if (e in born) 1f else 0.2f) }
+                        LaunchedEffect(Unit) { grow.animateTo(1f, androidx.compose.animation.core.spring(dampingRatio = 0.4f, stiffness = 420f)) }
                         Text(
                             if (count > 1) "$e $count" else e, fontSize = 15.sp,
                             color = c.text,
-                            modifier = Modifier.padding(end = 4.dp).clip(Rd.s)
+                            modifier = Modifier.padding(end = 4.dp).graphicsLayer { scaleX = grow.value; scaleY = grow.value }.hopOnMore(count, 6.dp).clip(Rd.s)
                                 .background(if (mine) androidx.compose.ui.graphics.lerp(c.card.copy(alpha = 1f), c.accent, if (c.dark) .28f else .14f) else c.card)
                                 .then(if (mine) Modifier.border(1.dp, c.accent.copy(alpha = .8f), Rd.s) else Modifier)   // моя — обідком: суцільний акцент ховав червоне серце
                                 .clickable { Haptic.tick(swipeView); Repo.react(m, e) }
                                 .padding(horizontal = 9.dp, vertical = 3.dp)
                         )
-                    }
+                    } }
                 }
             }
         }

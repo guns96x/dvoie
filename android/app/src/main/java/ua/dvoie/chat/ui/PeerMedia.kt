@@ -5,7 +5,7 @@ import ua.dvoie.chat.L
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -27,9 +27,11 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -55,7 +57,8 @@ data class PeerMediaData(val media: List<Msg>, val files: List<Msg>, val links: 
     }
 }
 
-fun LazyListScope.peerMediaTab(tab: Int, d: PeerMediaData, nav: NavController, ctx: android.content.Context, peerName: String) {
+/** Довгий дотик — вибрати, далі дотики додають і знімають; дії — [PickBar] (перейти в чат, переслати, зберегти, поділитися). */
+fun LazyListScope.peerMediaTab(tab: Int, d: PeerMediaData, nav: NavController, ctx: android.content.Context, peerName: String, pick: MsgPick) {
     val empty = when (tab) { 0 -> d.media.isEmpty(); 1 -> d.files.isEmpty(); 2 -> d.links.isEmpty(); else -> d.voices.isEmpty() }
     if (empty) {
         item {
@@ -70,8 +73,8 @@ fun LazyListScope.peerMediaTab(tab: Int, d: PeerMediaData, nav: NavController, c
             items(rows.size) { r ->
                 Row(Modifier.fillMaxWidth().padding(horizontal = 2.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                     rows[r].forEach { m ->
-                        Box(Modifier.weight(1f).aspectRatio(1f).padding(vertical = 1.dp).clip(RoundedCornerShape(4.dp))
-                            .background(LocalChat.current.card).clickable { if (m.type == "round") openInChat(nav, m) else openMedia(ctx, nav, m) }) {
+                        Box(Modifier.weight(1f).aspectRatio(1f).testTag("media").padding(vertical = 1.dp).clip(RoundedCornerShape(4.dp))
+                            .background(LocalChat.current.card).pickable(pick, m) { if (m.type == "round") openInChat(nav, m) else openMedia(ctx, nav, m) }) {
                             AsyncImage(File(m.localPath!!), null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()
                                 .then(if (m.type == "round") Modifier.clip(CircleShape) else Modifier))
                             if (m.type != "image") Row(Modifier.align(Alignment.BottomStart).padding(4.dp).clip(RoundedCornerShape(6.dp))
@@ -79,6 +82,7 @@ fun LazyListScope.peerMediaTab(tab: Int, d: PeerMediaData, nav: NavController, c
                                 Icon(Lu.Video, null, tint = Color.White, modifier = Modifier.size(12.dp))
                                 Text(" " + durText(m.durationMs), color = Color.White, fontSize = 10.sp)
                             }
+                            if (pick.on) PickMark(pick.has(m), Modifier.align(Alignment.TopEnd).padding(6.dp))
                         }
                     }
                     repeat(3 - rows[r].size) { Spacer(Modifier.weight(1f)) }
@@ -87,14 +91,14 @@ fun LazyListScope.peerMediaTab(tab: Int, d: PeerMediaData, nav: NavController, c
         }
         1 -> items(d.files.size) { i ->
             val m = d.files[i]
-            RowItem(Lu.File, m.fileName ?: L("Файл"), sizeText(m.fileSize) + " · " + dayLower(dayLabel(m.ts)) + " · " + (if (m.fromMe) L("ви") else peerName)) {
+            RowItem(Lu.File, m.fileName ?: L("Файл"), sizeText(m.fileSize) + " · " + dayLower(dayLabel(m.ts)) + " · " + (if (m.fromMe) L("ви") else peerName), pick = pick, m = m) {
                 openMedia(ctx, nav, m)
             }
         }
         2 -> items(d.links.size) { i ->
             val (url, m) = d.links[i]
             RowItem(Lu.Link, url.removePrefix("https://").removePrefix("http://").removePrefix("www."),
-                dayLower(dayLabel(m.ts)) + " · " + (if (m.fromMe) L("ви") else peerName)) {
+                dayLower(dayLabel(m.ts)) + " · " + (if (m.fromMe) L("ви") else peerName), pick = pick, m = m) {
                 runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(if (url.startsWith("http")) url else "https://$url")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
             }
         }
@@ -103,25 +107,25 @@ fun LazyListScope.peerMediaTab(tab: Int, d: PeerMediaData, nav: NavController, c
             val st by ua.dvoie.chat.media.AudioPlayer.state.collectAsState()
             val playing = st.id == m.id && st.playing
             RowItem(if (playing) Lu.PauseFill else Lu.PlayFill, (if (m.fromMe) L("Ви") else peerName) + " · " + durText(m.durationMs),
-                dayLower(dayLabel(m.ts)) + L(" о ") + timeOf(m.ts), round = true) {
+                dayLower(dayLabel(m.ts)) + L(" о ") + timeOf(m.ts), round = true, pick = pick, m = m) {
+                if (!m.fromMe) ua.dvoie.chat.data.Repo.markPlayed(m.id)
                 m.localPath?.let { ua.dvoie.chat.media.AudioPlayer.toggle(m.id, it, if (m.fromMe) L("Ви") else peerName, m.chatId) }
             }
         }
     }
 }
 
-/** Відкрити чат саме на цьому повідомленні: повертаємось у вже відкритий чат, а не кладемо поверх ще один. */
-private fun openInChat(nav: NavController, m: Msg) {
-    ChatJump.pending = m.id
-    val prev = nav.previousBackStackEntry
-    if (prev?.destination?.route == "chat/{id}" && prev.arguments?.getString("id") == m.chatId) nav.popBackStack()
-    else nav.navigate("chat/${m.chatId}")
+/** Звичайний дотик відкриває, довгий — вибирає; коли щось уже вибрано, кожен дотик додає чи знімає. */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+private fun Modifier.pickable(pick: MsgPick, m: Msg, open: () -> Unit) = composed {
+    val v = androidx.compose.ui.platform.LocalView.current
+    combinedClickable(onLongClickLabel = L("Вибрати"), onLongClick = { Haptic.long(v); pick.toggle(m) }) { if (pick.on) { Haptic.tick(v); pick.toggle(m) } else open() }
 }
 
 @Composable
-private fun RowItem(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, sub: String, round: Boolean = false, onClick: () -> Unit) {
+private fun RowItem(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, sub: String, round: Boolean = false, pick: MsgPick, m: Msg, onClick: () -> Unit) {
     val c = LocalChat.current
-    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().then(if (pick.has(m)) Modifier.background(c.accent.copy(alpha = 0.14f)) else Modifier).pickable(pick, m, onClick).padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(44.dp).clip(if (round) CircleShape else Rd.s).background(c.brand), contentAlignment = Alignment.Center) {
             Icon(icon, null, tint = Color.White)
         }
@@ -130,5 +134,6 @@ private fun RowItem(icon: androidx.compose.ui.graphics.vector.ImageVector, title
             Text(title, color = c.text, fontSize = 15.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(sub, color = c.secondary, fontSize = 12.sp, maxLines = 1)
         }
+        if (pick.on) PickMark(pick.has(m))
     }
 }

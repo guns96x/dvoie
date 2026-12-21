@@ -19,6 +19,7 @@ import androidx.compose.foundation.gestures.transformable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -124,7 +125,7 @@ fun MediaViewer(nav: NavController, msgId: String) {
             val m = items[page]
             val path = m.localPath ?: return@HorizontalPager
             if (m.type == "video") {
-                if (pager.currentPage == page) VideoPage(path)
+                if (pager.currentPage == page) { LaunchedEffect(m.id) { if (!m.fromMe) Repo.markPlayed(m.id) }; VideoPage(path) }
                 else AsyncImage(File(path), null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
             } else {
                 var scale by remember { mutableFloatStateOf(1f) }
@@ -162,6 +163,7 @@ fun MediaViewer(nav: NavController, msgId: String) {
                     if (cur != null) Text("${dayLabel(cur.ts)}, ${timeOf(cur.ts)}", color = Color.White.copy(alpha = 0.7f), fontSize = 13.sp)
                 }
                 if (cur?.type == "image" && cur.localPath != null) IconButton({ editSrc = cur }) { Icon(Lu.Pencil, L("Редагувати"), tint = Color.White) }
+                if (cur != null) IconButton({ openInChat(nav, cur) }) { Icon(Lu.MessageCircle, L("Показати в чаті"), tint = Color.White) }
                 IconButton({ cur?.let { saver(listOf(it)) } }) { Icon(Lu.Download, L("Зберегти"), tint = Color.White) }
             }
             if (items.size > 1) {
@@ -174,6 +176,18 @@ fun MediaViewer(nav: NavController, msgId: String) {
     }
 }
 
+
+/** Ширина / висота кадру з урахуванням повороту; 0 — не вдалося дізнатись. */
+internal fun videoRatio(path: String): Float = runCatching {
+    val r = android.media.MediaMetadataRetriever()
+    try {
+        r.setDataSource(path)
+        fun n(k: Int) = r.extractMetadata(k)?.toIntOrNull() ?: 0
+        val w = n(android.media.MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH); val h = n(android.media.MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)
+        val side = n(android.media.MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION) % 180 != 0
+        if (w <= 0 || h <= 0) 0f else if (side) h.toFloat() / w else w.toFloat() / h
+    } finally { r.release() }
+}.getOrDefault(0f)
 
 /**
  * Відео з власними елементами керування (як у Telegram): смужка перемотки з часом,
@@ -189,6 +203,10 @@ private fun VideoPage(path: String) {
     var controls by remember { mutableStateOf(true) }
     var hint by remember { mutableStateOf<String?>(null) }
     var rendering by remember { mutableStateOf(false) }
+    // Пропорції — до створення програвача: інакше вікно відео спершу на весь екран і перші кадри сплющені
+    val ratio by androidx.compose.runtime.produceState<Float?>(null, path) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { videoRatio(path) }
+    }
     LaunchedEffect(vv) {
         while (true) {
             vv?.let { v -> if (drag == null) pos = v.currentPosition; if (v.duration > 0) dur = v.duration; playing = v.isPlaying }
@@ -203,6 +221,7 @@ private fun VideoPage(path: String) {
     fun fmt(ms: Int): String { val s = ms / 1000; return "%d:%02d".format(s / 60, s % 60) }
 
     androidx.compose.foundation.layout.Box(Modifier.fillMaxSize()) {
+        ratio?.let { r ->
         AndroidView(
             factory = { c ->
                 VideoView(c).apply {
@@ -219,8 +238,10 @@ private fun VideoPage(path: String) {
                     vv = this
                 }
             },
-            modifier = Modifier.fillMaxSize().padding(vertical = 56.dp)
+            modifier = Modifier.align(androidx.compose.ui.Alignment.Center).padding(vertical = 56.dp)
+                .then(if (r > 0f) Modifier.aspectRatio(r) else Modifier.fillMaxSize())
         )
+        }
         // Поки програвач готується — перший кадр замість чорного екрана
         if (!rendering) AsyncImage(File(path), null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize().padding(vertical = 56.dp))
         // Жести: тап — показати/сховати керування, подвійний тап зліва/справа — ±10 с

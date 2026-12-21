@@ -3,6 +3,7 @@ send bob Спільне @R
 expect bob Готовий @R
 note bob Нотатка @R
 list bob Хліб @R
+ownnote bob Спершу своя @R
 wish bob Книга @R
 rulesdeny bob
 expect bob Отримав @R

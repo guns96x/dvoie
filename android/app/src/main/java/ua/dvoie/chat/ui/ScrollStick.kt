@@ -309,6 +309,7 @@ fun BoxScope.ScrollStick(list: LazyListState, flow: ScrollSpeed, show: Boolean, 
     Box(
         Modifier.align(Alignment.BottomEnd).padding(end = 14.dp, bottom = bottom + 10.dp).size(44.dp)
             .graphicsLayer { scaleX = appear; scaleY = appear }
+            .hopOnMore(unread, 12.dp)   // прийшло ще одне — кнопка підстрибує: є що почитати внизу
             .semantics { contentDescription = L("Вниз"); role = Role.Button; onClick { toBottom(); true } }
             .pointerInput(list) {
                 val dead = 6.dp.toPx(); val up = 110.dp.toPx(); val down = 72.dp.toPx()   // вниз місця менше: там поле вводу
@@ -364,10 +365,9 @@ fun BoxScope.ScrollStick(list: LazyListState, flow: ScrollSpeed, show: Boolean, 
             val n = when { a > 0.66f -> 3; a > 0.3f -> 2; else -> 1 }   // більше стрілок — швидше
             repeat(n) { i -> Icon(icon, null, tint = tint, modifier = Modifier.offset(y = ((i - (n - 1) / 2f) * 8).dp).size(22.dp)) }
         }
-        if (unread > 0 && !held) Text(
-            if (unread > 99) "99+" else unread.toString(), color = c.onBrand, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
-            modifier = Modifier.align(Alignment.TopCenter).offset(y = (-10).dp).clip(Rd.s).background(c.brand).padding(horizontal = 7.dp, vertical = 1.dp)
-        )
+        if (unread > 0 && !held) Box(Modifier.align(Alignment.TopCenter).offset(y = (-10).dp).clip(Rd.s).background(c.brand).padding(horizontal = 7.dp, vertical = 1.dp)) {
+            RollingCount(unread, c.onBrand, max = 99)
+        }
     }
 }
 

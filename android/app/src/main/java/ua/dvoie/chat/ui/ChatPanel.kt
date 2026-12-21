@@ -70,7 +70,7 @@ import kotlin.math.roundToInt
 /** Що вміє панель чату. Порядок тут — порядок за замовчуванням; перші [PanelPrefs.QUICK] — одразу, решта — другим свайпом. */
 enum class PanelFn(val icon: ImageVector) {
     CALL(Lu.Phone), VIDEO(Lu.Video), SEARCH(Lu.Search), MUTE(Lu.Bell), NOTES(Lu.NotebookPen),
-    RADIO(Lu.Radio), INFO(Lu.Lock), WISHES(Lu.Gift), DATE(Lu.CalendarSearch), TTL(Lu.Timer), SECURE(Lu.EyeOff),
+    RADIO(Lu.Radio), UNHEARD(Lu.Headphones), INFO(Lu.Lock), WISHES(Lu.Gift), DATE(Lu.CalendarSearch), TTL(Lu.Timer), SECURE(Lu.EyeOff),
     SOUNDS(Lu.BellRing), MUSIC(Lu.MusicTwo), HOME(Lu.HousePlus), CLEAR(Lu.TrashTwo);
 
     val title get() = when (this) {
@@ -78,19 +78,20 @@ enum class PanelFn(val icon: ImageVector) {
         NOTES -> L("Спільні нотатки"); INFO -> L("Шифрування і код безпеки"); WISHES -> L("Список бажань"); DATE -> L("Перейти до дати")
         TTL -> L("Автовидалення"); SECURE -> L("Заборонити скріншоти"); SOUNDS -> L("Звуки чату"); MUSIC -> L("Попросити ділитися музикою")
         HOME -> L("Додати на робочий стіл"); CLEAR -> L("Очистити історію"); RADIO -> L("Рація: тримай і говори")
+        UNHEARD -> L("Непрослухані й непереглянуті")
     }
     /** Короткий підпис під кнопкою — в один рядок. */
     val short get() = when (this) {
         CALL -> L("Дзвінок"); VIDEO -> L("Відео"); SEARCH -> L("Пошук"); MUTE -> L("Тихо"); NOTES -> L("Нотатки"); INFO -> L("Безпека")
         WISHES -> L("Бажання"); DATE -> L("Дата"); TTL -> L("Зникання"); SECURE -> L("Скріншоти"); SOUNDS -> L("Звуки"); MUSIC -> L("Музика")
-        HOME -> L("Ярлик"); CLEAR -> L("Очистити"); RADIO -> L("Рація")
+        HOME -> L("Ярлик"); CLEAR -> L("Очистити"); RADIO -> L("Рація"); UNHEARD -> L("Не слухали")
     }
 }
 
 /** Кнопка панелі в конкретному чаті: [on] — увімкнено чи головна дія (підсвічена). */
 class PanelButton(
     val fn: PanelFn, val onClick: () -> Unit, val icon: ImageVector = fn.icon,
-    val title: String = fn.title, val short: String = fn.short, val on: Boolean = false,
+    val title: String = fn.title, val short: String = fn.short, val on: Boolean = false, val count: Int = 0,
 )
 
 /** Як людина склала панель чату (Налаштування → «Панель чату»). */
@@ -183,7 +184,8 @@ private fun PanelButtons(list: List<PanelButton>) {
             Row(Modifier.fillMaxWidth().clip(Rd.s).clickable(onClick = b.onClick).padding(horizontal = 6.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
                 Icon(b.icon, null, tint = if (b.fn == PanelFn.CLEAR) tint else c.accent, modifier = Modifier.size(20.dp))
                 Spacer(Modifier.width(14.dp))
-                Text(b.title, color = tint, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(b.title, color = tint, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                if (b.count > 0) RollingCount(b.count, c.accent, 14.sp, max = 99)
             }
         }
     } else Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -207,6 +209,7 @@ private fun PanelTile(b: PanelButton, label: Boolean) {
     val press by animateFloatAsState(if (pressed) 0.9f else 1f, spring(dampingRatio = 0.5f, stiffness = 700f), label = "act")
     val danger = b.fn == PanelFn.CLEAR
     Column(Modifier.clickable(src, null, onClickLabel = b.title, onClick = b.onClick), horizontalAlignment = Alignment.CenterHorizontally) {
+        Box {
         Box(
             Modifier.size(48.dp).graphicsLayer { scaleX = press; scaleY = press }
                 .then(if (b.on) Modifier.softShadow(CircleShape, 12.dp, Aurora.glow(c, 0.5f)).clip(CircleShape).background(c.brand) else Modifier.glass(CircleShape, depth = 6.dp))
@@ -215,6 +218,10 @@ private fun PanelTile(b: PanelButton, label: Boolean) {
         ) {
             Icon(b.icon, if (label) null else b.title, modifier = Modifier.size(20.dp),
                 tint = if (b.on) c.onBrand else if (danger) MaterialTheme.colorScheme.error else c.text)
+        }
+        if (b.count > 0) Box(Modifier.align(Alignment.TopEnd).offset { IntOffset(4.dp.roundToPx(), -3.dp.roundToPx()) }.hopOnMore(b.count).clip(CircleShape).background(c.accent).padding(horizontal = 6.dp, vertical = 1.dp)) {
+            RollingCount(b.count, c.onAccent, 11.sp, max = 99)
+        }
         }
         if (label) {
             Spacer(Modifier.height(5.dp))

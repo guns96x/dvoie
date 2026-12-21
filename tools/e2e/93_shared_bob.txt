@@ -2,6 +2,7 @@
 expect alice Спільне @R
 send alice Готовий @R
 expectnote alice Нотатка @R
+expectnote alice Спершу своя @R
 toggle alice Хліб @R
 expectwish alice Книга @R
 rulesdeny alice

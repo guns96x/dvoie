@@ -26,17 +26,31 @@ step "Переклади (усі L(\"…\") є в en.json)"
 
 if [ $FAST = 0 ] && [ $rc = 0 ]; then
   step "Журні інтерфейсу (емулятор)"
-  if [ "$(adb get-state 2>/dev/null)" != "device" ]; then
+  # QA_DEVICES="emulator-5554 emulator-5556" — тести діляться між емуляторами й ідуть одночасно
+  DEV=(${QA_DEVICES:-$(adb devices | awk '$2=="device"{print $1; exit}')})
+  if [ ${#DEV[@]} = 0 ]; then
     echo "немає пристрою adb — пропущено (емулятор: emulator -avd pixel36 -gpu host)"; summary+="  SKIP  журні (немає емулятора)"$'\n'
   else
-    adb shell input keyevent KEYCODE_WAKEUP >/dev/null; adb shell wm dismiss-keyguard >/dev/null 2>&1
-    O=android/app/build/outputs/apk
-    adb install -r -t "$O/debug/app-debug.apk" >/dev/null && adb install -r -t "$O/androidTest/debug/app-debug-androidTest.apk" >/dev/null
-    for perm in POST_NOTIFICATIONS CAMERA RECORD_AUDIO; do adb shell pm grant ua.dvoie.chat android.permission.$perm 2>/dev/null; done
-    out=$(adb shell am instrument -w --user 0 -e package ua.dvoie.chat.journeys \
-      ua.dvoie.chat.test/androidx.test.runner.AndroidJUnitRunner 2>&1 | tr -d '\r')
-    echo "$out" | grep -E "^(OK|FAILURES|Tests run|[0-9]+\) |Time:)|AssertionError|Exception:" | head -40
-    echo "$out" | grep -q "^OK (" ; res "журні інтерфейсу + тест міграцій бази" $?
+    O=android/app/build/outputs/apk; TMP=$(mktemp -d)
+    shard() {   # shard <пристрій> <номер>
+      local d="adb -s $1"
+      $d shell input keyevent KEYCODE_WAKEUP >/dev/null; $d shell wm dismiss-keyguard >/dev/null 2>&1
+      $d install -r -t "$O/debug/app-debug.apk" >/dev/null && $d install -r -t "$O/androidTest/debug/app-debug-androidTest.apk" >/dev/null
+      # сліди серверних сценаріїв (чужі нотатки, десятки кружечків) ламають і сповільнюють журні; лише емулятор — на телефоні там справжні дані
+      case "$1" in emulator-*) $d shell pm clear --user 0 ua.dvoie.chat >/dev/null;; esac
+      for perm in POST_NOTIFICATIONS CAMERA RECORD_AUDIO; do $d shell pm grant ua.dvoie.chat android.permission.$perm 2>/dev/null; done
+      # мова застосунку — як у системи: частину підписів (меню «Поділитися») показує сама система
+      $d shell "cmd locale set-app-locales ua.dvoie.chat --locales ''" >/dev/null 2>&1
+      $d shell am instrument -w --user 0 -e package ua.dvoie.chat.journeys -e numShards ${#DEV[@]} -e shardIndex $2 \
+        ua.dvoie.chat.test/androidx.test.runner.AndroidJUnitRunner 2>&1 | tr -d '\r' > "$TMP/$2"
+    }
+    for n in "${!DEV[@]}"; do shard "${DEV[$n]}" "$n" & done; wait
+    ok=0
+    for n in "${!DEV[@]}"; do
+      echo "— ${DEV[$n]}"; grep -E "^(OK|FAILURES|Tests run|[0-9]+\) |Time:)|AssertionError|Exception:" "$TMP/$n" | head -40
+      grep -q "^OK (" "$TMP/$n" || ok=1
+    done
+    rm -r "$TMP"; res "журні інтерфейсу + тест міграцій бази" $ok
   fi
 fi
 

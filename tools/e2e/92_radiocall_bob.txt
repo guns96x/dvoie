@@ -1,0 +1,16 @@
+# Пара до 92_radiocall_alice.txt. Мікрофон на емуляторі один: у дзвінку його перевіряє bob
+expect alice Старт @R
+send alice Готовий @R
+expectring alice
+radio alice on
+expectlive alice
+expectcall on
+callaccept
+expectactive alice
+expectended
+expectring alice
+radio alice on
+expectlive alice
+expecttalk alice
+send alice Чув знову @R
+radio alice off

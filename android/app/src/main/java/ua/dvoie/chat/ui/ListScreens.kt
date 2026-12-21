@@ -125,19 +125,26 @@ fun ScreenHeader(title: String, onBack: () -> Unit, actions: @Composable () -> U
 }
 
 @Composable
-fun Ticks(status: Int, tint: Color, size: Int = 16) {
+fun Ticks(status: Int, tint: Color, size: Int = 16) = LiveTicks(status, tint, size)
+
+/** Стани без галочок: помилка, ще надсилається. */
+@Composable
+internal fun StillTicks(status: Int, tint: Color, size: Int = 16) {
     when (status) {
         -1 -> Icon(Lu.CircleAlert, L("Помилка"), tint = Color(0xFFE53935), modifier = Modifier.size(size.dp))
-        0 -> Icon(Lu.Clock, L("Надсилається"), tint = tint, modifier = Modifier.size((size - 2).dp))
-        2 -> Icon(Lu.CheckCheck, L("Доставлено"), tint = tint, modifier = Modifier.size(size.dp))
-        3 -> Icon(Lu.CheckCheck, L("Прочитано"), tint = tint, modifier = Modifier.size(size.dp))
-        else -> Icon(Lu.Check, L("Надіслано"), tint = tint, modifier = Modifier.size(size.dp))
+        else -> Icon(Lu.Clock, L("Надсилається"), tint = tint, modifier = Modifier.size((size - 2).dp))
     }
 }
 
 @Composable
 fun ChatListScreen(nav: NavController) {
-    val rows by Repo.dao.chatRows().collectAsState(initial = emptyList())
+    val all by Repo.dao.chatRows().collectAsState(initial = emptyList())
+    // закріплені — вгорі, решта за часом
+    val pins = Prefs.chatPins.toList()
+    val rows = remember(all, pins) { if (pins.isEmpty()) all else all.sortedByDescending { it.chat.chatId in pins } }
+    var peek by remember { mutableStateOf<String?>(null) }
+    var muteFor by remember { mutableStateOf<String?>(null) }
+    var clearFor by remember { mutableStateOf<ChatRow?>(null) }
     val typing by Repo.typing.collectAsState()
     val c = LocalChat.current
 
@@ -285,15 +292,18 @@ fun ChatListScreen(nav: NavController) {
                             )
                         }
                     } else androidx.compose.runtime.key(activeFilter, term.isEmpty()) {
+                        val ls = androidx.compose.foundation.lazy.rememberLazyListState()
+                        // «Чати» ще раз — догори списку
+                        LaunchedEffect(DockFx.again.intValue) { if (DockFx.fresh(0) && ls.canScrollBackward) { if (ls.firstVisibleItemIndex > 20) ls.scrollToItem(12); ls.animateScrollToItem(0) } }
                         LazyColumn(
-                            Modifier.fillMaxSize(),
+                            Modifier.fillMaxSize(), state = ls,
                             contentPadding = PaddingValues(start = 8.dp, end = 8.dp, top = 4.dp,
                                 bottom = 96.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding())
                         ) {
                             items(visibleRows, key = { it.chat.chatId }) { r ->
                                 val isTyping = System.currentTimeMillis() - (typing[r.chat.chatId] ?: 0) < 6000
                                 Box(Modifier.animateItem(placementSpec = androidx.compose.animation.core.spring(dampingRatio = 0.85f, stiffness = 380f))) {
-                                    ChatRowItem(r, isTyping, presence[r.chat.peerUid]?.online == true) { Repo.chatSeen[r.chat.chatId] = r.chat; nav.navigate("chat/${r.chat.chatId}") }
+                                    ChatRowItem(r, isTyping, presence[r.chat.peerUid]?.online == true, onLong = { peek = r.chat.chatId }) { Repo.chatSeen[r.chat.chatId] = r.chat; nav.navigate("chat/${r.chat.chatId}") }
                                 }
                             }
                             if (term.isNotEmpty()) item(key = "find") { FindInDvoie(term) { Home.seed = term; nav.navigate("search") } }
@@ -307,6 +317,11 @@ fun ChatListScreen(nav: NavController) {
     }
     }
 
+    peek?.let { id -> all.firstOrNull { it.chat.chatId == id } }?.let { r ->
+        ChatPeek(r, nav, onDismiss = { peek = null }, onMute = { peek = null; muteFor = r.chat.chatId }, onClear = { peek = null; clearFor = r })
+    }
+    muteFor?.let { MuteDialog(it) { muteFor = null } }
+    clearFor?.let { ClearDialog(it.chat.chatId, it.chat.peerName) { clearFor = null } }
     if (askBattery) {
         GlassDialog(
             onDismissRequest = { askBattery = false },
@@ -354,6 +369,7 @@ private fun FindInDvoie(term: String, onClick: () -> Unit) {
 @Composable
 fun AppDock(nav: NavController, current: Int, modifier: Modifier = Modifier, unread: Int = 0) {
     fun go(i: Int) {
+        DockFx.tap(i)
         if (i == current) return
         when (i) {
             0, 1 -> {
@@ -432,26 +448,16 @@ private fun CallsTab(nav: NavController) {
 }
 
 @Composable
-private fun ChatRowItem(r: ChatRow, typing: Boolean, online: Boolean, onClick: () -> Unit) {
+private fun ChatRowItem(r: ChatRow, typing: Boolean, online: Boolean, onLong: () -> Unit, onClick: () -> Unit) {
     val c = LocalChat.current
+    val lv = LocalView.current
     val draft = r.chat.draft?.takeIf { it.isNotBlank() && !typing }
     val preview = when {
         typing -> L("друкує…")
         (r.lastOpenAt ?: 0L) > System.currentTimeMillis() -> L("📦 Капсула часу")
         draft != null -> draft
         r.lastType == null -> if (r.chat.draft != null) L("Чернетка: {0}", r.chat.draft) else L("Немає повідомлень")
-        r.lastType == "once" -> L("🔥 Одноразове повідомлення")
-        r.lastType == "image" -> L("Фото")
-        r.lastType == "video" -> L("Відео")
-        r.lastType == "voice" -> L("Голосове")
-        r.lastType == "round" -> L("Відеоповідомлення")
-        r.lastType == "gif" -> "GIF"
-        r.lastType == "sticker" -> L("Стікер")
-        r.lastType == "location" -> L("Геопозиція")
-        r.lastType == "live" -> L("Геопозиція наживо")
-        r.lastType == "call" -> if (r.lastText?.endsWith("|1") == true) L("Дзвінок") else if (r.lastFromMe == true) L("Скасований дзвінок") else L("Пропущений дзвінок")
-        r.lastType == "file" -> L("Файл · {0}", r.lastFile ?: "")
-        else -> r.lastText?.let { RichText.plain(it) } ?: ""
+        else -> typeLabel(r.lastType, r.lastText, r.lastFromMe == true, r.lastFile) ?: r.lastText?.let { RichText.plain(it) } ?: ""
     }
     // група: «Оксана: текст»; хто друкує — на ім'я
     val group = r.chat.isGroup
@@ -461,7 +467,7 @@ private fun ChatRowItem(r: ChatRow, typing: Boolean, online: Boolean, onClick: (
     Row(
         // Рядок просто на фоні — без плашок і рамок; підсвічується лише під пальцем
         Modifier.fillMaxWidth()
-            .springClick(Rd.m, onClick = onClick)
+            .springClick(Rd.m, onLongClick = { Haptic.long(lv); onLong() }, onClick = onClick)
             .padding(horizontal = if (c.horizon) 12.dp else 10.dp, vertical = if (c.horizon) 13.dp else 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -479,6 +485,7 @@ private fun ChatRowItem(r: ChatRow, typing: Boolean, online: Boolean, onClick: (
                         r.chat.peerName, fontWeight = FontWeight.SemiBold, fontSize = if (c.horizon) 17.sp else 16.5.sp, color = c.text, letterSpacing = (-0.1).sp,
                         maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false)
                     )
+                    if (r.chat.chatId in Prefs.chatPins) Icon(Lu.Pin, L("Закріплений чат"), tint = c.secondary, modifier = Modifier.padding(start = 5.dp).size(13.dp))
                     if (Prefs.isMuted(r.chat.chatId)) Icon(Lu.BellOff, L("Без звуку"), tint = c.secondary, modifier = Modifier.padding(start = 5.dp).size(13.dp))
                 }
                 Spacer(Modifier.width(8.dp))
@@ -507,12 +514,12 @@ private fun ChatRowItem(r: ChatRow, typing: Boolean, online: Boolean, onClick: (
                 if (r.unread > 0) {
                     Spacer(Modifier.width(8.dp))
                     Box(
-                        Modifier.clip(CircleShape).background(if (Prefs.isMuted(r.chat.chatId)) androidx.compose.ui.graphics.SolidColor(c.secondary)
+                        Modifier.hopOnMore(r.unread).clip(CircleShape).background(if (Prefs.isMuted(r.chat.chatId)) androidx.compose.ui.graphics.SolidColor(c.secondary)
                             else androidx.compose.ui.graphics.SolidColor(c.accent)).padding(horizontal = 8.dp, vertical = 2.dp)
                             .widthIn(min = 8.dp),
                         contentAlignment = Alignment.Center
                     ) {
-                        Text(r.unread.toString(), color = if (Prefs.isMuted(r.chat.chatId)) c.list else c.onAccent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                        RollingCount(r.unread, if (Prefs.isMuted(r.chat.chatId)) c.list else c.onAccent)
                     }
                 }
             }
@@ -741,6 +748,9 @@ fun SettingsScreen(nav: NavController, section: String? = null) {
                         ToggleItem(Lu.BellRing, L("Коли близькі повертаються"), L("Сповіщати після їхньої перерви"),
                             ua.dvoie.chat.data.BackOnline.notify.value, Color(0xFF14B8A6)) { ua.dvoie.chat.data.BackOnline.setNotify(ctx, it); Haptic.tick(view) }
                         RowDivider()
+                        var often by remember { mutableStateOf(false) }
+                        SettingsItem(Lu.Headphones, L("Нагадувати про непрослухані"), unheardEvery(Unheard.every.intValue), Color(0xFF7C5CFF)) { often = true }
+                        if (often) UnheardDialog { often = false }
                         ToggleItem(Lu.Images, L("Спогади"), L("Що було цього дня рік тому — о 10:00"),
                             Memories.on.value, Color(0xFFE0A84A)) { Memories.set(ctx, it); Haptic.tick(view) }
                     }
@@ -1009,6 +1019,7 @@ fun PeerScreen(nav: NavController, chatId: String) {
     var showDigits by remember { mutableStateOf(false) }
     var showCode by remember { mutableStateOf(!ch.verified || ch.keyChanged) }
     var tab by remember { mutableStateOf(0) }
+    val pick = remember { MsgPick() }
     val ctx = LocalContext.current
     val all by Repo.dao.messages(chatId).collectAsState(initial = emptyList())
     val media = remember(all) { PeerMediaData.from(all) }
@@ -1079,11 +1090,12 @@ fun PeerScreen(nav: NavController, chatId: String) {
             }
             Spacer(Modifier.height(8.dp))
         }
-        peerMediaTab(tab, media, nav, ctx, ch.peerName)
+        peerMediaTab(tab, media, nav, ctx, ch.peerName, pick)
         item { BlockReportRows(chatId, ch.peerUid, ch.peerName) }
-        item { Spacer(Modifier.navigationBarsPadding().height(24.dp)) }
+        item { Spacer(Modifier.navigationBarsPadding().height(if (pick.on) 96.dp else 24.dp)) }
     }
     PinnedBackBar(ch.peerName, progress, { nav.back() }, Modifier.align(Alignment.TopCenter))
+    PickBar(pick, all, ch, nav, Modifier.align(Alignment.BottomCenter))
     }
 }
 

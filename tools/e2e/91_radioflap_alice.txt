@@ -1,0 +1,9 @@
+# Рацію вмикають і вимикають посеред з'єднання (20 разів у різні моменти): застосунок не падає, далі рація жива
+send bob С @R
+expect bob Г @R
+radioflap bob 20
+send bob Кінець @R
+radio bob on
+expectlive bob
+radiotalk bob 2
+radio bob off

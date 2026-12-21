@@ -228,6 +228,14 @@ interface MsgDao {
     @Query("UPDATE messages SET played = 1 WHERE id = :id")
     suspend fun markPlayed(id: String)
 
+    /** «Непрослухані»: вхідні голосові, кружечки й відео, яких не відкривали (одноразові — ні: їх відкривають лише в чаті). */
+    @Query("SELECT * FROM messages WHERE fromMe = 0 AND deleted = 0 AND once = 0 AND played = 0 AND (type IN ('voice','round') OR type = 'video' AND ts > :since) ORDER BY ts DESC LIMIT 500")
+    fun unheard(since: Long): Flow<List<Msg>>
+    @Query("SELECT * FROM messages WHERE chatId = :chatId AND fromMe = 0 AND deleted = 0 AND once = 0 AND played = 0 AND (type IN ('voice','round') OR type = 'video' AND ts > :since) ORDER BY ts DESC LIMIT 500")
+    fun unheardIn(chatId: String, since: Long): Flow<List<Msg>>
+    @Query("SELECT * FROM messages WHERE fromMe = 0 AND deleted = 0 AND once = 0 AND played = 0 AND (type IN ('voice','round') OR type = 'video' AND ts > :since) ORDER BY ts DESC LIMIT 500")
+    suspend fun unheardList(since: Long): List<Msg>
+
     /** Наступне голосове після вказаного (для автовідтворення). */
     @Query("SELECT * FROM messages WHERE chatId = :chatId AND type = 'voice' AND deleted = 0 AND once = 0 AND ts > :after AND localPath IS NOT NULL AND dl = 0 ORDER BY ts ASC LIMIT 1")
     suspend fun nextVoice(chatId: String, after: Long): Msg?

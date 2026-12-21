@@ -1,12 +1,30 @@
-# Сторона bob: рація вимкнена — після звичайного голосового не кличе, після рації кличе
+# Сторона bob: спершу «не зараз» (сказане — голосовим), потім приєднується й чує наживо; наживо сказане голосовим не лишається
 expect alice Старт @R
 send alice Готовий @R
 expect alice Звичайне голосове надіслано @R
 expectnoradio alice
 send alice Без рації @R
+expectring alice
+radiolater alice
 expectradio alice
+voices alice 2
+send alice Отримав голосом @R
+radio alice on
+expectlive alice
+expecttalk alice
+voices alice 2
+send alice Чув наживо @R
+sleep 2
+radiotalk alice 4
+expect alice Кінець рації @R
+radio alice off
 send alice Чую @R
 expectgroup Рація-@R 3
 expect g:Рація-@R Усі на рацію @R
 send g:Рація-@R Боб тут @R
 expectradio g:Рація-@R
+radio g:Рація-@R on
+expectlive g:Рація-@R 1
+expecttalk g:Рація-@R
+send g:Рація-@R Боб чув наживо @R
+radio g:Рація-@R off

@@ -1,0 +1,15 @@
+# Дзвінок посеред рації: рація вимикається, мікрофон у дзвінку працює; після дзвінка рація знову жива
+send bob Старт @R
+expect bob Готовий @R
+radio bob on
+expectlive bob
+radiotalk bob 2
+callout bob
+expectactive bob nomic
+callend bob
+sleep 2
+radio bob on
+expectlive bob
+radiotalk bob 3
+expect bob Чув знову @R
+radio bob off
