@@ -376,7 +376,7 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
     val peerBusy = activityMap[chatId]?.takeIf { now - it.second < 6000 }?.first ?: if (peerTyping) "text" else null
     val typingOffset = if (peerBusy != null) 1 else 0
     val pr = ch?.let { presence[it.peerUid] }
-    val showDown by remember { derivedStateOf { listState.firstVisibleItemIndex > 2 } }
+    val showDown by remember { derivedStateOf { listState.firstVisibleItemIndex > 1 } }
 
     LaunchedEffect(anchorReady, msgs.isNotEmpty()) {
         if (!anchorReady || initialDone || msgs.isEmpty()) return@LaunchedEffect
@@ -712,11 +712,12 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
         val topPad = with(dens) { topH.toDp() }
         val botPad = with(dens) { botH.toDp() }
         // ---- Повідомлення ----
+        val speed = rememberScrollSpeed(listState)
         val listScrolling = remember { androidx.compose.runtime.derivedStateOf { listState.isScrollInProgress } }
         Box(Modifier.fillMaxSize().then(if (c.horizon) Modifier else Modifier.hazeSource(hz))) {
           androidx.compose.runtime.CompositionLocalProvider(LocalListScrolling provides listScrolling) {
             LazyColumn(
-                state = listState, reverseLayout = true, modifier = Modifier.fillMaxSize(),
+                state = listState, reverseLayout = true, modifier = Modifier.fillMaxSize().speedBlur(speed),
                 flingBehavior = rememberCalmFling(),
                 contentPadding = PaddingValues(start = 6.dp, end = 6.dp, top = topPad + 14.dp, bottom = botPad + 8.dp),
             ) {
@@ -821,24 +822,7 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
             // Швидка навігація датами й передзавантаження медіа навколо видимої частини
             DateScrubber(listState, feed.items, if (peerBusy != null) 1 else 0, topPad, botPad)
             PrefetchMedia(listState, feed, ctx)
-            val downScale by animateFloatAsState(if (showDown) 1f else 0f, label = "down")
-            if (downScale > 0.01f) {
-                Box(Modifier.align(Alignment.BottomEnd).padding(end = 14.dp, bottom = botPad + 10.dp).scale(downScale)) {
-                    Box(
-                        Modifier.padding(top = 10.dp).size(44.dp).glass(CircleShape, strong = true, depth = 10.dp)
-                            .clickable { scope.launch { listState.animateScrollToItem(0) } },
-                        contentAlignment = Alignment.Center
-                    ) { Icon(Lu.ChevronDown, L("Вниз"), tint = c.text, modifier = Modifier.size(22.dp)) }
-                    if (newWhileAway > 0) {
-                        Text(
-                            if (newWhileAway > 99) "99+" else newWhileAway.toString(),
-                            color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier.align(Alignment.TopCenter).clip(Rd.s).background(c.brand)
-                                .padding(horizontal = 7.dp, vertical = 1.dp)
-                        )
-                    }
-                }
-            }
+            SpeedLines(speed)
         }
 
         val edge = Aurora.base(c)
@@ -1311,6 +1295,8 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
             onEditImage = { editImage = it },
         )
         }
+        // поверх поля вводу: жолоб маніпулятора заходить на нього
+        if (!selecting) ScrollStick(listState, speed, showDown, newWhileAway, botPad)
         }
     }
 

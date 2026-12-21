@@ -1,5 +1,10 @@
 package ua.dvoie.chat.journeys
 
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.click
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onRoot
 import android.content.Intent
 import androidx.activity.compose.setContent
 import androidx.compose.runtime.mutableStateOf
@@ -184,6 +189,25 @@ class Journeys {
             InstrumentationRegistry.getInstrumentation().runOnMainSync { Skins.set(before) }
         }
     }
+
+    /** Маніпулятор гортання: потягнули вгору — стрічка їде до старіших сама; торкнулись — знову найновіше. */
+    @Test fun scrollStick() { J.launchFake("long" to "1").use {
+        rule.waitText("Оксана").performClick()
+        rule.waitText("Усе отримав")
+        repeat(4) { rule.onRoot().performTouchInput { swipeDown(startY = height * .35f, endY = height * .75f) } }
+        rule.waitDesc(L("Вниз"))
+        // поки кнопку тримають, стрічка їде кадр за кадром і «спокою» не буває — годинник ведемо самі
+        rule.mainClock.autoAdvance = false
+        val stick = rule.onNodeWithContentDescription(L("Вниз"))
+        stick.performTouchInput { down(center); moveBy(androidx.compose.ui.geometry.Offset(0f, -40.dp.toPx())); moveBy(androidx.compose.ui.geometry.Offset(0f, -70.dp.toPx())) }
+        rule.mainClock.advanceTimeBy(3_000)
+        stick.performTouchInput { up() }
+        rule.mainClock.autoAdvance = true
+        rule.waitForIdle()
+        rule.onAllNodesWithText("Усе отримав").assertCountEquals(0)   // найновіше далеко внизу
+        rule.waitDesc(L("Вниз")).performTouchInput { click() }
+        rule.waitText("Усе отримав").assertIsDisplayed()
+    } }
 
     /** Кожен стиль малює свою сцену й ту саму розкладку: заголовок, фільтри, розмова з дзвінком у шапці. */
     @Test fun everyStyle() {
