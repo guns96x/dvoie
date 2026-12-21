@@ -100,8 +100,9 @@ object Groups {
     suspend fun ensureLocal(gid: String, from: String?): Chat? {
         Repo.dao.chat(gid)?.let { return it }
         val c = Chat(gid, "", L("Група"), "", null, "", kind = 1, role = "member")
-        Repo.dao.upsertChat(c)
-        return c
+        // лише якщо запису досі немає: слухач сервера бачить групу раніше, ніж її творець записав назву, і заготовка затирала її (22.12)
+        Repo.dao.insertChat(c)
+        return Repo.dao.chat(gid)
     }
 
     suspend fun onDoc(d: DocumentSnapshot) {
@@ -153,6 +154,7 @@ object Groups {
         server.remove(gid)
         if (c.role != "left" && c.role != "removed") {
             Repo.dao.upsertChat(c.copy(role = "removed"))
+            ua.dvoie.chat.push.Notifier.cancel(Repo.app, gid)   // групи вже немає — і кликати в неї нема куди
             sys(gid, L("Вас вилучили з групи"))
         }
     }
@@ -571,6 +573,7 @@ object Groups {
                         if (!byAdmin) return
                         if (me in uids) {
                             Repo.dao.upsertChat(c.copy(role = "removed", members = toJson(cur.filter { it.uid != me })))
+                            ua.dvoie.chat.push.Notifier.cancel(Repo.app, gid)
                             sys(gid, L("{0} вилучив(-ла) вас із групи", nameOf(from)))
                         } else {
                             Repo.dao.upsertChat(c.copy(members = toJson(cur.filter { it.uid !in uids })))
@@ -612,6 +615,7 @@ object Groups {
                     }
                     "delete" -> if (sender?.role == "owner") {
                         Repo.dao.upsertChat(c.copy(role = "removed", members = toJson(cur.filter { it.uid != me })))
+                        ua.dvoie.chat.push.Notifier.cancel(Repo.app, gid)
                         sys(gid, L("{0} видалив(-ла) групу", nameOf(from)))
                     }
                 }

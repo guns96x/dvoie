@@ -6,7 +6,7 @@
 
 | Що | Технологія | Навіщо |
 |---|---|---|
-| Мова | **Kotlin 2.4**, корутини | увесь код застосунку |
+| Мова | **Kotlin 2.5**, корутини | увесь код застосунку |
 | Інтерфейс | **Jetpack Compose** (BOM 2026.12, Compose 1.13) + Material 3, Navigation Compose | екрани, анімації |
 | Ефекти | Haze (матове скло), Lottie (анімації), Emoji2 picker | стилі, наліпки, емодзі |
 | Швидкість | Baseline Profile (`baseline-prof.txt`) + profileinstaller | старт і перше гортання без «холодного» коду |

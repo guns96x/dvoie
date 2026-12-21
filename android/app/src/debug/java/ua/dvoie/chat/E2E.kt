@@ -550,6 +550,14 @@ object E2E {
                 val ps = a[2].split(',').map { profile(it) }
                 val gid = Groups.create(a[1], ps); log("     group ${a[1]} = $gid")
             }
+            "groupstress" -> {   // groupstress <u> <скільки> — щойно створена група не губить назву й роль (гонитва зі слухачем сервера, 22.12)
+                val p = profile(a[1]); val n = a[2].toInt()
+                val ids = (1..n).map { Groups.create("Гонитва-$it", listOf(p)) to "Гонитва-$it" }
+                delay(2_000)
+                val bad = ids.count { (id, name) -> Repo.dao.chat(id).let { it?.peerName != name || it.role != "owner" } }
+                ok(bad == 0, "груп із назвою й власником: ${n - bad} з $n")
+                ids.forEach { runCatching { Groups.deleteForAll(it.first) } }
+            }
             "expectgroup" -> {   // expectgroup <назва> <к-сть учасників>
                 ok(waitFor { Repo.dao.chats().firstOrNull { it.isGroup && it.peerName == a[1] }?.let { Groups.members(it).size == a[2].toInt() } == true },
                     "група ${a[1]} з ${a[2]} учасниками (є ${Repo.dao.chats().firstOrNull { it.isGroup && it.peerName == a[1] }?.let { Groups.members(it).size }})")

@@ -155,6 +155,10 @@ interface MsgDao {
     @Upsert
     suspend fun upsertChat(c: Chat)
 
+    /** Заготовка чату: лише якщо його ще немає. Перевірити й записати двома кроками не можна — між ними інший потік міг записати справжній (22.12). */
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertChat(c: Chat): Long
+
     @Query("SELECT * FROM messages WHERE chatId = :chatId AND deleted = 0 ORDER BY ts DESC")
     fun messages(chatId: String): Flow<List<Msg>>
 

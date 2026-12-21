@@ -650,9 +650,8 @@ object Repo {
     private suspend fun ensureChat(chatId: String, peer: String): Chat? {
         dao.chat(chatId)?.let { return it }
         val p = fetchProfile(peer) ?: return null
-        val c = Chat(chatId, p.uid, p.name, p.username, p.photo, p.key)
-        dao.upsertChat(c)
-        return c
+        dao.insertChat(Chat(chatId, p.uid, p.name, p.username, p.photo, p.key))
+        return dao.chat(chatId)
     }
 
     /** Перевіряємо, чи не змінився ключ співрозмовника (захист від підміни). */
