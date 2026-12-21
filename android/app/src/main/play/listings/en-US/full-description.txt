@@ -10,6 +10,7 @@ MESSAGING
 
 CALLS
 • Encrypted voice and video calls
+• Walkie-talkie: hold the button and talk; the other person hears you right away if they've turned it on too
 
 FOR COUPLES AND FAMILIES
 • Location sharing, once or live for a chosen time, meeting points on the map and directions to them
