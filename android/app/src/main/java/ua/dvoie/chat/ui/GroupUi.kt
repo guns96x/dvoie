@@ -224,7 +224,7 @@ fun GroupInfoScreen(nav: NavController, chatId: String) {
                             if (admin) Modifier.clip(CircleShape).clickable { photoMenu = true } else Modifier)
                         if (admin) Box(Modifier.align(Alignment.BottomEnd).size(30.dp).clip(CircleShape).background(c.accent)
                             .clickable { photoMenu = true }, contentAlignment = Alignment.Center) {
-                            Icon(Lu.Camera, L("Фото групи"), tint = Color.White, modifier = Modifier.size(16.dp))
+                            Icon(Lu.Camera, L("Фото групи"), tint = c.onAccent, modifier = Modifier.size(16.dp))
                         }
                         GlassMenu(photoMenu, { photoMenu = false }, containerColor = c.card) {
                             DropdownMenuItem({ Text(L("Вибрати фото"), color = c.text) }, {

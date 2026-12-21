@@ -61,6 +61,8 @@ data class ChatColors(
 ) {
     // у стилях кнопки — кольору вихідних бульбашок (вони темніші за акцент, білий текст на них читається)
     val brand get() = Brush.linearGradient(if (look != null) outGradient else listOf(accent, accent2))
+    /** Напис чи значок на [accent]: в «Обрії» акцент світлий, біле на ньому не читається. */
+    val onAccent get() = if (look?.horizon == true) Color(0xFF12182B) else if (accent.luminance() > 0.5f) Color.Black else Color.White
     val outBrush get() = Brush.linearGradient(outGradient)
     val wallBrush get() = Brush.verticalGradient(wallpaper)
     /** Підкладка під час і кнопки поверх фото, відео й кружечків: глибокий відтінок теми, а не чисто чорна. */
@@ -188,7 +190,7 @@ fun DvoieTheme(content: @Composable () -> Unit) {
 
 /** Схема Material для стилю: усе виводиться з його палітри (діалоги, меню, календар — у тон стилю). */
 private fun skinScheme(c: ChatColors): androidx.compose.material3.ColorScheme {
-    val onAcc = if (c.accent.luminance() > 0.5f) Color.Black else Color.White
+    val onAcc = c.onAccent
     val variant = androidx.compose.ui.graphics.lerp(c.card, c.text, 0.08f)
     val secCont = androidx.compose.ui.graphics.lerp(c.card, c.accent, 0.3f)
     return if (c.dark) darkColorScheme(

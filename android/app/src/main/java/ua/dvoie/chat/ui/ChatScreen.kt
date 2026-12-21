@@ -2112,7 +2112,7 @@ private fun InputBar(
                                 Modifier.size(36.dp).clip(CircleShape).background(c.accent)
                                     .clickable { Haptic.tick(view); AudioPlayer.toggle("pv_" + pv.id, pv.file.path, L("Ваш запис"), null) },
                                 contentAlignment = Alignment.Center
-                            ) { Icon(if (mine && pst.playing) Lu.PauseFill else Lu.PlayFill, null, tint = Color.White, modifier = Modifier.size(22.dp)) }
+                            ) { Icon(if (mine && pst.playing) Lu.PauseFill else Lu.PlayFill, null, tint = c.onAccent, modifier = Modifier.size(22.dp)) }
                             Spacer(Modifier.width(10.dp))
                             LinearProgressIndicator(
                                 progress = { if (mine) pst.progress else 0f }, color = c.accent, trackColor = c.accent.copy(alpha = 0.25f),

@@ -180,9 +180,9 @@ private fun SharedHub(nav: NavController, chats: List<Chat>, wishes: Boolean) {
         if (!wishes) {
             Box(
                 Modifier.align(Alignment.BottomEnd).navigationBarsPadding().padding(end = 22.dp, bottom = 96.dp).size(56.dp).clip(Rd.m)
-                    .background(c.brand).clickable { Haptic.tick(view); pick = true },
+                    .background(c.addBrush).clickable { Haptic.tick(view); pick = true },
                 contentAlignment = Alignment.Center
-            ) { Icon(Lu.Plus, L("Додати"), tint = Color.White) }
+            ) { Icon(Lu.Plus, L("Додати"), tint = c.onAdd) }
             AppDock(nav, 2, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 12.dp))
         }
     }
@@ -323,14 +323,14 @@ private fun NotesSpaceBody(nav: NavController, chatId: String?, peerName: String
         // Без співрозмовника немає куди зберігати.
         if (chatId != null) Box(
             Modifier.align(Alignment.BottomEnd).navigationBarsPadding().padding(end = 22.dp, bottom = if (tab) 96.dp else 28.dp).size(56.dp).clip(Rd.m)
-                .background(c.brand).clickable {
+                .background(c.addBrush).clickable {
                     Haptic.tick(view)
                     val kind = kinds[filter].first
                     if (kind == null) addMenu = true else editing = NoteDraft(kind)
                 },
             contentAlignment = Alignment.Center
         ) {
-            Icon(Lu.Plus, L("Додати"), tint = Color.White)
+            Icon(Lu.Plus, L("Додати"), tint = c.onAdd)
         }
         if (tab) AppDock(nav, 2, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 12.dp))
     }
@@ -682,9 +682,9 @@ private fun WishesSpace(nav: NavController, chatId: String?, peerName: String?) 
             }
         }
         if (tab == 0 && chatId != null) Box(
-            Modifier.align(Alignment.BottomEnd).navigationBarsPadding().padding(22.dp).size(60.dp).clip(Rd.m).background(c.brand)
+            Modifier.align(Alignment.BottomEnd).navigationBarsPadding().padding(22.dp).size(60.dp).clip(Rd.m).background(c.addBrush)
                 .clickable { edit = true to null }, contentAlignment = Alignment.Center
-        ) { Icon(Lu.Plus, L("Додати бажання"), tint = Color.White) }
+        ) { Icon(Lu.Plus, L("Додати бажання"), tint = c.onAdd) }
     }
 
     edit?.let { (_, w) ->

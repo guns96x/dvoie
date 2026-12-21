@@ -383,10 +383,8 @@ class CallActivity : ComponentActivity() {
     override fun onDestroy() { proximity(false); super.onDestroy() }
 }
 
-private val CallBg = Brush.verticalGradient(listOf(Color(0xFF2A1B5E), Color(0xFF4B2A8C), Color(0xFF16112B)))
-
 @Composable
-private fun IncomingScreen(inc: CallManager.Incoming, chat: Chat?, onAccept: () -> Unit, onDecline: () -> Unit) {
+internal fun IncomingScreen(inc: CallManager.Incoming, chat: Chat?, onAccept: () -> Unit, onDecline: () -> Unit) {
     val t = rememberInfiniteTransition(label = "ring")
     val pulse by t.animateFloat(1f, 1.12f, infiniteRepeatable(tween(900), RepeatMode.Reverse), label = "p")
     Box(Modifier.fillMaxSize().nightBackdrop().statusBarsPadding().navigationBarsPadding()) {

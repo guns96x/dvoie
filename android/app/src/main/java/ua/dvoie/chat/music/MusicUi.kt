@@ -315,7 +315,7 @@ private fun ToggleRow(icon: ImageVector, tint: Color, title: String, sub: String
             Text(sub, color = c.secondary, fontSize = 13.sp)
         }
         Switch(value, onChange, colors = SwitchDefaults.colors(
-            checkedThumbColor = Color.White, checkedTrackColor = c.accent, checkedBorderColor = Color.Transparent,
+            checkedThumbColor = if (c.look?.horizon == true) c.onAccent else Color.White, checkedTrackColor = c.accent, checkedBorderColor = Color.Transparent,
             uncheckedThumbColor = Color.White, uncheckedTrackColor = c.secondary.copy(alpha = 0.32f), uncheckedBorderColor = c.secondary.copy(alpha = 0.5f)))
     }
 }

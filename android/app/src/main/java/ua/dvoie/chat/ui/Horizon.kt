@@ -120,6 +120,12 @@ internal fun Modifier.lakeside(dim: Float = 0f, heightFraction: Float = 1f) = dr
     }
 }
 
+/** Персиковий — лише для головної дії екрана: «новий чат», «додати». Решта акцентів — бузкові. */
+internal val HorizonPeach = Color(0xFFFFBEA6)
+internal val HorizonInk = Color(0xFF302536)
+internal val ChatColors.addBrush: Brush get() = if (horizon) androidx.compose.ui.graphics.SolidColor(HorizonPeach) else brand
+internal val ChatColors.onAdd: Color get() = if (horizon) HorizonInk else Color.White
+
 internal enum class InboxFilter { ALL, UNREAD, GROUPS }
 
 @Composable

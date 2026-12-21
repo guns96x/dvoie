@@ -14,6 +14,7 @@ import android.view.WindowManager
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isFocused
@@ -170,6 +171,10 @@ class Journeys {
                 rule.onAllNodes(hasSetTextAction())[0].performTextInput("@OKSA")
                 rule.waitText("Оксана")
                 assertTrue(rule.onAllNodesWithText("Мама").fetchSemanticsNodes().isEmpty())
+                // нічого не знайдено — напис видно, а введене переходить у пошук людей
+                rule.onAllNodes(hasSetTextAction())[0].performTextInput("zz")
+                rule.waitText(t("Чатів не знайдено")).assertIsDisplayed()
+                rule.waitText(t("Нова людина — за нікнеймом або поштою")).assertIsDisplayed()
                 rule.waitDesc(t("Закрити")).performClick()
                 rule.waitText("Оксана").performClick()
                 rule.waitUntil(J.WAIT) { rule.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().isNotEmpty() }

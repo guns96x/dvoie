@@ -212,7 +212,7 @@ private fun Cell(m: Msg, label: String, selecting: Boolean, selected: Boolean, m
             Box(
                 Modifier.align(Alignment.TopEnd).padding(6.dp).size(22.dp).clip(CircleShape).background(if (selected) c.accent else Color(0x55000000))
                     .border(1.5.dp, Color.White, CircleShape), contentAlignment = Alignment.Center
-            ) { if (selected) Icon(Lu.Check, null, tint = Color.White, modifier = Modifier.size(14.dp)) }
+            ) { if (selected) Icon(Lu.Check, null, tint = c.onAccent, modifier = Modifier.size(14.dp)) }
         }
     }
 }

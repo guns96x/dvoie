@@ -395,6 +395,16 @@ class DebugDrawerActivity : ComponentActivity() {
         if (intent.hasExtra("disguise")) ua.dvoie.chat.ui.Skins.setDisguise(intent.getBooleanExtra("disguise", false))
         setContent {
             DvoieTheme {
+                // Екрани поза навігацією: --es screen call | signin | lock
+                when (intent.getStringExtra("screen")) {
+                    "call" -> {
+                        val chat by androidx.compose.runtime.produceState<ua.dvoie.chat.data.Chat?>(null) { value = ua.dvoie.chat.data.Repo.dao.chat("a_b") }
+                        ua.dvoie.chat.call.IncomingScreen(ua.dvoie.chat.call.CallManager.Incoming("a_b", "x", "peer", false, ""), chat, {}, {})
+                        return@DvoieTheme
+                    }
+                    "signin" -> { ua.dvoie.chat.ui.SignInScreen { }; return@DvoieTheme }
+                    "lock" -> { ua.dvoie.chat.ui.LockScreen(); return@DvoieTheme }
+                }
                 if (intent.getBooleanExtra("real", false)) {
                     val nav = androidx.navigation.compose.rememberNavController()
                     val start = intent.getStringExtra("start")

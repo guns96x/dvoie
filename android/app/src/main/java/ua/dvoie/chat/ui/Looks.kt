@@ -331,7 +331,7 @@ private fun SkinPicker() {
                             Box(Modifier.align(Alignment.CenterStart).padding(top = 6.dp).width(44.dp).height(13.dp).clip(RoundedCornerShape(7.dp)).background(inB))
                             Box(Modifier.align(Alignment.BottomEnd).padding(bottom = 4.dp).width(50.dp).height(13.dp).clip(RoundedCornerShape(7.dp)).background(outB))
                             if (sel) Box(Modifier.align(Alignment.TopEnd).size(20.dp).clip(CircleShape).background(c.accent), contentAlignment = Alignment.Center) {
-                                Icon(Lu.Check, null, tint = if (c.accent.luminance() > 0.5f) Color.Black else Color.White, modifier = Modifier.size(13.dp))
+                                Icon(Lu.Check, null, tint = c.onAccent, modifier = Modifier.size(13.dp))
                             }
                         }
                         Text(s.name, color = if (sel) c.accent else c.text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,

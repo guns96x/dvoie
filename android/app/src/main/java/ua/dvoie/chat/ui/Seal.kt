@@ -272,7 +272,7 @@ fun SealScreen(nav: NavController) {
                             Row(Modifier.padding(top = 10.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 Seal.styles.forEachIndexed { i, (name, _) ->
                                     val sel = style == i
-                                    Text(name, color = if (sel) Color.White else c.text, fontSize = 13.sp,
+                                    Text(name, color = if (sel) c.onAccent else c.text, fontSize = 13.sp,
                                         modifier = Modifier.clip(Rd.s)
                                             .background(if (sel) c.accent else c.accent.copy(alpha = 0.12f))
                                             .clickable { style = i }.padding(horizontal = 12.dp, vertical = 7.dp))

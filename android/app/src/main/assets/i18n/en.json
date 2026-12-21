@@ -1604,5 +1604,7 @@
  "Меню профілю": "Profile menu",
  "Кольори й фон «Обрію» можна змінювати окремо. Іконка стандартна.": "Customize the colors and wallpaper of Horizon separately. Uses the default app icon.",
  "Ім’я або нікнейм у чатах": "Chat name or username",
- "Чатів не знайдено": "No chats found"
+ "Чатів не знайдено": "No chats found",
+ "Знайти «{0}» у Dvoie": "Find “{0}” on Dvoie",
+ "Нова людина — за нікнеймом або поштою": "Someone new, by username or email"
 }
