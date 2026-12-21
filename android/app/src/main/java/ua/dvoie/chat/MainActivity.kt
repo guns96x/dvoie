@@ -132,8 +132,17 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
     override fun onStop() {
         super.onStop()
         // Іконку стилю міняємо, коли застосунок іде у фон — лаунчер не закриє його посеред вибору
-        if (!isChangingConfigurations) ua.dvoie.chat.ui.AppIcon.sync(this)
+        if (!isChangingConfigurations && reallyLeft()) ua.dvoie.chat.ui.AppIcon.sync(this)
     }
+
+    /**
+     * Людина справді вийшла, а не вибирає папку, фото, знімає камерою чи ділиться (чуже вікно тоді лежить у нашому ж завданні) і не просто погасила екран.
+     * Зміна значка вимикає компонент, з якого запущено застосунок, — Android прибирає все завдання разом із тим вікном: «вилетіло» (власник, 21.12).
+     */
+    private fun reallyLeft(): Boolean = runCatching {
+        getSystemService(android.os.PowerManager::class.java).isInteractive &&
+            getSystemService(android.app.ActivityManager::class.java).appTasks.all { (it.taskInfo?.numActivities ?: 2) <= 1 }
+    }.getOrDefault(false)
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
