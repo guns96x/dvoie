@@ -1606,5 +1606,12 @@
  "Ім’я або нікнейм у чатах": "Chat name or username",
  "Чатів не знайдено": "No chats found",
  "Знайти «{0}» у Dvoie": "Find “{0}” on Dvoie",
- "Нова людина — за нікнеймом або поштою": "Someone new, by username or email"
+ "Нова людина — за нікнеймом або поштою": "Someone new, by username or email",
+ "Камера недоступна": "Camera unavailable",
+ "Відео не ввімкнулося: у співрозмовника стара версія Dvoie або поганий зв'язок": "Video didn't start: the other person has an old Dvoie version or a weak connection",
+ "Щоб увімкнути відео, дозвольте камеру в налаштуваннях телефона": "To turn on video, allow the camera in your phone settings",
+ "Вас не видно — ваша камера вимкнена": "You can't be seen — your camera is off",
+ "Вимк. відео": "Video off",
+ "Увімк. відео": "Video on",
+ "Торкніться — донизу. Потягніть угору чи вниз — що далі, то швидше": "Tap to jump down. Drag up or down — the farther, the faster"
 }

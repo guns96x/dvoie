@@ -23,6 +23,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -144,7 +145,12 @@ class CallSession(
     val callId: String,
     val video: Boolean,
     val outgoing: Boolean,
+    /** Лише для тестів: куди йдуть сигнали замість бази (два з'єднання в одному застосунку — VideoSwitchTest). */
+    private val wire: (suspend (String, JSONObject) -> Unit)? = null,
 ) {
+    private suspend fun signal(kind: String, j: JSONObject) =
+        wire?.invoke(kind, j) ?: CallManager.send(chatId, peerUid, kind, callId, video, j)
+
     enum class Phase { Ringing, Connecting, Active, Ended }
 
     val phase = MutableStateFlow(if (outgoing) Phase.Ringing else Phase.Connecting)
@@ -156,9 +162,21 @@ class CallSession(
     /** Назва підключених навушників (Bluetooth / дротові), якщо є — звук іде в них. */
     val headset = MutableStateFlow<String?>(null)
     val frontCamera = MutableStateFlow(true)
+    /** Чи показує відео співрозмовник (він сам каже про це сигналом: вимкнена камера інакше лишила б завмерлий кадр). */
+    val remoteCamera = MutableStateFlow(video)
+    /** Коротке пояснення на екрані дзвінка («у співрозмовника стара версія…»). */
+    val notice = MutableStateFlow<String?>(null)
     var endReason: String = ""
 
     private val scope = ua.dvoie.chat.data.safeScope("call", Dispatchers.Main)
+    /** Відеоканал: є одразу у відеодзвінку, у голосовому — з'являється після першого «Увімк. відео». */
+    @Volatile private var videoTx: RtpTransceiver? = null
+    private var videoReady = video
+    private var everVideo = video
+    private val nego = kotlinx.coroutines.sync.Mutex()
+    private var videoWait: Job? = null
+    private var camSeq = 0
+    private var camSeen = 0
     private var pc: PeerConnection? = null
     private var audioTrack: AudioTrack? = null
     var localVideo: VideoTrack? = null
@@ -216,8 +234,7 @@ class CallSession(
                 localTypes.merge(typeOf(c.sdp), 1, Int::plus)
                 scope.launch {
                     if (ending.get()) return@launch
-                    CallManager.send(chatId, peerUid, "ice", callId, video,
-                        JSONObject().put("mid", c.sdpMid).put("idx", c.sdpMLineIndex).put("c", c.sdp))
+                    signal("ice", JSONObject().put("mid", c.sdpMid).put("idx", c.sdpMLineIndex).put("c", c.sdp))
                 }
             }
             override fun onIceCandidatesRemoved(c: Array<out IceCandidate>?) {}
@@ -226,7 +243,9 @@ class CallSession(
             override fun onDataChannel(d: DataChannel?) {}
             override fun onRenegotiationNeeded() {}
             override fun onTrack(t: RtpTransceiver) {
-                (t.receiver.track() as? VideoTrack)?.let { v -> scope.launch { remoteVideo.value = v } }
+                val v = t.receiver.track() as? VideoTrack ?: return
+                if (videoTx == null) videoTx = t   // одразу, не через scope: потрібен ще до відповіді на пропозицію
+                scope.launch { remoteVideo.value = v }
             }
             override fun onConnectionChange(s: PeerConnection.PeerConnectionState) {
                 scope.launch {
@@ -263,21 +282,128 @@ class CallSession(
 
         val audioSrc = f.createAudioSource(MediaConstraints())
         audioTrack = f.createAudioTrack("a0", audioSrc).also { pc!!.addTrack(it, listOf("s0")) }
-        if (video) startCamera(f)
+        if (video) openCamera(f)?.let { pc!!.addTrack(it, listOf("s0")) }
         setupAudio()
     }
 
-    private fun startCamera(f: PeerConnectionFactory) {
+    private fun openCamera(f: PeerConnectionFactory): VideoTrack? {
         val en = Camera2Enumerator(ctx)
-        val name = en.deviceNames.firstOrNull { en.isFrontFacing(it) } ?: en.deviceNames.firstOrNull() ?: return
+        val name = en.deviceNames.firstOrNull { en.isFrontFacing(it) } ?: en.deviceNames.firstOrNull() ?: return null
         val cap = en.createCapturer(name, null)
         val helper = SurfaceTextureHelper.create("DvoieCapture", Rtc.egl.eglBaseContext)
         val src = f.createVideoSource(false)
         cap.initialize(helper, ctx, src.capturerObserver)
         cap.startCapture(1280, 720, 30)
         capturer = cap; surfaceHelper = helper; videoSource = src
-        localVideo = f.createVideoTrack("v0", src).also { pc!!.addTrack(it, listOf("s0")) }
+        return f.createVideoTrack("v0", src).also { localVideo = it }
     }
+
+    // ---------------- Відео посеред розмови ----------------
+    // Кожен вмикає лише СВОЮ камеру; чужу ввімкнути не можна. Відеоканал узгоджується один раз за дзвінок, і пропозицію
+    // («reoffer») завжди робить той, хто дзвонив: другий просить його сигналом «vneed» — так пропозиції не стикаються.
+    // Далі камера вмикається й вимикається без переговорів, а «cam» каже співрозмовникові, показувати відео чи аватар.
+
+    /** Увімкнути чи вимкнути свою камеру. Дозвіл на камеру вже має бути. */
+    fun setCamera(on: Boolean) {
+        if (ending.get() || cameraOn.value == on || (!videoReady && phase.value != Phase.Active)) return
+        notice.value = null
+        if (on) {
+            CallService.start(ctx, true)   // служба з типом «камера» — до самої камери
+            val ok = runCatching {
+                if (localVideo == null) openCamera(Rtc.factory(ctx)) != null else { capturer?.startCapture(1280, 720, 30); true }
+            }.onFailure { Repo.logError("call-camera", it) }.getOrDefault(false)
+            if (!ok) { CallService.start(ctx, false); notice.value = L("Камера недоступна"); return }
+            everVideo = true
+            // на відео телефон тримають перед собою, а не біля вуха
+            if (!speaker.value && findHeadset() == null) { speaker.value = true; applySpeaker(true) }
+        } else {
+            runCatching { capturer?.stopCapture() }
+            CallService.start(ctx, false)
+        }
+        localVideo?.setEnabled(on)
+        cameraOn.value = on
+        if (videoReady) { if (on) attachVideo(); sendVideo("cam") } else if (on) requestVideo() else videoWait?.cancel()
+    }
+
+    private fun attachVideo() {
+        val t = videoTx ?: return
+        t.direction = RtpTransceiver.RtpTransceiverDirection.SEND_RECV
+        t.sender.setStreams(listOf("s0"))
+        localVideo?.let { t.sender.setTrack(it, false) }
+    }
+
+    private fun sendVideo(kind: String, sdp: String? = null) {
+        val j = JSONObject().put("cam", cameraOn.value).put("n", ++camSeq)
+        if (sdp != null) j.put("sdp", sdp)
+        scope.launch { signal(kind, j) }
+    }
+
+    private fun requestVideo() {
+        videoWait?.cancel()
+        videoWait = scope.launch {
+            delay(15_000)
+            if (videoReady || ending.get()) return@launch
+            // стара версія Dvoie таких сигналів не знає — чесно повертаємось до голосу
+            setCamera(false)
+            notice.value = L("Відео не ввімкнулося: у співрозмовника стара версія Dvoie або поганий зв'язок")
+        }
+        if (outgoing) scope.launch { offerVideo() } else sendVideo("vneed")
+    }
+
+    /** Лише той, хто дзвонив: додати до розмови відеоканал. */
+    private suspend fun offerVideo() = nego.withLock {
+        val p = pc ?: return@withLock
+        if (ending.get() || videoReady || phase.value != Phase.Active) return@withLock
+        if (p.signalingState() == PeerConnection.SignalingState.HAVE_LOCAL_OFFER)   // минулу пропозицію лишили без відповіді
+            p.awaitSet { p.setLocalDescription(it, SessionDescription(SessionDescription.Type.ROLLBACK, "")) }
+        if (ending.get()) return@withLock
+        if (videoTx == null) videoTx = p.addTransceiver(org.webrtc.MediaStreamTrack.MediaType.MEDIA_TYPE_VIDEO,
+            RtpTransceiver.RtpTransceiverInit(RtpTransceiver.RtpTransceiverDirection.SEND_RECV, listOf("s0")))
+        attachVideo()
+        val offer = p.awaitSdp { p.createOffer(it, MediaConstraints()) }
+        if (ending.get()) return@withLock
+        p.awaitSet { p.setLocalDescription(it, offer) }
+        if (!ending.get()) sendVideo("reoffer", offer.description)
+    }
+
+    /** Сигнали про відео від співрозмовника. */
+    suspend fun onVideoSignal(kind: String, j: JSONObject) {
+        if (ending.get() || phase.value != Phase.Active) return
+        when (kind) {
+            "vneed" -> if (outgoing) offerVideo()
+            "reoffer" -> if (!outgoing) nego.withLock {
+                val p = pc ?: return@withLock
+                p.awaitSet { p.setRemoteDescription(it, SessionDescription(SessionDescription.Type.OFFER, j.getString("sdp"))) }
+                if (ending.get()) return@withLock
+                attachVideo()
+                val answer = p.awaitSdp { p.createAnswer(it, MediaConstraints()) }
+                if (ending.get()) return@withLock
+                p.awaitSet { p.setLocalDescription(it, answer) }
+                if (ending.get()) return@withLock
+                videoIsReady()
+                sendVideo("reanswer", answer.description)
+            }
+            "reanswer" -> if (outgoing) nego.withLock {
+                val p = pc ?: return@withLock
+                if (p.signalingState() != PeerConnection.SignalingState.HAVE_LOCAL_OFFER) return@withLock
+                p.awaitSet { p.setRemoteDescription(it, SessionDescription(SessionDescription.Type.ANSWER, j.getString("sdp"))) }
+                if (ending.get()) return@withLock
+                videoIsReady()
+                // поки йшли переговори, камеру могли ввімкнути чи вимкнути
+                if (cameraOn.value) attachVideo()
+                sendVideo("cam")
+            }
+        }
+        // сигнали можуть прийти не по черзі — старіший за вже побачений не вмикає чужу камеру знову
+        val n = j.optInt("n")
+        if (!ending.get() && n > camSeen) {
+            camSeen = n
+            remoteCamera.value = j.optBoolean("cam")
+            if (remoteCamera.value) everVideo = true
+        }
+    }
+
+    private fun videoIsReady() { videoReady = true; videoWait?.cancel(); notice.value = null }
 
     /** Навушники в порядку пріоритету: Bluetooth (звичайні й LE), дротові, USB. */
     private val headsetTypes = buildList {
@@ -352,7 +478,7 @@ class CallSession(
         if (ending.get()) return
         // Навіть запис сигналу може зависнути без мережі. Таймер не має чекати на Firestore.
         ringTimeout = scope.launch { delay(45_000); if (phase.value == Phase.Ringing) hangup("timeout") }
-        CallManager.send(chatId, peerUid, "offer", callId, video, JSONObject().put("sdp", offer.description))
+        signal("offer", JSONObject().put("sdp", offer.description))
         if (phase.value != Phase.Ringing || ending.get()) return
         CallTones.ringback()
     }
@@ -370,7 +496,7 @@ class CallSession(
         if (ending.get()) return
         p.awaitSet { p.setLocalDescription(it, answer) }
         if (ending.get()) return
-        CallManager.send(chatId, peerUid, "answer", callId, video, JSONObject().put("sdp", answer.description))
+        signal("answer", JSONObject().put("sdp", answer.description))
     }
 
     suspend fun onAnswer(sdp: String) {
@@ -404,7 +530,6 @@ class CallSession(
 
     fun toggleMute() { muted.value = !muted.value; audioTrack?.setEnabled(!muted.value) }
     fun toggleSpeaker() { speaker.value = !speaker.value; applySpeaker(speaker.value) }
-    fun toggleCamera() { cameraOn.value = !cameraOn.value; localVideo?.setEnabled(cameraOn.value) }
     fun switchCamera() { capturer?.switchCamera(null); frontCamera.value = !frontCamera.value }
 
     /** Завершити дзвінок (reason: hangup, declined, busy, timeout, lost, failed, remote). */
@@ -421,13 +546,13 @@ class CallSession(
             val wasActive = phase.value == Phase.Active
             val duration = if (startedAt.value > 0) System.currentTimeMillis() - startedAt.value else 0L
             phase.value = Phase.Ended
-            ringTimeout?.cancel(); disconnectJob?.cancel(); connectTimeout?.cancel()
+            ringTimeout?.cancel(); disconnectJob?.cancel(); connectTimeout?.cancel(); videoWait?.cancel()
             CallTones.stop()
             // короткий сигнал: «зайнято» або «завершено» (у тому ж пристрої, де йшла розмова)
             runCatching { if (reason == "busy_remote") CallTones.busy() else if (wasActive || outgoing) CallTones.end() }
-            if (notifyPeer) Repo.scope.launch { runCatching { CallManager.send(chatId, peerUid, "hangup", callId, video, JSONObject().put("r", reason)) } }
+            if (notifyPeer) Repo.scope.launch { runCatching { signal("hangup", JSONObject().put("r", reason)) } }
             // Запис у чаті робить той, хто дзвонив.
-            if (outgoing) runCatching { Repo.sendCallLog(chatId, video, duration, answered = wasActive) }
+            if (outgoing && wire == null) runCatching { Repo.sendCallLog(chatId, everVideo, duration, answered = wasActive) }
             runCatching { capturer?.stopCapture() }
             // спершу з'єднання (воно тримає доріжки), потім джерела — інакше WebRTC може впасти
             runCatching { pc?.dispose() }; pc = null
@@ -518,7 +643,12 @@ object CallManager {
         }
     }
 
-    fun stopListening() = synchronized(listeners) { listenGen++; listenRetries.clear(); listeners.values.forEach { it.remove() }; listeners.clear() }
+    /** Чат поточної розмови слухаємо й далі: згорнутий дзвінок має почути «поклав слухавку» й «увімкнув відео». */
+    fun stopListening() = synchronized(listeners) {
+        listenGen++; listenRetries.clear()
+        val keep = _session.value?.takeIf { it.phase.value != CallSession.Phase.Ended }?.chatId
+        listeners.keys.filter { it != keep }.forEach { listeners.remove(it)?.remove() }
+    }
 
     suspend fun fetchAndHandle(chatId: String, sigId: String) {
         val d = Firebase.firestore.collection("chats").document(chatId).collection("signals").document(sigId).get().await()
@@ -570,6 +700,7 @@ object CallManager {
                 }
             }
             "answer" -> if (s?.callId == callId) s.onAnswer(j.getString("sdp"))
+            "vneed", "reoffer", "reanswer", "cam" -> if (s?.callId == callId && s.peerUid == from) s.onVideoSignal(kind, j)
             "ice" -> {
                 val c = IceCandidate(j.optString("mid"), j.optInt("idx"), j.getString("c"))
                 if (s?.callId == callId) s.onIce(c)
@@ -655,5 +786,6 @@ object CallManager {
         _session.value = null
         pollJob?.cancel()
         CallService.stop(app)
+        if (!Repo.synced) stopListening()
     }
 }
