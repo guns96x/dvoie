@@ -287,7 +287,7 @@ fun ChatListScreen(nav: NavController) {
                             Text(L("Почнімо розмову"), fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = c.text)
                             Spacer(Modifier.height(8.dp))
                             Text(
-                                L("Знайдіть людину за нікнеймом або поштою Google. Листування бачитимете лише ви двоє."),
+                                L("Знайдіть людину за нікнеймом або поштою Google. Листування бачитимуть лише його учасники."),
                                 color = c.secondary, textAlign = TextAlign.Center
                             )
                         }

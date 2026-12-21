@@ -781,7 +781,7 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
                     // без імені: «із Марта» — неправильний відмінок, а ім'я й так у шапці
                     Text(L("Привітайтесь першими"), fontWeight = FontWeight.SemiBold, fontSize = 16.sp, color = c.text)
                     Spacer(Modifier.height(4.dp))
-                    Text(if (isGroup) L("Усе, що ви напишете, бачать лише учасники групи.") else L("Усе, що ви напишете, бачите лише ви двоє."), color = c.secondary, fontSize = 13.sp)
+                    Text(if (isGroup) L("Усе, що ви напишете, бачать лише учасники групи.") else L("Усе, що ви напишете, бачитимете лише ви й ваш співрозмовник."), color = c.secondary, fontSize = 13.sp)
                     // Перше слово найважче — один дотик, і розмова почалась
                     val wv = LocalView.current
                     Spacer(Modifier.height(14.dp))

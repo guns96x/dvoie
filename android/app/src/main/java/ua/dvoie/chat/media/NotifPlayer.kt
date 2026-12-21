@@ -86,6 +86,7 @@ class NotifPlayer : Service() {
     /** Куди перейти, коли поточне скінчиться чи людина натиснула «далі» / «назад»: номер у [ids], −1 — просто далі. */
     private var jump = -1
     private var msg: Msg? = null
+    private var mineLast: Msg? = null
     private var title = ""; private var kind = ""; private var dur = 0L
     private var cover: Bitmap? = null
     private var loading = true
@@ -117,11 +118,15 @@ class NotifPlayer : Service() {
         publish()
         runCatching { ServiceCompat.startForeground(this, NOTIF, card(), if (Build.VERSION.SDK_INT >= 34) ServiceInfo.FOREGROUND_SERVICE_TYPE_SHORT_SERVICE else 0) }
             .onFailure { Repo.logError("notif-player", it); stopSelf(); return START_NOT_STICKY }
-        job = scope.launch { was?.cancel(); was?.join(); run() }
+        val my = ++turn
+        job = scope.launch { was?.cancel(); was?.join(); run(my) }
         return START_NOT_STICKY
     }
 
-    private suspend fun run() {
+    /** Натиснули «Дивитися» в іншому чаті, поки грає цей: старе завершується, а служба й картка лишаються новому. */
+    private var turn = 0
+
+    private suspend fun run(my: Int) {
         // чергу веду сам: «наступне» відкритого раніше чату тут не до речі
         val an = AudioPlayer.next; val rn = RoundPlayer.next
         AudioPlayer.next = null; RoundPlayer.next = null
@@ -145,9 +150,8 @@ class NotifPlayer : Service() {
             if (AudioPlayer.next == null) AudioPlayer.next = an
             if (RoundPlayer.next == null) RoundPlayer.next = rn
             // чат відкрили — грає далі вже в ньому, картку просто прибираємо
-            if (!inChat) msg?.let { halt(it) }
-            job = null
-            stopSelf()
+            if (!inChat) (if (my == turn) msg else mineLast)?.let { halt(it) }
+            if (my == turn) { job = null; stopSelf() }
         }
     }
 
@@ -157,7 +161,7 @@ class NotifPlayer : Service() {
         var m = Repo.dao.msg(id) ?: return End.DONE
         if (m.deleted || m.once) return End.DONE
         val c = Repo.dao.chat(m.chatId) ?: return End.STOPPED
-        msg = m; loading = !PlaySoon.ready(m); dur = m.durationMs
+        msg = m; mineLast = m; loading = !PlaySoon.ready(m); dur = m.durationMs
         title = if (c.isGroup) memberName(Groups.members(c).firstOrNull { it.uid == m.sender }) + " · " + c.peerName else c.peerName
         kind = if (m.type == "voice") L("Голосове") else L("Відеоповідомлення")
         cover = withContext(Dispatchers.Default) { voiceCover(Notifier.avatar(this@NotifPlayer, c), m.waveform) }

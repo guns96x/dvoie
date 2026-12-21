@@ -348,7 +348,6 @@
  "Змінити": "Change",
  "Змінити код": "Change code",
  "Змінити пароль": "Change password",
- "Знайдіть людину за нікнеймом або поштою Google. Листування бачитимете лише ви двоє.": "Find a person by username or Google email. Only the two of you will see the conversation.",
  "Діагностика й усунення проблем зі сповіщеннями": "Diagnose and fix notification problems",
  "Знову на зв'язку": "Back in touch",
  "Зображення": "Image",
@@ -821,7 +820,6 @@
  "Угода користувача": "Terms of Use",
  "Українська": "Ukrainian",
  "Усе": "All",
- "Усе, що ви напишете, бачите лише ви двоє.": "Everything you write is seen only by the two of you.",
  "Усі емодзі": "All emoji",
  "Усі закріплені": "All pinned",
  "Усі повідомлення й медіа на цьому телефоні буде видалено без можливості відновлення.": "All messages and media on this phone will be permanently deleted.",
@@ -1502,5 +1500,7 @@
  "Завантаження…": "Loading…",
  "Подобається": "Like",
  "Прибрати реакцію": "Remove reaction",
- "Ще раз": "Try again"
+ "Ще раз": "Try again",
+ "Знайдіть людину за нікнеймом або поштою Google. Листування бачитимуть лише його учасники.": "Find a person by username or Google email. Only the people in a chat can read it.",
+ "Усе, що ви напишете, бачитимете лише ви й ваш співрозмовник.": "Everything you write is seen only by you and the person you're talking to."
 }

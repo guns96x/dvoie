@@ -2,7 +2,7 @@ Dvoie is a private messenger for the people closest to you: partners, family, fr
 
 MESSAGING
 • End-to-end encrypted messages, photos, videos, files and voice notes, using the Signal protocol
-• Round video notes and voice messages that play one after another
+• Round video notes and voice messages that play one after another, right in the notification shade if you like
 • Group chats for family and friends, up to 50 people
 • Albums, stickers, GIFs, reactions, and sticker packs made from your own photos
 • Send at a chosen time or when the other person comes online, or send silently
@@ -10,11 +10,11 @@ MESSAGING
 
 CALLS
 • Encrypted voice and video calls
-• Walkie-talkie: hold the button and talk; the other person hears you right away if they've turned it on too
+• Live walkie-talkie: invite a person or a group, hold the button and be heard live; anyone who hasn't joined gets a voice message
 
-FOR COUPLES AND FAMILIES
+TOGETHER AND FOR YOURSELF
 • Location sharing, once or live for a chosen time, meeting points on the map and directions to them
-• Shared notes, shopping lists and reminders
+• Notes, lists and reminders, just for you or shared with anyone you choose
 • Time capsules: messages that open on a date you choose
 • Seal: your personal mark, stamped on a message with one tap
 • Styles, themes, custom colors and patterns

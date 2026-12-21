@@ -250,6 +250,9 @@ class Journeys {
                 rule.waitUntil("картка не згорнулась у рядок", J.WAIT) { rule.onAllNodes(hasText(t("Не зараз"))).fetchSemanticsNodes().isEmpty() }
                 rule.waitText(t("Приєднатися")).performClick()
                 val before = mine().size
+                // панель щойно замінила поле вводу: тиснемо, коли кнопка вже стала на місце
+                fun place() = rule.waitDesc(t("Утримуйте, щоб говорити")).fetchSemanticsNode().boundsInWindow
+                rule.waitUntil("панель не стала на місце", J.WAIT) { val a = place(); Thread.sleep(250); a == place() }
                 rule.waitDesc(t("Утримуйте, щоб говорити")).performTouchInput { down(center) }
                 rule.waitText(t("Говоріть…"))
                 J.shot("radio_talk")
@@ -635,8 +638,8 @@ class Journeys {
                 rule.waitText("Оксана").performClick()
                 rule.waitUntil("кружечка немає на екрані", J.WAIT) { rule.onAllNodes(androidx.compose.ui.test.hasTestTag("msg:SOON1")).fetchSemanticsNodes().isNotEmpty() }
                 rule.onNode(androidx.compose.ui.test.hasContentDescription(t("Кружечок")) and androidx.compose.ui.test.hasAnyAncestor(androidx.compose.ui.test.hasTestTag("msg:SOON1"))).performClick()
-                rule.waitText(t("Зараз увімкнеться")); J.shot("round_soon")
-                assertEquals("SOON1", soon.wanted)
+                // завантаження з неіснуючої адреси може встигнути впасти — дивимось на намір, а не на підпис
+                rule.waitUntil("дотик не запам'ятався", J.WAIT) { soon.wanted == "SOON1" }; J.shot("round_soon")
                 assertTrue("відкрилось меню", rule.onAllNodesWithText(t("Відповісти")).fetchSemanticsNodes().isEmpty())
                 put(msg("SOON1")!!.copy(localPath = src.localPath, dl = 0))
                 rule.waitUntil("не ввімкнулось саме", J.WAIT) { round.state.value.let { it.id == "SOON1" && it.playing } }
