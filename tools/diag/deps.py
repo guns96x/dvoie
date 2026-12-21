@@ -10,15 +10,14 @@ key = lambda v: [int(x) if x.isdigit() else -1 for x in re.split(r"[.\-]", v)]
 def get(u):
     return urllib.request.urlopen(urllib.request.Request(u, headers={"User-Agent": "gradle"}), timeout=20).read().decode()
 def last(d):
-    g, a, v = d
+    g, a, v = d; found = []
     for b in ("https://dl.google.com/dl/android/maven2/", "https://repo1.maven.org/maven2/", "https://plugins.gradle.org/m2/"):
         try:
             x = get(f"{b}{g.replace('.', '/')}/{a}/maven-metadata.xml")
         except Exception: continue
         vs = [w for w in re.findall(r"<version>([^<]+)</version>", x) if not BAD.search(w)]
-        fam = [w for w in vs if w.endswith("-android") == v.endswith("-android")] or vs
-        if fam: return d, max(fam, key=key)
-    return d, None
+        found += [w for w in vs if w.endswith("-android") == v.endswith("-android")] or vs
+    return d, max(found, key=key) if found else None
 if __name__ == "__main__":
     with concurrent.futures.ThreadPoolExecutor(12) as ex:
         for (g, a, v), n in sorted(ex.map(last, deps)):
