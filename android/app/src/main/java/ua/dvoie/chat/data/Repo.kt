@@ -1993,9 +1993,26 @@ object Repo {
                 .filter { it.id !in tried && it.id !in _lostMedia.value && it.fileSize <= maxBytes && it.remotePath != null && it.mediaKey != null }
                 .maxByOrNull { it.ts } ?: break
             tried += m.id
-            if (!downloadOne(m, m.remotePath!!, m.mediaKey!!)) ok = false
+            if (!claim(m.id)) continue   // саме його вже качає [downloadNow]
+            if (!downloadClaimed(m, m.remotePath!!, m.mediaKey!!)) ok = false
         }
         ok
+    }
+
+    /** Один файл качає лише хтось один: спільна черга або [downloadNow]. */
+    private val claimed = HashSet<String>()
+    private fun claim(id: String) = synchronized(claimed) { claimed.add(id) }
+    private suspend fun downloadClaimed(m: Msg, path: String, key: String) = try { downloadOne(m, path, key) } finally { synchronized(claimed) { claimed.remove(m.id) } }
+
+    /** Людина чекає саме на цей файл: качаємо одразу, поруч із чергою, а не після неї. */
+    fun downloadNow(id: String) = scope.launch {
+        val m = dao.msg(id) ?: return@launch
+        if (m.localPath != null && m.dl == 0 || !claim(id)) return@launch
+        val path = m.remotePath; val key = m.mediaKey
+        if (path == null || key == null) { synchronized(claimed) { claimed.remove(id) }; return@launch }
+        loadLost(); if (id in _lostMedia.value) setLost(_lostMedia.value - id)
+        st.maxDownloadRetryTimeMillis = 60_000L
+        downloadClaimed(m, path, key)
     }
 
     /** Стан беремо свіжий: за час завантаження повідомлення могли прочитати чи видалити. */

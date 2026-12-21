@@ -334,6 +334,20 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
             Repo.scope.launch { Repo.saveDraft(chatId, draft) }
         }
     }
+    // Торкнулися ще не завантаженого або сповіщення про кружечок — вмикаємо, щойно файл готовий (і код уже введено)
+    val soon by androidx.compose.runtime.rememberUpdatedState(msgs)
+    DisposableEffect(chatId) { onDispose { ua.dvoie.chat.media.PlaySoon.leave(soon) } }
+    LaunchedEffect(ua.dvoie.chat.media.PlaySoon.wanted, msgs, AppLock.locked.value) {
+        if (AppLock.locked.value) return@LaunchedEffect
+        val m = ua.dvoie.chat.media.PlaySoon.take(msgs) ?: return@LaunchedEffect
+        val cur = chat
+        val who = if (m.fromMe) L("Ви") else if (cur?.isGroup == true) memberName(ua.dvoie.chat.data.Groups.members(cur).firstOrNull { it.uid == m.sender }) else cur?.peerName ?: L("Кружечок")
+        when (m.type) {
+            "voice" -> if (AudioPlayer.state.value.let { it.id != m.id || !it.playing }) AudioPlayer.toggle(m.id, m.localPath!!, who, m.chatId)
+            "round" -> ua.dvoie.chat.media.RoundPlayer.play(m.id, m.localPath!!, m.chatId, who) { if (!m.fromMe) Repo.markPlayed(m.id) }
+            else -> openMedia(ctx, nav, m)
+        }
+    }
     // Перше непрочитане: чат відкривається саме на ньому, з розділювачем «Непрочитані повідомлення».
     var unreadAnchor by remember { mutableStateOf<String?>(null) }
     var anchorReady by remember { mutableStateOf(false) }
@@ -699,6 +713,7 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
                         val who = if (isGroup) memberName(gMembers.firstOrNull { it.uid == m.sender }) else ch?.peerName ?: ""
                         val top = older == null || older.fromMe != m.fromMe || !sameDay(older.ts, m.ts) || m.ts - older.ts > 5 * 60_000 ||
                             older.sender != m.sender || older.type == "sys"
+                        val hv0 = LocalView.current
                         val open: (Msg) -> Unit = {
                             val k = if (it.type == "text" && !it.once) Effects.kindFor(it.text) else null
                             if (it.once) {
@@ -714,7 +729,9 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
                             else if (it.type == "sticker" && it.fileName != null && StickerStore.isInstalled(ctx, it.fileName)) packSheet = it.fileName
                             else if (it.type == "file" && MyStickers.isPackFile(it.fileName, it.mime) && it.localPath != null) packImport = it
                             else if (it.type == "location" || it.type == "live") nav.navigate("map/${it.id}")
-                            // текст, голосове, кружечок, ще не завантажене — відкривати нічого: меню
+                            // ще завантажується — відкриється саме, щойно буде готове
+                            else if (ua.dvoie.chat.media.PlaySoon.can(it)) { Haptic.tick(hv0); ua.dvoie.chat.media.PlaySoon.tap(it) }
+                            // текст, голосове, кружечок — відкривати нічого: меню
                             else if (it.localPath == null || it.type !in OPENABLE) menuFor = it
                             else openMedia(ctx, nav, it)
                         }

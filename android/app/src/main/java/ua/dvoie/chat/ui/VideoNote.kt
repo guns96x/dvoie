@@ -450,6 +450,8 @@ fun RoundVideo(
     id: String, chatId: String?, title: String,
     path: String?, sizeDp: Dp, accent: Color, thumb: androidx.compose.ui.graphics.ImageBitmap?,
     pending: (@Composable () -> Unit)? = null,   // що показати, поки файла ще немає (прогрес або «повторити»)
+    /** Торкнулися, а файла ще немає: увімкнути, щойно завантажиться. */
+    onWant: () -> Unit = {},
     onPlay: () -> Unit = {},
 ) {
     val rs by ua.dvoie.chat.media.RoundPlayer.state.collectAsState()
@@ -472,6 +474,12 @@ fun RoundVideo(
     val still = ua.dvoie.chat.media.RoundPlayer.lastFrame?.takeIf { active && it.first == id }?.second ?: frame ?: thumb
     Box(Modifier.size(sizeDp), contentAlignment = Alignment.Center) {
         if (path == null || (!settled && !active)) {
+            val hv = LocalView.current
+            // Дотик ловимо й тут: раніше він провалювався крізь заготовку, і бульбашка відкривала меню замість відтворення
+            Box(Modifier.matchParentSize().clip(CircleShape).semantics { contentDescription = L("Кружечок") }.clickable {
+                Haptic.tick(hv)
+                if (path == null) onWant() else ua.dvoie.chat.media.RoundPlayer.play(id, path, chatId, title, onPlay)
+            })
             if (still != null) androidx.compose.foundation.Image(still, null, Modifier.size(sizeDp).clip(CircleShape),
                 contentScale = androidx.compose.ui.layout.ContentScale.Crop)
             else Box(Modifier.size(sizeDp).clip(CircleShape).background(Color(0x33000000)))

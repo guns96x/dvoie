@@ -151,6 +151,7 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
 
     private fun handleIntent(i: Intent?) {
         i?.getStringExtra("jump")?.let { ua.dvoie.chat.ui.ChatJump.pending = it }
+        i?.getStringExtra("play")?.let { ua.dvoie.chat.media.PlaySoon.fromNotification(it, i.getBooleanExtra("ask", false)) }
         i?.getStringExtra("chatId")?.let { id ->
             pendingChat.value = id
             // «Приєднатися» в сповіщенні рації — лише якщо справді кликали

@@ -623,6 +623,31 @@ class Journeys {
         }
     }
 
+    /** Кружечок і голосове, які ще завантажуються: дотик не відкриває меню, а вмикає, щойно файл готовий (власник, 21.12). */
+    @Test fun tapWhileLoading() {
+        val dao = ua.dvoie.chat.data.Repo.dao; val soon = ua.dvoie.chat.media.PlaySoon; val round = ua.dvoie.chat.media.RoundPlayer
+        J.launchFake("long" to true, "roundtest" to true).use {
+            try {
+                fun msg(id: String) = kotlinx.coroutines.runBlocking { dao.msg(id) }
+                rule.waitUntil("немає тестових кружечків", 20_000) { msg("RT1")?.localPath != null }
+                val src = msg("RT1")!!
+                put(src.copy(id = "SOON1", ts = System.currentTimeMillis() + 5, localPath = null, dl = 2, remotePath = "none/x", mediaKey = "AAAA", played = false))
+                rule.waitText("Оксана").performClick()
+                rule.waitUntil("кружечка немає на екрані", J.WAIT) { rule.onAllNodes(androidx.compose.ui.test.hasTestTag("msg:SOON1")).fetchSemanticsNodes().isNotEmpty() }
+                rule.onNode(androidx.compose.ui.test.hasContentDescription(t("Кружечок")) and androidx.compose.ui.test.hasAnyAncestor(androidx.compose.ui.test.hasTestTag("msg:SOON1"))).performClick()
+                rule.waitText(t("Зараз увімкнеться")); J.shot("round_soon")
+                assertEquals("SOON1", soon.wanted)
+                assertTrue("відкрилось меню", rule.onAllNodesWithText(t("Відповісти")).fetchSemanticsNodes().isEmpty())
+                put(msg("SOON1")!!.copy(localPath = src.localPath, dl = 0))
+                rule.waitUntil("не ввімкнулось саме", J.WAIT) { round.state.value.let { it.id == "SOON1" && it.playing } }
+                rule.waitUntil("не позначено переглянутим", J.WAIT) { msg("SOON1")!!.played }
+            } finally {
+                InstrumentationRegistry.getInstrumentation().runOnMainSync { round.stop() }
+                kotlinx.coroutines.runBlocking { dao.msg("SOON1")?.let { dao.update(it.copy(deleted = true)) } }
+            }
+        }
+    }
+
     /** Кубик показує те саме, що задає номер повідомлення; галочки кажуть справжній стан. */
     @Test fun diceAndTicks() {
         val dao = ua.dvoie.chat.data.Repo.dao; val now = System.currentTimeMillis()

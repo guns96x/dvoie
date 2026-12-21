@@ -872,7 +872,6 @@
  "Ще ": "For ",
  "Ще не налаштовано в цій версії": "Not set up in this version yet",
  "Ще немає": "None yet",
- "Ще раз": "Try again",
  "Що було цього дня рік тому — о 10:00": "What happened on this day a year ago — at 10:00",
  "Що було цього дня рік тому — раз на день, лише з листування на телефоні": "What happened on this day a year ago — once a day, only from the chats on your phone",
  "Опишіть, що варто покращити, чого бракує або що не працює. Ми читаємо всі звернення та враховуємо їх у планах.": "Tell us what to improve, what is missing or what doesn't work. We read every message and take it into account in our plans.",
@@ -1493,5 +1492,15 @@
  "Ще не прослухано: {0}": "Not played yet: {0}",
  "відео: {0}": "videos: {0}",
  "голосових: {0}": "voice messages: {0}",
- "кружечків: {0}": "video notes: {0}"
+ "кружечків: {0}": "video notes: {0}",
+ "Зараз увімкнеться": "Starting soon",
+ "Дивитися": "Watch",
+ "Слухати": "Listen",
+ "Зараз триває розмова": "A call is in progress",
+ "Не вдалося завантажити": "Couldn't download",
+ "Відтворення в сповіщенні": "Playback in notifications",
+ "Завантаження…": "Loading…",
+ "Подобається": "Like",
+ "Прибрати реакцію": "Remove reaction",
+ "Ще раз": "Try again"
 }

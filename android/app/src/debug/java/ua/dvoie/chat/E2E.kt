@@ -401,6 +401,7 @@ object E2E {
                 ok(v.let { it?.localPath != null && it.remotePath == null }, "голос прямо в повідомленні") }   // у нас вимкнена
             "video" -> { Repo.sendMedia(chatOf(a[1]), Uri.fromFile(File(ctx.filesDir, a[2])), "video", null).join(); log("     video ${a[1]}") }   // video <ціль> <файл у files/>
             "round" -> { val id = Repo.uuid(); val f = File(ua.dvoie.chat.media.Media.dir(ctx), "$id.mp4"); File(ctx.filesDir, a[2]).copyTo(f); Repo.sendRound(chatOf(a[1]), id, f, 6000, null).join(); log("     round ${a[1]}") }
+            "voicefile" -> { val id = Repo.uuid(); val f = File(ua.dvoie.chat.media.Media.dir(ctx), "$id.m4a"); File(ctx.filesDir, a[2]).copyTo(f); Repo.sendVoice(chatOf(a[1]), id, f, a[3].toLong() * 1000, ua.dvoie.chat.ui.encodeWaveform(List(48) { i -> (0.3f + 0.6f * kotlin.math.abs(kotlin.math.sin(i * 0.5f))) }), null).join(); log("     voicefile ${a[1]}") }   // voicefile <ціль> <файл у files/> <с>
             "bigfile" -> {   // bigfile <ціль> <КБ> — файл через хмарне сховище (більший за вбудовування)
                 val c = chatOf(a[1])
                 val f = File(ctx.cacheDir, "e2e_${System.currentTimeMillis()}.bin").apply { writeBytes(kotlin.random.Random.nextBytes(a[2].toInt() * 1024)) }

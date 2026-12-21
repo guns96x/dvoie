@@ -1,5 +1,7 @@
-Live radio: invite a person or a group, hold the button and they hear you at once. Anyone who has not joined gets a voice message.
-Notes for yourself: write “tomorrow at 9 buy flowers” and the reminder is set. Repeats, lists and search.
-Reminders arrive on time: allow exact timing in Notes.
-Pull the message field up for emoji, GIFs and stickers.
-New attachment menu. Videos open without distortion.
+Live radio: invite a person or a group, hold the button and be heard at once.
+Watch video notes and hear voice messages right in the notification shade.
+Hold a chat in the list: preview without marking as read, and a menu.
+A list of unplayed messages with reminders. Select several photos in a profile.
+Notes: write “tomorrow at 9 buy flowers”.
+Pull the message field up for emoji, GIFs and stickers. Send 🎲 or 🪙!
+Fixed: the app closing while choosing a folder.

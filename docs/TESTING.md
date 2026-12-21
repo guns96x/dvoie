@@ -71,7 +71,7 @@
 
 Команди сценаріїв — у `android/app/src/debug/java/ua/dvoie/chat/E2E.kt` (`send`, `expect`, `status`, `react`, `edit`, `del`, `pin`,
 `image`, `group`, `gadd`, `gremove`, `gadmin`, `glabel`, `gleave`, `gdelete`, `ghostadd`, `decoy on|off`, `block`, `ttl`, `clear`,
-`sendat`, `mute`, `expectnotif`, `video`, `round`, `radio`, `radiotalk`, `expectlive`, `expecttalk`, `callout`, `expectactive`, `dump`…; `!команда` — має не вдатися). Прямий погляд у базу емулятора (оминає правила):
+`sendat`, `mute`, `expectnotif`, `video`, `round`, `voicefile`, `radio`, `radiotalk`, `expectlive`, `expecttalk`, `callout`, `expectactive`, `dump`…; `!команда` — має не вдатися). Прямий погляд у базу емулятора (оминає правила):
 `curl -H "Authorization: Bearer owner" http://127.0.0.1:8080/v1/projects/dvoie-chat-1611/databases/(default)/documents/...`.
 
 Перед новим прогоном зупиніть застосунок в усіх користувачів (`am force-stop --user 0|10|11 ua.dvoie.chat`): незавершений попередній сценарій псує новий.

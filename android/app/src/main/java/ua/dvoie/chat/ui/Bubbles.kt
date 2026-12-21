@@ -464,7 +464,7 @@ fun Bubble(
                             Box(contentAlignment = Alignment.Center) {
                                 RoundVideo(m.id, m.chatId, if (m.fromMe) L("Ви") else peerName.ifBlank { L("Кружечок") },
                                     if (m.dl == 0) m.localPath else null, 230.dp, c.accent, th,
-                                    pending = { if (m.dl == 3) DownloadRetry(m.id) else LoadRing(m.id, Color.White, 44.dp) }) { if (!m.fromMe) Repo.markPlayed(m.id) }
+                                    pending = { if (m.dl == 3) DownloadRetry(m.id) else WaitRing(m.id) }, onWant = { onOpen(m) }) { if (!m.fromMe) Repo.markPlayed(m.id) }
                                 // відкладене ще не вивантажується — кільце лише в момент надсилання
                                 if (m.fromMe && m.status == 0 && m.sendAt == 0L) RoundUploadRing(m.id, 230.dp, c.accent)
                             }
@@ -665,8 +665,9 @@ private fun VoiceContent(m: Msg, out: Boolean, title: String = "") {
     Row(Modifier.padding(start = 6.dp, end = 12.dp, top = 5.dp, bottom = 0.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(
             Modifier.size(38.dp).clip(CircleShape).background(accent)
-                .clickable(enabled = ready || m.dl == 3) {
-                    if (ready) AudioPlayer.toggle(m.id, m.localPath!!, title, m.chatId) else Repo.retryDownloads()
+                .clickable(enabled = ready || m.dl == 3 || ua.dvoie.chat.media.PlaySoon.can(m)) {
+                    if (ready) AudioPlayer.toggle(m.id, m.localPath!!, title, m.chatId)
+                    else if (ua.dvoie.chat.media.PlaySoon.can(m)) ua.dvoie.chat.media.PlaySoon.tap(m) else Repo.retryDownloads()
                 },
             contentAlignment = Alignment.Center
         ) {
@@ -938,6 +939,14 @@ internal fun DownloadRetry(id: String) {
                 .padding(horizontal = 8.dp, vertical = 3.dp)
         )
     }
+}
+
+/** Кільце завантаження; коли людина вже торкнулась — ще й видно, що чекати недовго й натискати знову не треба. */
+@Composable
+internal fun WaitRing(id: String) = Column(horizontalAlignment = Alignment.CenterHorizontally) {
+    LoadRing(id, Color.White, 44.dp)
+    if (ua.dvoie.chat.media.PlaySoon.wanted == id) Text(L("Зараз увімкнеться"), color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
+        modifier = Modifier.padding(top = 8.dp).clip(Rd.s).background(LocalChat.current.scrim).padding(horizontal = 9.dp, vertical = 3.dp))
 }
 
 @Composable

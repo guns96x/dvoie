@@ -281,6 +281,15 @@
         <receiver
             android:name=".call.CallActionReceiver"
             android:exported="false" />
+        <service
+            android:name=".media.NotifPlayer"
+            android:exported="false"
+            android:foregroundServiceType="shortService" />
+
+        <service
+            android:name=".media.ClipKey"
+            android:exported="false" />
+
         <receiver
             android:name=".call.RadioActionReceiver"
             android:exported="false" />

@@ -205,7 +205,7 @@ object Notifier {
         }
     }
 
-    private suspend fun avatar(ctx: Context, chat: Chat): Bitmap {
+    internal suspend fun avatar(ctx: Context, chat: Chat): Bitmap {
         val size = 128
         chat.peerPhoto?.let { url ->
             // не довше 1,5 с: без фото в кеші й на слабкому зв'язку сповіщення важливіше за аватар (буде з літерами)
@@ -282,12 +282,17 @@ object Notifier {
         val canReply = level == 0 && !ua.dvoie.chat.ui.AppLock.enabled.value && ua.dvoie.chat.data.Groups.canWrite(chat, Repo.uid)
 
         val code = chatId.hashCode()
+        // Останнє — кружечки чи голосові: дотик по сповіщенню веде до першого з них (сам не вмикає — власник, 21.12),
+        // кнопка «Дивитися» / «Слухати» грає одразу, у системній картці програвача в шторці ([NotifPlayer])
+        val clips = msgs.takeLastWhile { (it.type == "round" || it.type == "voice") && !it.once && it.openAt <= System.currentTimeMillis() }
+        val clip = clips.firstOrNull()
         val open = PendingIntent.getActivity(
             ctx, code,
-            Intent(ctx, MainActivity::class.java).putExtra("chatId", chatId)
+            Intent(ctx, MainActivity::class.java).putExtra("chatId", chatId).putExtra("play", clip?.id)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
+        val playPi = clip?.let { ua.dvoie.chat.media.NotifPlayer.action(ctx, code + 3, chatId, clips) }
         val replyPi = PendingIntent.getBroadcast(
             ctx, code + 1,
             Intent(ctx, NotifActionReceiver::class.java).setAction(ACTION_REPLY).putExtra("chatId", chatId),
@@ -338,6 +343,8 @@ object Notifier {
             .setContentIntent(open)
             // «Писати можуть лише адміни», а я ні — без «Відповісти» (відповідь однаково не пішла б)
             .apply { if (canReply) addAction(replyAction) }
+            // без setAuthenticationRequired: воно згортає шторку, а картка має грати в ній. На заблокованому екрані з прихованим вмістом Android ховає й кнопки
+            .apply { if (playPi != null) addAction(0, if (clip.type == "round") L("Дивитися") else L("Слухати"), playPi) }
             .addAction(readAction)
             .setAutoCancel(true)
             .setCategory(NotificationCompat.CATEGORY_MESSAGE)
