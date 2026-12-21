@@ -54,29 +54,7 @@ internal fun Modifier.lakeside(dim: Float = 0f, heightFraction: Float = 1f) = dr
     val disk = Brush.verticalGradient(listOf(Color(0xFFFFF3D8), Color(0xFFFFBA90)), sun.y - radius, sun.y + radius)
     val rng = Random(28)
     val stars = List(65) { Offset(w * rng.nextFloat(), h * rng.nextFloat() * .49f) }
-    // Силуети хребтів і сосен. Усі координати задано відносно області ілюстрації.
-    fun ridge(floor: Float, points: List<Pair<Float,Float>>, forest: Float = 0f): Path {
-        val path = Path()
-        path.moveTo(0f, h * floor)
-        for ((a,b) in points.zipWithNext()) {
-            val steps = ((b.first - a.first) * 270).toInt().coerceAtLeast(1)
-            for (i in 0..steps) {
-                val t = i / steps.toFloat()
-                val x = a.first + (b.first - a.first) * t
-                val y = a.second + (b.second - a.second) * t +
-                    .005f * sin(x * 120f) + .003f * sin(x * 260f) + .006f * rng.nextFloat()
-                path.lineTo(w * x, h * y.coerceAtMost(floor))
-                if (forest > 0 && y < floor - .025f) {
-                    val tall = forest * (.08f + rng.nextFloat() * rng.nextFloat()) * h
-                    path.lineTo(x*w + tall * .12f, y*h - tall)
-                    path.lineTo(x*w + tall * .24f, y*h)
-                }
-            }
-        }
-        path.lineTo(w, floor*h)
-        path.close()
-        return path
-    }
+    fun ridge(floor: Float, points: List<Pair<Float,Float>>, forest: Float = 0f) = ridgePath(w, h, rng, floor, points, forest)
     val far = ridge(.732f, listOf(0f to .51f,.18f to .49f,.30f to .61f,.43f to .55f,
         .51f to .62f,.60f to .59f,.68f to .655f,.75f to .632f,.82f to .58f,.92f to .61f,1f to .48f))
     val middle = ridge(.736f, listOf(0f to .42f,.13f to .52f,.22f to .49f,.37f to .65f,
@@ -124,12 +102,12 @@ internal fun Modifier.lakeside(dim: Float = 0f, heightFraction: Float = 1f) = dr
 internal val HorizonPeach = Color(0xFFFFBEA6)
 internal val HorizonInk = Color(0xFF302536)
 internal val ChatColors.addBrush: Brush get() = if (horizon) androidx.compose.ui.graphics.SolidColor(HorizonPeach) else brand
-internal val ChatColors.onAdd: Color get() = if (horizon) HorizonInk else Color.White
+internal val ChatColors.onAdd: Color get() = if (horizon) HorizonInk else onBrand
 
 internal enum class InboxFilter { ALL, UNREAD, GROUPS }
 
 @Composable
-internal fun HorizonFilters(current: InboxFilter, unread: Int, choose: (InboxFilter) -> Unit) {
+internal fun InboxFilters(current: InboxFilter, unread: Int, choose: (InboxFilter) -> Unit) {
     val c = LocalChat.current
     val view = LocalView.current
     LazyRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -142,14 +120,14 @@ internal fun HorizonFilters(current: InboxFilter, unread: Int, choose: (InboxFil
                     InboxFilter.UNREAD -> L("Непрочитані")
                     InboxFilter.GROUPS -> L("Групи")
                 }
-                Row(Modifier.clip(CircleShape).background(if (selected) Color(0xFFD5D1FF) else c.card)
+                Row(Modifier.clip(CircleShape).background(if (!selected) c.card.copy(alpha = if (c.dark) 1f else .8f) else if (c.horizon) Color(0xFFD5D1FF) else c.accent)
                     .selectable(selected, role = Role.Tab) {
                         if (!selected) { Haptic.tick(view); choose(item) }
                     }.heightIn(min = 38.dp).padding(horizontal = 17.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(name, color = if (selected) night else c.secondary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                    Text(name, color = if (selected) c.onAccent else c.secondary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                     if (item == InboxFilter.UNREAD && unread > 0) {
                         Spacer(Modifier.width(7.dp))
-                        Text(unread.toString(), color = if (selected) night else c.accent2, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                        Text(unread.toString(), color = if (selected) c.onAccent else if (c.horizon) c.accent2 else c.accent, fontSize = 14.sp, fontWeight = FontWeight.Bold)
                     }
                 }
             }
@@ -158,24 +136,24 @@ internal fun HorizonFilters(current: InboxFilter, unread: Int, choose: (InboxFil
 }
 
 @Composable
-internal fun HorizonDock(current: Int, modifier: Modifier, unread: Int, go: (Int) -> Unit) {
+internal fun BottomDock(current: Int, modifier: Modifier, unread: Int, go: (Int) -> Unit) {
     val c = LocalChat.current
     val view = LocalView.current
     val destinations = listOf(Lu.MessageCircle to L("Чати"), Lu.Phone to L("Дзвінки"),
         Lu.NotebookPen to L("Нотатки"), Lu.Settings to L("Налаштування"))
-    Row(modifier.fillMaxWidth().padding(horizontal = 14.dp).clip(RoundedCornerShape(30.dp))
-        .background(Color(0xFF202A44)).padding(5.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(modifier.fillMaxWidth().padding(horizontal = 14.dp)
+        .glass(RoundedCornerShape(30.dp), strong = true, depth = 20.dp).padding(5.dp), verticalAlignment = Alignment.CenterVertically) {
         destinations.forEachIndexed { i, (icon, label) ->
             val on = i == current
             Row(Modifier.weight(if (on) 1.85f else 1f).clip(CircleShape)
-                .background(if (on) Color(0xFF393F68) else Color.Transparent)
+                .background(if (!on) Color.Transparent else if (c.horizon) Color(0xFF393F68) else c.accent.copy(alpha = if (c.dark) .24f else .12f))
                 .selectable(on, role = Role.Tab) { if (!on) { Haptic.tick(view); go(i) } }
                 .heightIn(min = 48.dp).padding(horizontal = 6.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
                 Box {
-                    Icon(icon, label, tint = if (on) Color(0xFFDBD8FF) else c.secondary, modifier = Modifier.size(22.dp))
+                    Icon(icon, label, tint = if (!on) c.secondary else if (c.horizon) Color(0xFFDBD8FF) else if (c.dark) c.accent else c.text, modifier = Modifier.size(22.dp))
                     if (i == 0 && unread > 0 && !on) Box(Modifier.align(Alignment.TopEnd).size(8.dp)
-                        .background(Color(0xFFFFB39E), CircleShape))
+                        .background(if (c.horizon) Color(0xFFFFB39E) else c.accent, CircleShape))
                 }
                 if (on) Text(label, fontSize = 13.sp, color = c.text, fontWeight = FontWeight.SemiBold,
                     maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 8.dp))
@@ -186,4 +164,4 @@ internal fun HorizonDock(current: Int, modifier: Modifier, unread: Int, go: (Int
 
 @Composable
 internal fun Modifier.nightBackdrop(): Modifier =
-    if (LocalChat.current.horizon) lakeside(dim = .36f) else auroraStatic(DarkChat)
+    LocalChat.current.let { if (it.dark) it else DarkChat }.let { auroraStatic(it).scene(it, dim = .36f) }

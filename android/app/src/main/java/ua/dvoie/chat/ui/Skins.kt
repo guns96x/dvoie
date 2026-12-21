@@ -36,6 +36,8 @@ data class Look(
     /** Рівні кольори без відблисків і градієнтів (стиль «Проста»). */
     val flat: Boolean = false,
     val horizon: Boolean = false,
+    /** Картинка стилю в шапці, під чатом, у профілі (ui/Scenes.kt). */
+    val scene: Scene = Scene.NONE,
 )
 
 @OptIn(androidx.compose.ui.text.ExperimentalTextApi::class)
@@ -89,7 +91,7 @@ object Skins {
             base = Color(0xFF1A120B), glassFill = Color(0x1CFFE2B8), glassStrong = Color(0xF02A1C11),
             glassLine = Color(0x40E0A34A), shadow = Color(0xB3000000),
             blobs = listOf(Color(0xFFB8741E), Color(0xFF7A3A12), Color(0xFF8A5A22)), blobAlpha = 0.42f,
-            texture = Texture.LEATHER, corner = 14f,
+            texture = Texture.LEATHER, scene = Scene.BAR, corner = 14f,
         ),
     )
 
@@ -109,7 +111,7 @@ object Skins {
             base = Color(0xFF121314), glassFill = Color(0x14FFFFFF), glassStrong = Color(0xF0222427),
             glassLine = Color(0x55C8CDD2), shadow = Color(0xCC000000),
             blobs = listOf(Color(0xFF6B7178), Color(0xFFFF6A1A), Color(0xFF3A4048)), blobAlpha = 0.32f,
-            texture = Texture.BRUSHED, corner = 8f,
+            texture = Texture.BRUSHED, scene = Scene.MILL, corner = 8f,
         ),
     )
 
@@ -129,7 +131,7 @@ object Skins {
             base = Color(0xFF1B1F14), glassFill = Color(0x14E8EDC8), glassStrong = Color(0xF0282E1E),
             glassLine = Color(0x33B9C77A), shadow = Color(0xB3000000),
             blobs = listOf(Color(0xFF5B6638), Color(0xFF3E4A2A), Color(0xFF6E6A3A)), blobAlpha = 0.4f,
-            texture = Texture.CANVAS, corner = 6f,
+            texture = Texture.CANVAS, scene = Scene.MAP, corner = 6f,
         ),
     )
 
@@ -150,7 +152,7 @@ object Skins {
             base = Color(0xFF050000), glassFill = Color(0x10C8281E), glassStrong = Color(0xF5120202),
             glassLine = Color(0x26C8281E), shadow = Color(0xFF000000),
             blobs = listOf(Color(0xFF3A0705), Color(0xFF200303), Color(0xFF2A0404)), blobAlpha = 0.3f,
-            texture = Texture.NONE, animated = false,
+            texture = Texture.NONE, scene = Scene.WATCH, animated = false,
         ),
     )
 
@@ -170,7 +172,7 @@ object Skins {
             base = Color(0xFF0B0420), glassFill = Color(0x1400E5FF), glassStrong = Color(0xF0170C3A),
             glassLine = Color(0x6600E5FF), shadow = Color(0x80FF2E9A),
             blobs = listOf(Color(0xFFFF2E9A), Color(0xFF00E5FF), Color(0xFF6A2BFF)), blobAlpha = 0.4f,
-            texture = Texture.GRID,
+            texture = Texture.GRID, scene = Scene.SYNTH,
         ),
     )
 
@@ -190,7 +192,7 @@ object Skins {
             base = Color(0xFFF3EFE6), glassFill = Color(0x99FFFFFF), glassStrong = Color(0xF7FFFFFF),
             glassLine = Color(0xB3FFFFFF), shadow = Color(0x33000000),
             blobs = listOf(Color(0xFFE6DCC6), Color(0xFFDCD2BC), Color(0xFFEDE5D3)), blobAlpha = 0.6f,
-            texture = Texture.PAPER, animated = false,
+            texture = Texture.PAPER, scene = Scene.INK, animated = false,
         ),
     )
 
@@ -250,7 +252,7 @@ object Skins {
         look = Look(
             base = Color(0xFF12182B), glassFill = Color(0xFF222D48), glassStrong = Color(0xFF1C253D),
             glassLine = Color(0x23B6CAFF), shadow = Color.Transparent, blobs = List(3) { Color.Transparent },
-            blobAlpha = 0f, texture = Texture.NONE, animated = false, corner = 21f, flat = true, horizon = true,
+            blobAlpha = 0f, texture = Texture.NONE, scene = Scene.LAKE, animated = false, corner = 21f, flat = true, horizon = true,
         ),
     )
 

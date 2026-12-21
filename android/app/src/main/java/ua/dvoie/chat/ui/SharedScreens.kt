@@ -148,11 +148,11 @@ private fun SharedHub(nav: NavController, chats: List<Chat>, wishes: Boolean) {
         (if (wishes) wl[ch.chatId]?.maxOfOrNull { it.ts } else notes[ch.chatId]?.maxOfOrNull { it.ts }) ?: 0L
     }
     Box(Modifier.fillMaxSize().auroraStatic(c)) {
-        if (c.horizon) Spacer(Modifier.fillMaxWidth().height(210.dp).lakeside(.68f))
+        if (c.scenic) Spacer(Modifier.fillMaxWidth().height(210.dp).scene(c, .68f))
         Column(Modifier.fillMaxSize()) {
             SharedTopBar(if (wishes) L("Список бажань") else L("Спільне")) { nav.back() }
             Text(if (wishes) L("З кожною людиною — свій список бажань.") else L("З кожною людиною й групою — свій спільний простір: нотатки, покупки, нагадування."),
-                color = if (c.horizon) c.text else c.secondary, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 16.dp))
+                color = if (c.scenic) c.text else c.secondary, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 16.dp))
             LazyColumn(Modifier.fillMaxSize().fadeBottom(WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 62.dp),
                 contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 170.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 items(sorted, key = { it.chatId }) { ch ->

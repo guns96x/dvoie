@@ -964,8 +964,8 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
             val fd = floatingDay
             Column(Modifier.fillMaxWidth().statusBarsPadding().padding(top = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 Row(
-                    Modifier.fillMaxWidth(if (c.horizon) .95f else .9f).height(if (c.horizon) 54.dp else 42.dp)
-                        .glass(RoundedCornerShape(if (c.horizon) 27.dp else 21.dp), depth = 14.dp)
+                    Modifier.fillMaxWidth(.95f).height(if (c.horizon) 54.dp else 48.dp)
+                        .glass(RoundedCornerShape(if (c.horizon) 27.dp else 24.dp), depth = 14.dp)
                         .pointerInput(Unit) {
                             var acc = 0f
                             detectVerticalDragGestures(onDragStart = { acc = 0f }) { ch, dy ->
@@ -1025,7 +1025,7 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
                         if (Prefs.isMuted(chatId)) Icon(Lu.BellOff, L("Без звуку"), tint = c.secondary, modifier = Modifier.padding(start = 6.dp).size(14.dp))
                         }
                         Spacer(Modifier.width(8.dp))
-                        if (c.horizon && !expanded && !isGroup && ch != null && !ua.dvoie.chat.data.Blocks.isBlocked(ch?.peerUid)) {
+                        if (!expanded && !isGroup && ch != null && !ua.dvoie.chat.data.Blocks.isBlocked(ch?.peerUid)) {
                             IconButton({ startCall(false) }, Modifier.size(46.dp)) {
                                 Icon(Lu.Phone, L("Дзвінок"), tint = c.accent, modifier = Modifier.size(20.dp))
                             }
@@ -1033,7 +1033,7 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
                         // тонкий індикатор «розгорнути» — всередині смужки, щоб не зіштовхувався зі стрічкою
                         val rot by animateFloatAsState(if (expanded) 180f else 0f, spring(dampingRatio = 0.7f, stiffness = 300f), label = "chev")
                         Icon(Lu.ChevronDown, if (expanded) L("Згорнути") else L("Розгорнути"), tint = c.text.copy(alpha = 0.45f),
-                            modifier = Modifier.padding(end = 14.dp).size(if (c.horizon) 20.dp else 16.dp).rotate(rot))
+                            modifier = Modifier.padding(end = 14.dp).size(20.dp).rotate(rot))
                     }
                 }
                 Spacer(Modifier.height(8.dp))

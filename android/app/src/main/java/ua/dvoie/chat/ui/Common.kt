@@ -61,8 +61,10 @@ data class ChatColors(
 ) {
     // у стилях кнопки — кольору вихідних бульбашок (вони темніші за акцент, білий текст на них читається)
     val brand get() = Brush.linearGradient(if (look != null) outGradient else listOf(accent, accent2))
-    /** Напис чи значок на [accent]: в «Обрії» акцент світлий, біле на ньому не читається. */
-    val onAccent get() = if (look?.horizon == true) Color(0xFF12182B) else if (accent.luminance() > 0.5f) Color.Black else Color.White
+    /** Напис чи значок на [accent]: у темних стилях акцент світлий, біле на ньому не читається. */
+    val onAccent get() = if (accent.luminance() > 0.24f) androidx.compose.ui.graphics.lerp(look?.base ?: Color(0xFF1C1836), Color.Black, 0.25f).let { if (dark) it else Color.Black } else Color.White
+    /** Напис чи значок на [brand]. */
+    val onBrand get() = if (look != null) textOut else onAccent
     val outBrush get() = Brush.linearGradient(outGradient)
     val wallBrush get() = Brush.verticalGradient(wallpaper)
     /** Підкладка під час і кнопки поверх фото, відео й кружечків: глибокий відтінок теми, а не чисто чорна. */
@@ -150,19 +152,19 @@ fun DvoieTheme(content: @Composable () -> Unit) {
     val display = skin.display() ?: font
     val type = if (font == Onest && display == Onest) DvoieType else skinTypes.getOrPut(font to display) { typeOf(font, display) }
     val scheme = if (c.look != null) skinScheme(c) else if (dark) darkColorScheme(
-        primary = c.accent, onPrimary = Color.White, background = c.list, surface = c.card,
+        primary = c.accent, onPrimary = c.onAccent, background = c.list, surface = c.card,
         surfaceVariant = Color(0xFF332C5C), onSurface = c.text, onBackground = c.text,
         secondary = c.secondary, primaryContainer = c.accent, surfaceContainerLow = c.card,
         surfaceContainer = c.card, surfaceContainerHigh = c.card, surfaceContainerHighest = c.card, surfaceContainerLowest = c.list,
-        onSurfaceVariant = c.secondary, outline = c.secondary, outlineVariant = c.divider, onSecondary = Color.White,
+        onSurfaceVariant = c.secondary, outline = c.secondary, outlineVariant = c.divider, onSecondary = c.onAccent,
         secondaryContainer = Color(0xFF3B3270), onSecondaryContainer = c.text, surfaceTint = Color.Transparent,
         inverseSurface = Color(0xFFF2F1FA), inverseOnSurface = Color(0xFF17162B),
     ) else lightColorScheme(
-        primary = c.accent, onPrimary = Color.White, background = c.list, surface = c.card,
+        primary = c.accent, onPrimary = c.onAccent, background = c.list, surface = c.card,
         surfaceVariant = Color(0xFFF0EEF8), onSurface = c.text, onBackground = c.text,
         secondary = c.secondary, primaryContainer = c.accent, surfaceContainerLow = c.card,
         surfaceContainer = c.card, surfaceContainerHigh = c.card, surfaceContainerHighest = c.card, surfaceContainerLowest = c.list,
-        onSurfaceVariant = c.secondary, outline = c.secondary, outlineVariant = c.divider, onSecondary = Color.White,
+        onSurfaceVariant = c.secondary, outline = c.secondary, outlineVariant = c.divider, onSecondary = c.onAccent,
         secondaryContainer = Color(0xFFEDE8FF), onSecondaryContainer = c.text, surfaceTint = Color.Transparent,
         inverseSurface = Color(0xFF2B2A3B), inverseOnSurface = Color(0xFFF2F1FA),
     )

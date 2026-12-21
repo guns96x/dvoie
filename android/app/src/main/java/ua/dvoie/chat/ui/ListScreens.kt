@@ -173,9 +173,9 @@ fun ChatListScreen(nav: NavController) {
     ) {
     var tab by Home.tab
     var filter by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(InboxFilter.ALL) }
-    var query by remember(tab, c.horizon) { mutableStateOf<String?>(null) }
+    var query by remember(tab) { mutableStateOf<String?>(null) }
     androidx.activity.compose.BackHandler(enabled = query != null && !drawer.isOpen) { query = null }
-    val activeFilter = if (c.horizon && tab == 0 && query == null) filter else InboxFilter.ALL
+    val activeFilter = if (tab == 0 && query == null) filter else InboxFilter.ALL
     val term = query.orEmpty().trim().removePrefix("@")
     val visibleRows = remember(rows, activeFilter, term) {
         if (term.isNotEmpty()) rows.filter {
@@ -195,86 +195,49 @@ fun ChatListScreen(nav: NavController) {
     AuroraBackground(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize().statusBarsPadding()) {
             val meP by Repo.me.collectAsState()
-            if (c.horizon) {
-                val compact = androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp < 550
-                Box(Modifier.fillMaxWidth().height(if (compact) 64.dp else 156.dp)) {
-                    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 5.dp),
-                        verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.size(48.dp).clip(CircleShape).semantics { contentDescription = L("Меню профілю") }
-                            .clickable { dscope.launch { drawer.open() } }, contentAlignment = Alignment.Center) {
-                            Avatar(meP?.name ?: me?.displayName ?: L("Я"), meP?.photo ?: me?.photoUrl?.toString(), me?.uid ?: "me", 41.dp)
-                        }
-                        if (compact) Text(if (tab == 0) L("Чати") else L("Дзвінки"), modifier = Modifier.padding(start = 10.dp),
-                            color = c.text, fontSize = 22.sp, fontWeight = FontWeight.Bold)
-                        Spacer(Modifier.weight(1f))
-                        IconButton({ aiAll = true }) { Icon(Lu.Sparkles, L("Помічник ШІ"), tint = Color.White) }
-                        if (tab == 0) IconButton({ query = if (query == null) "" else null }) {
-                            Icon(if (query == null) Lu.Search else Lu.X, if (query == null) L("Пошук") else L("Закрити"), tint = Color.White)
-                        }
-                        Spacer(Modifier.width(6.dp))
-                        Box(Modifier.size(44.dp).clip(CircleShape).background(HorizonPeach)
-                            .clickable { nav.navigate("search") }, contentAlignment = Alignment.Center) {
-                            Icon(Lu.SquarePen, L("Новий чат"), tint = HorizonInk, modifier = Modifier.size(22.dp))
-                        }
+            // Шапка: моя аватарка (меню з функціями), помічник, пошук, новий чат; під ними — заголовок на сцені стилю
+            val compact = androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp < 550
+            Box(Modifier.fillMaxWidth().height(if (compact) 64.dp else if (c.scenic) 156.dp else 122.dp)) {
+                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(48.dp).clip(CircleShape).semantics { contentDescription = L("Меню профілю") }
+                        .clickable { dscope.launch { drawer.open() } }, contentAlignment = Alignment.Center) {
+                        Avatar(meP?.name ?: me?.displayName ?: L("Я"), meP?.photo ?: me?.photoUrl?.toString(), me?.uid ?: "me", 41.dp)
                     }
-                    if (!compact) Text(if (tab == 0) L("Чати") else L("Дзвінки"),
-                        fontWeight = FontWeight.Bold, fontSize = 36.sp, letterSpacing = (-1.1).sp, color = Color.White,
-                        maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.align(Alignment.BottomStart).padding(start = 22.dp, bottom = 15.dp))
-                }
-                if (query != null) {
-                    val focus = remember { FocusRequester() }
-                    LaunchedEffect(focus) { focus.requestFocus() }
-                    BasicTextField(query.orEmpty(), { query = it }, singleLine = true,
-                        textStyle = TextStyle(color = c.text, fontSize = 17.sp, fontFamily = Onest),
-                        cursorBrush = SolidColor(c.accent),
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).clip(CircleShape)
-                            .background(c.card).focusRequester(focus).padding(horizontal = 20.dp, vertical = 12.dp),
-                        decorationBox = { inner ->
-                            if (query.isNullOrEmpty()) Text(L("Ім’я або нікнейм у чатах"), color = c.secondary, fontSize = 17.sp)
-                            inner()
-                        })
-                } else if (tab == 0) HorizonFilters(filter, rows.count { it.unread > 0 }) { filter = it }
-            } else {
-                // Шапка: моя аватарка (меню з функціями), заголовок, новий чат
-                Row(
-                    Modifier.fillMaxWidth().padding(start = 16.dp, end = 14.dp, top = 4.dp, bottom = 2.dp),   // 10.12: компактніше — більше чатів на екрані
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Box(Modifier.clip(CircleShape).clickable { dscope.launch { drawer.open() } }) {
-                        Avatar(meP?.name ?: me?.displayName ?: L("Я"), meP?.photo ?: me?.photoUrl?.toString(), me?.uid ?: "me", 36.dp)
+                    if (compact) Text(if (tab == 0) L("Чати") else L("Дзвінки"), modifier = Modifier.padding(start = 10.dp),
+                        color = c.text, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                    Spacer(Modifier.weight(1f))
+                    IconButton({ aiAll = true }) { Icon(Lu.Sparkles, L("Помічник ШІ"), tint = c.text) }
+                    if (tab == 0) IconButton({ query = if (query == null) "" else null }) {
+                        Icon(if (query == null) Lu.Search else Lu.X, if (query == null) L("Пошук") else L("Закрити"), tint = c.text)
                     }
-                    Spacer(Modifier.width(12.dp))
-                    androidx.compose.animation.AnimatedContent(tab, label = "title", modifier = Modifier.weight(1f),
-                        transitionSpec = { androidx.compose.animation.fadeIn() togetherWith androidx.compose.animation.fadeOut() }) { t ->
-                        Text(if (t == 0) L("Чати") else L("Дзвінки"), fontFamily = LocalDisplayFont.current, fontSize = 26.sp, fontWeight = FontWeight.SemiBold, color = c.text, letterSpacing = (-0.6).sp)
-                    }
-                    // ✨ Помічник по всіх чатах — під рукою, поруч із «новий чат». Та сама скляна кнопка, що й «новий чат»,
-                    // відрізняє її лише іскра кольорами теми й ледь помітний відтінок акценту (без чужорідного кільця, 08.12)
-                    Box(Modifier.size(40.dp).glass(CircleShape, depth = 10.dp).background(c.accent.copy(alpha = if (c.dark) 0.14f else 0.08f))
-                        .semantics { contentDescription = L("Помічник ШІ") }
-                        .clickable { aiAll = true }, contentAlignment = Alignment.Center) {
-                        AiSpark(Modifier.size(21.dp))
-                    }
-                    Spacer(Modifier.width(10.dp))
-                    Box(Modifier.size(40.dp).glass(CircleShape, depth = 10.dp).clickable { nav.navigate("search") }, contentAlignment = Alignment.Center) {
-                        Icon(Lu.SquarePen, L("Новий чат"), tint = c.text, modifier = Modifier.size(20.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Box(Modifier.size(44.dp).clip(CircleShape).background(c.addBrush)
+                        .clickable { nav.navigate("search") }, contentAlignment = Alignment.Center) {
+                        Icon(Lu.SquarePen, L("Новий чат"), tint = c.onAdd, modifier = Modifier.size(22.dp))
                     }
                 }
-                // Скляний пошук
-                Row(
-                    Modifier.padding(horizontal = 16.dp, vertical = 4.dp).fillMaxWidth().height(40.dp)
-                        .glass(RoundedCornerShape(20.dp)).clickable { nav.navigate("search") }.padding(horizontal = 14.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(Lu.Search, null, tint = c.secondary, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(10.dp))
-                    Text(L("Пошук"), color = c.secondary, fontSize = 15.sp)
-                }
+                if (!compact) Text(if (tab == 0) L("Чати") else L("Дзвінки"),
+                    fontFamily = LocalDisplayFont.current, fontWeight = FontWeight.Bold, fontSize = 36.sp, letterSpacing = (-1.1).sp, color = c.text,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.align(Alignment.BottomStart).padding(start = 22.dp, bottom = if (c.scenic) 15.dp else 8.dp))
             }
+            if (query != null) {
+                val focus = remember { FocusRequester() }
+                LaunchedEffect(focus) { focus.requestFocus() }
+                BasicTextField(query.orEmpty(), { query = it }, singleLine = true,
+                    textStyle = TextStyle(color = c.text, fontSize = 17.sp, fontFamily = Onest),
+                    cursorBrush = SolidColor(c.accent),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).clip(CircleShape)
+                        .background(c.card).focusRequester(focus).padding(horizontal = 20.dp, vertical = 12.dp),
+                    decorationBox = { inner ->
+                        if (query.isNullOrEmpty()) Text(L("Ім’я або нікнейм у чатах"), color = c.secondary, fontSize = 17.sp)
+                        inner()
+                    })
+            } else if (tab == 0) InboxFilters(filter, rows.count { it.unread > 0 }) { filter = it }
             MiniPlayer { nav.navigate("chat/$it") }
             // Обрані: швидкий доступ до розмов
-            if (!c.horizon && tab == 0 && rows.size > 6) {
+            if (!c.scenic && query == null && filter == InboxFilter.ALL && tab == 0 && rows.size > 6) {
                 androidx.compose.foundation.lazy.LazyRow(
                     contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
                     horizontalArrangement = Arrangement.spacedBy(14.dp)
@@ -393,12 +356,10 @@ private fun FindInDvoie(term: String, onClick: () -> Unit) {
 }
 
 /**
- * Нижня панель Чати · Дзвінки · Нотатки · Налаштування — окремий вузький блок.
- * [inPanel]: усередині скляного вікна списку (темніша вставка), інакше — самостійна скляна капсула.
+ * Нижня панель Чати · Дзвінки · Нотатки · Налаштування; підпис — лише в активної вкладки.
  */
 @Composable
-fun AppDock(nav: NavController, current: Int, modifier: Modifier = Modifier, unread: Int = 0, inPanel: Boolean = false) {
-    val c = LocalChat.current
+fun AppDock(nav: NavController, current: Int, modifier: Modifier = Modifier, unread: Int = 0) {
     fun go(i: Int) {
         if (i == current) return
         when (i) {
@@ -410,45 +371,7 @@ fun AppDock(nav: NavController, current: Int, modifier: Modifier = Modifier, unr
             3 -> nav.navigate("settings") { popUpTo("chats"); launchSingleTop = true }
         }
     }
-    if (c.horizon && !inPanel) {
-        HorizonDock(current, modifier, unread, ::go)
-        return
-    }
-    val shape = RoundedCornerShape(19.dp)
-    Row(
-        modifier.then(
-            if (inPanel) Modifier.clip(shape).background(if (c.dark) Color(0x33000000) else Color(0x0F1B1543))
-            else Modifier.glass(shape, strong = true, depth = 20.dp)
-        ).padding(3.dp),
-        horizontalArrangement = Arrangement.spacedBy(2.dp)
-    ) {
-        DockItem(Lu.MessageCircle, L("Чати"), current == 0, unread) { go(0) }
-        DockItem(Lu.Phone, L("Дзвінки"), current == 1) { go(1) }
-        DockItem(Lu.NotebookPen, L("Нотатки"), current == 2) { go(2) }
-        DockItem(Lu.Settings, L("Налаштування"), current == 3) { go(3) }
-    }
-}
-
-@Composable
-private fun DockItem(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, on: Boolean, badge: Int = 0, onClick: () -> Unit) {
-    val c = LocalChat.current
-    val bg by androidx.compose.animation.animateColorAsState(if (on) c.accent.copy(alpha = if (c.dark) 0.28f else 0.16f) else Color.Transparent, label = "dk")
-    Column(
-        Modifier.width(76.dp).clip(Rd.m).background(bg).clickable(onClick = onClick).padding(vertical = 3.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        Box {
-            Icon(icon, label, tint = if (on) c.text else c.secondary, modifier = Modifier.size(19.dp))
-            if (badge > 0) Box(
-                Modifier.align(Alignment.TopEnd).offset(x = 13.dp, y = (-7).dp)
-                    .border(1.5.dp, Aurora.base(c), CircleShape).padding(1.5.dp)
-                    .clip(CircleShape).background(c.brand).defaultMinSize(minWidth = 15.dp, minHeight = 15.dp)
-                    .padding(horizontal = 4.dp), contentAlignment = Alignment.Center
-            ) { Text(if (badge > 99) "99+" else badge.toString(), color = Color.White, fontSize = 9.5.sp, lineHeight = 11.sp, fontWeight = FontWeight.SemiBold) }
-        }
-        Spacer(Modifier.height(1.dp))
-        Text(label, fontSize = 10.sp, lineHeight = 11.sp, color = if (on) c.text else c.secondary, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal)
-    }
+    BottomDock(current, modifier, unread, ::go)
 }
 
 /** Вкладка «Дзвінки»: журнал усіх дзвінків, тап по рядку — у чат, по іконці — передзвонити. */
@@ -592,11 +515,11 @@ private fun ChatRowItem(r: ChatRow, typing: Boolean, online: Boolean, onClick: (
                     Spacer(Modifier.width(8.dp))
                     Box(
                         Modifier.clip(CircleShape).background(if (Prefs.isMuted(r.chat.chatId)) androidx.compose.ui.graphics.SolidColor(c.secondary)
-                            else if (c.horizon) androidx.compose.ui.graphics.SolidColor(c.accent) else c.brand).padding(horizontal = 8.dp, vertical = 2.dp)
+                            else androidx.compose.ui.graphics.SolidColor(c.accent)).padding(horizontal = 8.dp, vertical = 2.dp)
                             .widthIn(min = 8.dp),
                         contentAlignment = Alignment.Center
                     ) {
-                        Text(r.unread.toString(), color = if (c.horizon) c.bg else Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                        Text(r.unread.toString(), color = if (Prefs.isMuted(r.chat.chatId)) c.list else c.onAccent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                     }
                 }
             }
@@ -1018,7 +941,7 @@ internal fun ToggleItem(icon: androidx.compose.ui.graphics.vector.ImageVector, t
         Spacer(Modifier.width(8.dp))
         androidx.compose.runtime.CompositionLocalProvider(androidx.compose.material3.LocalMinimumInteractiveComponentSize provides 0.dp) {
         Switch(value, onChange, modifier = Modifier.graphicsLayer { scaleX = 0.82f; scaleY = 0.82f }, colors = SwitchDefaults.colors(
-            checkedThumbColor = if (c.horizon) c.onAccent else Color.White, checkedTrackColor = c.accent, checkedBorderColor = Color.Transparent,
+            checkedThumbColor = c.onAccent, checkedTrackColor = c.accent, checkedBorderColor = Color.Transparent,
             uncheckedThumbColor = Color.White, uncheckedTrackColor = c.secondary.copy(alpha = 0.32f), uncheckedBorderColor = c.secondary.copy(alpha = 0.5f)))
         }
     }
