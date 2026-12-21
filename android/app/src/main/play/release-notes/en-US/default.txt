@@ -1,1 +1,2 @@
 New: shared notes, shopping lists and reminders now work in groups too, for several people. Each entry is encrypted separately for every member. Group → menu → “Shared notes”, or the Notes tab.
+Also: Dvoie mesh — messages get through without internet via nearby phones with Dvoie (Settings → “Without internet”).
