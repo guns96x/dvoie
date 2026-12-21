@@ -9,7 +9,7 @@ const admin = require("firebase-admin");
 const { FieldValue, Timestamp } = require("firebase-admin/firestore");
 const zlib = require("zlib");
 const crypto = require("crypto");
-const { leaveAllGroups } = require("./groups");
+const { deleteAccount } = require("./account");
 const mesh = require("./mesh");
 const PACK_VERSION = 2; // 2 = відеостікери конвертуються в анімований WebP
 
@@ -112,6 +112,13 @@ exports.stickerPack = onRequest({ invoker: "public", timeoutSeconds: 540, memory
   }
 });
 
+/** Файл бота Telegram. Відповідь із помилкою (429, 404) — виняток: інакше її текст ліг би в сховище як «картинка». */
+async function tgFile(token, filePath) {
+  const r = await fetch(`https://api.telegram.org/file/bot${token}/${filePath}`, { signal: AbortSignal.timeout(30000) });
+  if (!r.ok) throw new Error("telegram file " + r.status);
+  return Buffer.from(await r.arrayBuffer());
+}
+
 /** Завантажує пакет із Telegram у наше сховище й записує packs/{name}. */
 async function buildPack(name) {
   const ref = db.doc(`packs/${name}`);
@@ -133,7 +140,7 @@ async function buildPack(name) {
       try {
         const f = await api("getFile", { file_id: s.file_id });
         if (!f.ok) continue;
-        const buf = Buffer.from(await (await fetch(`https://api.telegram.org/file/bot${token}/${f.result.file_path}`)).arrayBuffer());
+        const buf = await tgFile(token, f.result.file_path);
         let data = buf, ext = "webp", ct = "image/webp", kind = "image";
         if (s.is_animated && !s.is_video) { data = zlib.gunzipSync(buf); ext = "json"; ct = "application/json"; kind = "lottie"; }
         else if (s.is_video) {
@@ -143,7 +150,7 @@ async function buildPack(name) {
             console.warn("webm convert failed", name, i, e.message);
             const th = s.thumbnail && await api("getFile", { file_id: s.thumbnail.file_id });
             if (!th || !th.ok) continue;
-            data = Buffer.from(await (await fetch(`https://api.telegram.org/file/bot${token}/${th.result.file_path}`)).arrayBuffer());
+            data = await tgFile(token, th.result.file_path);
           }
         }
         const path = `packs/${name}/${s.file_unique_id}.${ext}`;
@@ -165,7 +172,10 @@ async function buildPack(name) {
     }
   };
   await Promise.all(Array.from({ length: 6 }, worker));
-  const doc = { name, title: set.result.title, stickers: out.filter(Boolean), ready: true, v: PACK_VERSION, at: Date.now() };
+  const got = out.filter(Boolean);
+  // нічого не завантажилось — збій, а не порожній пакет назавжди (наступний запит спробує знову)
+  if (!got.length) throw Object.assign(new Error("download"), { status: 502 });
+  const doc = { name, title: set.result.title, stickers: got, ready: true, v: PACK_VERSION, at: Date.now() };
   await ref.set(doc);
   return doc;
 }
@@ -236,7 +246,7 @@ exports.packPreview = onRequest({ invoker: "public", memory: "256MiB" }, async (
       if (!fid) return null;
       const f = await api("getFile", { file_id: fid });
       if (!f.ok) return null;
-      const buf = Buffer.from(await (await fetch(`https://api.telegram.org/file/bot${token}/${f.result.file_path}`)).arrayBuffer());
+      const buf = await tgFile(token, f.result.file_path);
       const ext = f.result.file_path.split(".").pop() || "webp";
       const path = `previews/${name}/${i}.${ext}`;
       const dl = crypto.randomUUID();
@@ -254,7 +264,8 @@ exports.packPreview = onRequest({ invoker: "public", memory: "256MiB" }, async (
     animated: !!(st[0] && st[0].is_animated), video: !!(st[0] && st[0].is_video),
     previews: urls.filter(Boolean),
   };
-  await ref.set(doc);
+  // без жодної мініатюри (збій Telegram) не запам'ятовуємо: інакше пакет лишився б без прев'ю назавжди
+  if (doc.previews.length) await ref.set(doc);
   res.json(doc);
 });
 
@@ -303,6 +314,7 @@ exports.iceServers = onRequest({ invoker: "public", memory: "256MiB" }, async (r
         method: "POST",
         headers: { Authorization: `Bearer ${keyToken}`, "Content-Type": "application/json" },
         body: JSON.stringify({ ttl: 86400 }),
+        signal: AbortSignal.timeout(5000),   // Cloudflare мовчить — дзвінок не чекає, іде далі зі STUN і запасним TURN
       });
       const j = await r.json();
       const list = Array.isArray(j.iceServers) ? j.iceServers : (j.iceServers ? [j.iceServers] : []);
@@ -326,36 +338,18 @@ exports.meshKey = mesh.meshKey;
 exports.meshRelay = mesh.meshRelay;
 
 // Видалення акаунтів за запитом із застосунку (вимога Google Play): users/{uid}/private/delete_request (deleteRequested=true).
-// Раз на добу стираємо профіль, нікнейм, приватні записи (токени, журнали, статистику, пропозиції) і сам акаунт входу.
-// Переписки на сервері немає (лише недоставлені шифровані конверти — їх прибирає cleanup за 30 днів).
-// Із груп людина виходить (склад, адміни, власник — groups.js); збій — повтор наступної доби (запит лишається).
+// Раз на добу стираємо профіль, фото профілю, нікнейм, приватні записи (токени, журнали, статистику, пропозиції) і сам акаунт входу.
+// Переписки на сервері немає (лише недоставлені шифровані конверти — їх прибирає cleanup за 30 днів). Кроки й запобіжники — account.js;
+// збій — повтор наступної доби (запит лишається).
 exports.cleanupDeleted = onSchedule("every day 03:30", async () => {
   const snap = await db.collectionGroup("private").where("deleteRequested", "==", true).limit(100).get();
+  const deps = { db, auth: admin.auth(), bucket: admin.storage().bucket() };
   for (const req of snap.docs) {
-    const userRef = req.ref.parent.parent;
-    if (!userRef) continue;
-    const uid = userRef.id;
+    const uid = req.ref.parent.parent.id;
     try {
-      const g = await leaveAllGroups(db, uid);
-      if (g.left || g.deleted) console.log("left groups", uid.slice(0, 6), JSON.stringify(g));
-      const prof = await userRef.get();
-      const uname = prof.exists && prof.data().usernameLower;
-      if (uname) await db.doc(`usernames/${uname}`).delete().catch(() => {});
-      const mails = await db.collection("emails").where("uid", "==", uid).get();
-      await Promise.all(mails.docs.map((d) => d.ref.delete()));
-      // мережа Dvoie: ключ відправника для шлюзу
-      const mo = await db.doc(`meshOwners/${uid}`).get();
-      if (mo.exists) await db.doc(`meshKeys/${mo.get("kid")}`).delete().catch(() => {});
-      await mo.ref.delete().catch(() => {});
-      const priv = await userRef.collection("private").get();
-      const batch = db.batch();
-      priv.docs.forEach((d) => batch.delete(d.ref));
-      batch.delete(userRef);
-      await batch.commit();
-      await admin.auth().deleteUser(uid).catch(() => {});
-      console.log("deleted account", uid.slice(0, 6));
+      console.log("delete account", uid.slice(0, 6), await deleteAccount(deps, req));
     } catch (e) {
-      console.warn("cleanupDeleted", uid.slice(0, 6), e.message);
+      console.error("cleanupDeleted", uid.slice(0, 6), e.message);
     }
   }
 });
@@ -395,12 +389,14 @@ exports.onGroupDeleted = onDocumentDeleted("groups/{gid}", async (event) => {
   await db.recursiveDelete(db.collection(`groups/${event.params.gid}/notes`));
 });
 
-// Прибирання: недоставлене старше 30 днів, сигналінг старше доби, медіа старше 14 днів.
+// Прибирання: недоставлене старше 30 днів (конверт і його файл — однаково: раніше файл зникав на 14-й день, і повідомлення
+// приходило без фото), сигналінг старше доби, медіа груп старше 14 днів (docs/GROUPS.md: отримувачі їх не видаляють).
+// Кроки незалежні: збій одного не зупиняє інших.
 exports.cleanup = onSchedule({ schedule: "every day 04:00", timeoutSeconds: 540 }, async () => {
   const now = Date.now();
-  const old = Timestamp.fromMillis(now - 30 * 864e5);
-  const oldSig = Timestamp.fromMillis(now - 864e5);
-  for (const [group, cutoff] of [["messages", old], ["signals", oldSig]]) {
+  const step = (name, fn) => fn().catch((e) => console.error("cleanup", name, e.message));
+  const sweepDocs = async (group, days) => {
+    const cutoff = Timestamp.fromMillis(now - days * 864e5);
     // по 500, доки не скінчиться (раніше — лише 500 за ніч: решта лежала б і накопичувалась); межа — 50 тис. за раз
     for (let i = 0; i < 100; i++) {
       const snap = await db.collectionGroup(group).where("ts", "<", cutoff).limit(500).get();
@@ -410,11 +406,15 @@ exports.cleanup = onSchedule({ schedule: "every day 04:00", timeoutSeconds: 540 
       await batch.commit();
       if (snap.size < 500) break;
     }
-  }
-  await mesh.meshSweep().catch((e) => console.warn("meshSweep", e.message));
-  const [files] = await admin.storage().bucket().getFiles({ prefix: "media/" });
-  const [gfiles] = await admin.storage().bucket().getFiles({ prefix: "gmedia/" });
-  await Promise.all(files.concat(gfiles)
-    .filter((f) => now - new Date(f.metadata.timeCreated).getTime() > 14 * 864e5)
-    .map((f) => f.delete().catch(() => {})));
+  };
+  const sweepFiles = async (prefix, days) => {
+    const [files] = await admin.storage().bucket().getFiles({ prefix });
+    const old = files.filter((f) => now - new Date(f.metadata.timeCreated).getTime() > days * 864e5);
+    for (let i = 0; i < old.length; i += 50) await Promise.all(old.slice(i, i + 50).map((f) => f.delete().catch(() => {})));
+  };
+  await step("messages", () => sweepDocs("messages", 30));
+  await step("signals", () => sweepDocs("signals", 1));
+  await step("mesh", () => mesh.meshSweep());
+  await step("media", () => sweepFiles("media/", 30));
+  await step("gmedia", () => sweepFiles("gmedia/", 14));
 });

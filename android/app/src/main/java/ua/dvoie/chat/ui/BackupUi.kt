@@ -110,7 +110,7 @@ fun BackupSettings() {
     }
 
     // короткий пояснювальний рядок — без окремої картки
-    Text(L("Копія переписки — у вашому сховищі й під вашим паролем. Ні Dvoie, ні хмарний сервіс її не прочитають."),
+    Text(L("Резервна копія зберігається у вашому сховищі та захищена вашим паролем. Dvoie і хмарний сервіс не можуть її прочитати."),
         color = c.secondary, fontSize = 13.sp, lineHeight = 17.sp, modifier = Modifier.padding(start = 30.dp, end = 30.dp, top = 12.dp))
 
     SettingsGroup(L("Куди зберігати")) {
@@ -144,7 +144,7 @@ fun BackupSettings() {
 
     SettingsGroup(L("Параметри")) {
         SettingsItem(Lu.KeyRound, if (Backup.hasPassword(ctx)) L("Змінити пароль") else L("Задати пароль"),
-            if (Backup.hasPassword(ctx)) L("Нові копії шифруються ним. Старі — відкриваються старим") else L("Без нього копію не відкрити — запишіть у надійне місце"),
+            if (Backup.hasPassword(ctx)) L("Нові копії шифруються цим паролем, попередні відкриваються старим") else L("Без нього копію неможливо відкрити. Збережіть пароль у надійному місці"),
             Color(0xFF7C5CFF)) { pwDialog = true }
         Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             listOf(L("Вручну"), L("Щодня"), L("Щотижня")).forEachIndexed { i, l ->
@@ -318,7 +318,7 @@ private fun PasswordDialog(confirm: Boolean, title: String, onDismiss: () -> Uni
         title = { Text(title) },
         text = {
             Column {
-                if (confirm) Text(L("Щонайменше 6 символів. Забудете пароль — копію не відновить ніхто."), color = c.secondary, fontSize = 13.sp,
+                if (confirm) Text(L("Щонайменше 6 символів. Без пароля відновити копію неможливо."), color = c.secondary, fontSize = 13.sp,
                     modifier = Modifier.padding(bottom = 10.dp))
                 OutlinedTextField(a, { a = it }, singleLine = true, label = { Text(L("Пароль")) },
                     visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password))

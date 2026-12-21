@@ -205,7 +205,7 @@ fun LocationBubble(m: Msg, out: Boolean, onOpen: () -> Unit) {
                 Text(if (isLive) L("Геопозиція наживо") else if (place) L("Місце на мапі") else L("Геопозиція"), color = if (out) Color.White else c.text, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
                 Text(
                     when {
-                        !isLive -> L("Тапніть, щоб відкрити мапу")
+                        !isLive -> L("Торкніться, щоб відкрити мапу")
                         active -> L("Ще ") + durText(until - now) + (liveMap[m.chatId]?.let { if (!out) L(" · оновлено о ") + timeOf(it.ts) else "" } ?: "")
                         else -> L("Трансляцію завершено")
                     },

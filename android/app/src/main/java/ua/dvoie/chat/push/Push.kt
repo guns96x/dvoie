@@ -133,7 +133,7 @@ object Notifier {
         val nm = ctx.getSystemService(NotificationManager::class.java)
         if (nm.getNotificationChannel(CH_URGENT) == null) {
             nm.createNotificationChannel(NotificationChannel(CH_URGENT, L("Терміново"), NotificationManager.IMPORTANCE_HIGH).apply {
-                description = L("Повідомлення, які співрозмовник позначив «Терміново» — пробивають тихий режим Dvoie")
+                description = L("Повідомлення, позначені співрозмовником як «Терміново», надходять зі звуком навіть у тихому режимі Dvoie")
                 enableVibration(true); vibrationPattern = longArrayOf(0, 500, 200, 500, 200, 900)
                 enableLights(true); lightColor = 0xFFFF4D4F.toInt()
                 setBypassDnd(true)

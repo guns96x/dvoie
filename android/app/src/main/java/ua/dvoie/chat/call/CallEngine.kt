@@ -345,7 +345,7 @@ class CallSession(
             if (videoReady || ending.get()) return@launch
             // стара версія Dvoie таких сигналів не знає — чесно повертаємось до голосу
             setCamera(false)
-            notice.value = L("Відео не ввімкнулося: у співрозмовника стара версія Dvoie або поганий зв'язок")
+            notice.value = L("Не вдалося ввімкнути відео: у співрозмовника застаріла версія Dvoie або нестабільний зв'язок")
         }
         if (outgoing) scope.launch { offerVideo() } else sendVideo("vneed")
     }

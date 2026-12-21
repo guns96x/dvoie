@@ -78,7 +78,7 @@ class MeshService : Service() {
     private fun note(): android.app.Notification {
         val nm = getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(NotificationChannel(CH, L("Мережа Dvoie"), NotificationManager.IMPORTANCE_MIN).apply {
-            description = L("Повідомлення без інтернету через телефони поруч")
+            description = L("Доставка повідомлень без інтернету через пристрої поблизу")
             setShowBadge(false)
         })
         val open = PendingIntent.getActivity(this, 5252, Intent(this, ua.dvoie.chat.MainActivity::class.java)
@@ -88,10 +88,10 @@ class MeshService : Service() {
             PendingIntent.FLAG_IMMUTABLE)
         val w = Mesh.waiting.intValue; val c = Mesh.carrying.intValue
         val text = buildList {
-            if (w > 0) add(L("ваших чекають: {0}", w))
-            if (c > 0) add(L("несу чужих: {0}", c))
-            if (Mesh.near.intValue > 0) add(L("поруч: {0}", Mesh.near.intValue))
-        }.joinToString(" · ").ifEmpty { L("Допомагає доставляти повідомлення без інтернету") }
+            if (w > 0) add(L("очікують доставки: {0}", w))
+            if (c > 0) add(L("передається для інших: {0}", c))
+            if (Mesh.near.intValue > 0) add(L("пристроїв поблизу: {0}", Mesh.near.intValue))
+        }.joinToString(" · ").ifEmpty { L("Передає повідомлення між пристроями без інтернету") }
         return NotificationCompat.Builder(this, CH)
             .setSmallIcon(R.drawable.ic_notif).setColor(0xFF2BB673.toInt())
             .setContentTitle(L("Мережа Dvoie увімкнена"))

@@ -306,7 +306,7 @@ fun PanelSettings() {
             } }
         }
     }
-    Text(L("У чаті потягніть шапку вниз — з'являться перші кнопки, ще раз униз — решта."), color = c.secondary, fontSize = 13.sp, lineHeight = 17.sp,
+    Text(L("Потягніть заголовок чату вниз, щоб відкрити основні кнопки, і ще раз — щоб побачити всі."), color = c.secondary, fontSize = 13.sp, lineHeight = 17.sp,
         modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp))
     SettingsGroup(null) {
         Text(L("Повернути як було"), color = c.accent, fontSize = 16.sp, textAlign = TextAlign.Center,

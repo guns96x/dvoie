@@ -650,7 +650,7 @@ private fun WishesSpace(nav: NavController, chatId: String?, peerName: String?) 
             }
             Text(
                 if (tab == 0) L("Запишіть, що хотіли б отримати в подарунок. {0} бачить цей список.", name)
-                else L("Натисніть «Я подарую», щоб тихо забронювати бажання — {0} цього не побачить.", name),
+                else L("Натисніть «Я подарую», щоб забронювати бажання. {0} цього не побачить.", name),
                 color = c.secondary, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 16.dp)
             )
             LazyColumn(contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 110.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {

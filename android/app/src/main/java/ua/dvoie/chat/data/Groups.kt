@@ -231,7 +231,7 @@ object Groups {
     /** Хто з доданих ще на старій версії — кажемо прямо, а не «мовчить і все». */
     private suspend fun warnOld(gid: String, people: List<Repo.Profile>) {
         val old = people.filter { it.vc < MIN_VC }
-        if (old.isNotEmpty()) sys(gid, L("{0}: стара версія Dvoie — групу побачать, щойно оновляться", old.joinToString { it.name.ifEmpty { it.username } }))
+        if (old.isNotEmpty()) sys(gid, L("{0}: застаріла версія Dvoie, група з'явиться після оновлення", old.joinToString { it.name.ifEmpty { it.username } }))
     }
 
     private suspend fun sys(gid: String, text: String) {

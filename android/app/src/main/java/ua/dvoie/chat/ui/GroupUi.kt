@@ -154,7 +154,7 @@ fun NewGroupScreen(nav: NavController) {
                 Spacer(Modifier.height(6.dp))
                 Text(picked.joinToString { it.name }, color = c.text, fontSize = 15.sp)
                 Spacer(Modifier.height(18.dp))
-                Text(L("Повідомлення шифруються наскрізно для кожного учасника окремо. Нові учасники не бачать попередньої переписки."),
+                Text(L("Повідомлення шифруються наскрізно для кожного учасника окремо. Нові учасники не бачать попереднього листування."),
                     color = c.secondary, fontSize = 13.sp)
             }
             Button({
@@ -363,9 +363,9 @@ fun GroupInfoScreen(nav: NavController, chatId: String) {
     if (renameDlg) TextAskDialog(L("Назва групи"), ch.peerName, 60, onDismiss = { renameDlg = false }) { t -> renameDlg = false; act { Groups.rename(chatId, t) } }
     if (labelDlg) TextAskDialog(L("Моя мітка в групі"), mine?.label ?: "", 30, hint = L("Інші бачитимуть її біля вашого імені"),
         onDismiss = { labelDlg = false }) { t -> labelDlg = false; act { Groups.setLabel(chatId, t) } }
-    if (leaveAsk) ConfirmDialog(L("Вийти з групи?"), L("Переписка лишиться на телефоні, але нові повідомлення не приходитимуть."), L("Вийти з групи"),
+    if (leaveAsk) ConfirmDialog(L("Вийти з групи?"), L("Листування залишиться на телефоні, але нові повідомлення не надходитимуть."), L("Вийти з групи"),
         onDismiss = { leaveAsk = false }) { leaveAsk = false; act { Groups.leave(chatId) } }
-    if (deleteAsk) ConfirmDialog(L("Видалити групу для всіх?"), L("Групу буде закрито для всіх учасників. Переписка лишиться в них на телефонах."), L("Видалити"),
+    if (deleteAsk) ConfirmDialog(L("Видалити групу для всіх?"), L("Групу буде закрито для всіх учасників. Листування залишиться на їхніх телефонах."), L("Видалити"),
         onDismiss = { deleteAsk = false }) { deleteAsk = false; act { Groups.deleteForAll(chatId) } }
     removeAsk?.let { m ->
         ConfirmDialog(L("Вилучити {0}?", memberName(m)), L("Людина більше не отримуватиме повідомлень групи."), L("Вилучити"),

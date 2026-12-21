@@ -545,6 +545,21 @@ object Repo {
     suspend fun myProfile(): Profile? = uid?.let { fetchProfile(it) }
 
     /** Повертає текст помилки або null, якщо все добре. */
+    /**
+     * Вхід з уже наявним профілем. Якщо перед тим просили видалити акаунт, а сервер ще не стер (раз на добу), — людина повернулась:
+     * знімаємо запит (інакше вночі зник би вже живий акаунт) і повертаємо собі нікнейм, який видалення одразу звільнило.
+     */
+    suspend fun comeBack(p: Profile) {
+        val u = uid ?: return
+        runCatching {
+            val req = fs.collection("users").document(u).collection("private").document("delete_request")
+            if (!req.get().await().exists()) return
+            req.delete().await()
+            val name = fs.collection("usernames").document(p.username.lowercase())
+            if (!name.get().await().exists()) name.set(mapOf("uid" to u)).await()
+        }.onFailure { logError("come-back", it) }
+    }
+
     suspend fun saveProfile(name: String, username: String): String? {
         val u = uid ?: return L("Ви не увійшли")
         val clean = username.trim().removePrefix("@")

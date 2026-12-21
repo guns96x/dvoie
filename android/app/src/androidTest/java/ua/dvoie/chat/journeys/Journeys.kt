@@ -237,14 +237,14 @@ class Journeys {
             try {
                 rule.waitText("Оксана").performClick()
                 rule.waitDesc(t("Розгорнути"))
-                hear("_0"); rule.waitText(t("Увімкніть — і чутимете голос одразу"))
+                hear("_0"); rule.waitText(t("Увімкніть, щоб голосові звучали одразу"))
                 assertTrue("вимкнена рація заговорила сама", !plays("_0"))
                 rule.onNodeWithContentDescription(t("Не зараз")).performClick()
                 rule.waitDesc(t("Розгорнути")).performClick()
                 rule.waitDesc(t("Усі функції чату")).performClick()
                 rule.waitText(t("Рація")).performClick()
                 val before = mine().size
-                rule.waitDesc(t("Тримайте й говоріть")).performTouchInput { down(center) }
+                rule.waitDesc(t("Утримуйте, щоб говорити")).performTouchInput { down(center) }
                 rule.waitText(t("Говоріть…"))
                 J.shot("radio_talk")
                 hear("_1")   // говорить і він — почекає, доки відпущу

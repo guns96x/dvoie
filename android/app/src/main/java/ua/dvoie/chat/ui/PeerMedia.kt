@@ -59,7 +59,7 @@ fun LazyListScope.peerMediaTab(tab: Int, d: PeerMediaData, nav: NavController, c
     val empty = when (tab) { 0 -> d.media.isEmpty(); 1 -> d.files.isEmpty(); 2 -> d.links.isEmpty(); else -> d.voices.isEmpty() }
     if (empty) {
         item {
-            Text(when (tab) { 0 -> L("Фото й відео з'являться тут"); 1 -> L("Тут будуть документи й файли"); 2 -> L("Тут будуть посилання з переписки"); else -> L("Тут будуть голосові") },
+            Text(when (tab) { 0 -> L("Фото й відео з'являться тут"); 1 -> L("Тут будуть документи й файли"); 2 -> L("Тут будуть посилання з листування"); else -> L("Тут будуть голосові") },
                 color = LocalChat.current.secondary, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(32.dp))
         }
         return

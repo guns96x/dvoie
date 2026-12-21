@@ -300,7 +300,7 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
     var laterOpen by remember { mutableStateOf(false) }
     var laterMedia by remember { mutableStateOf<List<android.net.Uri>?>(null) }   // вибрані фото, які відкладаємо
     fun laterToast(at: Long) {
-        Toast.makeText(ctx, if (at == -1L) L("Надішлеться, щойно {0} буде в мережі", chat?.peerName ?: L("співрозмовник"))
+        Toast.makeText(ctx, if (at == -1L) L("Буде надіслано, щойно {0} з'явиться в мережі", chat?.peerName ?: L("співрозмовник"))
             else L("Заплановано на {0} о {1}", dayLower(dayLabel(at)), timeOf(at)), Toast.LENGTH_SHORT).show()
     }
     /** Час для медіа, що надсилається зараз: якщо «Пізніше» взведено — забираємо його (діє на одне повідомлення). */
@@ -619,7 +619,7 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
         selected.add(id); menuFor = null
         // підказка про проміжок — перші два рази
         val p = ctx.getSharedPreferences("ui", Context.MODE_PRIVATE); val n = p.getInt("selectHint", 0)
-        if (n < 2) { p.edit().putInt("selectHint", n + 1).apply(); Toast.makeText(ctx, L("Торкайтесь інших, а довге натискання вибере все між ними"), Toast.LENGTH_LONG).show() }
+        if (n < 2) { p.edit().putInt("selectHint", n + 1).apply(); Toast.makeText(ctx, L("Торкайтеся інших повідомлень; довге натискання вибирає всі між ними"), Toast.LENGTH_LONG).show() }
     }
     // «Поділитися» з іншим застосунком: від старого до нового; виділення знімаємо, коли меню відкрилось
     fun shareOut(list: List<Msg>) { scope.launch { if (ua.dvoie.chat.media.ShareOut.share(ctx, ch, list)) selected.clear() } }
@@ -943,7 +943,7 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
         if (ua.dvoie.chat.data.Blocks.isBlocked(ch?.peerUid)) Row(
             Modifier.padding(horizontal = 12.dp, vertical = 4.dp).fillMaxWidth().glass(Rd.m, depth = 8.dp)
                 .padding(start = 14.dp, end = 6.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(L("Ви заблокували цю людину — її повідомлення й дзвінки не приходять"), color = c.secondary, fontSize = 13.sp, modifier = Modifier.weight(1f))
+            Text(L("Цю людину заблоковано. Її повідомлення й дзвінки не надходять"), color = c.secondary, fontSize = 13.sp, modifier = Modifier.weight(1f))
             TextButton({ ch?.peerUid?.let { ua.dvoie.chat.data.Blocks.set(it, false) } }) { Text(L("Розблокувати")) }
         }
         // Немає інтернету — тонка плашка: писати можна, усе надішлеться само, щойно з'явиться зв'язок
@@ -958,7 +958,7 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
             ) {
                 Icon(Lu.WifiOff, null, tint = c.secondary, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(10.dp))
-                Text(L("Немає мережі — пишіть, надішлемо самі, щойно з'явиться зв'язок"), color = c.secondary, fontSize = 13.sp, lineHeight = 16.sp)
+                Text(L("Немає з'єднання. Повідомлення буде надіслано автоматично, щойно воно з'явиться"), color = c.secondary, fontSize = 13.sp, lineHeight = 16.sp)
             }
         }
         // Є ненадіслані («!») — одна плашка на весь чат: видно, навіть якщо вони вже прокрутились угору.
@@ -1099,7 +1099,7 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
                 Spacer(Modifier.width(10.dp))
                 Column(Modifier.weight(1f)) {
                     Text(L("Одноразовий режим"), color = c.text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
-                    Text(L("Усе, що надішлете, відкриється один раз і зітреться в обох"), color = c.secondary, fontSize = 12.sp, maxLines = 2)
+                    Text(L("Надіслане можна відкрити один раз, після чого його буде видалено в обох"), color = c.secondary, fontSize = 12.sp, maxLines = 2)
                 }
                 IconButton({ Repo.setOnce(chatId, false) }) { Icon(Lu.X, L("Вимкнути одноразові"), tint = c.secondary) }
             }
@@ -1119,7 +1119,7 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
                 Spacer(Modifier.width(10.dp))
                 Column(Modifier.weight(1f)) {
                     Text(
-                        L("Наступне піде ") + if (shownAt == -1L) L("коли {0} буде в мережі", ch?.peerName ?: L("співрозмовник"))
+                        L("Наступне буде надіслано ") + if (shownAt == -1L) L("коли {0} буде в мережі", ch?.peerName ?: L("співрозмовник"))
                             else L("{0} о {1}", dayLower(dayLabel(shownAt)), timeOf(shownAt)),
                         color = c.text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis
                     )
@@ -1173,7 +1173,7 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
                     when {
                         old == null -> Toast.makeText(ctx, L("Немає зв'язку — спробуйте ще раз"), Toast.LENGTH_SHORT).show()
                         old.isEmpty() -> sendCurrent(false, 0L, once = true, onceSec = sec)
-                        else -> Toast.makeText(ctx, L("{0}: стара версія Dvoie, одноразові там не відкриються. Попросіть оновитися", old.joinToString(", ")), Toast.LENGTH_LONG).show()
+                        else -> Toast.makeText(ctx, L("{0}: застаріла версія Dvoie без підтримки одноразових повідомлень. Потрібне оновлення", old.joinToString(", ")), Toast.LENGTH_LONG).show()
                     }
                 }
             },
@@ -1448,7 +1448,7 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
             Spacer(Modifier.height(10.dp))
             if (m.fromMe && m.status == 0 && m.sendAt != 0L) {
                 Text(
-                    if (m.sendAt == -1L) L("⏰  Надішлеться, коли {0} буде в мережі", ch?.peerName ?: L("співрозмовник"))
+                    if (m.sendAt == -1L) L("⏰  Буде надіслано, коли {0} з'явиться в мережі", ch?.peerName ?: L("співрозмовник"))
                     else L("⏰  Заплановано на {0} о {1}", dayLower(dayLabel(m.sendAt)), timeOf(m.sendAt)),
                     color = c.accent, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.fillMaxWidth().padding(start = 24.dp, bottom = 10.dp)
@@ -2153,12 +2153,12 @@ private fun InputBar(
 
     if (sendMenu) {
         GlassSheet(onDismissRequest = { sendMenu = false }, containerColor = c.card) {
-            SendOption(Lu.Siren, L("Терміново"), L("Пробʼє тихий режим і беззвучний чат")) { sendMenu = false; onSendUrgent() }
+            SendOption(Lu.Siren, L("Терміново"), L("Зі звуком навіть у тихому режимі та беззвучному чаті")) { sendMenu = false; onSendUrgent() }
             SendOption(Lu.BellOff, L("Надіслати без звуку"), L("Сповіщення прийде тихо")) { sendMenu = false; onSendWith(true, 0L, 0L) }
-            SendOption(Lu.Flame, L("Одноразове"), L("Розмите, відкриється один раз і зітреться в обох")) { sendMenu = false; oncePick = true }
+            SendOption(Lu.Flame, L("Одноразове"), L("Розмите; відкривається один раз, після чого видаляється в обох")) { sendMenu = false; oncePick = true }
             SendOption(Lu.Clock, L("Відкласти"), L("Надіслати пізніше в обраний час")) { sendMenu = false; schedule = true }
-            if (LocalGroup.current == null) SendOption(Lu.Radio, L("Надіслати, коли {0} буде в мережі", peerName.ifBlank { L("співрозмовник") }), L("Повідомлення чекатиме, доки {0} з'явиться в мережі", peerName.ifBlank { L("співрозмовник") })) { sendMenu = false; onSendWith(false, -1L, 0L) }
-            SendOption(Lu.Gift, L("Капсула часу"), L("Відкриється в обрану дату — хоч через рік")) { sendMenu = false; capsule = true }
+            if (LocalGroup.current == null) SendOption(Lu.Radio, L("Надіслати, коли {0} буде в мережі", peerName.ifBlank { L("співрозмовник") }), L("Повідомлення буде надіслано, коли {0} з'явиться в мережі", peerName.ifBlank { L("співрозмовник") })) { sendMenu = false; onSendWith(false, -1L, 0L) }
+            SendOption(Lu.Gift, L("Капсула часу"), L("Відкриється у вибрану дату")) { sendMenu = false; capsule = true }
             Spacer(Modifier.height(28.dp))
         }
     }
@@ -2186,8 +2186,8 @@ private fun LaterSheet(peerName: String, onDismiss: () -> Unit, onPick: (Long) -
     var schedule by remember { mutableStateOf(false) }
     val who = peerName.ifBlank { L("співрозмовник") }
     if (!schedule) GlassSheet(onDismissRequest = onDismiss, containerColor = c.card) {
-        SendOption(Lu.Clock, L("У свій час"), L("Сьогодні ввечері, завтра зранку чи коли скажете")) { schedule = true }
-        SendOption(Lu.Radio, L("Коли {0} буде в мережі", who), L("Чекатиме, доки {0} з'явиться — і одразу піде", who)) { onPick(-1L) }
+        SendOption(Lu.Clock, L("У свій час"), L("Сьогодні ввечері, завтра вранці або у вибраний час")) { schedule = true }
+        SendOption(Lu.Radio, L("Коли {0} буде в мережі", who), L("Буде надіслано, щойно {0} з'явиться в мережі", who)) { onPick(-1L) }
         Spacer(Modifier.height(28.dp))
     }
     else ScheduleDialog(onDismiss = onDismiss) { at -> onPick(at) }
@@ -2227,7 +2227,7 @@ private fun OncePicker(onDismiss: () -> Unit, onPick: (Int) -> Unit) {
         title = { Text(L("Одноразове")) },
         text = {
             Column {
-                Text(L("Прийде розмитим. Відкриється дотиком, без скріншотів і копіювання, і зітреться в обох"),
+                Text(L("Надходить розмитим, відкривається дотиком. Скріншоти й копіювання заборонено; після перегляду видаляється в обох"),
                     color = c.secondary, fontSize = 13.sp, modifier = Modifier.padding(bottom = 8.dp))
                 listOf(0 to L("Доки не закриють"), 5 to L("5 секунд після відкриття"), 15 to L("15 секунд"),
                     30 to L("30 секунд"), 60 to L("1 хвилина")).forEach { (sec, label) ->

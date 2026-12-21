@@ -124,7 +124,7 @@ fun ExportSheet(chat: Chat?, msgs: List<Msg>, all: Map<String, Msg>, onClose: (d
             SettingsItem(Lu.Folder, L("Лише файли"), L("Фото, відео, документи по папках"), Color(0xFFF2B33D)) { ask(false) }
             SettingsItem(Lu.Forward, L("Поділитися одним файлом"), L("ZIP — пошта, хмара, інший застосунок"), Color(0xFF2BB673), divider = false) { share() }
         }
-        Text(L("Збережене не зашифроване: його побачить кожен, хто матиме доступ до файлів телефона."),
+        Text(L("Збережені файли не зашифровано: вони доступні кожному, хто має доступ до файлів телефона."),
             color = c.secondary, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 24.dp).padding(top = 10.dp))
         Spacer(Modifier.height(28.dp))
     }

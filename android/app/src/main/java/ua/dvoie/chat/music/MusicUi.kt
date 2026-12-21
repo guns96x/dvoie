@@ -181,7 +181,7 @@ fun MusicRequestDialog(chatId: String, peerName: String) {
         onDismissRequest = { Music.dismissRequest(chatId) }, containerColor = c.card,
         title = { Text(L("{0} хоче бачити, що ви слухаєте", peerName)) },
         text = {
-            Text(L("Якщо дозволите, у чаті з'являтиметься трек, який зараз грає у вас (YouTube Music, Spotify тощо). ") +
+            Text(L("Якщо надати дозвіл, у чаті відображатиметься трек, який зараз відтворюється на вашому пристрої (YouTube Music, Spotify тощо). ") +
                 L("Назва шифрується — бачить лише {0}. Вимкнути можна будь-коли в налаштуваннях.", peerName))
         },
         confirmButton = {
@@ -211,11 +211,11 @@ fun MusicSettingsRows() {
     val usageAccess = remember(tick) { Music.hasUsageAccess(ctx) }
     // Помітне пояснення ПЕРЕД системним дозволом (вимога магазинів для доступу до сповіщень і використання)
     var disclose by remember { mutableStateOf<Pair<String, () -> Unit>?>(null) }
-    val askNotif = { disclose = (L("Dvoie потрібен системний «Доступ до сповіщень», щоб бачити, що зараз грає в плеєрі (Spotify, YouTube Music тощо). ") +
-        L("Беремо лише назву треку й виконавця — вміст ваших сповіщень не читаємо, не зберігаємо й нікуди не надсилаємо. ") +
+    val askNotif = { disclose = (L("Щоб визначати, що зараз відтворює плеєр (Spotify, YouTube Music тощо), Dvoie потрібен системний «Доступ до сповіщень». ") +
+        L("Dvoie використовує лише назву треку та ім'я виконавця. Вміст ваших сповіщень не зберігається й нікуди не передається. ") +
         L("Співрозмовник бачить тільки трек. Вимкнути можна будь-коли тут або в налаштуваннях Android.")) to { Music.openAccess(ctx) } }
     val askUsage = { disclose = (L("Щоб показувати, в яку гру ви граєте, Dvoie потрібен системний «Доступ до використання». ") +
-        L("Беремо лише назву гри, що зараз на екрані, — історію застосунків не зберігаємо й нікуди не надсилаємо. ") +
+        L("Dvoie використовує лише назву гри, відкритої на екрані. Історія застосунків не зберігається й нікуди не передається. ") +
         L("Вимкнути можна будь-коли тут або в налаштуваннях Android.")) to { Music.openUsageAccess(ctx) } }
     disclose?.let { (text, go) ->
         ua.dvoie.chat.ui.GlassDialog(onDismissRequest = { disclose = null }, containerColor = c.card,
@@ -252,7 +252,7 @@ fun MusicSettingsRows() {
     // Підказка про «обмежені налаштування» — лише для встановлення не з Play
     if (!ua.dvoie.chat.BuildConfig.PLAY && (Music.sharing.value || Music.sharingGames.value) && (!notifAccess || (Music.sharingGames.value && !usageAccess))) {
         Text(
-            L("Перемикач у системі сірий і не вмикається? Це захист Android 13+ для застосунків не з Play Маркету: ") +
+            L("Якщо системний перемикач неактивний, це захист Android 13+ для застосунків, установлених не з Play Маркету: ") +
                 L("відкрийте «Про застосунок» → ⋮ угорі → «Дозволити обмежені налаштування», потім поверніться сюди."),
             color = c.secondary, fontSize = 12.sp, modifier = Modifier.padding(start = 60.dp, end = 14.dp, bottom = 6.dp)
         )

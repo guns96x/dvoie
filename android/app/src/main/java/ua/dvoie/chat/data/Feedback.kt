@@ -16,7 +16,7 @@ object Feedback {
     suspend fun send(kind: Kind, text: String, withTech: Boolean) {
         val me = Repo.uid ?: error(L("Спершу увійдіть в акаунт"))
         val t = text.trim()
-        require(t.length >= 3) { L("Напишіть хоча б кілька слів") }
+        require(t.length >= 3) { L("Додайте короткий опис") }
         val doc = hashMapOf<String, Any>(
             "kind" to kind.id, "text" to t.take(4000), "ts" to System.currentTimeMillis(), "app" to ua.dvoie.chat.BuildConfig.VERSION_NAME,
         )

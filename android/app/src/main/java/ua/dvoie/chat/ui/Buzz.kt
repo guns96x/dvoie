@@ -67,12 +67,12 @@ object Buzz {
         if (foreground) return
         val nm = ctx.getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(NotificationChannel(CH, L("Дотики"), NotificationManager.IMPORTANCE_DEFAULT).apply {
-            setSound(null, null); enableVibration(false); description = L("Коли співрозмовник тапає вас")
+            setSound(null, null); enableVibration(false); description = L("Коли співрозмовник надсилає вам дотик")
         })
         val open = PendingIntent.getActivity(ctx, 79, Intent(ctx, ua.dvoie.chat.MainActivity::class.java).putExtra("chatId", chatId)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val n = NotificationCompat.Builder(ctx, CH).setSmallIcon(R.drawable.ic_notif).setColor(0xFFE06BC8.toInt())
-            .setContentTitle(L("💓 {0} тапає вас", name)).setContentText(L("Відкрийте чат і тапніть у відповідь по аватарці"))
+            .setContentTitle(L("💓 {0} надсилає вам дотик", name)).setContentText(L("Відкрийте чат і торкніться аватара, щоб відповісти"))
             .setSilent(true).setAutoCancel(true).setTimeoutAfter(60_000).setContentIntent(open).build()
         try { NotificationManagerCompat.from(ctx).notify(("buzz$chatId").hashCode(), n) } catch (_: SecurityException) {}
     }

@@ -280,7 +280,7 @@ fun ChatListScreen(nav: NavController) {
                             Text(L("Почнімо розмову"), fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = c.text)
                             Spacer(Modifier.height(8.dp))
                             Text(
-                                L("Знайдіть людину за нікнеймом або поштою Google — і пишіть: ніхто, крім вас двох, не прочитає."),
+                                L("Знайдіть людину за нікнеймом або поштою Google. Листування бачитимете лише ви двоє."),
                                 color = c.secondary, textAlign = TextAlign.Center
                             )
                         }
@@ -312,7 +312,7 @@ fun ChatListScreen(nav: NavController) {
             onDismissRequest = { askBattery = false },
             containerColor = c.card,
             title = { Text(L("Миттєві сповіщення")) },
-            text = { Text(L("Щоб повідомлення приходили одразу, навіть коли застосунок закритий, дозвольте Dvoie працювати без обмежень батареї.")) },
+            text = { Text(L("Щоб отримувати повідомлення одразу, навіть коли застосунок закрито, дозвольте Dvoie працювати без обмежень батареї.")) },
             confirmButton = {
                 TextButton({
                     askBattery = false
@@ -690,9 +690,9 @@ fun SettingsScreen(nav: NavController, section: String? = null) {
             }
             SettingsGroup(null) {
                 SettingsItem(Lu.AudioLines, L("Зараз грає"), L("Ділитися музикою та іграми"), Color(0xFFE5508C)) { nav.navigate("settings/activity") }
-                SettingsItem(Lu.Lightbulb, L("Ідеї та помилки"), L("Що покращити, чого бракує, що зламалось"), Color(0xFFF2B33D)) { nav.navigate("settings/feedback") }
+                SettingsItem(Lu.Lightbulb, L("Ідеї та помилки"), L("Пропозиції та повідомлення про помилки"), Color(0xFFF2B33D)) { nav.navigate("settings/feedback") }
                 SettingsItem(Lu.UserPlus, L("Розповісти про Dvoie"), L("Запросити близьких посиланням"), Color(0xFF3A8DFF)) { Haptic.tick(view); inviteToDvoie(ctx, profile?.username) }
-                if (ua.dvoie.chat.BuildConfig.PLAY) SettingsItem(Lu.Star, L("Оцінити в Google Play"), L("Кілька слів теж допоможуть"), Color(0xFFFF8A3D)) { Haptic.tick(view); rateInPlay(ctx) }
+                if (ua.dvoie.chat.BuildConfig.PLAY) SettingsItem(Lu.Star, L("Оцінити в Google Play"), L("Достатньо короткого опису"), Color(0xFFFF8A3D)) { Haptic.tick(view); rateInPlay(ctx) }
                 SettingsItem(Lu.Info, L("Застосунок"), L("Версія {0} · журнал помилок", ua.dvoie.chat.BuildConfig.VERSION_NAME), Color(0xFF14B8A6), divider = false) { nav.navigate("settings/app") }
             }
             footer()
@@ -735,7 +735,7 @@ fun SettingsScreen(nav: NavController, section: String? = null) {
                         if (pickDouble) DoubleTapSheet { pickDouble = false }
                     }
                     SettingsGroup(L("Близькі")) {
-                        ToggleItem(Lu.Signal, L("Казати, що я знову на зв'язку"), L("Після 10+ год без інтернету"),
+                        ToggleItem(Lu.Signal, L("Сповіщати, що я знову на зв'язку"), L("Після 10+ год без інтернету"),
                             ua.dvoie.chat.data.BackOnline.share.value, Color(0xFF2BB673)) { ua.dvoie.chat.data.BackOnline.setShare(ctx, it); Haptic.tick(view) }
                         RowDivider()
                         ToggleItem(Lu.BellRing, L("Коли близькі повертаються"), L("Сповіщати після їхньої перерви"),
@@ -750,7 +750,7 @@ fun SettingsScreen(nav: NavController, section: String? = null) {
                     }
                     if (contentDlg) NotifContentDialog { contentDlg = false }
                     SettingsGroup(null) {
-                        SettingsItem(Lu.Wrench, L("Перевірити сповіщення"), L("Знайти й виправити, чому не приходять"), Color(0xFFF2B33D), divider = false) { checkNotif = true }
+                        SettingsItem(Lu.Wrench, L("Перевірити сповіщення"), L("Діагностика й усунення проблем зі сповіщеннями"), Color(0xFFF2B33D), divider = false) { checkNotif = true }
                     }
                 }
                 "activity" -> SettingsGroup(L("Музика й ігри")) { ua.dvoie.chat.music.MusicSettingsRows() }
@@ -766,8 +766,8 @@ fun SettingsScreen(nav: NavController, section: String? = null) {
                             ua.dvoie.chat.I18n.choice.value.let { ch -> if (ch.isEmpty()) L("Як у системі") + " · " + (ua.dvoie.chat.I18n.names[ua.dvoie.chat.I18n.lang] ?: ua.dvoie.chat.I18n.lang) else ua.dvoie.chat.I18n.names[ch] ?: ch },
                             Color(0xFF3A8DFF)) { showLang = true }
                         RowDivider()
-                        SettingsItem(Lu.Bug, L("Журнал помилок"), L("Що пішло не так — скріньте розробнику"), Color(0xFF8E8BA6)) { showErrors = true }
-                        ToggleItem(Lu.TrendingUp, L("Анонімна статистика"), L("Без вмісту переписки"),
+                        SettingsItem(Lu.Bug, L("Журнал помилок"), L("Опис збою для розробника"), Color(0xFF8E8BA6)) { showErrors = true }
+                        ToggleItem(Lu.TrendingUp, L("Анонімна статистика"), L("Без вмісту листування"),
                             ua.dvoie.chat.data.Metrics.enabled.value, Color(0xFF14B8A6)) { ua.dvoie.chat.data.Metrics.setEnabled(it) }
                         RowDivider()
                         SettingsItem(Lu.Gavel, L("Угода й конфіденційність"), L("Правила користування й обробка даних"), Color(0xFF7C5CFF)) {
@@ -795,7 +795,7 @@ fun SettingsScreen(nav: NavController, section: String? = null) {
     if (confirmOut) {        GlassDialog(
             onDismissRequest = { confirmOut = false },
             title = { Text(L("Вийти з акаунта?")) },
-            text = { Text(L("Усі повідомлення й медіа на цьому телефоні буде видалено. Відновити їх не вийде.")) },
+            text = { Text(L("Усі повідомлення й медіа на цьому телефоні буде видалено без можливості відновлення.")) },
             confirmButton = {
                 TextButton({
                     confirmOut = false
@@ -845,7 +845,7 @@ private fun NotifCheckDialog(onClose: () -> Unit) {
                 }
                 if (aggressive) {
                     Text(
-                        L("На телефонах {0} також увімкніть для Dvoie «Автозапуск» і поставте батарею в режим «Без обмежень» — інакше система блокує пуші, коли застосунок закритий.", android.os.Build.MANUFACTURER),
+                        L("На телефонах {0} також увімкніть для Dvoie «Автозапуск» і режим батареї «Без обмежень». Інакше система блокує сповіщення, коли застосунок закрито.", android.os.Build.MANUFACTURER),
                         color = c.secondary, fontSize = 13.sp
                     )
                     TextButton({
@@ -940,7 +940,7 @@ internal fun ToggleItem(icon: androidx.compose.ui.graphics.vector.ImageVector, t
 }
 
 @Composable
-fun notifLevelLabel(l: Int) = when (l) { 0 -> L("Ім'я й текст"); 1 -> L("Лише хто написав"); else -> L("Нічого — просто «Нове повідомлення»") }
+fun notifLevelLabel(l: Int) = when (l) { 0 -> L("Ім'я й текст"); 1 -> L("Лише хто написав"); else -> L("Без деталей: лише «Нове повідомлення»") }
 
 /** «Вміст сповіщень»: що видно на екрані блокування й у шторці. */
 @Composable
@@ -951,7 +951,7 @@ private fun NotifContentDialog(onDismiss: () -> Unit) {
         title = { Text(L("Вміст сповіщень")) },
         text = {
             Column {
-                Text(L("Що видно в сповіщенні, коли хтось пише. Корисно, якщо телефон часто лежить на виду."), color = c.secondary, fontSize = 14.sp)
+                Text(L("Що показувати в сповіщенні про нове повідомлення. Корисно, якщо екран телефона можуть бачити інші."), color = c.secondary, fontSize = 14.sp)
                 Spacer(Modifier.height(8.dp))
                 listOf(0, 1, 2).forEach { l ->
                     Row(Modifier.fillMaxWidth().clip(Rd.s).clickable { Prefs.setNotifContent(l); onDismiss() }
@@ -960,7 +960,7 @@ private fun NotifContentDialog(onDismiss: () -> Unit) {
                         Text(notifLevelLabel(l), color = c.text, fontSize = 16.sp, modifier = Modifier.padding(start = 10.dp))
                     }
                 }
-                if (AppLock.enabled.value) Text(L("Код на застосунок увімкнено — «Відповісти» в сповіщенні вимкнено, щоб ніхто не написав за вас із чужих рук."),
+                if (AppLock.enabled.value) Text(L("Код-пароль увімкнено, тому відповідь зі сповіщення вимкнено: так ніхто інший не зможе написати від вашого імені."),
                     color = c.secondary, fontSize = 12.5.sp, lineHeight = 16.sp, modifier = Modifier.padding(top = 6.dp))
             }
         },
@@ -1053,7 +1053,7 @@ fun PeerScreen(nav: NavController, chatId: String) {
                         if (showDigits) Text(code.chunked(4).joinToString("\n") { it.joinToString("   ") },
                             fontFamily = FontFamily.Monospace, fontSize = 18.sp, lineHeight = 30.sp, textAlign = TextAlign.Center,
                             modifier = Modifier.fillMaxWidth().clip(Rd.s).background(c.list).padding(16.dp))
-                        Text(L("Відкрийте цей екран на обох телефонах. Якщо емодзі однакові — ніхто не може підслухати вашу розмову."),
+                        Text(L("Відкрийте цей екран на обох телефонах. Якщо емодзі однакові, розмову захищено від перехоплення."),
                             color = c.secondary, fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp))
                         if (!ch.verified) {
                             Spacer(Modifier.height(10.dp))

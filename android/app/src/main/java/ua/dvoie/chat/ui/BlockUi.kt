@@ -68,7 +68,7 @@ fun BlockAskDialog(peerUid: String, peerName: String, onDismiss: () -> Unit) {
     val ctx = LocalContext.current
     GlassDialog(onDismissRequest = onDismiss, containerColor = c.card,
         title = { Text(L("Заблокувати {0}?", peerName)) },
-        text = { Text(L("Повідомлення й дзвінки від цієї людини не приходитимуть. Вона про це не дізнається. Розблокувати можна тут же."), color = c.secondary) },
+        text = { Text(L("Повідомлення й дзвінки від цієї людини не надходитимуть. Вона не отримає сповіщення про блокування. Розблокувати можна тут само."), color = c.secondary) },
         confirmButton = { TextButton({ onDismiss(); Blocks.set(peerUid, true); Toast.makeText(ctx, L("{0} заблоковано", peerName), Toast.LENGTH_SHORT).show() }) {
             Text(L("Заблокувати"), color = Color(0xFFE5484D), fontWeight = FontWeight.SemiBold) } },
         dismissButton = { TextButton(onDismiss) { Text(L("Скасувати")) } })
@@ -98,7 +98,7 @@ fun ReportDialog(chatId: String, peerUid: String, peerName: String, onDismiss: (
                 Spacer(Modifier.height(6.dp))
                 BasicTextField(comment, { comment = it }, Modifier.fillMaxWidth().heightIn(min = 60.dp).clip(Rd.s).background(c.list)
                     .padding(10.dp), textStyle = TextStyle(color = c.text, fontSize = 15.sp), cursorBrush = SolidColor(c.accent),
-                    decorationBox = { inner -> if (comment.isEmpty()) Text(L("Що сталось (необов'язково)"), color = c.secondary, fontSize = 15.sp); inner() })
+                    decorationBox = { inner -> if (comment.isEmpty()) Text(L("Що сталося (необов'язково)"), color = c.secondary, fontSize = 15.sp); inner() })
                 Row(Modifier.fillMaxWidth().clickable { evidence = !evidence }, verticalAlignment = Alignment.CenterVertically) {
                     Checkbox(evidence, { evidence = it }, colors = CheckboxDefaults.colors(checkedColor = c.accent))
                     Text(L("Додати останні повідомлення від цієї людини як доказ"), color = c.text, fontSize = 13.5.sp)

@@ -41,6 +41,7 @@
 `tools/e2e/all.sh` — усі сценарії по черзі, у кожному сторони alice/bob/cat паралельно; підсумок «усього помилок».
 - Функції на локальному сервері шлють **справжні** пуші Google на емулятор (журнал — `firebase-debug.log`, «push msg … ok 1»).
 - Сценарій 95 — пуш не дійшов і слухачі мовчать: повідомлення забирає `InboxWorker` (команди `deaf`, `inbox`, `missing`, `listen`).
+- Видалення акаунта: `FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 node functions/test/account.test.js`; групи — `groups.test.js`.
 - Шлюз мережі Dvoie: `FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 node functions/test/mesh.test.js` (або `firebase emulators:exec --only firestore "node functions/test/mesh.test.js"`).
 - Правила Firestore окремо (профілі, нікнейми, пошта, конверти): `FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 node functions/test/rules.test.js`.
 - Надсилання без мережі: `adb shell svc wifi disable; svc data disable` → надіслати → `run-as … kill -9` → мережу ввімкнути: конверт має з'явитись на сервері сам.

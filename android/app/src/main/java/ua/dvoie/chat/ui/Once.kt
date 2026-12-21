@@ -303,8 +303,8 @@ fun OnceViewer(m: Msg, onClose: () -> Unit) {
                 Column(Modifier.weight(1f)) {
                     Text(L("Одноразове: {0}", Once.kind(m).lowercase()), color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
                     Text(
-                        if (m.fromMe) L("Ваша копія. Зітреться, щойно співрозмовник перегляне")
-                        else L("Після закриття зітреться в обох. Скріншоти заборонено"),
+                        if (m.fromMe) L("Ваша копія. Буде видалена після перегляду співрозмовником")
+                        else L("Після закриття буде видалено в обох. Скріншоти заборонено"),
                         color = Color.White.copy(alpha = 0.7f), fontSize = 12.sp
                     )
                 }
@@ -392,6 +392,6 @@ private fun OnceFile(m: Msg) {
             }.padding(horizontal = 22.dp, vertical = 12.dp)
         ) { Text(L("Відкрити в іншому застосунку"), color = Color.White, fontSize = 15.sp) }
         Spacer(Modifier.height(10.dp))
-        Text(L("Інший застосунок може зберегти копію — цього ми не контролюємо"), color = Color.White.copy(alpha = 0.6f), fontSize = 12.sp)
+        Text(L("Інший застосунок може зберегти копію файлу. Dvoie цього не контролює"), color = Color.White.copy(alpha = 0.6f), fontSize = 12.sp)
     }
 }

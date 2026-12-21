@@ -169,7 +169,7 @@ fun RadioInvite(chatId: String, name: String) {
         Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f)) {
             Text(L("{0} на рації", name), color = c.text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(L("Увімкніть — і чутимете голос одразу"), color = c.secondary, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(L("Увімкніть, щоб голосові звучали одразу"), color = c.secondary, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         Text(L("Увімкнути"), color = c.onAccent, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
             modifier = Modifier.clip(Rd.s).background(c.accent).clickable { Haptic.confirm(v); Radio.set(chatId, true) }.padding(horizontal = 14.dp, vertical = 8.dp))
@@ -246,7 +246,7 @@ fun RadioBar(chatId: String, peerName: String) {
     val press by animateFloatAsState(if (talk) 1.08f else 1f, spring(0.55f, 500f), label = "ptt")
     val latestStart by rememberUpdatedState({ start() })
     val latestFinish by rememberUpdatedState({ send: Boolean -> finish(send) })
-    val say = L("Тримайте й говоріть"); val stop = L("Надіслати")
+    val say = L("Утримуйте, щоб говорити"); val stop = L("Надіслати")
     Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(bottom = 10.dp, top = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             Spacer(Modifier.width(48.dp))

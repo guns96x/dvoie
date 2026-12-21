@@ -168,7 +168,7 @@ object Backup {
         val err = runCatching {
             val dest = BackupDest.of(ctx) ?: error(L("Не вибрано, куди зберігати копію"))
             val (key, salt) = storedKey(ctx) ?: error(L("Спершу задайте пароль копії"))
-            _state.value = State.Working(L("Збираю переписку…"), 0f)
+            _state.value = State.Working(L("Збираю листування…"), 0f)
             val name = "dvoie-" + java.text.SimpleDateFormat("yyyy-MM-dd-HHmm", java.util.Locale.US).format(java.util.Date()) + ".dvb"
             val tmp = File(ctx.cacheDir, "backup").apply { mkdirs() }.resolve(name)
             try {
@@ -225,7 +225,7 @@ object Backup {
                         if (media) m.localPath?.let { File(it) }?.takeIf { it.isFile }?.let { files += it }
                     }
                     off += page.size
-                    _state.value = State.Working(L("Збираю переписку…"), off.toFloat() / total * (if (media) 0.3f else 1f))
+                    _state.value = State.Working(L("Збираю листування…"), off.toFloat() / total * (if (media) 0.3f else 1f))
                 }
                 // Свої набори стікерів — завжди (вони малі й зроблені людиною; чужі пакети не копіюємо)
                 val packs = ua.dvoie.chat.ui.MyStickers.backupJson(ctx).first

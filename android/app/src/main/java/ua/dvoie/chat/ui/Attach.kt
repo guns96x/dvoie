@@ -171,7 +171,7 @@ fun AttachSheet(onDismiss: () -> Unit, onMedia: (List<Uri>) -> Unit, onFile: () 
             if (!playPicker) Box(Modifier.heightIn(min = 140.dp, max = 470.dp)) {
                 if (!access) {
                     Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                        Text(L("Покажу ваші останні фото й відео тут, щоб надсилати в один тап"), color = c.secondary, textAlign = TextAlign.Center)
+                        Text(L("Тут відображатимуться останні фото й відео для швидкого надсилання"), color = c.secondary, textAlign = TextAlign.Center)
                         Spacer(Modifier.height(12.dp))
                         Text(
                             L("Дозволити доступ до фото"), color = Color.White, fontWeight = FontWeight.SemiBold,

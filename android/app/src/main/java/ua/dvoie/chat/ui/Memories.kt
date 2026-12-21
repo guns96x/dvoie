@@ -117,11 +117,11 @@ object Memories {
         }
         val who = if (m.fromMe) L("Ви") else mem.peer
         val text = if (locked) L("Відкрийте, щоб згадати") else if (m.type == "text") "$who: $what" else what +
-            if (mem.count > 1) L(" · ще {0} в переписці", mem.count - 1) else ""
+            if (mem.count > 1) L(" · ще {0} у листуванні", mem.count - 1) else ""
 
         val nm = ctx.getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(NotificationChannel(CH, L("Спогади"), NotificationManager.IMPORTANCE_DEFAULT).apply {
-            description = L("Що було цього дня рік тому — раз на день, лише з переписки на телефоні")
+            description = L("Що було цього дня рік тому — раз на день, лише з листування на телефоні")
         })
         val open = PendingIntent.getActivity(ctx, 7301,
             Intent(ctx, ua.dvoie.chat.MainActivity::class.java).putExtra("chatId", m.chatId).putExtra("jump", m.id)

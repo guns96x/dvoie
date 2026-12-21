@@ -45,7 +45,7 @@ object ChatHtml {
         w.write("<meta name=\"referrer\" content=\"no-referrer\"><title>${esc(title)} — Dvoie</title><style>${css(t)}</style></head><body>")
         w.write("<header>" + (if (photo != null) "<img class=ava src=\"$photo\" alt=\"\">" else "<div class=ava>${esc(initials(title))}</div>") +
             "<div><b>${esc(title)}</b><small>${esc(span)} · ${esc(L("Повідомлень: {0}", msgs.size))}</small></div></header>")
-        w.write("<div id=warn>${esc(L("Цей файл лежить у папці поруч зі сторінкою, а браузер телефона папок не бачить: відкрийте його у «Файлах». На комп'ютері скопіюйте всю папку разом — і все запрацює тут."))}</div><main>")
+        w.write("<div id=warn>${esc(L("Цей файл розташовано в папці поруч зі сторінкою, до якої браузер телефона не має доступу. Відкрийте його у «Файлах». На комп'ютері скопіюйте всю папку, і файли відкриватимуться з цієї сторінки."))}</div><main>")
         val ids = msgs.mapTo(HashSet()) { it.id }
         var lastDay = ""
         var at = 0

@@ -363,12 +363,12 @@ fun SecurityScreen(nav: NavController) {
     }
     if (wipeAsk) GlassDialog(
         onDismissRequest = { wipeAsk = false },
-        title = { Text(L("Стерти всю переписку?")) },
-        text = { Text(L("На цьому телефоні зникнуть усі повідомлення, фото, відео, голосові й чернетки. Відновити не можна. Акаунт і контакти лишаються.")) },
+        title = { Text(L("Стерти все листування?")) },
+        text = { Text(L("З цього телефона буде видалено всі повідомлення, фото, відео, голосові та чернетки без можливості відновлення. Акаунт і контакти залишаться.")) },
         confirmButton = {
             androidx.compose.material3.TextButton({
                 wipeAsk = false
-                scope.launch { ua.dvoie.chat.data.Repo.wipeLocal(); android.widget.Toast.makeText(ctx, L("Переписку стерто"), android.widget.Toast.LENGTH_SHORT).show() }
+                scope.launch { ua.dvoie.chat.data.Repo.wipeLocal(); android.widget.Toast.makeText(ctx, L("Листування стерто"), android.widget.Toast.LENGTH_SHORT).show() }
             }) { Text(L("Стерти"), color = androidx.compose.material3.MaterialTheme.colorScheme.error) }
         },
         dismissButton = { androidx.compose.material3.TextButton({ wipeAsk = false }) { Text(L("Скасувати")) } },
@@ -377,7 +377,7 @@ fun SecurityScreen(nav: NavController) {
     Column(Modifier.fillMaxSize().auroraStatic(c).then(Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState()))) {
         ScreenHeader(L("Код-пароль і безпека"), { nav.back() })
         Text(
-            L("Код захищає застосунок, якщо телефон потрапить у чужі руки. Без нього переписку не відкрити й не побачити в «Недавніх»."),
+            L("Код захищає листування, якщо телефоном скористається інша особа. Без коду його не можна відкрити або побачити в «Недавніх»."),
             color = c.secondary, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp)
         )
         SecRow(L("Код-пароль"), if (AppLock.enabled.value) L("Увімкнено") else L("Вимкнено"), AppLock.enabled.value) { on ->
@@ -398,21 +398,21 @@ fun SecurityScreen(nav: NavController) {
                 }
             }
             Text(L("Змінити код"), color = c.accent, fontSize = 16.sp, modifier = Modifier.clickable { setting = true }.padding(20.dp))
-            SecRow(L("Код під примусом"), if (AppLock.duress.value) L("Задано. Введений замість основного — відкриває застосунок без переписки; основний код усе повертає")
-                else L("Якщо змусять розблокувати: інший код відкриє застосунок уже без переписки"), AppLock.duress.value) { on ->
+            SecRow(L("Код під примусом"), if (AppLock.duress.value) L("Задано. Якщо ввести його замість основного, застосунок відкриється без листування; основний код відновлює доступ")
+                else L("Для розблокування під примусом: цей код відкриває застосунок без листування"), AppLock.duress.value) { on ->
                 Haptic.tick(view); if (on) settingDuress = true else AppLock.clearDuress()
             }
-            SecRow(L("Код стирання"), if (AppLock.wipe.value) L("Задано. Введений замість основного — стирає з телефона все: переписку, контакти, вхід. Застосунок стане як щойно встановлений")
-                else L("Третій код: тихо стерти все без можливості повернути"), AppLock.wipe.value) { on ->
+            SecRow(L("Код стирання"), if (AppLock.wipe.value) L("Задано. Якщо ввести його замість основного, з телефона буде стерто листування, контакти та дані входу. Застосунок повернеться до початкового стану")
+                else L("Третій код: стерти всі дані без попередження й можливості відновлення"), AppLock.wipe.value) { on ->
                 Haptic.tick(view); if (on) settingWipe = true else AppLock.clearWipe()
             }
         }
-        SecRow(L("Заборонити скріншоти"), L("Ні ви, ні застосунки не зможуть зняти екран Dvoie"), AppLock.noScreenshots.value) {
+        SecRow(L("Заборонити скріншоти"), L("Скріншоти й запис екрана Dvoie буде заблоковано"), AppLock.noScreenshots.value) {
             Haptic.tick(view); AppLock.setNoScreenshots(it); (ctx as? Activity)?.let { a -> AppLock.applyWindow(a) }
         }
         Text(L("Екстрене стирання"), color = androidx.compose.material3.MaterialTheme.colorScheme.error, fontSize = 16.sp, fontWeight = FontWeight.SemiBold,
             modifier = Modifier.fillMaxWidth().clickable { wipeAsk = true }.padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 2.dp))
-        Text(L("Миттєво стерти всю переписку й медіа на цьому телефоні"), color = c.secondary, fontSize = 13.sp,
+        Text(L("Негайно стерти все листування й медіа на цьому телефоні"), color = c.secondary, fontSize = 13.sp,
             modifier = Modifier.padding(start = 20.dp, end = 20.dp, bottom = 20.dp))
     }
 }

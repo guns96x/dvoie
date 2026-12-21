@@ -301,7 +301,7 @@ fun BoxScope.ScrollStick(list: LazyListState, flow: ScrollSpeed, show: Boolean, 
         if (n < 2) { delay(700); p.edit().putInt("stickHint", n + 1).apply(); hint = true; delay(4500); hint = false }
     }
     if (hint && !held) Text(
-        L("Торкніться — донизу. Потягніть угору чи вниз — що далі, то швидше"), color = c.text, fontSize = 13.sp, lineHeight = 17.sp,
+        L("Торкніться, щоб перейти донизу. Потягніть угору або вниз, щоб гортати: чим далі, тим швидше"), color = c.text, fontSize = 13.sp, lineHeight = 17.sp,
         modifier = Modifier.align(Alignment.BottomEnd).padding(end = 68.dp, bottom = bottom + 8.dp).widthIn(max = 220.dp)
             .glass(Rd.m, strong = true, depth = 10.dp, opaque = true).padding(horizontal = 12.dp, vertical = 8.dp)
     )

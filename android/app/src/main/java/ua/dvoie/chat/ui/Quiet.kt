@@ -143,7 +143,7 @@ class QuietTile : TileService() {
         qsTile?.apply {
             state = if (Quiet.active()) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
             label = L("Тихий режим")
-            if (android.os.Build.VERSION.SDK_INT >= 29) subtitle = if (Quiet.active()) L("Dvoie мовчить") else L("Вимкнено")
+            if (android.os.Build.VERSION.SDK_INT >= 29) subtitle = if (Quiet.active()) L("Увімкнено") else L("Вимкнено")
             updateTile()
         }
     }

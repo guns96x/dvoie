@@ -323,7 +323,7 @@ fun ImageEditor(src: Any, onCancel: () -> Unit, onDone: (File) -> Unit) {
                             Box(Modifier.size(when (width) { 0.006f -> 5.dp; 0.012f -> 9.dp; else -> 14.dp }).clip(CircleShape).background(Color.White))
                         }
                     }
-                    Tool.HIDE -> Text(L("Проведіть по обличчях, номерах, документах — вони стануть нечитабельними"),
+                    Tool.HIDE -> Text(L("Проведіть по обличчях, номерах або документах, щоб приховати їх"),
                         color = Color.White.copy(alpha = 0.8f), fontSize = 13.sp, modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp))
                     Tool.CROP -> Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                         TextButton({ crop = RectF(0f, 0f, 1f, 1f); tool = Tool.NONE }) { Text(L("Скасувати"), color = Color.White) }

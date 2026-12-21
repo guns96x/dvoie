@@ -1,2 +1,4 @@
-New: walkie-talkie. Pull the chat header down, tap Radio, hold the big button and talk. If it is on for both of you, voice plays right away.
-Dvoie network: more reliable delivery without internet.
+New: walkie-talkie. Pull the chat header down, choose Radio and hold the big button to talk. If it is on for both of you, voice plays right away. Works in groups too.
+Dvoie network: more reliable message delivery without internet.
+Clearer explanations throughout the app.
+Bug fixes.

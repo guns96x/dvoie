@@ -76,7 +76,7 @@ fun SignInScreen(onDone: () -> Unit) {
             Text("Dvoie", color = Color.White, fontSize = 32.sp, fontWeight = FontWeight.SemiBold)
             Spacer(Modifier.height(8.dp))
             Text(
-                L("Приватний месенджер для своїх.\nУсе шифрується на вашому телефоні."),
+                L("Приватний месенджер для близьких.\nУсі дані шифруються на вашому телефоні."),
                 color = Color.White.copy(alpha = 0.85f), textAlign = TextAlign.Center
             )
         }
@@ -129,6 +129,7 @@ fun BootScreen(nav: NavController) {
         // корутини, інакше Navigation падає «State must be at least CREATED» (ревю 07.12, OnePlus 8 Pro)
         ensureActive()
         if (p != null && p.username.isNotEmpty()) {
+            Repo.comeBack(p)
             Repo.profileReady = true
             Repo.startSync()
             nav.navigate("chats") { popUpTo(0) }

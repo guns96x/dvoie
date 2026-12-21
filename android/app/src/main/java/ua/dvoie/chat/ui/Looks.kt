@@ -205,8 +205,8 @@ fun AppearanceScreen(nav: NavController) {
             SkinPicker()
             Text(
                 if (c.horizon) L("Кольори й фон «Обрію» можна змінювати окремо. Іконка стандартна.")
-                else if (Skins.current.value.colors == null) L("Іконка на робочому столі теж зміниться — коли вийдете із застосунку.")
-                else L("Стиль задає шрифт, фактуру та іконку; кольори й фон нижче можна змінити під себе — окремо для кожного стилю. Іконка зміниться, коли вийдете із застосунку."),
+                else if (Skins.current.value.colors == null) L("Іконка на робочому столі також зміниться після виходу із застосунку.")
+                else L("Стиль визначає шрифт, фактуру та іконку. Кольори й фон нижче налаштовуються окремо для кожного стилю. Іконка зміниться після виходу із застосунку."),
                 color = c.secondary, fontSize = 12.5.sp, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp)
             )
 
@@ -397,7 +397,7 @@ private fun ColorPickDialog(title: String, key: String, onClose: () -> Unit) {
                         }
                     }
                 }
-                Text(L("Відтінок підбирається автоматично, щоб текст лишався читабельним."), color = c.secondary, fontSize = 12.sp)
+                Text(L("Відтінок добирається автоматично, щоб текст залишався розбірливим."), color = c.secondary, fontSize = 12.sp)
             }
         },
         confirmButton = { TextButton({ Looks.set(key, 0); onClose() }) { Text(L("Як у темі")) } },

@@ -49,7 +49,7 @@ const val SOURCE_URL = "https://github.com/guns96x/dvoie"
  * закрите, сторінка магазину чужим не відкривається, а сайт веде куди треба завжди. [username] — щоб вас одразу знайшли.
  */
 fun inviteToDvoie(ctx: android.content.Context, username: String?) {
-    val text = L("Напиши мені в Dvoie — приватному месенджері для близьких: усе шифрується, без реклами.") +
+    val text = L("Запрошую до Dvoie — приватного месенджера для близьких: наскрізне шифрування, без реклами.") +
         (if (username.isNullOrEmpty()) "" else "\n" + L("Мій нікнейм: {0}", "@$username")) + "\n" + SITE
     val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)
     runCatching {
@@ -78,7 +78,7 @@ fun FeedbackSettings() {
     var busy by remember { mutableStateOf(false) }
     var sent by remember { mutableStateOf(false) }
 
-    Text(L("Що покращити, чого бракує або що зламалось — пишіть як є. Читаємо все, з цього й складаємо плани."),
+    Text(L("Опишіть, що варто покращити, чого бракує або що не працює. Ми читаємо всі звернення та враховуємо їх у планах."),
         color = c.secondary, fontSize = 13.sp, lineHeight = 17.sp, modifier = Modifier.padding(start = 30.dp, end = 30.dp, top = 12.dp))
     SettingsGroup(null) {
         Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -93,14 +93,14 @@ fun FeedbackSettings() {
             textStyle = TextStyle(color = c.text, fontSize = 16.sp), cursorBrush = SolidColor(c.accent),
             decorationBox = { inner ->
                 if (text.isEmpty()) Text(when (kind) {
-                    Feedback.Kind.IDEA -> L("Яку функцію додати чи що зробити зручніше?")
-                    Feedback.Kind.BUG -> L("Що сталось, коли й що ви робили перед цим?")
+                    Feedback.Kind.IDEA -> L("Яку функцію додати або що покращити?")
+                    Feedback.Kind.BUG -> L("Що сталося, коли та які дії цьому передували?")
                     Feedback.Kind.OTHER -> L("Ваша думка")
                 }, color = c.secondary, fontSize = 16.sp)
                 inner()
             })
         RowDivider()
-        ToggleItem(Lu.Wrench, L("Додати технічні дані"), L("Модель телефону, версія, остання помилка — без переписки"),
+        ToggleItem(Lu.Wrench, L("Додати технічні дані"), L("Модель телефону, версія, остання помилка — без листування"),
             tech, Color(0xFF8E8BA6)) { tech = it }
     }
     SettingsGroup(null) {
@@ -180,7 +180,7 @@ fun DeleteAccountDialog(onDismiss: () -> Unit, onDone: () -> Unit) {
     GlassDialog(onDismissRequest = { if (!busy) onDismiss() }, containerColor = c.card,
         title = { Text(L("Видалити акаунт?")) },
         text = {
-            Text(L("Переписка на цьому телефоні зітреться одразу. Профіль, нікнейм і службові дані на сервері видалимо протягом 30 днів. ") +
+            Text(L("Листування на цьому телефоні буде видалено одразу, а профіль, нікнейм і службові дані на сервері — протягом 30 днів. ") +
                 L("Співрозмовники збережуть те, що вже отримали. Скасувати буде неможливо."), color = c.secondary)
         },
         confirmButton = {
@@ -190,7 +190,7 @@ fun DeleteAccountDialog(onDismiss: () -> Unit, onDone: () -> Unit) {
                     val r = runCatching { ua.dvoie.chat.data.Repo.requestAccountDeletion() }
                     busy = false
                     if (r.isSuccess) onDone()
-                    else android.widget.Toast.makeText(ctx, L("Не вдалося зв'язатися із сервером — нічого не стерто. Спробуйте, коли буде інтернет."), android.widget.Toast.LENGTH_LONG).show()
+                    else android.widget.Toast.makeText(ctx, L("Не вдалося зв'язатися із сервером, дані не видалено. Перевірте інтернет і спробуйте ще раз."), android.widget.Toast.LENGTH_LONG).show()
                 }
             }, enabled = !busy) { Text(L("Видалити"), color = Color(0xFFE5484D), fontWeight = FontWeight.SemiBold) }
         },

@@ -56,7 +56,7 @@ fun QuietSettings() {
             }
         }
         RowDivider()
-        Text(L("Без звуку, вібрації й підсвічування — сповіщення тихо лягають у шторку."),
+        Text(L("Сповіщення надходять без звуку, вібрації та ввімкнення екрана."),
             color = c.secondary, fontSize = 13.sp, lineHeight = 17.sp, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
         Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             val now = System.currentTimeMillis()
@@ -88,10 +88,10 @@ fun QuietSettings() {
     }
 
     SettingsGroup(L("Додатково")) {
-        ToggleItem(Lu.Phone, L("Дзвінки дзвонять"), if (Quiet.callsRing.value) L("У тиші дзвінок усе одно задзвонить") else L("У тиші — лише тихе сповіщення в шторці"),
+        ToggleItem(Lu.Phone, L("Дзвінки дзвонять"), if (Quiet.callsRing.value) L("Дзвінки лунають і в тихому режимі") else L("У тихому режимі — лише сповіщення без звуку"),
             Quiet.callsRing.value, Color(0xFF2BB673)) { Quiet.setCallsRing(ctx, it); Haptic.tick(view) }
         RowDivider()
-        ToggleItem(Lu.BellDot, L("«Терміново» пробиває тишу"), if (Quiet.urgentPass.value) L("Позначене співрозмовником «Терміново» — гучно") else L("Навіть «Терміново» — тихо"),
+        ToggleItem(Lu.BellDot, L("«Терміново» — зі звуком"), if (Quiet.urgentPass.value) L("Позначені співрозмовником як «Терміново» — зі звуком") else L("Навіть «Терміново» — тихо"),
             Quiet.urgentPass.value, Color(0xFFFF5A5F)) { Quiet.setUrgentPass(ctx, it); Haptic.tick(view) }
         RowDivider()
         val canAsk = Build.VERSION.SDK_INT >= 33

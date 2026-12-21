@@ -91,7 +91,7 @@ object BackOnline {
         val n = NotificationCompat.Builder(ctx, if (quiet) ua.dvoie.chat.ui.Quiet.channel(ctx) else CH)
             .setSmallIcon(R.drawable.ic_notif).setColor(0xFF2BB673.toInt())
             .setContentTitle(L("🟢 {0} знову на зв'язку", name))
-            .setContentText(L("Не було {0} — саме час написати", gapText(gap)))
+            .setContentText(L("Без зв'язку: {0}. Можна написати", gapText(gap)))
             .setContentIntent(open).setAutoCancel(true)
             .setTimeoutAfter(2 * 3_600_000L)
             .setSilent(quiet || ua.dvoie.chat.ui.Prefs.isMuted(chatId))
