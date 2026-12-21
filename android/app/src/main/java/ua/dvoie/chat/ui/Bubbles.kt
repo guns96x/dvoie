@@ -419,7 +419,12 @@ fun Bubble(
             horizontalAlignment = if (out) Alignment.End else Alignment.Start
         ) {
             if (group != null && !out && groupTop) SenderName(m.sender)
-            val shape = BubbleShape(out, tail, groupTop, c.look?.corner ?: 17f)
+            val shape = if (c.horizon) {
+                val start = if (groupTop) 21.dp else 7.dp
+                val end = if (tail) 17.dp else 7.dp
+                if (out) RoundedCornerShape(21.dp, start, end, 21.dp)
+                else RoundedCornerShape(start, 21.dp, 21.dp, end)
+            } else BubbleShape(out, tail, groupTop, c.look?.corner ?: 17f)
             var bubbleW by remember(m.id) { androidx.compose.runtime.mutableIntStateOf(0) }   // для місця печатки
             val view = LocalView.current
             val click = if (selecting) Modifier.clickable { Haptic.tick(view); onToggleSelect() }
@@ -479,10 +484,11 @@ fun Bubble(
                     else Modifier.softShadow(shape, 4.dp, Aurora.shadow(c))).clip(shape)
                     .then(if (out) Modifier.background(c.outBrush) else Modifier.background(c.bubbleIn))
                     // світло згори: легкий відблиск і тонкий блик по верхньому краю — бульбашка об'ємна, а не пласка
-                    .background(Brush.verticalGradient(0f to Color.White.copy(alpha = if (out) 0.13f else if (c.dark) 0.05f else 0f), 0.6f to Color.Transparent))
-                    .then(if (out || c.dark) Modifier.border(0.8.dp, Brush.verticalGradient(0f to Color.White.copy(alpha = if (out) 0.28f else 0.16f), 0.45f to Color.Transparent), shape) else Modifier)
+                    .then(if (c.horizon) Modifier else Modifier.background(Brush.verticalGradient(0f to Color.White.copy(alpha = if (out) 0.13f else if (c.dark) 0.05f else 0f), 0.6f to Color.Transparent)))
+                    .then(if (!c.horizon && (out || c.dark)) Modifier.border(0.8.dp, Brush.verticalGradient(0f to Color.White.copy(alpha = if (out) 0.28f else 0.16f), 0.45f to Color.Transparent), shape) else Modifier)
                     .then(click)
-                    .padding(start = if (out) 0.dp else TAIL, end = if (out) TAIL else 0.dp)
+                    .then(if (c.horizon) Modifier.padding(horizontal = 3.dp, vertical = 2.dp)
+                        else Modifier.padding(start = if (out) 0.dp else TAIL, end = if (out) TAIL else 0.dp))
             ) {
                 Column(Modifier.padding(if (isMedia && m.text == null && reply == null) 2.dp else 0.dp)) {
                     // одноразове — лише обкладинка; вміст відкривається у вікні без скріншотів (OnceViewer)

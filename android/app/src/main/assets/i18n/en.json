@@ -1593,5 +1593,14 @@
  "Сповіщення прийде всім у вказаний час": "Everyone gets a notification at the set time",
  "Нагадати всім": "Remind everyone",
  "Видалити для всіх?": "Delete for everyone?",
- "Версія {0} · журнал помилок": "Version {0} · error log"
+ "Версія {0} · журнал помилок": "Version {0} · error log",
+ "Обрій": "Horizon",
+ "Сутінки над озером": "Twilight by the lake",
+ "Усі": "All",
+ "Непрочитані": "Unread",
+ "Групи": "Groups",
+ "Немає непрочитаних чатів": "No unread chats",
+ "Тут з’являться ваші групи": "Your groups will appear here",
+ "Меню профілю": "Profile menu",
+ "Кольори й фон «Обрію» можна змінювати окремо. Іконка стандартна.": "Customize the colors and wallpaper of Horizon separately. Uses the default app icon."
 }

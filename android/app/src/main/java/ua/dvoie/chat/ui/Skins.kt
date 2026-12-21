@@ -35,6 +35,7 @@ data class Look(
     val corner: Float = 17f,
     /** Рівні кольори без відблисків і градієнтів (стиль «Проста»). */
     val flat: Boolean = false,
+    val horizon: Boolean = false,
 )
 
 @OptIn(androidx.compose.ui.text.ExperimentalTextApi::class)
@@ -235,6 +236,24 @@ object Skins {
         ),
     )
 
+    private val horizon = ChatColors(
+        dark = true,
+        header = Color(0xFF192137), onHeader = Color(0xFFF7F6FF),
+        bg = Color(0xFF12182B), wallpaper = List(3) { Color(0xFF12182B) },
+        bubbleOut = Color(0xFF635ACE), outGradient = listOf(Color(0xFF7362DB), Color(0xFF5655BE)),
+        bubbleIn = Color(0xFF28324C), text = Color(0xFFF6F6FF), textOut = Color.White,
+        metaIn = Color(0xFFBAC4E0), metaOut = Color(0xFFE5E3FF),
+        accent = Color(0xFFB5AEFF), accent2 = Color(0xFFFFB4A0), accentOut = Color(0xFFFFE7CF),
+        secondary = Color(0xFFA7B2CF), divider = Color(0xFF2A334B),
+        list = Color(0xFF12182B), card = Color(0xFF1C253D), inputBar = Color(0xFF222D48),
+        chip = Color(0xFF323E60), online = Color(0xFF6AE2B6),
+        look = Look(
+            base = Color(0xFF12182B), glassFill = Color(0xFF222D48), glassStrong = Color(0xFF1C253D),
+            glassLine = Color(0x23B6CAFF), shadow = Color.Transparent, blobs = List(3) { Color.Transparent },
+            blobAlpha = 0f, texture = Texture.NONE, animated = false, corner = 21f, flat = true, horizon = true,
+        ),
+    )
+
     val all = listOf(
         Skin("aurora", L("Аврора"), L("Бузкове сяйво й скло"), null, { null }, "LauncherAurora", false,
             listOf(Color(0xFF1C1836), Color(0xFF2E2850), Color(0xFF7C5CFF), Color(0xFF9D88FF))),
@@ -243,6 +262,8 @@ object Skins {
             listOf(Color(0xFF1D1838), Color(0xFF3A3460), Color(0xFF7C5CFF), Color(0xFFB8A6FF))),
         Skin("black", L("Чорна"), L("Справжній чорний, береже батарею"), black, { null }, "LauncherAurora", false,
             listOf(Color(0xFF000000), Color(0xFF1C1C1F), Color(0xFF6F55F0), Color(0xFFA896FF))),
+        Skin("horizon", L("Обрій"), L("Сутінки над озером"), horizon, { null }, "LauncherAurora", false,
+            listOf(horizon.bg, horizon.bubbleIn, horizon.bubbleOut, horizon.accent)),
         Skin("bourbon", L("Бурбон"), L("Темна шкіра, бурштин і золото"), bourbon, { SkinFonts.Lora }, "LauncherBourbon", true,
             listOf(Color(0xFF1A120B), Color(0xFF33231A), Color(0xFFB8741E), Color(0xFFE0A34A)), { SkinFonts.Playfair }),
         Skin("iron", L("Залізо"), L("Сталь, хром і помаранчевий"), iron, { null }, "LauncherIron", true,

@@ -158,6 +158,23 @@ class Journeys {
         }
     }
 
+    /** Усі фільтри доступні навіть без груп, зміна вкладки не ховає першу розмову. */
+    @Test fun horizonChat() {
+        val before = Skins.current.value.id
+        try {
+            J.launchFake("skin" to "horizon").use {
+                rule.waitText(t("Непрочитані")).performClick()
+                rule.waitText(t("Групи")).performClick()
+                rule.waitText(t("Усі")).performClick()
+                rule.waitText("Оксана").performClick()
+                rule.waitUntil(J.WAIT) { rule.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().isNotEmpty() }
+                assertEquals("horizon", Skins.current.value.id)
+            }
+        } finally {
+            InstrumentationRegistry.getInstrumentation().runOnMainSync { Skins.set(before) }
+        }
+    }
+
     /** Стиль «Чорна» (AMOLED): справді чорна основа (і повертаємо як було). */
     @Test fun pickBlackStyle() {
         val before = Skins.current.value.id

@@ -702,7 +702,7 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
     AuroraBackground(Modifier.fillMaxSize(), variant = 1) {
     Box(Modifier.fillMaxSize().then(if (Looks.wall.intValue == 0 && Looks.myWall.intValue == 0) Modifier else Modifier.wallpaper(c))
         // візерунок — у будь-якому стилі, кольором його акценту
-        .then(if (Looks.pattern.intValue == 1) Modifier.doodles(c.accent.copy(alpha = if (c.dark) 0.075f else 0.065f)) else Modifier)
+        .then(if (Looks.pattern.intValue == 1) Modifier.doodles(c.accent.copy(alpha = if (c.horizon) .035f else if (c.dark) 0.075f else 0.065f)) else Modifier)
         .imePadding()) {
         // Повідомлення прокручуються ПІД шапкою й полем вводу, а ті розмивають їх — справжнє матове скло
         val hz = remember { HazeState() }
@@ -713,7 +713,7 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
         val botPad = with(dens) { botH.toDp() }
         // ---- Повідомлення ----
         val listScrolling = remember { androidx.compose.runtime.derivedStateOf { listState.isScrollInProgress } }
-        Box(Modifier.fillMaxSize().hazeSource(hz)) {
+        Box(Modifier.fillMaxSize().then(if (c.horizon) Modifier else Modifier.hazeSource(hz))) {
           androidx.compose.runtime.CompositionLocalProvider(LocalListScrolling provides listScrolling) {
             LazyColumn(
                 state = listState, reverseLayout = true, modifier = Modifier.fillMaxSize(),
@@ -842,7 +842,7 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
         }
 
         val edge = Aurora.base(c)
-        androidx.compose.runtime.CompositionLocalProvider(LocalHaze provides (if (Aurora.noHaze) null else hz)) {
+        androidx.compose.runtime.CompositionLocalProvider(LocalHaze provides (if (c.horizon || Aurora.noHaze) null else hz)) {
         Column(
             Modifier.align(Alignment.TopCenter).fillMaxWidth().onSizeChanged { topH = it.height }
                 // м'яке згасання стрічки під шапкою
@@ -964,7 +964,8 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
             val fd = floatingDay
             Column(Modifier.fillMaxWidth().statusBarsPadding().padding(top = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 Row(
-                    Modifier.fillMaxWidth(0.9f).height(42.dp).glass(RoundedCornerShape(21.dp), depth = 14.dp)
+                    Modifier.fillMaxWidth(if (c.horizon) .95f else .9f).height(if (c.horizon) 54.dp else 42.dp)
+                        .glass(RoundedCornerShape(if (c.horizon) 27.dp else 21.dp), depth = 14.dp)
                         .pointerInput(Unit) {
                             var acc = 0f
                             detectVerticalDragGestures(onDragStart = { acc = 0f }) { ch, dy ->
@@ -2079,7 +2080,7 @@ private fun InputBar(
                     Modifier.align(Alignment.BottomStart).padding(end = 66.dp).fillMaxWidth()
                         .graphicsLayer { alpha = (1f - recOpen * 2.2f).coerceIn(0f, 1f) }
                         .aiGlow(aiMode || aiBusy != null, when { aiRec -> AiPhase.LISTEN; aiBusy != null -> AiPhase.THINK; else -> AiPhase.IDLE }, aiLevel)
-                        .glass(Rd.l, strong = !c.dark, depth = 12.dp)
+                        .glass(if (c.horizon) RoundedCornerShape(28.dp) else Rd.l, strong = !c.dark, depth = 12.dp)
                         .animateContentSize(spring(dampingRatio = 0.72f, stiffness = 340f))
                 ) {
                     if (context != null && !recording.value) {

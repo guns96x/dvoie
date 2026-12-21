@@ -1,0 +1,178 @@
+package ua.dvoie.chat.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import ua.dvoie.chat.L
+import kotlin.math.sin
+import kotlin.random.Random
+
+internal val ChatColors.horizon get() = look?.horizon == true
+private val night = Color(0xFF12182B)
+
+/** Спільний пейзаж. Зберігаємо контури у кеші розміру, нічого не перемальовуємо за таймером. */
+internal fun Modifier.lakeside(dim: Float = 0f, heightFraction: Float = 1f) = drawWithCache {
+    val w = size.width
+    val h = size.height * heightFraction
+    val water = h * .73f
+    val sun = Offset(w * .723f, h * .568f)
+    val radius = minOf(w * .060f, h * .115f)
+    val sky = Brush.verticalGradient(
+        0f to Color(0xFF131A36), .28f to Color(0xFF343866), .52f to Color(0xFF876EA5),
+        .69f to Color(0xFFF4A792), .73f to Color(0xFFFFC099),
+        .731f to Color(0xFFA4829E), .84f to Color(0xFF444878), 1f to night, endY = h
+    )
+    val haze = Brush.radialGradient(
+        0f to Color(0xFFFFB68C), .28f to Color(0x77FF9D82), 1f to Color(0x00FF8A81),
+        center = sun, radius = radius * 4.6f
+    )
+    val disk = Brush.verticalGradient(listOf(Color(0xFFFFF3D8), Color(0xFFFFBA90)), sun.y - radius, sun.y + radius)
+    val rng = Random(28)
+    val stars = List(65) { Offset(w * rng.nextFloat(), h * rng.nextFloat() * .49f) }
+    // Силуети хребтів і сосен. Усі координати задано відносно області ілюстрації.
+    fun ridge(floor: Float, points: List<Pair<Float,Float>>, forest: Float = 0f): Path {
+        val path = Path()
+        path.moveTo(0f, h * floor)
+        for ((a,b) in points.zipWithNext()) {
+            val steps = ((b.first - a.first) * 270).toInt().coerceAtLeast(1)
+            for (i in 0..steps) {
+                val t = i / steps.toFloat()
+                val x = a.first + (b.first - a.first) * t
+                val y = a.second + (b.second - a.second) * t +
+                    .005f * sin(x * 120f) + .003f * sin(x * 260f) + .006f * rng.nextFloat()
+                path.lineTo(w*x, h*y)
+                if (forest > 0 && y < floor - .025f) {
+                    val tall = forest * (.08f + rng.nextFloat() * rng.nextFloat()) * h
+                    path.lineTo(x*w + tall * .12f, y*h - tall)
+                    path.lineTo(x*w + tall * .24f, y*h)
+                }
+            }
+        }
+        path.lineTo(w, floor*h)
+        path.close()
+        return path
+    }
+    val far = ridge(.732f, listOf(0f to .51f,.18f to .49f,.30f to .61f,.43f to .55f,
+        .51f to .62f,.60f to .59f,.68f to .655f,.75f to .632f,.82f to .58f,.92f to .61f,1f to .48f))
+    val middle = ridge(.736f, listOf(0f to .42f,.13f to .52f,.22f to .49f,.37f to .65f,
+        .49f to .61f,.64f to .72f,.73f to .73f,.84f to .66f,.94f to .55f,1f to .53f))
+    val shore = ridge(.77f, listOf(0f to .58f,.15f to .61f,.28f to .68f,.36f to .655f,
+        .55f to .752f,.6f to .77f,.82f to .77f,.93f to .682f,1f to .63f), .033f)
+    val near = ridge(1f, listOf(0f to .62f,.15f to .725f,.28f to .753f,.42f to .86f,
+        .55f to .91f,.72f to .97f,.87f to .84f,1f to .716f), .084f)
+    val dusk = Brush.verticalGradient(listOf(Color.Transparent, night), h * .78f, h)
+    val shade = Brush.horizontalGradient(listOf(Color(0x99202A4D),Color.Transparent), endX = w*.66f)
+    val reflection = List(68) {
+        val d = rng.nextFloat()
+        val x = sun.x + (rng.nextFloat()-.5f) * radius * (1.8f - d)
+        val y = water + d * h * .18f
+        Offset(x,y) to Offset(x + rng.nextFloat()*radius*.58f,y)
+    }
+    onDrawBehind {
+        drawRect(night)
+        if (h <= 0f || w <= 0f) return@onDrawBehind
+        clipRect(bottom = h) {
+            drawRect(sky)
+            clipRect(bottom = water) {
+                drawRect(haze)
+                stars.forEachIndexed { i, p ->
+                    drawCircle(Color.White, if (i % 7 == 0) .8.dp.toPx() else .45.dp.toPx(), p, .25f + (i%4)*.12f)
+                }
+                drawCircle(disk, radius, sun)
+                drawPath(far, Color(0xFF977A9D))
+                drawPath(middle, Color(0xFF595781))
+            }
+            reflection.forEachIndexed { i, (a,b) ->
+                drawLine(Color(0xFFFFCEA8), a, b, .65.dp.toPx(), alpha = .18f + i%4*.11f)
+            }
+            drawPath(shore, Color(0xFF31385F))
+            drawPath(near, night)
+            drawRect(shade)
+            drawRect(dusk)
+            if (dim > 0f) drawRect(night.copy(alpha = dim))
+        }
+    }
+}
+
+internal enum class InboxFilter { ALL, UNREAD, GROUPS }
+
+@Composable
+internal fun HorizonFilters(current: InboxFilter, unread: Int, choose: (InboxFilter) -> Unit) {
+    val c = LocalChat.current
+    val view = LocalView.current
+    LazyRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp),
+        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 4.dp)) {
+        InboxFilter.entries.forEach { item ->
+            item(key = item.name) {
+                val selected = current == item
+                val name = when (item) {
+                    InboxFilter.ALL -> L("Усі")
+                    InboxFilter.UNREAD -> L("Непрочитані")
+                    InboxFilter.GROUPS -> L("Групи")
+                }
+                Row(Modifier.clip(CircleShape).background(if (selected) Color(0xFFD5D1FF) else c.card)
+                    .selectable(selected, role = Role.Tab) {
+                        if (!selected) { Haptic.tick(view); choose(item) }
+                    }.heightIn(min = 38.dp).padding(horizontal = 17.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(name, color = if (selected) night else c.secondary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                    if (item == InboxFilter.UNREAD && unread > 0) {
+                        Spacer(Modifier.width(7.dp))
+                        Text(unread.toString(), color = if (selected) night else c.accent2, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun HorizonDock(current: Int, modifier: Modifier, unread: Int, go: (Int) -> Unit) {
+    val c = LocalChat.current
+    val view = LocalView.current
+    val destinations = listOf(Lu.MessageCircle to L("Чати"), Lu.Phone to L("Дзвінки"),
+        Lu.NotebookPen to L("Нотатки"), Lu.Settings to L("Налаштування"))
+    Row(modifier.fillMaxWidth().padding(horizontal = 14.dp).clip(RoundedCornerShape(30.dp))
+        .background(Color(0xFF202A44)).padding(5.dp), verticalAlignment = Alignment.CenterVertically) {
+        destinations.forEachIndexed { i, (icon, label) ->
+            val on = i == current
+            Row(Modifier.weight(if (on) 1.85f else 1f).clip(CircleShape)
+                .background(if (on) Color(0xFF393F68) else Color.Transparent)
+                .selectable(on, role = Role.Tab) { if (!on) { Haptic.tick(view); go(i) } }
+                .heightIn(min = 48.dp).padding(horizontal = 6.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
+                Box {
+                    Icon(icon, label, tint = if (on) Color(0xFFDBD8FF) else c.secondary, modifier = Modifier.size(22.dp))
+                    if (i == 0 && unread > 0 && !on) Box(Modifier.align(Alignment.TopEnd).size(8.dp)
+                        .background(Color(0xFFFFB39E), CircleShape))
+                }
+                if (on) Text(label, fontSize = 13.sp, color = c.text, fontWeight = FontWeight.SemiBold,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 8.dp))
+            }
+        }
+    }
+}
+
+@Composable
+internal fun Modifier.nightBackdrop(): Modifier =
+    if (LocalChat.current.horizon) lakeside(dim = .36f) else auroraStatic(DarkChat)

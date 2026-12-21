@@ -4,7 +4,7 @@ import ua.dvoie.chat.ui.Rd
 
 import ua.dvoie.chat.L
 
-import ua.dvoie.chat.ui.auroraStatic
+import ua.dvoie.chat.ui.nightBackdrop
 
 import android.Manifest
 import android.app.Notification
@@ -389,7 +389,7 @@ private val CallBg = Brush.verticalGradient(listOf(Color(0xFF2A1B5E), Color(0xFF
 private fun IncomingScreen(inc: CallManager.Incoming, chat: Chat?, onAccept: () -> Unit, onDecline: () -> Unit) {
     val t = rememberInfiniteTransition(label = "ring")
     val pulse by t.animateFloat(1f, 1.12f, infiniteRepeatable(tween(900), RepeatMode.Reverse), label = "p")
-    Box(Modifier.fillMaxSize().auroraStatic(ua.dvoie.chat.ui.DarkChat).statusBarsPadding().navigationBarsPadding()) {
+    Box(Modifier.fillMaxSize().nightBackdrop().statusBarsPadding().navigationBarsPadding()) {
         Column(Modifier.fillMaxWidth().padding(top = 90.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Avatar(chat?.peerName ?: "", chat?.peerPhoto, inc.peerUid, 130.dp, Modifier.scale(pulse))
             Spacer(Modifier.height(24.dp))
@@ -439,7 +439,7 @@ private fun InCall(s: CallSession, chat: Chat?) {
     }
     val showRemote = s.video && remote != null && phase == CallSession.Phase.Active
 
-    Box(Modifier.fillMaxSize().auroraStatic(ua.dvoie.chat.ui.DarkChat)) {
+    Box(Modifier.fillMaxSize().nightBackdrop()) {
         if (showRemote) VideoView(remote!!, mirror = false, modifier = Modifier.fillMaxSize())
         Column(
             Modifier.fillMaxWidth().statusBarsPadding().padding(top = if (showRemote) 16.dp else 90.dp),

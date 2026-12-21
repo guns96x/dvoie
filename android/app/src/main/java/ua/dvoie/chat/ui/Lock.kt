@@ -277,7 +277,7 @@ fun LockScreen() {
     }
 
     Box(
-        Modifier.fillMaxSize().auroraStatic(DarkChat)
+        Modifier.fillMaxSize().nightBackdrop()
             .clickable(enabled = false) {}.statusBarsPadding().navigationBarsPadding()
     ) {
         Column(Modifier.fillMaxSize().padding(top = 70.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -443,7 +443,7 @@ private fun PinSetup(
     var err by remember { mutableStateOf(false) }
     val shake = remember { Animatable(0f) }
     val scope = rememberCoroutineScope()
-    Box(Modifier.fillMaxSize().auroraStatic(DarkChat).statusBarsPadding().navigationBarsPadding()) {
+    Box(Modifier.fillMaxSize().nightBackdrop().statusBarsPadding().navigationBarsPadding()) {
         IconButton(onCancel, Modifier.padding(4.dp)) { Icon(Lu.ChevronLeft, L("Назад"), tint = Color.White) }
         Column(Modifier.fillMaxSize().padding(top = 90.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Text(if (first == null) title else L("Повторіть код"), color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
