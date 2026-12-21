@@ -148,7 +148,7 @@ private fun SharedHub(nav: NavController, chats: List<Chat>, wishes: Boolean) {
         (if (wishes) wl[ch.chatId]?.maxOfOrNull { it.ts } else notes[ch.chatId]?.maxOfOrNull { it.ts }) ?: 0L
     }
     Box(Modifier.fillMaxSize().auroraStatic(c)) {
-        if (c.scenic) Spacer(Modifier.fillMaxWidth().height(210.dp).scene(c, .68f))
+        if (c.scenic) Spacer(Modifier.fillMaxWidth().height(210.dp).then(rememberScene(c, .68f)))
         Column(Modifier.fillMaxSize()) {
             SharedTopBar(if (wishes) L("Список бажань") else L("Спільне")) { nav.back() }
             Text(if (wishes) L("З кожною людиною — свій список бажань.") else L("З кожною людиною й групою — свій спільний простір: нотатки, покупки, нагадування."),

@@ -194,7 +194,7 @@ fun AppearanceScreen(nav: NavController) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
             // Живе прев'ю
             Column(Modifier.padding(14.dp).fillMaxWidth().clip(Rd.l)
-                .background(c.wallBrush).then(if (Looks.wall.intValue == 0 && Looks.myWall.intValue == 0) Modifier.scene(c, .48f) else Modifier).padding(14.dp),
+                .background(c.wallBrush).then(androidx.compose.runtime.remember(c, Looks.wall.intValue, Looks.myWall.intValue) { if (Looks.wall.intValue == 0 && Looks.myWall.intValue == 0) Modifier.scene(c, .48f) else Modifier }).padding(14.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 PreviewBubble(L("Привіт! Як тобі нова тема? 😊"), out = false)
                 PreviewBubble(L("Дуже гарно! ❤️"), out = true)
@@ -323,7 +323,7 @@ private fun SkinPicker() {
                     Column(Modifier.weight(1f).clickable { Haptic.tick(view); Skins.set(s.id) },
                         horizontalAlignment = Alignment.CenterHorizontally) {
                         Box(Modifier.fillMaxWidth().aspectRatio(0.82f).clip(Rd.m).background(bg)
-                            .scene(pal, heightFraction = .62f)
+                            .then(androidx.compose.runtime.remember(pal) { Modifier.scene(pal, heightFraction = .62f) })
                             .border(if (sel) 3.dp else 1.dp, if (sel) c.accent else acc.copy(alpha = 0.35f), Rd.m)
                             .padding(9.dp)) {
                             // міні-іконка стилю

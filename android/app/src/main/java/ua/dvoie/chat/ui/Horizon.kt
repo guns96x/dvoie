@@ -164,4 +164,4 @@ internal fun BottomDock(current: Int, modifier: Modifier, unread: Int, go: (Int)
 
 @Composable
 internal fun Modifier.nightBackdrop(): Modifier =
-    LocalChat.current.let { if (it.dark) it else DarkChat }.let { auroraStatic(it).scene(it, dim = .36f) }
+    LocalChat.current.let { if (it.dark) it else DarkChat }.let { c -> then(androidx.compose.runtime.remember(c) { Modifier.auroraStatic(c).scene(c, dim = .36f) }) }

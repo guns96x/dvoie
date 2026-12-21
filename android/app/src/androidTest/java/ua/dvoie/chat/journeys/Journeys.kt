@@ -185,6 +185,28 @@ class Journeys {
         }
     }
 
+    /** Кожен стиль малює свою сцену й ту саму розкладку: заголовок, фільтри, розмова з дзвінком у шапці. */
+    @Test fun everyStyle() {
+        val before = Skins.current.value.id
+        try {
+            J.launchFake().use {
+                Skins.all.forEach { s ->
+                    InstrumentationRegistry.getInstrumentation().runOnMainSync { Skins.set(s.id) }
+                    rule.waitText(t("Непрочитані")).assertIsDisplayed()
+                    rule.waitText("Оксана").assertIsDisplayed()
+                }
+                rule.waitText("Оксана").performClick()
+                rule.waitDesc(t("Дзвінок")).assertIsDisplayed()
+                Skins.all.forEach { s ->
+                    InstrumentationRegistry.getInstrumentation().runOnMainSync { Skins.set(s.id) }
+                    rule.waitDesc(t("Дзвінок")).assertIsDisplayed()
+                }
+            }
+        } finally {
+            InstrumentationRegistry.getInstrumentation().runOnMainSync { Skins.set(before) }
+        }
+    }
+
     /** Стиль «Чорна» (AMOLED): справді чорна основа (і повертаємо як було). */
     @Test fun pickBlackStyle() {
         val before = Skins.current.value.id

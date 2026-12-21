@@ -1,5 +1,7 @@
 package ua.dvoie.chat.ui
 
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
@@ -8,7 +10,6 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.PathOperation
@@ -16,9 +17,12 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
-import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.graphics.layer.CompositingStrategy
+import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.unit.IntSize
 import kotlin.math.abs
 import kotlin.math.exp
 import kotlin.math.sin
@@ -57,18 +61,22 @@ internal fun Modifier.scene(c: ChatColors, dim: Float = 0f, heightFraction: Floa
         }
         val mask = if (top < 1f) Brush.verticalGradient(0f to Color.Black, .66f to Color.Black, 1f to Color.Transparent, endY = h)
             else Brush.verticalGradient(0f to Color.Transparent, .34f to Color.Black, .74f to Color.Black, 1f to Color.Transparent, endY = h)
-        val layer = Paint().apply { alpha = 1f - dim }
-        val area = Size(w, h)
-        onDrawBehind {
-            withTransform({ translate(0f, top); clipRect(0f, 0f, w, h) }) {
-                drawIntoCanvas { it.saveLayer(Rect(Offset.Zero, area), layer) }
-                art()
-                drawRect(mask, size = area, blendMode = BlendMode.DstIn)
-                drawIntoCanvas { it.restore() }
+        // Малюємо один раз у шар-текстуру: гортання списку чи пульс аватарки поверх нічого не перемальовує
+        val layer = obtainGraphicsLayer().apply {
+            compositingStrategy = CompositingStrategy.Offscreen
+            alpha = 1f - dim
+            record(size = IntSize(w.toInt(), h.toInt())) {
+                clipRect(0f, 0f, w, h) { art(); drawRect(mask, size = Size(w, h), blendMode = BlendMode.DstIn) }
             }
         }
+        onDrawBehind { translate(0f, top) { drawLayer(layer) } }
     }
 }
+
+/** Та сама сцена, але одна на всі рекомпозиції: інакше контури рахувались би наново щокадру (пульс аватарки на екрані дзвінка). */
+@Composable
+internal fun rememberScene(c: ChatColors, dim: Float = 0f, heightFraction: Float = 1f): Modifier =
+    remember(c, dim, heightFraction) { Modifier.scene(c, dim, heightFraction) }
 
 /** Силует хребта (і сосен на ньому, якщо [forest] > 0). Координати точок — частки від [w] і [h]. */
 internal fun ridgePath(w: Float, h: Float, rng: Random, floor: Float, points: List<Pair<Float, Float>>, forest: Float = 0f): Path {
@@ -194,7 +202,7 @@ private fun bar(c: ChatColors, w: Float, h: Float, px: Float): DrawScope.() -> U
         }
     }
     val board = Brush.radialGradient(listOf(Color(0xFFB9772B), Color(0xFF3B2413)), Offset(lamp.x, shelf), w * .55f)
-    val top = Brush.radialGradient(listOf(Color(0xFFD99A45), Color(0xFF4A2D17)), Offset(w * .62f, desk), w * .5f)
+    val top = Brush.radialGradient(listOf(Color(0xFFE2A552), Color(0x00D99A45)), Offset(w * .72f, desk), w * .36f)   // не доходить до заголовка ліворуч
     val wood = Brush.verticalGradient(listOf(Color(0xFF3A2313), base), desk, h)
     // склянка
     val gx = w * .78f; val gb = desk + u * .085f; val gt = gb - u * .20f; val g1 = u * .088f; val g0 = u * .074f
@@ -210,7 +218,7 @@ private fun bar(c: ChatColors, w: Float, h: Float, px: Float): DrawScope.() -> U
         drawRect(light, size = Size(w, h))
         bottles.forEach { b ->
             drawPath(b.path, b.fill)
-            drawLine(Color(0xFFFFE1A8), b.shine.first, b.shine.second, 1.1f * px, StrokeCap.Round, alpha = .12f + .6f * b.lit)
+            drawLine(Color(0xFFFFE1A8), b.shine.first, b.shine.second, 1.1f * px, StrokeCap.Round, alpha = .05f + .62f * b.lit * b.lit)
         }
         drawRect(board, Offset(0f, shelf), Size(w, u * .016f))
         drawRect(Brush.verticalGradient(listOf(Color(0x99000000), Color.Transparent), shelf + u * .016f, desk), Offset(0f, shelf + u * .016f), Size(w, desk - shelf))

@@ -590,9 +590,10 @@ fun Bubble(
                         val mine = m.reactionMine == e
                         Text(
                             if (count > 1) "$e $count" else e, fontSize = 15.sp,
-                            color = if (mine) Color.White else c.text,
+                            color = c.text,
                             modifier = Modifier.padding(end = 4.dp).clip(Rd.s)
-                                .background(if (mine) c.accent else c.card)
+                                .background(if (mine) androidx.compose.ui.graphics.lerp(c.card.copy(alpha = 1f), c.accent, if (c.dark) .28f else .14f) else c.card)
+                                .then(if (mine) Modifier.border(1.dp, c.accent.copy(alpha = .8f), Rd.s) else Modifier)   // моя — обідком: суцільний акцент ховав червоне серце
                                 .clickable { Haptic.tick(swipeView); Repo.react(m, e) }
                                 .padding(horizontal = 9.dp, vertical = 3.dp)
                         )
@@ -648,7 +649,7 @@ private fun VoiceContent(m: Msg, out: Boolean, title: String = "") {
     val mine = st.id == m.id
     val accent = if (out) c.textOut else c.accent
     val ready = m.localPath != null && m.dl == 0
-    val onAcc = if (out) c.accent else Color.White
+    val onAcc = if (out) c.outGradient.last() else c.onAccent   // значок на кружку: читається в кожному стилі
     Row(Modifier.padding(start = 6.dp, end = 12.dp, top = 5.dp, bottom = 0.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(
             Modifier.size(38.dp).clip(CircleShape).background(accent)
@@ -772,7 +773,7 @@ private fun Waveform(code: String?, seed: String, progress: Float, active: Color
 private fun FileContent(m: Msg, out: Boolean) {
     val c = LocalChat.current
     val accent = if (out) c.textOut else c.accent
-    val onAcc = if (out) c.accent else Color.White
+    val onAcc = if (out) c.outGradient.last() else c.onAccent   // значок на кружку: читається в кожному стилі
     Row(Modifier.padding(start = 8.dp, end = 12.dp, top = 8.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(46.dp).clip(CircleShape).background(accent), contentAlignment = Alignment.Center) {
             if (m.dl != 0 && m.dl != 3) LoadRing(m.id, onAcc, 30.dp)

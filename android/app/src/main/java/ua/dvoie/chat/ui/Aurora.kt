@@ -105,8 +105,8 @@ fun AuroraBackground(modifier: Modifier = Modifier, variant: Int = 0, content: @
     val compact = androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp < 550
     // сцена стилю: у списку — в шапці, у чаті — приглушено внизу; окремим шаром, щоб не перемальовувати
     val scene: @Composable BoxScope.() -> Unit = {
-        if (c.scenic) Spacer(if (variant == 0) Modifier.fillMaxWidth().height(if (compact) 100.dp else 216.dp).graphicsLayer().scene(c, if (compact) .55f else 0f)
-            else Modifier.matchParentSize().graphicsLayer().scene(c, dim = if (c.horizon) .57f else .62f, heightFraction = .82f))
+        if (c.scenic) Spacer(if (variant == 0) Modifier.fillMaxWidth().height(if (compact) 100.dp else 216.dp).then(rememberScene(c, if (compact) .55f else 0f))
+            else Modifier.matchParentSize().then(rememberScene(c, if (c.horizon) .57f else .62f, .82f)))
     }
     if (c.horizon) {
         Box(modifier.background(c.bg)) { scene(); content() }
@@ -157,11 +157,11 @@ fun AuroraBackground(modifier: Modifier = Modifier, variant: Int = 0, content: @
             drawRect(Brush.radialGradient(0.55f to Color.Transparent, 1f to Color.Black.copy(alpha = if (c.dark) 0.35f else 0.06f),
                 center = Offset(w / 2, h * 0.45f), radius = h * 0.75f))
         })
-        scene()
         // Фактура стилю (зерно, шкіра, сталь…) — нерухома, окремим шаром
         Textures.brush(c)?.let { b ->
             Spacer(Modifier.matchParentSize().graphicsLayer(alpha = Textures.alpha(c)).background(b))
         }
+        scene()   // над фактурою: на картинці вона лише каламутить
         content()
     }
 }
