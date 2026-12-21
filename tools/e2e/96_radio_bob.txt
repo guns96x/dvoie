@@ -5,3 +5,8 @@ expect alice Звичайне голосове надіслано @R
 expectnoradio alice
 send alice Без рації @R
 expectradio alice
+send alice Чую @R
+expectgroup Рація-@R 3
+expect g:Рація-@R Усі на рацію @R
+send g:Рація-@R Боб тут @R
+expectradio g:Рація-@R

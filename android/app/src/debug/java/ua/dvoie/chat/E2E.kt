@@ -88,7 +88,7 @@ object E2E {
     }
 
     // ---- «ефір» мережі Dvoie для перевірок: документи _radio на локальному Firestore, REST «Bearer owner» (обходить правила, лише емулятор) ----
-    private val radio = "http://10.0.2.2:8080/v1/projects/dvoie-chat-1611/databases/(default)/documents/_radio"
+    private val radio = "http://10.0.2.2:${DvoieApp.emuDb}/v1/projects/dvoie-chat-1611/databases/(default)/documents/_radio"
     private fun radioReq(method: String, url: String, body: String? = null): String = kotlinx.coroutines.runBlocking(kotlinx.coroutines.Dispatchers.IO) {
         val c = java.net.URL(url).openConnection() as java.net.HttpURLConnection
         c.requestMethod = method; c.setRequestProperty("Authorization", "Bearer owner")
@@ -102,7 +102,7 @@ object E2E {
     }
     private fun radioClear() {
         val docs = org.json.JSONObject(radioReq("GET", "$radio?pageSize=500").ifEmpty { "{}" }).optJSONArray("documents") ?: return
-        for (n in 0 until docs.length()) radioReq("DELETE", "http://10.0.2.2:8080/v1/" + docs.getJSONObject(n).getString("name"))
+        for (n in 0 until docs.length()) radioReq("DELETE", "http://10.0.2.2:${DvoieApp.emuDb}/v1/" + docs.getJSONObject(n).getString("name"))
     }
     private suspend fun radioPull() {
         val docs = org.json.JSONObject(radioReq("GET", "$radio?pageSize=500").ifEmpty { "{}" }).optJSONArray("documents") ?: return
@@ -338,7 +338,8 @@ object E2E {
                 Repo.sendVoice(c, id, f, 3000, null, null, radio = true).join(); log("     radiosay ${a[1]}")
             }
             "expectnoradio" -> { val c = chatOf(a[1]); ok(ua.dvoie.chat.ui.Radio.calling[c] != true, "рація мовчить: ${a[1]}") }
-            "expectradio" -> { val c = chatOf(a[1]); ok(waitFor { ua.dvoie.chat.ui.Radio.calling[c] == true }, "рація кличе: ${a[1]}") }   // у нас вимкнена
+            "expectradio" -> { val c = chatOf(a[1]); ok(waitFor { ua.dvoie.chat.ui.Radio.calling[c] == true }, "рація кличе: ${a[1]}")
+                val v = Repo.dao.lastIn(c, 20).firstOrNull { !it.fromMe && it.type == "voice" }; ok(v?.localPath != null && v.remotePath == null, "голос прямо в повідомленні") }   // у нас вимкнена
             "bigfile" -> {   // bigfile <ціль> <КБ> — файл через хмарне сховище (більший за вбудовування)
                 val c = chatOf(a[1])
                 val f = File(ctx.cacheDir, "e2e_${System.currentTimeMillis()}.bin").apply { writeBytes(kotlin.random.Random.nextBytes(a[2].toInt() * 1024)) }

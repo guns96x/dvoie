@@ -104,20 +104,25 @@ object Radio {
 
     fun set(chatId: String, on: Boolean) {
         // рація надсилає звичайні голосові — одноразовий режим вимикаємо явно (його плашка зникає), а не мовчки обходимо
-        if (on) { chat = chatId; calling.remove(chatId); Repo.setOnce(chatId, false) }
-        else if (chat == chatId) { chat = null; queue.clear(); job?.cancel(); job = null }
+        if (!on && chat != chatId) return
+        queue.clear(); job?.cancel(); job = null   // черга іншого чату теж більше не потрібна
+        chat = if (on) chatId else null
+        if (on) { calling.remove(chatId); Repo.setOnce(chatId, false) }
     }
 
     /** Повідомлення [id] надіслано рацією — позначити в пейлоаді (Repo.payload). */
     fun sent(id: String) { mine += id }
     fun isMine(id: String) = id in mine
 
+    /** Чат відкрито перед очима, не заблоковано кодом і немає дзвінка. */
+    private fun canPlay(chatId: String) = Repo.foreground && Repo.activeChat == chatId && !AppLock.locked.value && !CallManager.busy
+
     /** Прийшло голосове з рації. */
     fun arrived(chatId: String, id: String, ts: Long) {
         if (abs(System.currentTimeMillis() - ts) > FRESH_MS) return
         scope.launch {
             if (chat != chatId) { calling[chatId] = true; return@launch }
-            if (!Repo.foreground || Repo.activeChat != chatId || CallManager.busy) return@launch
+            if (!canPlay(chatId)) return@launch
             queue.addLast(id)
             if (job?.isActive != true) job = scope.launch { while (true) say(chatId, queue.removeFirstOrNull() ?: break) }
         }
@@ -132,7 +137,7 @@ object Radio {
         while (m != null && m.localPath == null && !m.deleted && tries++ < 100) { delay(200); m = Repo.dao.msg(id) }
         while (talking) delay(50)
         val path = m?.takeIf { !it.deleted && !it.played }?.localPath ?: return
-        if (!Repo.foreground || Repo.activeChat != chatId || CallManager.busy) return
+        if (!canPlay(chatId)) return
         val c = Repo.dao.chat(chatId)
         val who = (if (c?.isGroup == true) Groups.members(c).firstOrNull { it.uid == m.sender }?.name else c?.peerName) ?: L("Співрозмовник")
         if (AudioPlayer.state.value.id != id) AudioPlayer.toggle(id, path, who, chatId)

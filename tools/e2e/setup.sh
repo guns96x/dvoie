@@ -19,7 +19,7 @@ for u in 0 10 11; do
   for p in POST_NOTIFICATIONS CAMERA RECORD_AUDIO ACCESS_FINE_LOCATION ACCESS_COARSE_LOCATION READ_CONTACTS; do
     adb shell pm grant --user $u $PKG android.permission.$p 2>/dev/null || true
   done
-  adb shell run-as $PKG --user $u sh -c "'mkdir -p files && touch files/emu'"
+  adb shell run-as $PKG --user $u sh -c "'mkdir -p files && echo ${FS_PORT:-8080} > files/emu'"
 done
 # увійшов: є сесія Firebase Auth і ключі Signal
 logged() { [ "$(adb shell "run-as $PKG --user $1 sh -c 'ls shared_prefs'" 2>/dev/null | tr -d '\r' | grep -cE 'auth\.api\.Store|^keys\.xml$')" = 2 ]; }

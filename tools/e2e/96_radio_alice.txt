@@ -7,3 +7,11 @@ expect bob Без рації @R
 radio bob on
 radiosay bob
 radio bob off
+expect bob Чую @R
+group Рація-@R bob,cat
+expectgroup Рація-@R 3
+send g:Рація-@R Усі на рацію @R
+expect g:Рація-@R Кіт тут @R
+expect g:Рація-@R Боб тут @R
+radiosay g:Рація-@R
+expect g:Рація-@R Кіт чує @R

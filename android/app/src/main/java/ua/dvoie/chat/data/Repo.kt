@@ -1297,6 +1297,8 @@ object Repo {
     private const val MAX_UPLOAD = 199L * 1024 * 1024
     /** До цього розміру файл їде прямо в зашифрованому повідомленні (голосові до ~1,5 хв, дрібні фото). */
     private const val INLINE_MAX = 350_000L
+    /** Рація в групі: голос × учасників, що ще їде прямо в повідомленнях (10 с для ~13 людей); більше — через сховище. */
+    private const val RADIO_GROUP_MAX = 400_000L
 
     /**
      * Одна спроба доставки; false — не вдалося (мережа тощо), статус не чіпаємо — фоновий робітник повторить.
@@ -1316,9 +1318,13 @@ object Repo {
         return try {
             val f = m.localPath?.let { File(it) }
             val needsFile = f != null && m.remotePath == null && m.type in MEDIA_TYPES
-            if (needsFile && !Groups.isGroupId(m.chatId) && m.type in setOf("voice", "image", "sticker") && f!!.length() in 1..INLINE_MAX) {
+            // у групі файл один на всіх у сховищі; рація ж має звучати одразу — короткий голос кладемо кожному в його конверт
+            val inline = needsFile && f!!.length() > 0 && if (Groups.isGroupId(m.chatId))
+                ua.dvoie.chat.ui.Radio.isMine(m.id) && f.length() * Groups.membersOf(m.chatId).size <= RADIO_GROUP_MAX
+            else m.type in setOf("voice", "image", "sticker") && f.length() <= INLINE_MAX
+            if (inline) {
                 val j = m.payload().put("m", JSONObject()
-                    .put("inl", Crypto.b64e(f.readBytes())).put("mime", m.mime ?: "")
+                    .put("inl", Crypto.b64e(f!!.readBytes())).put("mime", m.mime ?: "")
                     .put("w", m.width).put("h", m.height).put("d", m.durationMs)
                     .put("n", m.fileName ?: "").put("s", f.length()).put("th", m.thumb ?: ""))
                 sendPayload(m.chatId, m.id, j)

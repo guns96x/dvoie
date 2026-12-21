@@ -19,6 +19,8 @@ class DvoieApp : Application(), SingletonImageLoader.Factory {
     companion object {
         /** Застосунок працює з локальним сервером (лише debug). */
         var emu = false; private set
+        /** Порт локальної бази: число у files/emu або 8080. */
+        var emuDb = 8080; private set
     }
 
     override fun onCreate() {
@@ -27,8 +29,9 @@ class DvoieApp : Application(), SingletonImageLoader.Factory {
         // Увімкнути: adb shell run-as ua.dvoie.chat touch files/emu (див. docs/TESTING.md)
         if (BuildConfig.DEBUG && java.io.File(filesDir, "emu").exists()) runCatching {
             val host = "10.0.2.2"
+            emuDb = java.io.File(filesDir, "emu").readText().trim().toIntOrNull() ?: 8080
             com.google.firebase.Firebase.auth.useEmulator(host, 9099)
-            com.google.firebase.Firebase.firestore.useEmulator(host, 8080)
+            com.google.firebase.Firebase.firestore.useEmulator(host, emuDb)
             com.google.firebase.Firebase.storage.useEmulator(host, 9199)
             emu = true
         }
