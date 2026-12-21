@@ -1,4 +1,5 @@
-New: every style has its own hand-drawn scene — northern lights, bar, factory, topographic map, neon city, ink mountains — plus the new “Horizon” style with an evening lake. Settings → Themes and colors.
-Easier: All / Unread / Groups filters, search right in the chat list, one-tap call in the chat header.
-Calls: turn on video mid-call. Chat: drag the “down” button to scroll, farther is faster.
-Video notes no longer jump back while you scroll. The AI assistant has been removed.
+New: every style has its own hand-drawn scene, plus the “Horizon” style with an evening lake. Settings → Themes and colors.
+Chat panel: pull the header down once, then again. Choose its buttons and look in Settings → Chat panel.
+Easier: All / Unread / Groups filters, one-tap call, video mid-call.
+Chat: drag the “down” button, farther is faster. Video notes no longer jump back while you scroll.
+The AI assistant has been removed.

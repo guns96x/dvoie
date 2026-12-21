@@ -232,26 +232,6 @@ private fun TypingBubble(kind: String) {
 }
 
 @Composable
-private fun HeaderAction(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, primary: Boolean = false, onClick: () -> Unit) {
-    val c = LocalChat.current
-    // Дотик — по всій плитці (кружок + підпис), а відгук лише в самому кружку: хвиля всередині кола
-    // й легке «пружне» стискання. Раніше хвиля без меж малювала великий сірий ореол поверх підпису.
-    val src = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
-    val pressed by src.collectIsPressedAsState()
-    val press by animateFloatAsState(if (pressed) 0.9f else 1f, spring(dampingRatio = 0.5f, stiffness = 700f), label = "act")
-    Column(Modifier.width(58.dp).clickable(src, null, onClick = onClick), horizontalAlignment = Alignment.CenterHorizontally) {
-        Box(
-            Modifier.size(48.dp).graphicsLayer { scaleX = press; scaleY = press }
-                .then(if (primary) Modifier.softShadow(CircleShape, 12.dp, Aurora.glow(c, 0.5f)).clip(CircleShape).background(c.brand) else Modifier.glass(CircleShape, depth = 6.dp))
-                .clip(CircleShape).indication(src, androidx.compose.material3.ripple()),
-            contentAlignment = Alignment.Center
-        ) { Icon(icon, label, tint = if (primary) Color.White else c.text, modifier = Modifier.size(20.dp)) }
-        Spacer(Modifier.height(5.dp))
-        Text(label, fontSize = 11.sp, color = c.text.copy(alpha = 0.85f), maxLines = 1)
-    }
-}
-
-@Composable
 private fun UnreadDivider() {
     val c = LocalChat.current
     // Тонка лінія кольором акценту, як роздільник дати — капсула з рамкою виглядала як кнопка (аудит 07.12)
@@ -594,7 +574,6 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
     }
 
     // Меню чату, вимкнення сповіщень, пошук, очищення.
-    var chatMenu by remember { mutableStateOf(false) }
     var soundsDlg by remember { mutableStateOf(false) }
     var locSheet by remember { mutableStateOf(false) }
     var packSheet by remember { mutableStateOf<String?>(null) }
@@ -674,6 +653,8 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
     LaunchedEffect(vc.active) { while (vc.active) { Repo.activity(chatId, "round"); delay(4000) } }
     // Розгорнута панель шапки: відкривається тапом/свайпом униз по смужці, закривається тапом поза нею
     var expanded by remember(chatId) { mutableStateOf(false) }
+    var deep by remember(chatId) { mutableStateOf(false) }   // другий рівень шторки — усі функції
+    LaunchedEffect(expanded) { if (!expanded) deep = false }
     AuroraBackground(Modifier.fillMaxSize(), variant = 1) {
     Box(Modifier.fillMaxSize().then(if (Looks.wall.intValue == 0 && Looks.myWall.intValue == 0) Modifier else Modifier.wallpaper(c))
         // візерунок — у будь-якому стилі, кольором його акценту
@@ -891,14 +872,7 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
                 Row(
                     Modifier.fillMaxWidth(.95f).height(if (c.horizon) 54.dp else 48.dp)
                         .glass(RoundedCornerShape(if (c.horizon) 27.dp else 24.dp), depth = 14.dp)
-                        .pointerInput(Unit) {
-                            var acc = 0f
-                            detectVerticalDragGestures(onDragStart = { acc = 0f }) { ch, dy ->
-                                ch.consume(); acc += dy
-                                if (acc > 16.dp.toPx() && !expanded) { expanded = true; Haptic.tick(hv) }
-                                else if (acc < -16.dp.toPx() && expanded) expanded = false
-                            }
-                        },
+                        .panelDrag({ if (deep) 2 else if (expanded) 1 else 0 }) { l -> expanded = l > 0; deep = l > 1; if (l > 0) Haptic.tick(hv) },
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Box(Modifier.size(42.dp).clip(CircleShape).clickable { nav.back() }, contentAlignment = Alignment.Center) {
@@ -1246,15 +1220,9 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
                 ) {
                     Column(
                         Modifier.padding(start = 14.dp, end = 14.dp, bottom = 6.dp).fillMaxWidth()
-                            .pointerInput(Unit) {
-                                var acc = 0f
-                                detectVerticalDragGestures(onDragStart = { acc = 0f }) { ch, dy ->
-                                    acc += dy
-                                    if (acc < -24.dp.toPx() && expanded) { ch.consume(); expanded = false }
-                                }
-                            }
+                            .panelDrag({ if (deep) 2 else 1 }) { l -> expanded = l > 0; deep = l > 1; Haptic.tick(hv) }
                             .glass(Rd.l, strong = true, depth = 28.dp, opaque = true)
-                            .padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 12.dp)
+                            .padding(start = 16.dp, end = 16.dp, top = 16.dp)
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier.clip(Rd.m).clickable { expanded = false; nav.navigate(if (isGroup) "group/$chatId" else "peer/$chatId") }) {
@@ -1271,71 +1239,43 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
                                         color = if (online) c.online else c.secondary, fontSize = 13.sp)
                                 }
                             }
+                            if (deep) IconButton({ expanded = false; nav.navigate("settings/panel") }) {
+                                Icon(Lu.Pencil, L("Налаштувати панель"), tint = c.secondary, modifier = Modifier.size(19.dp))
+                            }
                         }
                         Spacer(Modifier.height(14.dp))
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            val muted = Prefs.isMuted(chatId)
-                            if (isGroup) {
-                                HeaderAction(Lu.Users, L("Учасники"), primary = true) { expanded = false; nav.navigate("group/$chatId") }
-                            } else {
-                                HeaderAction(Lu.Phone, L("Дзвінок"), primary = true) { expanded = false; startCall(false) }
-                                HeaderAction(Lu.Video, L("Відео")) { expanded = false; startCall(true) }
+                        val muted = Prefs.isMuted(chatId); val ttl = ChatSafety.ttlOf(chatId)
+                        fun go(act: () -> Unit): () -> Unit = { expanded = false; act() }
+                        PanelBody(buildList {
+                            if (!isGroup) {
+                                add(PanelButton(PanelFn.CALL, go { startCall(false) }, on = true))
+                                add(PanelButton(PanelFn.VIDEO, go { startCall(true) }))
                             }
-                            HeaderAction(Lu.Search, L("Пошук")) { expanded = false; searching = true }
+                            add(PanelButton(PanelFn.SEARCH, go { searching = true }))
                             // значок — поточний стан (дзвоник / перекреслений і підсвічений), підпис — дія (аудит 07.12)
-                            HeaderAction(if (muted) Lu.BellOff else Lu.Bell, if (muted) L("Увімкнути") else L("Тихо"), primary = muted) {
-                                if (muted) Prefs.setMute(chatId, 0) else muteMenu = true
-                            }
-                            Box {
-                                HeaderAction(Lu.Ellipsis, L("Ще")) { chatMenu = true }
-                        // Меню «Ще» — у стилі застосунку: заокруглене, з тонкою світлою рамкою скла й м'якою тінню,
-                        // групи розділені, небезпечне — окремо внизу (аудит 08.12: стандартне меню «нікуди не вписувалось»)
-                        GlassMenu(chatMenu, { chatMenu = false }) {
-                          MaterialTheme(typography = MaterialTheme.typography.copy(labelLarge = MaterialTheme.typography.labelLarge.copy(fontSize = 15.sp))) {
-                            // «Одноразове» — тепер у довгому дотику на «Надіслати» (08.12)
-                            if (!isGroup) DropdownMenuItem(text = { Text(L("Автовидалення") + ChatSafety.ttlOf(chatId).let { if (it > 0) ": " + ChatSafety.label(it) else "" }) },
-                                leadingIcon = { Icon(Lu.Timer, null, tint = c.accent) },
-                                onClick = { chatMenu = false; expanded = false; ttlDlg = true })
-                            if (!isGroup) DropdownMenuItem(text = { Text(if (secureChat) L("Дозволити скріншоти") else L("Заборонити скріншоти")) },
-                                leadingIcon = { Icon(Lu.EyeOff, null, tint = c.accent) },
-                                onClick = {
-                                    chatMenu = false; expanded = false
+                            add(PanelButton(PanelFn.MUTE, { if (muted) Prefs.setMute(chatId, 0) else muteMenu = true }, if (muted) Lu.BellOff else Lu.Bell,
+                                if (muted) L("Увімкнути сповіщення") else L("Вимкнути сповіщення"), if (muted) L("Увімкнути") else L("Тихо"), muted))
+                            if (!isGroup || (ch != null && ua.dvoie.chat.data.Groups.active(ch))) add(PanelButton(PanelFn.NOTES, go { nav.navigate("notes/$chatId") }))
+                            if (isGroup) add(PanelButton(PanelFn.INFO, go { nav.navigate("group/$chatId") }, Lu.Users, L("Про групу"), L("Учасники")))
+                            else add(PanelButton(PanelFn.INFO, go { nav.navigate("peer/$chatId") }))
+                            add(PanelButton(PanelFn.DATE, go { datePick = true }))
+                            add(PanelButton(PanelFn.SOUNDS, go { soundsDlg = true }, title = L("Звуки для {0}", ch?.peerName ?: L("чату"))))
+                            add(PanelButton(PanelFn.HOME, go { scope.launch { Shortcuts.pin(ctx, chatId) } }))
+                            add(PanelButton(PanelFn.CLEAR, go { clearAsk = true }))
+                            if (!isGroup) {
+                                add(PanelButton(PanelFn.WISHES, go { nav.navigate("wishes/$chatId") }))
+                                add(PanelButton(PanelFn.TTL, go { ttlDlg = true }, title = PanelFn.TTL.title + if (ttl > 0) ": " + ChatSafety.label(ttl) else "",
+                                    short = if (ttl > 0) ChatSafety.short(ttl) else PanelFn.TTL.short, on = ttl > 0))
+                                add(PanelButton(PanelFn.SECURE, go {
                                     Repo.setChatSecure(chatId, !secureChat)
-                                    android.widget.Toast.makeText(ctx, if (secureChat) L("Скріншоти в чаті дозволено") else L("Скріншоти в чаті заборонено для обох"), android.widget.Toast.LENGTH_SHORT).show()
-                                })
-                            MenuGap()
-                            DropdownMenuItem(text = { Text(L("Перейти до дати")) }, leadingIcon = { Icon(Lu.CalendarSearch, null, tint = c.accent) },
-                                onClick = { chatMenu = false; expanded = false; datePick = true })
-                            if (!isGroup || (ch != null && ua.dvoie.chat.data.Groups.active(ch))) DropdownMenuItem(text = { Text(L("Спільні нотатки")) }, leadingIcon = { Icon(Lu.NotebookPen, null, tint = c.accent) },
-                                onClick = { chatMenu = false; expanded = false; nav.navigate("notes/$chatId") })
-                            if (!isGroup) DropdownMenuItem(text = { Text(L("Список бажань")) }, leadingIcon = { Icon(Lu.Gift, null, tint = c.accent) },
-                                onClick = { chatMenu = false; expanded = false; nav.navigate("wishes/$chatId") })
-                            if (!isGroup && ua.dvoie.chat.music.Music.peerSharing[chatId] != true) DropdownMenuItem(
-                                text = { Text(L("Попросити ділитися музикою")) },
-                                leadingIcon = { Icon(Lu.MusicTwo, null, tint = c.accent) },
-                                onClick = {
-                                    chatMenu = false; expanded = false
+                                    Toast.makeText(ctx, if (secureChat) L("Скріншоти в чаті дозволено") else L("Скріншоти в чаті заборонено для обох"), Toast.LENGTH_SHORT).show()
+                                }, title = if (secureChat) L("Дозволити скріншоти") else L("Заборонити скріншоти"), on = secureChat))
+                                if (ua.dvoie.chat.music.Music.peerSharing[chatId] != true) add(PanelButton(PanelFn.MUSIC, go {
                                     ua.dvoie.chat.music.Music.requestFromPeer(chatId)
-                                    android.widget.Toast.makeText(ctx, L("Запит надіслано"), android.widget.Toast.LENGTH_SHORT).show()
-                                })
-                            DropdownMenuItem(text = { Text(L("Звуки для {0}", ch?.peerName ?: L("чату"))) },
-                                leadingIcon = { Icon(Lu.BellRing, null, tint = c.accent) },
-                                onClick = { chatMenu = false; expanded = false; soundsDlg = true })
-                            DropdownMenuItem(text = { Text(L("Додати на робочий стіл")) },
-                                leadingIcon = { Icon(Lu.HousePlus, null, tint = c.accent) },
-                                onClick = { chatMenu = false; expanded = false; scope.launch { Shortcuts.pin(ctx, chatId) } })
-                            MenuGap()
-                            DropdownMenuItem(text = { Text(if (isGroup) L("Про групу") else L("Шифрування і код безпеки")) }, leadingIcon = { Icon(if (isGroup) Lu.Users else Lu.Lock, null, tint = if (ch?.verified == true) c.online else c.accent) },
-                                onClick = { chatMenu = false; expanded = false; nav.navigate(if (isGroup) "group/$chatId" else "peer/$chatId") })
-                            MenuGap()
-                            DropdownMenuItem(text = { Text(L("Очистити історію"), color = MaterialTheme.colorScheme.error) },
-                                leadingIcon = { Icon(Lu.TrashTwo, null, tint = MaterialTheme.colorScheme.error) },
-                                onClick = { chatMenu = false; expanded = false; clearAsk = true })
-                          }
-                        }
-
+                                    Toast.makeText(ctx, L("Запит надіслано"), Toast.LENGTH_SHORT).show()
+                                }))
                             }
-                        }
+                        }, deep) { deep = it; Haptic.tick(hv) }
                     }
                 }
         }

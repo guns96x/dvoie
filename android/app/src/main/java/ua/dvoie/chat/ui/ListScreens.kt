@@ -678,6 +678,7 @@ fun SettingsScreen(nav: NavController, section: String? = null) {
                 SettingsItem(Lu.User, L("Акаунт"), L("Профіль, шифрування, вихід"), Color(0xFF7C5CFF)) { nav.navigate("settings/account") }
                 SettingsItem(Lu.BellRing, L("Сповіщення і звуки"), L("Мелодії, звуки в чаті, вібрація"), Color(0xFFF2B33D)) { nav.navigate("settings/notif") }
                 SettingsItem(Lu.Palette, L("Теми й кольори"), themeSub, Color(0xFF5B6CFF)) { nav.navigate("appearance") }
+                SettingsItem(Lu.LayoutGrid, L("Панель чату"), L("Кнопки під шапкою чату: які, де і як"), Color(0xFFE5508C)) { nav.navigate("settings/panel") }
                 SettingsItem(Lu.Shield, L("Конфіденційність і безпека"), if (AppLock.enabled.value) L("Код-пароль увімкнено") else L("Код-пароль, відбиток, скріншоти"), Color(0xFF3A8DFF), divider = false) { nav.navigate("security") }
             }
             SettingsGroup(null) {
@@ -754,6 +755,7 @@ fun SettingsScreen(nav: NavController, section: String? = null) {
                 }
                 "activity" -> SettingsGroup(L("Музика й ігри")) { ua.dvoie.chat.music.MusicSettingsRows() }
                 "quiet" -> QuietSettings()
+                "panel" -> PanelSettings()
                 "feedback" -> FeedbackSettings()
                 "licenses" -> LicensesSettings()
                 "backup" -> BackupSettings()
@@ -780,7 +782,7 @@ fun SettingsScreen(nav: NavController, section: String? = null) {
             Spacer(Modifier.navigationBarsPadding().height(if (section == null) 96.dp else 16.dp))
         }
     }
-    if (section != null) PinnedBackBar(when (section) { "account" -> L("Акаунт"); "notif" -> L("Сповіщення і звуки"); "activity" -> L("Зараз грає"); "quiet" -> L("Тихий режим"); "feedback" -> L("Ідеї та помилки"); "licenses" -> L("Ліцензії"); "backup" -> L("Резервна копія"); else -> L("Застосунок") },
+    if (section != null) PinnedBackBar(when (section) { "account" -> L("Акаунт"); "notif" -> L("Сповіщення і звуки"); "activity" -> L("Зараз грає"); "quiet" -> L("Тихий режим"); "panel" -> L("Панель чату"); "feedback" -> L("Ідеї та помилки"); "licenses" -> L("Ліцензії"); "backup" -> L("Резервна копія"); else -> L("Застосунок") },
         { 1f }, { nav.back() }, Modifier.align(Alignment.TopCenter))
     if (section == null) {
         PinnedBackBar(meP?.name ?: profile?.name ?: L("Налаштування"), progress, null, Modifier.align(Alignment.TopCenter))

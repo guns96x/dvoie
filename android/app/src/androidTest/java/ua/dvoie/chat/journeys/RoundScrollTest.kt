@@ -59,8 +59,11 @@ class RoundScrollTest {
 
     /** Відкрити чат із кружечками й запустити верхній; повертає його місце. */
     private fun playing(body: (Rect) -> Unit) { J.launchFake("long" to true, "roundtest" to true).use {
-        // кружечок-заглушка від тесту експорту (не відео) заважав би: стоїть останнім
-        runBlocking { Repo.dao.run { msg("EX4")?.let { update(it.copy(deleted = true)) } } }
+        // кружечки — найновіші: інші тести лишають у чаті свої повідомлення, а «EX4» — узагалі не відео
+        fun msg(id: String) = runBlocking { Repo.dao.msg(id) }
+        until("немає тестових кружечків") { msg("RT1") != null && msg("RT2") != null }
+        val now = System.currentTimeMillis()
+        runBlocking { Repo.dao.update(msg("RT1")!!.copy(ts = now)); Repo.dao.update(msg("RT2")!!.copy(ts = now + 1)) }
         wait("Оксана").let { sh("input tap ${it.centerX()} ${it.centerY()}") }
         wait(L("Кружечок")); Thread.sleep(1_500)
         val b = wait(L("Кружечок"))

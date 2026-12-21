@@ -32,6 +32,7 @@ import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.lifecycle.Lifecycle
@@ -187,6 +188,31 @@ class Journeys {
             }
         } finally {
             InstrumentationRegistry.getInstrumentation().runOnMainSync { Skins.set(before) }
+        }
+    }
+
+    /** Шторка чату: перший рівень — 5 кнопок, другий — решта; олівець → налаштування, прибрана кнопка з панелі зникає. */
+    @Test fun chatPanel() {
+        val inst = InstrumentationRegistry.getInstrumentation()
+        fun reset() = inst.runOnMainSync { ua.dvoie.chat.ui.PanelPrefs.reset() }
+        fun has(s: String) = rule.onAllNodesWithText(s).fetchSemanticsNodes().isNotEmpty()
+        J.launchFake().use {
+            reset()
+            try {
+                rule.waitText("Оксана").performClick()
+                rule.waitDesc(t("Розгорнути")).performClick()
+                rule.waitText(t("Нотатки"))
+                assertTrue("другий рівень видно одразу", !has(t("Ярлик")))
+                rule.waitDesc(t("Усі функції чату")).performClick()
+                rule.waitText(t("Ярлик"))
+                rule.waitDesc(t("Налаштувати панель")).performClick()
+                rule.waitDesc(t("Прибрати") + ": " + t("Додати на робочий стіл")).performScrollTo().performClick()
+                inst.uiAutomation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK)
+                rule.waitDesc(t("Розгорнути")).performClick()
+                rule.waitDesc(t("Усі функції чату")).performClick()
+                rule.waitText(t("Очистити"))
+                assertTrue("прибрана кнопка лишилась", !has(t("Ярлик")))
+            } finally { reset() }
         }
     }
 
