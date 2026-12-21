@@ -148,7 +148,7 @@ private fun SharedHub(nav: NavController, chats: List<Chat>, wishes: Boolean) {
         (if (wishes) wl[ch.chatId]?.maxOfOrNull { it.ts } else notes[ch.chatId]?.maxOfOrNull { it.ts }) ?: 0L
     }
     Box(Modifier.fillMaxSize().auroraStatic(c)) {
-        if (c.horizon) Spacer(Modifier.fillMaxWidth().height(210.dp).lakeside(.5f))
+        if (c.horizon) Spacer(Modifier.fillMaxWidth().height(210.dp).lakeside(.68f))
         Column(Modifier.fillMaxSize()) {
             SharedTopBar(if (wishes) L("Список бажань") else L("Спільне")) { nav.back() }
             Text(if (wishes) L("З кожною людиною — свій список бажань.") else L("З кожною людиною й групою — свій спільний простір: нотатки, покупки, нагадування."),
@@ -166,7 +166,11 @@ private fun SharedHub(nav: NavController, chats: List<Chat>, wishes: Boolean) {
                         Spacer(Modifier.width(12.dp))
                         Column(Modifier.weight(1f)) {
                             Text(ch.peerName, color = c.text, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(sub, color = c.secondary, fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            if (!c.horizon || sub != "…") {
+                                Text(sub, color = c.secondary, fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            } else if (!ch.isGroup && ch.peerUsername.isNotBlank()) {
+                                Text("@${ch.peerUsername}", color = c.secondary, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
                         }
                         Icon(Lu.ChevronRight, null, tint = c.secondary, modifier = Modifier.size(18.dp))
                     }

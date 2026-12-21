@@ -1025,10 +1025,15 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
                         if (Prefs.isMuted(chatId)) Icon(Lu.BellOff, L("Без звуку"), tint = c.secondary, modifier = Modifier.padding(start = 6.dp).size(14.dp))
                         }
                         Spacer(Modifier.width(8.dp))
+                        if (c.horizon && !expanded && !isGroup && ch != null && !ua.dvoie.chat.data.Blocks.isBlocked(ch?.peerUid)) {
+                            IconButton({ startCall(false) }, Modifier.size(46.dp)) {
+                                Icon(Lu.Phone, L("Дзвінок"), tint = c.accent, modifier = Modifier.size(20.dp))
+                            }
+                        }
                         // тонкий індикатор «розгорнути» — всередині смужки, щоб не зіштовхувався зі стрічкою
                         val rot by animateFloatAsState(if (expanded) 180f else 0f, spring(dampingRatio = 0.7f, stiffness = 300f), label = "chev")
                         Icon(Lu.ChevronDown, if (expanded) L("Згорнути") else L("Розгорнути"), tint = c.text.copy(alpha = 0.45f),
-                            modifier = Modifier.padding(end = 14.dp).size(16.dp).rotate(rot))
+                            modifier = Modifier.padding(end = 14.dp).size(if (c.horizon) 20.dp else 16.dp).rotate(rot))
                     }
                 }
                 Spacer(Modifier.height(8.dp))

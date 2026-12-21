@@ -107,7 +107,7 @@ fun AuroraBackground(modifier: Modifier = Modifier, variant: Int = 0, content: @
             if (variant == 0) {
                 val compact = androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp < 550
                 Spacer(Modifier.fillMaxWidth().height(if (compact) 100.dp else 216.dp).lakeside(if (compact) .55f else 0f))
-            } else Spacer(Modifier.matchParentSize().lakeside(dim = .55f, heightFraction = .89f))
+            } else Spacer(Modifier.matchParentSize().lakeside(dim = .57f, heightFraction = .82f))
             content()
         }
         return
@@ -200,7 +200,7 @@ fun Modifier.glass(shape: Shape = Rd.l, strong: Boolean = false, depth: Dp = 0.d
 }
 
 /** Нерухомий фон «Аврора» для другорядних екранів (налаштування, нотатки, профіль). */
-fun Modifier.auroraStatic(c: ChatColors): Modifier = if (c.horizon) this.lakeside(dim = .78f, heightFraction = .45f)
+fun Modifier.auroraStatic(c: ChatColors): Modifier = if (c.horizon) this.background(c.bg)
 else this.background(Aurora.base(c)).drawBehind {
     val cols = Aurora.blobs(c)
     val a = if (c.dark) 0.4f else 0.3f

@@ -166,6 +166,11 @@ class Journeys {
                 rule.waitText(t("Непрочитані")).performClick()
                 rule.waitText(t("Групи")).performClick()
                 rule.waitText(t("Усі")).performClick()
+                rule.waitDesc(t("Пошук")).performClick()
+                rule.onAllNodes(hasSetTextAction())[0].performTextInput("@OKSA")
+                rule.waitText("Оксана")
+                assertTrue(rule.onAllNodesWithText("Мама").fetchSemanticsNodes().isEmpty())
+                rule.waitDesc(t("Закрити")).performClick()
                 rule.waitText("Оксана").performClick()
                 rule.waitUntil(J.WAIT) { rule.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().isNotEmpty() }
                 assertEquals("horizon", Skins.current.value.id)

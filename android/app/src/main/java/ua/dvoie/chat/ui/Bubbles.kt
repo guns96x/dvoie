@@ -487,7 +487,7 @@ fun Bubble(
                     .then(if (c.horizon) Modifier else Modifier.background(Brush.verticalGradient(0f to Color.White.copy(alpha = if (out) 0.13f else if (c.dark) 0.05f else 0f), 0.6f to Color.Transparent)))
                     .then(if (!c.horizon && (out || c.dark)) Modifier.border(0.8.dp, Brush.verticalGradient(0f to Color.White.copy(alpha = if (out) 0.28f else 0.16f), 0.45f to Color.Transparent), shape) else Modifier)
                     .then(click)
-                    .then(if (c.horizon) Modifier.padding(horizontal = 3.dp, vertical = 2.dp)
+                    .then(if (c.horizon) Modifier.padding(horizontal = 3.dp, vertical = 1.dp)
                         else Modifier.padding(start = if (out) 0.dp else TAIL, end = if (out) TAIL else 0.dp))
             ) {
                 Column(Modifier.padding(if (isMedia && m.text == null && reply == null) 2.dp else 0.dp)) {

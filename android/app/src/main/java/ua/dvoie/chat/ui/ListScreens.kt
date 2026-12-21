@@ -173,9 +173,14 @@ fun ChatListScreen(nav: NavController) {
     ) {
     var tab by Home.tab
     var filter by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(InboxFilter.ALL) }
-    val activeFilter = if (c.horizon && tab == 0) filter else InboxFilter.ALL
-    val visibleRows = remember(rows, activeFilter) {
-        when (activeFilter) {
+    var query by remember(tab, c.horizon) { mutableStateOf<String?>(null) }
+    androidx.activity.compose.BackHandler(enabled = query != null && !drawer.isOpen) { query = null }
+    val activeFilter = if (c.horizon && tab == 0 && query == null) filter else InboxFilter.ALL
+    val term = query.orEmpty().trim().removePrefix("@")
+    val visibleRows = remember(rows, activeFilter, term) {
+        if (term.isNotEmpty()) rows.filter {
+            it.chat.peerName.contains(term, ignoreCase = true) || it.chat.peerUsername.contains(term, ignoreCase = true)
+        } else when (activeFilter) {
             InboxFilter.ALL -> rows
             InboxFilter.UNREAD -> rows.filter { it.unread > 0 }
             InboxFilter.GROUPS -> rows.filter { it.chat.isGroup }
@@ -203,7 +208,9 @@ fun ChatListScreen(nav: NavController) {
                             color = c.text, fontSize = 22.sp, fontWeight = FontWeight.Bold)
                         Spacer(Modifier.weight(1f))
                         IconButton({ aiAll = true }) { Icon(Lu.Sparkles, L("Помічник ШІ"), tint = Color.White) }
-                        IconButton({ nav.navigate("search") }) { Icon(Lu.Search, L("Пошук"), tint = Color.White) }
+                        if (tab == 0) IconButton({ query = if (query == null) "" else null }) {
+                            Icon(if (query == null) Lu.Search else Lu.X, if (query == null) L("Пошук") else L("Закрити"), tint = Color.White)
+                        }
                         Spacer(Modifier.width(6.dp))
                         Box(Modifier.size(44.dp).clip(CircleShape).background(Color(0xFFFFBEA6))
                             .clickable { nav.navigate("search") }, contentAlignment = Alignment.Center) {
@@ -215,43 +222,55 @@ fun ChatListScreen(nav: NavController) {
                         maxLines = 1, overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.align(Alignment.BottomStart).padding(start = 22.dp, bottom = 15.dp))
                 }
-                if (tab == 0) HorizonFilters(filter, rows.count { it.unread > 0 }) { filter = it }
+                if (query != null) {
+                    val focus = remember { FocusRequester() }
+                    LaunchedEffect(focus) { focus.requestFocus() }
+                    BasicTextField(query.orEmpty(), { query = it }, singleLine = true,
+                        textStyle = TextStyle(color = c.text, fontSize = 17.sp, fontFamily = Onest),
+                        cursorBrush = SolidColor(c.accent),
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).clip(CircleShape)
+                            .background(c.card).focusRequester(focus).padding(horizontal = 20.dp, vertical = 12.dp),
+                        decorationBox = { inner ->
+                            if (query.isNullOrEmpty()) Text(L("Ім’я або нікнейм у чатах"), color = c.secondary, fontSize = 17.sp)
+                            inner()
+                        })
+                } else if (tab == 0) HorizonFilters(filter, rows.count { it.unread > 0 }) { filter = it }
             } else {
-            // Шапка: моя аватарка (меню з функціями), заголовок, новий чат
-            Row(
-                Modifier.fillMaxWidth().padding(start = 16.dp, end = 14.dp, top = 4.dp, bottom = 2.dp),   // 10.12: компактніше — більше чатів на екрані
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Box(Modifier.clip(CircleShape).clickable { dscope.launch { drawer.open() } }) {
-                    Avatar(meP?.name ?: me?.displayName ?: L("Я"), meP?.photo ?: me?.photoUrl?.toString(), me?.uid ?: "me", 36.dp)
+                // Шапка: моя аватарка (меню з функціями), заголовок, новий чат
+                Row(
+                    Modifier.fillMaxWidth().padding(start = 16.dp, end = 14.dp, top = 4.dp, bottom = 2.dp),   // 10.12: компактніше — більше чатів на екрані
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(Modifier.clip(CircleShape).clickable { dscope.launch { drawer.open() } }) {
+                        Avatar(meP?.name ?: me?.displayName ?: L("Я"), meP?.photo ?: me?.photoUrl?.toString(), me?.uid ?: "me", 36.dp)
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    androidx.compose.animation.AnimatedContent(tab, label = "title", modifier = Modifier.weight(1f),
+                        transitionSpec = { androidx.compose.animation.fadeIn() togetherWith androidx.compose.animation.fadeOut() }) { t ->
+                        Text(if (t == 0) L("Чати") else L("Дзвінки"), fontFamily = LocalDisplayFont.current, fontSize = 26.sp, fontWeight = FontWeight.SemiBold, color = c.text, letterSpacing = (-0.6).sp)
+                    }
+                    // ✨ Помічник по всіх чатах — під рукою, поруч із «новий чат». Та сама скляна кнопка, що й «новий чат»,
+                    // відрізняє її лише іскра кольорами теми й ледь помітний відтінок акценту (без чужорідного кільця, 08.12)
+                    Box(Modifier.size(40.dp).glass(CircleShape, depth = 10.dp).background(c.accent.copy(alpha = if (c.dark) 0.14f else 0.08f))
+                        .semantics { contentDescription = L("Помічник ШІ") }
+                        .clickable { aiAll = true }, contentAlignment = Alignment.Center) {
+                        AiSpark(Modifier.size(21.dp))
+                    }
+                    Spacer(Modifier.width(10.dp))
+                    Box(Modifier.size(40.dp).glass(CircleShape, depth = 10.dp).clickable { nav.navigate("search") }, contentAlignment = Alignment.Center) {
+                        Icon(Lu.SquarePen, L("Новий чат"), tint = c.text, modifier = Modifier.size(20.dp))
+                    }
                 }
-                Spacer(Modifier.width(12.dp))
-                androidx.compose.animation.AnimatedContent(tab, label = "title", modifier = Modifier.weight(1f),
-                    transitionSpec = { androidx.compose.animation.fadeIn() togetherWith androidx.compose.animation.fadeOut() }) { t ->
-                    Text(if (t == 0) L("Чати") else L("Дзвінки"), fontFamily = LocalDisplayFont.current, fontSize = 26.sp, fontWeight = FontWeight.SemiBold, color = c.text, letterSpacing = (-0.6).sp)
+                // Скляний пошук
+                Row(
+                    Modifier.padding(horizontal = 16.dp, vertical = 4.dp).fillMaxWidth().height(40.dp)
+                        .glass(RoundedCornerShape(20.dp)).clickable { nav.navigate("search") }.padding(horizontal = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(Lu.Search, null, tint = c.secondary, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(10.dp))
+                    Text(L("Пошук"), color = c.secondary, fontSize = 15.sp)
                 }
-                // ✨ Помічник по всіх чатах — під рукою, поруч із «новий чат». Та сама скляна кнопка, що й «новий чат»,
-                // відрізняє її лише іскра кольорами теми й ледь помітний відтінок акценту (без чужорідного кільця, 08.12)
-                Box(Modifier.size(40.dp).glass(CircleShape, depth = 10.dp).background(c.accent.copy(alpha = if (c.dark) 0.14f else 0.08f))
-                    .semantics { contentDescription = L("Помічник ШІ") }
-                    .clickable { aiAll = true }, contentAlignment = Alignment.Center) {
-                    AiSpark(Modifier.size(21.dp))
-                }
-                Spacer(Modifier.width(10.dp))
-                Box(Modifier.size(40.dp).glass(CircleShape, depth = 10.dp).clickable { nav.navigate("search") }, contentAlignment = Alignment.Center) {
-                    Icon(Lu.SquarePen, L("Новий чат"), tint = c.text, modifier = Modifier.size(20.dp))
-                }
-            }
-            // Скляний пошук
-            Row(
-                Modifier.padding(horizontal = 16.dp, vertical = 4.dp).fillMaxWidth().height(40.dp)
-                    .glass(RoundedCornerShape(20.dp)).clickable { nav.navigate("search") }.padding(horizontal = 14.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Icon(Lu.Search, null, tint = c.secondary, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(10.dp))
-                Text(L("Пошук"), color = c.secondary, fontSize = 15.sp)
-            }
             }
             MiniPlayer { nav.navigate("chat/$it") }
             // Обрані: швидкий доступ до розмов
@@ -282,6 +301,9 @@ fun ChatListScreen(nav: NavController) {
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 Box(Modifier.fillMaxSize().fadeBottom(WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 62.dp)) {
                     if (tab == 1) CallsTab(nav)
+                    else if (term.isNotEmpty() && visibleRows.isEmpty()) {
+                        Text(L("Чатів не знайдено"), color = c.secondary, modifier = Modifier.align(Alignment.Center).padding(24.dp))
+                    }
                     else if (activeFilter != InboxFilter.ALL && visibleRows.isEmpty()) {
                         Text(if (activeFilter == InboxFilter.UNREAD) L("Немає непрочитаних чатів") else L("Тут з’являться ваші групи"),
                             color = c.secondary, modifier = Modifier.align(Alignment.Center).padding(24.dp))
@@ -302,7 +324,7 @@ fun ChatListScreen(nav: NavController) {
                                 color = c.secondary, textAlign = TextAlign.Center
                             )
                         }
-                    } else androidx.compose.runtime.key(activeFilter) {
+                    } else androidx.compose.runtime.key(activeFilter, term) {
                         LazyColumn(
                             Modifier.fillMaxSize(),
                             contentPadding = PaddingValues(start = 8.dp, end = 8.dp, top = 4.dp,

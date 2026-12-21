@@ -18,6 +18,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -34,7 +35,10 @@ private val night = Color(0xFF12182B)
 /** Спільний пейзаж. Зберігаємо контури у кеші розміру, нічого не перемальовуємо за таймером. */
 internal fun Modifier.lakeside(dim: Float = 0f, heightFraction: Float = 1f) = drawWithCache {
     val w = size.width
-    val h = size.height * heightFraction
+    val frame = size.height * heightFraction
+    val h = minOf(frame, w * .86f)
+    val top = frame - h
+    val fade = Brush.verticalGradient(listOf(night, Color.Transparent), endY = h * .35f)
     val water = h * .73f
     val sun = Offset(w * .723f, h * .568f)
     val radius = minOf(w * .060f, h * .115f)
@@ -61,7 +65,7 @@ internal fun Modifier.lakeside(dim: Float = 0f, heightFraction: Float = 1f) = dr
                 val x = a.first + (b.first - a.first) * t
                 val y = a.second + (b.second - a.second) * t +
                     .005f * sin(x * 120f) + .003f * sin(x * 260f) + .006f * rng.nextFloat()
-                path.lineTo(w*x, h*y)
+                path.lineTo(w * x, h * y.coerceAtMost(floor))
                 if (forest > 0 && y < floor - .025f) {
                     val tall = forest * (.08f + rng.nextFloat() * rng.nextFloat()) * h
                     path.lineTo(x*w + tall * .12f, y*h - tall)
@@ -92,7 +96,7 @@ internal fun Modifier.lakeside(dim: Float = 0f, heightFraction: Float = 1f) = dr
     onDrawBehind {
         drawRect(night)
         if (h <= 0f || w <= 0f) return@onDrawBehind
-        clipRect(bottom = h) {
+        withTransform({ translate(0f, top); clipRect(bottom = h) }) {
             drawRect(sky)
             clipRect(bottom = water) {
                 drawRect(haze)
@@ -110,6 +114,7 @@ internal fun Modifier.lakeside(dim: Float = 0f, heightFraction: Float = 1f) = dr
             drawPath(near, night)
             drawRect(shade)
             drawRect(dusk)
+            if (top > 0f) drawRect(fade)
             if (dim > 0f) drawRect(night.copy(alpha = dim))
         }
     }

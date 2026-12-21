@@ -240,7 +240,7 @@ object Skins {
         dark = true,
         header = Color(0xFF192137), onHeader = Color(0xFFF7F6FF),
         bg = Color(0xFF12182B), wallpaper = List(3) { Color(0xFF12182B) },
-        bubbleOut = Color(0xFF635ACE), outGradient = listOf(Color(0xFF7362DB), Color(0xFF5655BE)),
+        bubbleOut = Color(0xFF635ACE), outGradient = listOf(Color(0xFF675BC6), Color(0xFF4D51AE)),
         bubbleIn = Color(0xFF28324C), text = Color(0xFFF6F6FF), textOut = Color.White,
         metaIn = Color(0xFFBAC4E0), metaOut = Color(0xFFE5E3FF),
         accent = Color(0xFFB5AEFF), accent2 = Color(0xFFFFB4A0), accentOut = Color(0xFFFFE7CF),
