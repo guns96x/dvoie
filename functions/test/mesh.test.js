@@ -76,6 +76,24 @@ function call(fn, uid, body) {
   assert.deepStrictEqual(r.j.bad.sort(), [forged.i, broken.i, other.i, old.i].sort());
   for (const e of [forged, other]) assert.ok(!(await db.doc(`chats/${chat}/messages/${e.i}`).get()).exists);
 
+  // повтори не з'їдають денної межі відправника (200): 1 справжній + 2 нові, а повторів — скільки завгодно
+  const quota = async () => (await db.doc(`meshQuota/k_${kA.kid}_${Math.floor(Date.now() / 86400000)}`).get()).get("n");
+  const q0 = await quota();
+  for (let i = 0; i < 5; i++) await call(mesh.meshRelay, `z${run}${i}`, { env: [good] });
+  assert.strictEqual(await quota(), q0, "повтор не рахується");
+
+  // запис не вдався — не підтверджуємо, і наступна спроба доставляє
+  const later = env(`m${run}6`, kA, h);
+  const real = db.runTransaction;
+  let n = 0;
+  db.runTransaction = function (f) { return ++n === 3 ? Promise.reject(new Error("unavailable")) : real.call(db, f); };   // 1-2 — лічильники, 3 — запис
+  r = await call(mesh.meshRelay, C, { env: [later] });
+  db.runTransaction = real;
+  assert.deepStrictEqual([r.j.ok, r.j.bad], [[], []], "без запису немає підтвердження");
+  r = await call(mesh.meshRelay, C, { env: [later] });
+  assert.deepStrictEqual(r.j.ok.map((x) => x.i), [later.i]);
+  assert.ok((await db.doc(`chats/${chat}/messages/${later.i}`).get()).exists, "друга спроба доставила");
+
   console.log("mesh: OK");
   process.exit(0);
 })().catch((e) => { console.error(e); process.exit(1); });

@@ -277,6 +277,7 @@ object Repo {
         runCatching { ua.dvoie.chat.media.AudioPlayer.pause() }
         dao.clearMessages()
         dao.clearDrafts()
+        ua.dvoie.chat.data.mesh.Mesh.forgetOwn()
         Media.dir(app).deleteRecursively()
         // кеш картинок чистимо через сам завантажувач (він тримає папку відкритою), решту кешу — повністю
         runCatching { coil3.SingletonImageLoader.get(app).diskCache?.clear() }
@@ -644,6 +645,7 @@ object Repo {
         val known = ua.dvoie.chat.signal.Sig.peerIdentity(p.uid)?.let { Crypto.b64e(it) }
         if (sigId != null && known != null && sigId != known) {
             ua.dvoie.chat.signal.Sig.reset(p.uid)
+            ua.dvoie.chat.data.mesh.Mesh.onPeerReinstalled(chatId)
             dao.upsertChat(c.copy(keyChanged = true, verified = false))
         }
         val changed = c.peerKey.isNotEmpty() && p.key.isNotEmpty() && p.key != c.peerKey
@@ -915,7 +917,10 @@ object Repo {
                 val after = ua.dvoie.chat.signal.Sig.peerIdentity(from)
                 if (before != null && after != null && !before.contentEquals(after)) {
                     if (group) Groups.onKeyChanged(chatId, from)
-                    else dao.chat(chatId)?.let { dao.upsertChat(it.copy(keyChanged = true, verified = false)) }
+                    else {
+                        ua.dvoie.chat.data.mesh.Mesh.onPeerReinstalled(chatId)
+                        dao.chat(chatId)?.let { dao.upsertChat(it.copy(keyChanged = true, verified = false)) }
+                    }
                 }
                 out
             } else if (group) error("group: no signal") else try {
@@ -2169,6 +2174,7 @@ object Repo {
         }
         stopSync()
         dao.clearMessages(); dao.clearChats()
+        ua.dvoie.chat.data.mesh.Mesh.forgetAccount()
         Media.dir(app).deleteRecursively()
         profileReady = false
         _me.value = null

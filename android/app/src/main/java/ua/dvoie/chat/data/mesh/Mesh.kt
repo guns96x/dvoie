@@ -82,18 +82,41 @@ object Mesh {
 
     /** Мій ключ для сервера (kid + relayKey): видає функція meshKey, береже Keystore. Немає й немає мережі — null. */
     suspend fun relayKey(): Pair<String, ByteArray>? {
+        val user = com.google.firebase.auth.FirebaseAuth.getInstance().currentUser ?: return null
         val kid = sp().getString("kid", null)
         val k = sp().getString("rk", null)
-        if (kid != null && k != null) return runCatching { kid to Crypto.ksOpen(k) }.getOrNull()
-        if (!Net.online.value) return null
-        val user = com.google.firebase.auth.FirebaseAuth.getInstance().currentUser ?: return null
+        val owner = sp().getString("kuid", null)   // чий ключ; до 2.20.0 не записували
+        val saved = if (kid != null && k != null && (owner == null || owner == user.uid)) runCatching { kid to Crypto.ksOpen(k) }.getOrNull() else null
+        // чужий ключ (на телефоні змінили акаунт) сервер відхиляє — беремо свій
+        if (!Net.online.value || (saved != null && owner != null)) return saved
         return runCatching {
             val token = user.getIdToken(false).await().token
             val j = post("meshKey", JSONObject(), token)
             val key = Crypto.b64d(j.getString("key"))
-            sp().edit().putString("kid", j.getString("kid")).putString("rk", Crypto.ksSeal(key)).apply()
+            sp().edit().putString("kid", j.getString("kid")).putString("rk", Crypto.ksSeal(key)).putString("kuid", user.uid).apply()
             j.getString("kid") to key
-        }.getOrNull()
+        }.getOrNull() ?: saved
+    }
+
+    /** Екстрене стирання: прибрати свої конверти — у них відкрито видно, у якому чаті писали. Чужі зашифровані, хай доходять. */
+    suspend fun forgetOwn() {
+        if (!::dir.isInitialized) return
+        lock.withLock { ownDir.listFiles().orEmpty().forEach { it.delete() } }
+        recount()
+    }
+
+    /** Вихід з акаунта: ще й ключ для сервера — наступний акаунт на цьому телефоні отримає свій. */
+    suspend fun forgetAccount() {
+        if (!::dir.isInitialized) return
+        forgetOwn()
+        sp().edit().remove("kid").remove("rk").remove("kuid").apply()
+    }
+
+    /** Співрозмовник перевстановив застосунок: мого ключа пари в нього вже немає — передамо знову, а його старий більше не діє. */
+    fun onPeerReinstalled(chatId: String) {
+        if (!::ctx.isInitialized) return
+        sp().edit().remove("sent_$chatId").remove("peer_$chatId").apply()
+        tagCache = -1L to emptyMap()
     }
 
     /** Мій ключ пари для чату (створюється раз; співрозмовник отримує його через Signal — `meshk`). */

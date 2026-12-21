@@ -59,7 +59,8 @@ class MeshService : Service() {
         if (loop?.isActive != true) loop = scope.launch {
             var tick = 0
             while (isActive) {
-                if (Net.online.value) runCatching { Mesh.flush() }
+                // ключ для сервера — заздалегідь, поки є інтернет: без нього конверт не скласти
+                if (Net.online.value) { runCatching { Mesh.relayKey() }; runCatching { Mesh.flush() } }
                 MeshLink.kick(duty = tick++ % 4 == 0)   // чужі — 30 с пошуку з кожних 2 хв
                 runCatching { getSystemService(NotificationManager::class.java).notify(ID, note()) }
                 delay(30_000)

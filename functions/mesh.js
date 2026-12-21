@@ -107,17 +107,22 @@ exports.meshRelay = onRequest({ region: "europe-central2", invoker: "public", me
     let p;
     try { p = await unpack(e, now, keys); } catch (err) { bad.push(String(e && e.i || "")); continue; }
     try {
+      // повтор (той самий конверт від іншого носія чи вдруге) — тихо «прийнято», і денна межа відправника на нього не йде
+      const seen = db().collection("meshSeen").doc(p.id);
+      if ((await seen.get()).exists) { ok.push({ i: p.id, a: p.ack }); continue; }
       if (!(await within(`k_${p.kid}_${day}`, 1, KID_DAY))) continue;   // ні ok, ні bad — хай спробує інший шлюз завтра
       const chat = await db().collection("chats").doc(p.chat).get();
       const members = chat.exists ? chat.get("members") || [] : [];
       if (!members.includes(p.doc.from) || !members.includes(p.doc.to)) { bad.push(p.id); continue; }
-      // повтор (той самий конверт від іншого носія чи вдруге) — тихо «прийнято»
-      try {
-        await db().collection("meshSeen").doc(p.id).create({ exp: Timestamp.fromMillis(now + 9 * DAY) });
-      } catch (dup) { ok.push({ i: p.id, a: p.ack }); continue; }
-      try {
-        await chat.ref.collection("messages").doc(p.id).create({ ...p.doc, ts: FieldValue.serverTimestamp() });
-      } catch (exists) { /* відправник уже сам надіслав — отримувач відсіє дубль */ }
+      // відмітка й повідомлення — разом: підтверджувати можна лише те, що справді записано, інакше носії викинуть останні копії
+      const msg = chat.ref.collection("messages").doc(p.id);
+      await db().runTransaction(async (tx) => {
+        const [s, m] = await tx.getAll(seen, msg);
+        if (s.exists) return;
+        tx.create(seen, { exp: Timestamp.fromMillis(now + 9 * DAY) });
+        // уже є — відправник сам надіслав; отримувач відсіє дубль
+        if (!m.exists) tx.create(msg, { ...p.doc, ts: FieldValue.serverTimestamp() });
+      });
       ok.push({ i: p.id, a: p.ack });
     } catch (err) {
       console.warn("meshRelay", err.message);
