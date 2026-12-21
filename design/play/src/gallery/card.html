@@ -1,0 +1,50 @@
+<!doctype html><html><meta charset="utf-8">
+<!-- Галерея Google Play, 1080×1920: card.html?lang=uk&i=1..8. Мотив, кольори й перші три кадри — Codex (21.12.2026). Знімки — ../../raw/<мова>/ -->
+<style>
+@font-face{font-family:Onest;src:url(onest.ttf);font-weight:100 900}
+*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden}
+#k{container-type:inline-size;position:relative;width:100%;height:100%;overflow:hidden;color:#fff;font-family:Onest,Arial,sans-serif;isolation:isolate}
+strong{position:absolute;top:8.4cqw;left:8.2cqw;font-weight:725;line-height:1.02;letter-spacing:-.038em;z-index:3;white-space:nowrap}
+em{font-style:normal;color:var(--a)}
+svg.art{position:absolute;inset:0;width:100%;height:100%}
+.phone{position:absolute;z-index:2;box-shadow:0 0 0 .55cqw #171933,0 0 0 .86cqw #ffffff61,0 6cqw 12cqw #11082955}
+.wave{display:flex;position:absolute;align-items:center;justify-content:space-between;inset:20% -1% 0}.wave i{width:1.16cqw;border-radius:5px;background:#81f9dc}
+</style><body><div id="k"></div><script>
+const q=new URLSearchParams(location.search),lang=q.get('lang')||'uk',n=+(q.get('i')||1)-1,en=lang=='en';
+const icon=(d,c,t='translate(318 71)',w=4)=>`<g transform="${t}" fill="none" stroke="${c}" stroke-linejoin="round" stroke-linecap="round" stroke-width="${w}">${d}</g>`;
+const rings=(c,cy)=>[...Array(11)].map((_,i)=>`<circle cx="189" cy="${cy}" r="${104+i*15}" fill="none" stroke="${c}" stroke-width="${i%3?.7:1.6}" opacity="${.64-i*.04}"/>`).join('');
+const curves=c=>[...Array(7)].map((_,i)=>`<path fill="none" stroke="${c}" opacity=".33" stroke-width="2" d="M-60 ${135+i*32}C68 ${180+i*32} 310 ${675-i*26} 450 ${460-i*30}"/>`).join('');
+const stars=()=>{let s='';for(let i=0;i<97;i++){const x=(i*197.467)%378,y=(i*i*137.5+i*9.15)%490;if(x>24&&x<278&&y<144)continue;s+=`<circle cx="${x}" cy="${y}" r="${.5+i%4*.3}" fill="#fff" opacity="${.25+i%5*.14}"/>`}return s};
+const spark='M0 -13 Q1 -1 10 0 Q1 1 0 13 Q-1 1 -10 0 Q-1 -1 0 -13';
+const F=[
+ {t:['Тільки','між вами'],e:['Just between','you two'],s:13,es:11.6,a:'#ffd1b7',img:'2_chat',ph:[77,11.5,44,0,10],
+  bg:'radial-gradient(ellipse 87% 49% at 77% 63%,#f3999c 0%,#815094 44%,transparent 87%),linear-gradient(169deg,#111733 3%,#423880 50%,#19183c 95%)',
+  art:stars()+`<path d="${spark}" fill="#fff2ce" transform="translate(${en?338:318},62) scale(1.35)"/><path d="${spark}" fill="#fff2ce" transform="translate(${en?320:293},${en?94:86}) scale(.66)"/><path fill="#36305d" d="M0 504L39 466L118 521L205 506L318 466L378 412V672H0"/><path fill="#151b35" d="M0 527L80 577L202 621L378 492V672H0"/>`},
+ {t:['Тримай','і говори'],e:['Hold','and talk'],s:13,a:'#a2ffe4',img:'12_radio',ph:[59,20.5,41.5,0,8.2],wave:1,
+  bg:'radial-gradient(ellipse 100% 53% at 20% 63%,#5955ec,transparent),linear-gradient(140deg,#3730b6,#251b6b 86%)',
+  art:icon('<rect x="-10" y="-27" width="20" height="36" rx="10"/><path d="M-20 0a20 20 0 0 0 40 0M0 22V32M-11 32H11M30 -17l9 -5M33 -7l11 1M-30 -17l-9 -5M-33 -7l-11 1"/>','#a2ffe4','translate(303 81) rotate(12)',5)},
+ {t:['Плануйте','разом'],e:['Plan','together'],s:13,a:'#ffc9a3',img:'9_notes',ph:[77,11.5,44,0,10],
+  bg:'radial-gradient(ellipse 90% 46% at 14% 74%,#ff9f7d,transparent 88%),linear-gradient(152deg,#2b2a63,#7a4a86 56%,#d9776f)',
+  art:curves('#ffd9c2')+icon('<path d="M-22 -14l5 5l9 -10M-22 10l5 5l9 -10M4 -13H24M4 11H24"/>','#ffc9a3')},
+ {t:['Лист у','майбутнє'],e:['A letter to','the future'],s:13,es:12.2,a:'#ab3656',ink:'#421d39',img:'7_capsule',ph:[77,11.5,45,-6,10],frame:'0 0 0 .58cqw #653237,0 0 0 .9cqw #fff9,0 6cqw 12cqw #62204942',
+  bg:'radial-gradient(ellipse 78% 56% at 86% 18%,#ffe6be,transparent 94%),linear-gradient(150deg,#fff1de,#ffb3a7 58%,#b7446b)',
+  art:'<path d="M0 370L378 640V672H0" fill="#f19693"/><path d="M378 363L0 660V672H378" fill="#ac3e67"/>'+icon('<circle r="33"/><circle r="28" stroke-dasharray="1 3"/><rect x="-16" y="-11" width="32" height="22" rx="3"/><path d="M-15 -9L0 2L15 -9M-15 9L-5 -2M15 9L5 -2M34 -8q12 -7 24 0t24 0t24 0M34 0q12 -7 24 0t24 0t24 0M34 8q12 -7 24 0t24 0t24 0"/>','#ad4b5a',en?'translate(326 62) rotate(13) scale(.86)':'translate(293 65) rotate(13)',1.7)},
+ {t:['Поруч, навіть','коли далеко'],e:['Close, even','far apart'],s:10.6,es:11.6,a:'#ffd1b7',img:'10_call',ph:[59,20.5,41.5,0,8.2],
+  bg:'radial-gradient(ellipse at 50% 66%,#ffa68f 4%,#914884 49%,#371854 90%)',
+  art:rings('#ffd1b7',400)+icon('<rect x="-24" y="-15" width="32" height="30" rx="8"/><path d="M8 -4L23 -13V13L8 4"/>','#ffd1b7','translate(338 72) scale(.86)')},
+ {t:['Коли немає','інтернету'],e:['When there’s','no internet'],s:11.3,es:11.3,a:'#a2ffdc',img:'13_mesh',ph:[77,11.5,-7,0,10],clip:[56,0],
+  bg:'linear-gradient(146deg,#082b42,#125976 46%,#0a9e99 81%,#a9e1c4)',
+  art:[0,1,2,3,4].map(i=>`<path fill="none" stroke="#a2ffdc" stroke-width="2" opacity=".8" stroke-dasharray="3 5" d="M-10 ${310+i*70}L402 ${180+i*70}"/>`).join('')+icon('<circle r="4"/><path d="M10 -10Q20 0 10 10M-10 -10Q-20 0 -10 10M17 -17Q34 0 17 17M-17 -17Q-34 0 -17 17"/>','#a2ffdc','translate(328 71)')},
+ {t:['Ваш чат.','Ваш стиль.'],e:['Your chat.','Your style.'],s:12.6,a:'#5840aa',ink:'#20183c',img:'4_appearance',ph:[79,10.5,44,-3,10.3],
+  bg:'linear-gradient(148deg,#e7e1ff,#b6b5ff 45%,#8e6ae1 92%)',
+  art:curves('#5840aa')+icon('<rect x="-23" y="-23" height="19" width="19" rx="6"/><rect x="3" y="-23" height="19" width="19" rx="6"/><rect x="-23" y="3" height="19" width="19" rx="6"/><path d="M12.500 4V21M4 12.500H21"/>','#5840aa','translate(324 68)')},
+ {t:['Прочитаєте','лише ви'],e:['Only you two','can read it'],s:11.8,es:10.7,a:'#ffc7a8',img:'11_secure',ph:[77,11.5,44,0,10],
+  bg:'radial-gradient(ellipse at 60% 89%,#805f9d,#403373 46%,#151732 90%)',
+  art:rings('#ffc7a8',470)+icon('<rect x="-18" y="-4" width="36" height="28" rx="7"/><path d="M-11 -4V-12a11 11 0 0 1 22 0V-4M0 7V13"/>','#ffc7a8','translate(334 68)')},
+][n];
+const [w,l,y0,rot,rad]=F.ph,[a,b]=en?F.e:F.t,k=document.getElementById('k');
+k.style.cssText=`background:${F.bg};color:${F.ink||'#fff'};--a:${F.a}`;
+const crop=F.clip?`top:${41.5}cqw;height:${171.3-41.5+10}cqw;object-fit:cover;object-position:50% 100%;`:`top:${y0}cqw;`;
+k.innerHTML=`<strong style="font-size:${en&&F.es||F.s}cqw">${a}<br><em>${b}</em></strong>${F.wave?'<div class="wave"></div>':''}<svg class="art" viewBox="0 0 378 672">${F.art}</svg><img class="phone" src="../../raw/${lang}/${F.img}.png" style="width:${w}%;left:${l}%;${crop}transform:rotate(${rot}deg);border-radius:${rad}cqw;${F.frame?'box-shadow:'+F.frame:''}">`;
+if(F.wave)for(let i=0;i<48;i++){const x=document.createElement('i');x.style.height=(4+Math.abs(Math.sin(i*.47)*Math.cos(i*1.1))*31)+'%';k.querySelector('.wave').append(x)}
+</script></body></html>

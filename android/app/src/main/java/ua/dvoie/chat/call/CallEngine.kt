@@ -30,6 +30,8 @@ import org.json.JSONObject
 import org.webrtc.AudioTrack
 import org.webrtc.Camera2Enumerator
 import org.webrtc.CameraVideoCapturer
+import org.webrtc.FileVideoCapturer
+import org.webrtc.VideoCapturer
 import org.webrtc.DataChannel
 import org.webrtc.DefaultVideoDecoderFactory
 import org.webrtc.DefaultVideoEncoderFactory
@@ -182,7 +184,7 @@ class CallSession(
     var localVideo: VideoTrack? = null
         private set
     private var videoSource: VideoSource? = null
-    private var capturer: CameraVideoCapturer? = null
+    private var capturer: VideoCapturer? = null
     private var surfaceHelper: SurfaceTextureHelper? = null
     private val pendingIce = Collections.synchronizedList(mutableListOf<IceCandidate>())
     @Volatile private var remoteSet = false
@@ -287,9 +289,13 @@ class CallSession(
     }
 
     private fun openCamera(f: PeerConnectionFactory): VideoTrack? {
-        val en = Camera2Enumerator(ctx)
-        val name = en.deviceNames.firstOrNull { en.isFrontFacing(it) } ?: en.deviceNames.firstOrNull() ?: return null
-        val cap = en.createCapturer(name, null)
+        // Debug на локальному сервері: замість камери емулятора — кліп files/cam.y4m (docs/TESTING.md → «Два емулятори»)
+        val clip = java.io.File(ctx.filesDir, "cam.y4m").takeIf { ua.dvoie.chat.BuildConfig.DEBUG && ua.dvoie.chat.DvoieApp.emu && it.exists() }
+        val cap: VideoCapturer = if (clip != null) FileVideoCapturer(clip.path) else {
+            val en = Camera2Enumerator(ctx)
+            val name = en.deviceNames.firstOrNull { en.isFrontFacing(it) } ?: en.deviceNames.firstOrNull() ?: return null
+            en.createCapturer(name, null)
+        }
         val helper = SurfaceTextureHelper.create("DvoieCapture", Rtc.egl.eglBaseContext)
         val src = f.createVideoSource(false)
         cap.initialize(helper, ctx, src.capturerObserver)
@@ -530,7 +536,7 @@ class CallSession(
 
     fun toggleMute() { muted.value = !muted.value; audioTrack?.setEnabled(!muted.value) }
     fun toggleSpeaker() { speaker.value = !speaker.value; applySpeaker(speaker.value) }
-    fun switchCamera() { capturer?.switchCamera(null); frontCamera.value = !frontCamera.value }
+    fun switchCamera() { (capturer as? CameraVideoCapturer)?.switchCamera(null); frontCamera.value = !frontCamera.value }
 
     /** Завершити дзвінок (reason: hangup, declined, busy, timeout, lost, failed, remote). */
     private val ending = java.util.concurrent.atomic.AtomicBoolean(false)

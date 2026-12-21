@@ -405,6 +405,10 @@ object E2E {
                 val j = org.json.JSONObject().put("title", "E2E").put("items", org.json.JSONArray().put(org.json.JSONObject().put("t", rest(2)).put("d", false)))
                 ok(runCatching { ua.dvoie.chat.data.Shared.saveNote(c, "list", j) }.isSuccess, "список збережено")
             }
+            "shared" -> {   // shared <ціль> <note|list> <json> — довільна спільна нотатка чи список (знімки для Play)
+                val c = chatOf(a[1])
+                ok(runCatching { ua.dvoie.chat.data.Shared.saveNote(c, a[2], org.json.JSONObject(rest(3))) }.isSuccess, "спільне збережено")
+            }
             "expectnote" -> {   // expectnote <ціль> <текст> — нотатку співрозмовника розшифровано
                 val c = chatOf(a[1])
                 ok(waitFor(60) { notesOf(c).any { !it.mine && it.data.optString("text") == rest(2) } }, "нотатку отримано: ${rest(2)}")

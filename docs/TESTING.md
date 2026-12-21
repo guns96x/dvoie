@@ -95,6 +95,7 @@ bash tools/e2e/ui.sh emulator-5554 dump                                         
 bash tools/e2e/ui.sh emulator-5554 tap Call; bash tools/e2e/ui.sh emulator-5556 tap Answer
 ```
 
+`login.sh` ще вміє: `APP_LANG=uk`, `SKIN=horizon`, третій аргумент — ім'я в профілі, `CAM=кліп.y4m` — відео замість камери емулятора (720×1280, yuv420p).
 Чат між ними створює сценарій `send oleh …` / `expect dana …` (`files/e2e.txt` + `E2EService`, як у `run.sh`). Мова емулятора — англійська.
 Обидва разом з локальним сервером займають близько 6 ГБ пам'яті: Gradle запускайте після того, як другий вимкнено.
 

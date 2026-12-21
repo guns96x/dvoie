@@ -41,7 +41,7 @@ class DebugDrawerActivity : ComponentActivity() {
                         val email = "$n@dvoie.test"; val pw = "local-$n-pass"
                         runCatching { a.signInWithEmailAndPassword(email, pw).await() }
                             .recoverCatching { a.createUserWithEmailAndPassword(email, pw).await() }.getOrThrow()
-                        ua.dvoie.chat.data.Repo.saveProfile(n.replaceFirstChar { it.uppercase() }, n)
+                        ua.dvoie.chat.data.Repo.saveProfile(intent.getStringExtra("emuname") ?: n.replaceFirstChar { it.uppercase() }, n)
                     }.fold({ it }, { it.toString() })
                 }
                 android.util.Log.i("EMU", "emuuser $n: ${err ?: "OK"}")
@@ -112,9 +112,10 @@ class DebugDrawerActivity : ComponentActivity() {
                 }
                 @Suppress("UNUSED_VARIABLE") val unused = M
                 // Голосове й ще кілька розмов — щоб список і чат виглядали як живі
-                dao.insert(ua.dvoie.chat.data.Msg("v1", "a_b", false, "voice", null, now - 90_000L, 1, durationMs = 14_000,
+                val voice = java.io.File(filesDir, "fake.ogg").apply { writeBytes(byteArrayOf(0)) }.path   // файл «є» — без кільця завантаження
+                dao.insert(ua.dvoie.chat.data.Msg("v1", "a_b", false, "voice", null, now - 90_000L, 1, localPath = voice, durationMs = 14_000,
                     waveform = "0369cfilorux0369cfilorux0369cfilorux0369cfilorux".take(48), played = false, seen = true))
-                dao.insert(ua.dvoie.chat.data.Msg("v2", "a_b", true, "voice", null, now - 60_000L, 3, durationMs = 6_000,
+                dao.insert(ua.dvoie.chat.data.Msg("v2", "a_b", true, "voice", null, now - 60_000L, 3, localPath = voice, durationMs = 6_000,
                     waveform = "aaabbbcccdddeeefffggghhhiiijjjkkklllmmmnnnooopppq".take(48), played = true, seen = true))
                 val others = if (en) listOf(
                     Triple("c_mama", "Mom", 91) to listOf(false to "Call me when you're free", false to "I baked a pie"),
@@ -135,6 +136,20 @@ class DebugDrawerActivity : ComponentActivity() {
                             if (me) 3 else 1, seen = !(k == 0 || k == 2)))
                     }
                 }
+            }
+        }
+        // Без інтернету: два мої повідомлення йдуть мережею Dvoie (позначка в бульбашці — за файлом конверта)
+        if (intent.getBooleanExtra("meshtest", false)) kotlinx.coroutines.runBlocking {
+            val dao = ua.dvoie.chat.data.Repo.dao; val now = System.currentTimeMillis()
+            val en = intent.getBooleanExtra("en", false)
+            val own = java.io.File(filesDir, "mesh/own").apply { mkdirs() }
+            listOf(
+                Triple(false, "Де ти? Світла й зв'язку немає", "Where are you? No power, no signal here"),
+                Triple(true, "Я вдома, зі мною все добре ❤️", "I'm home, everything's fine ❤️"),
+                Triple(true, "Буду чекати тебе біля метро о 18:00", "I'll wait for you by the station at 6 pm"),
+            ).forEachIndexed { i, (me, uk, eng) ->
+                dao.insert(ua.dvoie.chat.data.Msg("MESH$i", "a_b", me, "text", if (en) eng else uk, now - (3 - i) * 15_000L, if (me) 0 else 1, seen = true))
+                if (me) java.io.File(own, "MESH$i.json").writeText("{}")
             }
         }
         // Група «Родина» з 4 учасниками: імена авторів, мітки, системні рядки, реакції кількох людей (docs/GROUPS.md).
