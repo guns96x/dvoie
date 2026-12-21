@@ -175,7 +175,7 @@ fun BoxScope.DateScrubber(
     }
     // Дата поруч із ручкою, поки тягнеш
     if (dragging) Text(
-        label, color = c.text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
+        label + "  ·  " + timeOf(msgs[idx].ts), color = c.text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
         modifier = Modifier.align(Alignment.TopEnd)
             .padding(top = top + 8.dp, end = 52.dp)
             .offset { IntOffset(0, y + 6.dp.roundToPx()) }

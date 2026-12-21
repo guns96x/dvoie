@@ -191,9 +191,14 @@ class Journeys {
     }
 
     /** Маніпулятор гортання: потягнули вгору — стрічка їде до старіших сама; торкнулись — знову найновіше. */
-    @Test fun scrollStick() { J.launchFake("long" to "1").use {
+    @Test fun scrollStick() { J.launchFake("long" to true).use {
+        val last = "Найновіше повідомлення"
+        kotlinx.coroutines.runBlocking { ua.dvoie.chat.data.Repo.dao.run {
+            val m = ua.dvoie.chat.data.Msg("STICK", "a_b", false, "text", last, System.currentTimeMillis(), 1, seen = true)
+            if (insert(m) == -1L) update(m)
+        } }
         rule.waitText("Оксана").performClick()
-        rule.waitText("Усе отримав")
+        rule.waitText(last)
         repeat(4) { rule.onRoot().performTouchInput { swipeDown(startY = height * .35f, endY = height * .75f) } }
         rule.waitDesc(L("Вниз"))
         // поки кнопку тримають, стрічка їде кадр за кадром і «спокою» не буває — годинник ведемо самі
@@ -204,9 +209,9 @@ class Journeys {
         stick.performTouchInput { up() }
         rule.mainClock.autoAdvance = true
         rule.waitForIdle()
-        rule.onAllNodesWithText("Усе отримав").assertCountEquals(0)   // найновіше далеко внизу
+        rule.onAllNodesWithText(last).assertCountEquals(0)   // найновіше далеко внизу
         rule.waitDesc(L("Вниз")).performTouchInput { click() }
-        rule.waitText("Усе отримав").assertIsDisplayed()
+        rule.waitText(last).assertIsDisplayed()
     } }
 
     /** Кожен стиль малює свою сцену й ту саму розкладку: заголовок, фільтри, розмова з дзвінком у шапці. */

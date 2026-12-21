@@ -17,12 +17,12 @@ import ua.dvoie.chat.L
 object J {
     const val WAIT = 10_000L
 
-    fun launchFake(vararg extra: Pair<String, String>): ActivityScenario<DebugDrawerActivity> {
+    fun launchFake(vararg extra: Pair<String, Any>): ActivityScenario<DebugDrawerActivity> {
         val ctx = InstrumentationRegistry.getInstrumentation().targetContext
         val i = Intent(ctx, DebugDrawerActivity::class.java)
             .putExtra("fake", true).putExtra("real", true)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
-        extra.forEach { (k, v) -> i.putExtra(k, v) }
+        extra.forEach { (k, v) -> if (v is Boolean) i.putExtra(k, v) else i.putExtra(k, v.toString()) }
         return ActivityScenario.launch(i)
     }
 

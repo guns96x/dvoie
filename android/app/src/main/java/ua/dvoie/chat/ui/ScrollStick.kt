@@ -14,6 +14,7 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredHeight
@@ -27,9 +28,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
@@ -55,6 +58,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
@@ -84,6 +88,8 @@ class ScrollSpeed {
     var run by mutableFloatStateOf(0f)
     /** Швидкість, яку просить маніпулятор (dp/с): слабкий телефон пропускає кадри й «їде» повільніше, а ефект має бути той самий. */
     var asked = 0f
+    /** Маніпулятор тримають — показуємо, на якому дні й годині стрічка ([ScrollWhen]). */
+    var held by mutableStateOf(false)
 }
 
 /** Швидкість рахуємо за тим, як справді зсунулись повідомлення, — однаково для маніпулятора, кнопки «Вниз» і змаху. */
@@ -167,6 +173,40 @@ private object Race {
     fun effect(sh: RuntimeShader, w: Float, h: Float, k: Float): RenderEffect {
         sh.setFloatUniform("size", w, h); sh.setFloatUniform("k", k)
         return android.graphics.RenderEffect.createRuntimeShaderEffect(sh, "content").asComposeRenderEffect()
+    }
+}
+
+/**
+ * Де зараз стрічка: дата й час повідомлення посередині екрана — великим написом під шапкою, поки тримають маніпулятор
+ * чи стрічка летить так, що самих повідомлень не прочитати. Напис поза розмиттям. [timeAt] — час рядка за його номером у списку.
+ */
+@Composable
+fun BoxScope.ScrollWhen(list: LazyListState, s: ScrollSpeed, top: Dp, timeAt: (Int) -> Long?) {
+    val c = LocalChat.current
+    val at by rememberUpdatedState(timeAt)
+    var ts by remember { mutableLongStateOf(0L) }
+    var on by remember { mutableStateOf(false) }
+    LaunchedEffect(list) {
+        snapshotFlow { s.held || s.k > 0.15f }.collectLatest { go ->
+            if (!go) { delay(900); on = false; return@collectLatest }
+            while (true) {
+                val vis = list.layoutInfo.visibleItemsInfo
+                // найближчий до середини рядок, що є повідомленням (не «друкує…»)
+                vis.getOrNull(vis.size / 2)?.let { at(it.index) }?.let { ts = it; on = true }
+                delay(60)   // частіше цифри миготять, а не читаються
+            }
+        }
+    }
+    val a by animateFloatAsState(if (on) 1f else 0f, label = "when")
+    if (a < 0.01f || ts == 0L) return
+    Row(
+        Modifier.align(Alignment.TopCenter).padding(top = top + 12.dp).graphicsLayer { alpha = a; translationY = (a - 1f) * 12.dp.toPx() }
+            .glass(Rd.m, strong = true, depth = 12.dp, opaque = true).padding(horizontal = 18.dp, vertical = 9.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(dayLabel(ts), color = c.text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+        // цифри однакової ширини — напис не смикається
+        Text(timeOf(ts), color = c.secondary, fontSize = 17.sp, maxLines = 1, style = TextStyle(fontFeatureSettings = "tnum"), modifier = Modifier.padding(start = 10.dp))
     }
 }
 
@@ -276,7 +316,7 @@ fun BoxScope.ScrollStick(list: LazyListState, flow: ScrollSpeed, show: Boolean, 
                     val d = awaitFirstDown(); d.consume()
                     drive?.cancel()
                     var y = 0f; var finger = true; var cancelled = false
-                    fun grab() { held = true; hint = false; Haptic.confirm(view); startDrive() }
+                    fun grab() { held = true; flow.held = true; hint = false; Haptic.confirm(view); startDrive() }
                     // коротке торкання — «Вниз»; потягнули чи притримали — маніпулятор
                     val early = withTimeoutOrNullCompat(220) {
                         while (true) {
@@ -300,7 +340,7 @@ fun BoxScope.ScrollStick(list: LazyListState, flow: ScrollSpeed, show: Boolean, 
                             if (!e.pressed) break
                             y = d.position.y - e.position.y
                         }
-                    } finally { held = false; pull = 0f }
+                    } finally { held = false; flow.held = false; pull = 0f }
                 }
             },
         contentAlignment = Alignment.Center

@@ -798,6 +798,7 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
             DateScrubber(listState, feed.items, if (peerBusy != null) 1 else 0, topPad, botPad)
             PrefetchMedia(listState, feed, ctx)
             SpeedLines(speed)
+            ScrollWhen(listState, speed, topPad) { i -> feed.items.getOrNull(i - typingOffset)?.ts }
         }
 
         val edge = Aurora.base(c)
@@ -929,7 +930,7 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
                         }
                         if (ChatSafety.isSecure(chatId)) Icon(Lu.EyeOff, L("Скріншоти заборонено"), tint = c.accent,
                             modifier = Modifier.padding(start = 6.dp).size(13.dp))
-                        val stKey = when { showFloat && fd != null -> "d:" + fd; peerBusy != null -> "b:" + peerBusy; isGroup -> "g"; pr != null -> "s"; else -> "" }
+                        val stKey = when { showFloat && fd != null && !speed.held -> "d:" + fd; peerBusy != null -> "b:" + peerBusy; isGroup -> "g"; pr != null -> "s"; else -> "" }
                         if (stKey.isNotEmpty()) Text("  ·  ", color = c.secondary.copy(alpha = 0.6f), fontSize = 12.sp)
                         androidx.compose.animation.AnimatedContent(
                             stKey,
