@@ -1,3 +1,5 @@
-Pull the message field up to open emoji, GIFs and stickers. Pull again for full screen.
-Emoji search in Ukrainian and English, plus recent emoji.
+Notes for yourself: kept on your phone, share any of them whenever you like.
+Write “tomorrow at 9 buy flowers” and the reminder is created. Repeats, lists and search included.
+Reminders arrive on time: allow exact timing in Notes.
+Pull the message field up for emoji, GIFs and stickers. Emoji search included.
 New attachment menu.

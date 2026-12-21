@@ -2281,4 +2281,5 @@ internal suspend fun mergeTemporaryChats(source: MsgDao, destination: MsgDao) {
         page.forEach { destination.insert(it) }
         offset += page.size
     }
+    source.notes().forEach { destination.saveNote(it) }
 }

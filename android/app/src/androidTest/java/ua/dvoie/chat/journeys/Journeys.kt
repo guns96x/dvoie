@@ -14,7 +14,6 @@ import ua.dvoie.chat.ui.DvoieTheme
 import ua.dvoie.chat.ui.NoteCard
 import ua.dvoie.chat.ui.NoteDraft
 import ua.dvoie.chat.ui.NoteEditor
-import ua.dvoie.chat.ui.notesLine
 import android.view.WindowManager
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -64,55 +63,58 @@ import ua.dvoie.chat.ui.Skins
 class Journeys {
     @get:Rule val rule = createEmptyComposeRule()
 
-    /** Реальні картки й редактори на локальному наборі даних, без запису в хмару. */
-    @Test fun sharedDrafts() {
+    /** Картка й редактор на локальному наборі даних, без запису в хмару. */
+    @Test fun noteDrafts() {
         val source = Shared.Item("demo", "a", "list", 1L,
-            JSONObject("""{"title":"Вечеря","at":1000,"items":[{"t":"Хліб","d":true},{"t":"Сир","d":false}]}"""), true)
-        val card = mutableStateOf(source)
+            JSONObject("""{"title":"Вечеря","at":1000,"items":[{"t":"Хліб","d":true},{"t":"Сир","d":false}]}"""), true, "a_b")
         val draft = mutableStateOf<NoteDraft?>(null)
         J.launchFake().use { scenario ->
             scenario.onActivity { activity ->
                 activity.setContent {
                     DvoieTheme {
-                        NoteCard(card.value, "Оксана", {}, { draft.value = it }, {}, {})
-                        draft.value?.let { NoteEditor(it, { draft.value = null }) {} }
+                        NoteCard(source, System.currentTimeMillis(), author = "Оксана", onEdit = {}, onNew = { draft.value = it }, onToggle = { _, _ -> }, onDone = {}, onPin = {}, onDelete = {})
+                        draft.value?.let { NoteEditor(it, onDismiss = { draft.value = null }) { _, _, _ -> } }
                     }
                 }
             }
             rule.waitText(t("Лише решта")).performClick()
             rule.waitText(t("Показати все"))
             assertTrue(rule.onAllNodesWithText("Хліб").fetchSemanticsNodes().isEmpty())
+            rule.waitDesc(t("Дії")).performClick()
             rule.waitText(t("Повторити список")).performClick()
             rule.waitText(t("Додати пункт"))
             rule.runOnIdle {
                 val copy = draft.value!!
-                assertTrue(copy.original == null && !copy.data!!.has("at"))
+                assertTrue(copy.original == null && !copy.data!!.has("at") && copy.space == "a_b")
                 assertFalse(copy.data!!.getJSONArray("items").getJSONObject(0).getBoolean("d"))
                 assertTrue(source.data.getJSONArray("items").getJSONObject(0).getBoolean("d"))
-                draft.value = null
-                card.value = source.copy(kind = "note", data = JSONObject().put("text", "Квитки"))
-            }
-            rule.waitText(t("Нагадати обом")).performClick()
-            rule.waitText(t("Нагадування"))
-            rule.runOnIdle {
-                assertEquals("reminder", draft.value!!.kind)
-                assertEquals("Квитки", draft.value!!.data!!.getString("text"))
-                assertTrue(draft.value!!.original == null)
             }
         }
     }
 
-    /** «Спільне» з кількома людьми: картка огляду показує, скільки купити й найближче нагадування (свій простір у кожного чату). */
-    @Test fun sharedSummary() {
-        val now = System.currentTimeMillis()
-        val items = listOf(
-            Shared.Item("l", "a", "list", 1L, JSONObject("""{"title":"Вечеря","items":[{"t":"Хліб","d":true},{"t":"Сир","d":false}]}"""), true),
-            Shared.Item("r", "a", "reminder", 2L, JSONObject().put("text", "Квитки").put("at", now + 3_600_000), true))
-        J.launchFake().use {
-            val line = notesLine(items, now)
-            assertTrue(line, line.contains(L("Купити: {0}", 1)) && line.contains(L("Нагадування: {0}", "").trim()))
-            assertEquals(L("Поки порожньо"), notesLine(emptyList(), now))
-        }
+    /** Своя нотатка від початку до кінця: фраза з часом → «Завтра», будильник стоїть, «Виконано» його знімає; видалити. Мережа не потрібна. */
+    @Test fun ownNote() {
+        val ctx = InstrumentationRegistry.getInstrumentation().targetContext
+        val dao = ua.dvoie.chat.data.Repo.dao
+        fun notes() = kotlinx.coroutines.runBlocking { dao.notes() }
+        fun wipe() = notes().forEach { n -> ua.dvoie.chat.data.Reminders.cancel(ctx, n.id); kotlinx.coroutines.runBlocking { dao.deleteNote(n.id) } }
+        wipe()
+        try {
+            J.launchFake("start" to "notes").use {
+                rule.waitText(t("Завтра о 9 купити квіти")).performClick()
+                rule.waitText("09:00")
+                rule.waitDesc(t("Зберегти")).performClick()
+                rule.waitUntil(J.WAIT) { notes().size == 1 }
+                val n = notes().single()
+                assertEquals("reminder", n.kind)
+                assertTrue(n.data, JSONObject(n.data).getLong("at") > System.currentTimeMillis())
+                rule.waitUntil(J.WAIT) { ua.dvoie.chat.data.Reminders.saved(ctx, n.id) != null }
+                rule.waitDesc(t("Виконано")).performClick()
+                rule.waitText(t("Виконані й минулі"))
+                rule.waitUntil(J.WAIT) { ua.dvoie.chat.data.Reminders.saved(ctx, n.id) == null }
+                assertTrue(JSONObject(notes().single().data).getBoolean("done"))
+            }
+        } finally { wipe() }
     }
 
     /** Звичайний запуск застосунку не падає (як падіння при першому вході в 2.14.0): за 6 с активність жива. */

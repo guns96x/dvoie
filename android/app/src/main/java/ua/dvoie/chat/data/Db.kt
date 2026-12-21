@@ -77,6 +77,10 @@ data class Msg(
     @ColumnInfo(defaultValue = "0") val fwd: Boolean = false,
 )
 
+/** Особиста нотатка, список чи нагадування — лише на цьому телефоні ([data] — той самий JSON, що й у спільних, `Shared.Item`). */
+@Entity(tableName = "notes")
+data class Note(@PrimaryKey val id: String, val kind: String, val ts: Long, val data: String)
+
 @Entity(tableName = "chats")
 data class Chat(
     @PrimaryKey val chatId: String,
@@ -117,6 +121,13 @@ data class ChatRow(
 
 @Dao
 interface MsgDao {
+    // ---- особисті нотатки ----
+    @Query("SELECT * FROM notes ORDER BY ts DESC") fun notesFlow(): Flow<List<Note>>
+    @Query("SELECT * FROM notes") suspend fun notes(): List<Note>
+    @Query("SELECT * FROM notes WHERE id = :id") suspend fun note(id: String): Note?
+    @androidx.room.Upsert suspend fun saveNote(n: Note)
+    @Query("DELETE FROM notes WHERE id = :id") suspend fun deleteNote(id: String)
+
     @Query(
         """
         SELECT c.*, CASE WHEN m.once = 1 THEN NULL ELSE m.text END AS lastText,
@@ -367,12 +378,18 @@ val MIGRATION_13_14 = object : Migration(13, 14) {
     }
 }
 
+val MIGRATION_14_15 = object : Migration(14, 15) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("CREATE TABLE IF NOT EXISTS `notes` (`id` TEXT NOT NULL, `kind` TEXT NOT NULL, `ts` INTEGER NOT NULL, `data` TEXT NOT NULL, PRIMARY KEY(`id`))")
+    }
+}
+
 /** Усі міграції по порядку (Repo.buildDb і тест міграцій MigrationTest). Нова версія бази → сюди ж. */
 val ALL_MIGRATIONS = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8,
-    MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14)
+    MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15)
 
 // Схема кожної версії — у android/app/schemas (комітити!): за нею тест перевіряє, що міграція дає точно ту саму базу.
-@Database(entities = [Msg::class, Chat::class], version = 14, exportSchema = true)
+@Database(entities = [Msg::class, Chat::class, Note::class], version = 15, exportSchema = true)
 abstract class AppDb : RoomDatabase() {
     abstract fun dao(): MsgDao
 }

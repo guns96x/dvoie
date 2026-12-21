@@ -79,7 +79,7 @@ fun AppDrawer(onClose: () -> Unit = {}, onNavigate: (String) -> Unit) {
 
             Text(L("ІНСТРУМЕНТИ"), color = c.secondary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.6.sp,
                 modifier = Modifier.padding(start = 24.dp, top = 18.dp, bottom = 6.dp))
-            DrawerItem(Lu.StickyNote, L("Спільне"), L("Нотатки, покупки, нагадування"),
+            DrawerItem(Lu.StickyNote, L("Нотатки"), L("Свої й спільні, списки, нагадування"),
                 listOf(Color(0xFFFFB86B), Color(0xFFFF7A59))) { onNavigate("notes") }
             DrawerItem(Lu.Gift, L("Список бажань"), L("Ідеї подарунків, таємне бронювання"),
                 listOf(Color(0xFFFF7EB3), Color(0xFFE5508C))) { onNavigate("wishes") }

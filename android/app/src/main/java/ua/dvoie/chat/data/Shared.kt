@@ -38,7 +38,14 @@ import kotlin.math.max
  * Сервер бачить лише шифротекст.
  */
 object Shared {
-    data class Item(val id: String, val author: String, val kind: String, val ts: Long, val data: JSONObject, val mine: Boolean)
+    data class Item(val id: String, val author: String, val kind: String, val ts: Long, val data: JSONObject, val mine: Boolean,
+                    /** Чат, з яким ділюся; null — лише моє, на цьому телефоні ([Notes]). */ val space: String? = null) {
+        val at: Long get() = data.optLong("at")
+        val repeat: Repeat get() = Repeat.of(data.optString("rep"))
+        val done: Boolean get() = data.optBoolean("done")
+        /** Найближчий раз; для разового — сам час. */
+        fun nextAt(now: Long = System.currentTimeMillis()): Long = if (at > 0) PhraseTime.next(at, repeat, now) else 0L
+    }
     data class Wish(val id: String, val owner: String, val ts: Long, val data: JSONObject, val mine: Boolean, val reservedByMe: Boolean)
 
     private val fs get() = Firebase.firestore
@@ -119,9 +126,11 @@ object Shared {
                     val me = Repo.uid
                     val list = snap.documents.mapNotNull { d ->
                         val j = openDoc(chatId, "notes", d) ?: return@mapNotNull null
-                        Item(d.id, d.getString("author") ?: "", d.getString("kind") ?: "note", d.getLong("ts") ?: 0, j, d.getString("author") == me)
+                        Item(d.id, d.getString("author") ?: "", d.getString("kind") ?: "note", d.getLong("ts") ?: 0, j, d.getString("author") == me, chatId)
                     }
-                    list.filter { it.kind == "reminder" || it.kind == "list" }.forEach { Reminders.schedule(Repo.app, it) }
+                    list.forEach { Reminders.schedule(Repo.app, it) }
+                    // повна відповідь сервера: видалене іншими більше не має дзвонити (повторюване дзвонило б вічно)
+                    if (!snap.metadata.isFromCache && list.size == snap.size()) Reminders.prune(Repo.app, chatId, list.mapTo(HashSet()) { it.id })
                     withContext(Dispatchers.Main) { onChange(list) }
                 }
             }
@@ -164,10 +173,19 @@ object Shared {
         }.await()
     }
 
+    /** «Готово» зі сповіщення: запис читаємо й пишемо цілим. */
+    suspend fun done(chatId: String, id: String) {
+        val d = col(chatId, "notes").document(id).get().await()
+        val j = openDoc(chatId, "notes", d) ?: return
+        saveNote(chatId, d.getString("kind") ?: "reminder", j.put("done", true), id, d.getLong("ts"))
+    }
+
     suspend fun deleteNote(chatId: String, id: String) {
         Reminders.cancel(Repo.app, id)
         col(chatId, "notes").document(id).delete().await()
     }
+
+    private fun listText(j: JSONObject) = j.optJSONArray("items")?.let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it)?.optString("t") } }.orEmpty().joinToString(", ").take(80)
 
     /**
      * Зміна в спільному з пуша: нове, змінене чи видалене.
@@ -178,13 +196,13 @@ object Shared {
         if (!d.exists()) { Reminders.cancel(ctx, noteId); return }
         val j = openDoc(chatId, "notes", d) ?: return
         val kind = d.getString("kind") ?: "note"
-        val item = Item(d.id, d.getString("author") ?: "", kind, d.getLong("ts") ?: 0, j, false)
-        if (kind == "reminder" || kind == "list") Reminders.schedule(ctx, item)
+        val item = Item(d.id, d.getString("author") ?: "", kind, d.getLong("ts") ?: 0, j, false, chatId)
+        Reminders.schedule(ctx, item)
         if (action != "create") return
         val name = Repo.dao.chat(chatId)?.peerName ?: "Dvoie"
         val text = when (kind) {
-            "reminder" -> L("⏰ Нагадування на ") + ua.dvoie.chat.ui.timeOf(j.optLong("at")) + ": " + j.optString("text")
-            "list" -> L("🛒 Список: ") + j.optString("title")
+            "reminder" -> "⏰ " + ua.dvoie.chat.ui.whenLabel(item.nextAt(), item.repeat) + ": " + j.optString("text")
+            "list" -> L("🛒 Список: ") + j.optString("title").ifBlank { listText(j) }
             else -> "📝 " + j.optString("title").ifBlank { j.optString("text").take(60) }
         }
         Reminders.notify(ctx, noteId.hashCode(), L("{0} · спільне", name), text, notesChat = chatId)
@@ -250,14 +268,29 @@ object Reminders {
     private fun store(ctx: Context) = ctx.getSharedPreferences("reminders", Context.MODE_PRIVATE)
 
     fun schedule(ctx: Context, item: Shared.Item) {
-        val at = item.data.optLong("at")
-        if (at <= System.currentTimeMillis() || item.data.optBoolean("done")) { cancel(ctx, item.id); return }
+        val at = item.nextAt()
+        if (item.done) { cancel(ctx, item.id); return }
+        // час минув: сам будильник прибираємо, а відкладене («+10 хв») лишається
+        if (at <= System.currentTimeMillis()) { drop(ctx, item.id); return }
         val text = if (item.kind == "list") {
             val left = item.data.optJSONArray("items")?.let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it) }.filter { !it.optBoolean("d") }.map { it.optString("t") } }.orEmpty()
             "🛒 " + item.data.optString("title").ifBlank { L("Час у магазин") } + (if (left.isNotEmpty()) ": " + left.joinToString(", ") else "")
         } else item.data.optString("text")
-        store(ctx).edit().putString(item.id, JSONObject().put("at", at).put("text", text).toString()).apply()
+        store(ctx).edit().putString(item.id, JSONObject().put("at", at).put("text", text).put("rep", item.repeat.code).put("space", item.space ?: "").toString()).apply()
         arm(ctx, item.id, at, text)
+    }
+
+    /** Збережене про нагадування (час, повтор, чий простір) — потрібне, коли воно спрацює. */
+    fun saved(ctx: Context, id: String): JSONObject? = store(ctx).getString(id, null)?.let { runCatching { JSONObject(it) }.getOrNull() }
+
+    /** Спрацювало: повторюване — одразу на наступний раз. */
+    fun advance(ctx: Context, id: String) {
+        val j = saved(ctx, id) ?: return
+        val rep = Repeat.of(j.optString("rep"))
+        if (rep == Repeat.NONE) { fired(ctx, id); return }
+        val at = PhraseTime.next(j.optLong("at"), rep)
+        store(ctx).edit().putString(id, j.put("at", at).toString()).apply()
+        arm(ctx, id, at, j.optString("text"))
     }
 
     /** «Нагадати про повідомлення»: лише на моєму телефоні; тап по сповіщенню відкриває чат на цьому повідомленні. */
@@ -271,14 +304,22 @@ object Reminders {
     fun msgAt(ctx: Context, msgId: String): Long =
         store(ctx).getString("m_$msgId", null)?.let { runCatching { JSONObject(it).optLong("at") }.getOrNull() }?.takeIf { it > System.currentTimeMillis() } ?: 0L
 
+    /** Чи може нагадування прийти хвилина в хвилину; ні — Android запізнює його аж до години. */
+    fun exact(ctx: Context) = android.os.Build.VERSION.SDK_INT < 31 || ctx.getSystemService(AlarmManager::class.java).canScheduleExactAlarms()
+
     private fun arm(ctx: Context, id: String, at: Long, text: String, chat: String? = null, msg: String? = null) {
         val am = ctx.getSystemService(AlarmManager::class.java)
         val pi = pending(ctx, id, text, chat, msg)
-        if (android.os.Build.VERSION.SDK_INT < 31 || am.canScheduleExactAlarms()) am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi)
+        if (exact(ctx)) am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi)
         else am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi)
     }
 
-    fun cancel(ctx: Context, id: String) {
+    private const val LATER = "~s"   // відкладене зі сповіщення — окремий будильник, щоб не збити повтор
+    fun base(id: String) = id.removeSuffix(LATER)
+
+    fun cancel(ctx: Context, id: String) { drop(ctx, id); drop(ctx, id + LATER) }
+
+    private fun drop(ctx: Context, id: String) {
         ctx.getSystemService(AlarmManager::class.java).cancel(pending(ctx, id, ""))
         store(ctx).edit().remove(id).apply()
     }
@@ -292,14 +333,33 @@ object Reminders {
         arm(ctx, id, at, text, chat, msg)
     }
 
+    /** Прибрати будильники простору [space], яких немає серед [keep] (видалені записи, залишена група). */
+    fun prune(ctx: Context, space: String, keep: Set<String> = emptySet()) =
+        store(ctx).all.keys.filter { base(it) !in keep && saved(ctx, it)?.optString("space") == space }.forEach { drop(ctx, it) }
+
+    /** «+10 хв» / «+1 год» у сповіщенні. */
+    fun later(ctx: Context, id: String, text: String, chat: String?, msg: String?, space: String?, ms: Long) {
+        val at = System.currentTimeMillis() + ms; val lid = base(id) + LATER
+        store(ctx).edit().putString(lid, JSONObject().put("at", at).put("text", text).put("space", space ?: "").apply { if (chat != null) put("chat", chat).put("msg", msg) }.toString()).apply()
+        arm(ctx, lid, at, text, chat, msg)
+    }
+
     /** Після перезавантаження чи оновлення застосунку — заново ставимо всі майбутні будильники. */
     fun restore(ctx: Context) {
         val now = System.currentTimeMillis()
         val ed = store(ctx).edit()
         store(ctx).all.forEach { (id, v) ->
             val j = runCatching { JSONObject(v as String) }.getOrNull()
-            val at = j?.optLong("at") ?: 0L
-            if (at > now) arm(ctx, id, at, j!!.optString("text"), j.optString("chat").ifEmpty { null }, j.optString("msg").ifEmpty { null }) else ed.remove(id)
+            val was = j?.optLong("at") ?: 0L
+            val chat = j?.optString("chat")?.ifEmpty { null }; val msg = j?.optString("msg")?.ifEmpty { null }
+            // мало спрацювати, поки телефон був вимкнений чи Android зволікав, — нагадуємо зараз, а не губимо
+            if (was in (now - 86_400_000L)..now) {
+                val p = pending(ctx, id, j!!.optString("text"), chat, msg)
+                ctx.getSystemService(AlarmManager::class.java).cancel(p); runCatching { p.send() }
+                return@forEach
+            }
+            val at = j?.let { PhraseTime.next(was, Repeat.of(it.optString("rep")), now) } ?: 0L
+            if (at > now) arm(ctx, id, at, j!!.optString("text"), chat, msg) else ed.remove(id)
         }
         ed.apply()
     }
@@ -311,14 +371,21 @@ object Reminders {
     )
 
     /** [notesChat] — тап відкриває «Спільне» саме з цим чатом (без нього — огляд). */
-    fun notify(ctx: Context, nid: Int, title: String, text: String, chat: String? = null, msg: String? = null, notesChat: String? = null) {
+    fun notify(ctx: Context, nid: Int, title: String, text: String, chat: String? = null, msg: String? = null, notesChat: String? = null,
+               /** id нагадування — додає «Готово», «+10 хв», «+1 год». */ actions: String? = null, body: String = text) {
         val target = Intent(ctx, ua.dvoie.chat.MainActivity::class.java)
             .apply { if (chat != null) putExtra("chatId", chat).putExtra("jump", msg) else putExtra("notes", true).putExtra("notesChat", notesChat) }
         val open = PendingIntent.getActivity(ctx, if (chat != null || notesChat != null) nid else 77, target
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val n = NotificationCompat.Builder(ctx, CH).setSmallIcon(R.drawable.ic_notif).setColor(0xFF7C5CFF.toInt())
             .setContentTitle(title).setContentText(text).setStyle(NotificationCompat.BigTextStyle().bigText(text))
-            .setContentIntent(open).setAutoCancel(true).setPriority(NotificationCompat.PRIORITY_HIGH).build()
+            .setContentIntent(open).setAutoCancel(true).setPriority(NotificationCompat.PRIORITY_HIGH).apply {
+                if (actions != null) listOf("done" to L("Готово"), "10" to L("+10 хв"), "60" to L("+1 год")).forEach { (act, label) ->
+                    addAction(0, label, PendingIntent.getBroadcast(ctx, "$act|$actions".hashCode(), Intent(ctx, ReminderReceiver::class.java)
+                        .setAction("ua.dvoie.chat.REMINDER_$act").putExtra("act", act).putExtra("id", actions).putExtra("text", body)
+                        .putExtra("chat", chat).putExtra("msg", msg).putExtra("space", notesChat), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
+                }
+            }.build()
         try { NotificationManagerCompat.from(ctx).notify(nid, n) } catch (_: SecurityException) {}
     }
 }
@@ -329,11 +396,27 @@ class ReminderReceiver : BroadcastReceiver() {
         if (ua.dvoie.chat.data.Repo.inDecoy) {
             Reminders.snooze(ctx, id, intent.getStringExtra("text") ?: "", intent.getStringExtra("chat"), intent.getStringExtra("msg")); return
         }
-        Reminders.fired(ctx, id)
+        val body = intent.getStringExtra("text") ?: ""
+        intent.getStringExtra("act")?.let { act -> onAction(ctx, act, id, body, intent); return }
+        val space = Reminders.saved(ctx, id)?.optString("space")?.ifEmpty { null }
+        Reminders.advance(ctx, id)
         // «Вміст сповіщень» — «лише ім'я» чи «нічого»: текст нагадування теж не світимо на заблокованому екрані
         val text = if (ua.dvoie.chat.ui.Prefs.notifLevel() == 0) intent.getStringExtra("text") ?: "" else L("Відкрийте Dvoie, щоб побачити")
-        Reminders.notify(ctx, id.hashCode(), L("⏰ Нагадування"), text,
-            intent.getStringExtra("chat"), intent.getStringExtra("msg"))
+        Reminders.notify(ctx, Reminders.base(id).hashCode(), L("⏰ Нагадування"), text,
+            intent.getStringExtra("chat"), intent.getStringExtra("msg"), notesChat = space, actions = Reminders.base(id), body = body)
+    }
+
+    private fun onAction(ctx: Context, act: String, id: String, text: String, i: Intent) {
+        NotificationManagerCompat.from(ctx).cancel(id.hashCode())
+        val space = i.getStringExtra("space")
+        if (act != "done") { Reminders.later(ctx, id, text, i.getStringExtra("chat"), i.getStringExtra("msg"), space, (act.toIntOrNull() ?: 10) * 60_000L); return }
+        if (i.getStringExtra("chat") != null) return   // нагадування про повідомлення: досить закрити
+        val wait = goAsync()
+        Repo.scope.launch {
+            // без мережі Firestore надішле «готово» згодом; приймач стільки не чекає
+            kotlinx.coroutines.withTimeoutOrNull(8_000) { runCatching { Notes.done(ctx, space, id) }.onFailure { android.util.Log.w("Reminders", "done", it) } }
+            wait.finish()
+        }
     }
 }
 
@@ -342,7 +425,7 @@ class ReminderBootReceiver : BroadcastReceiver() {
     override fun onReceive(ctx: Context, intent: Intent) {
         when (intent.action) {
             Intent.ACTION_BOOT_COMPLETED, Intent.ACTION_LOCKED_BOOT_COMPLETED, Intent.ACTION_MY_PACKAGE_REPLACED,
-            "android.intent.action.QUICKBOOT_POWERON" -> runCatching { Reminders.restore(ctx) }
+            "android.intent.action.QUICKBOOT_POWERON", AlarmManager.ACTION_SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED -> runCatching { Reminders.restore(ctx) }
         }
     }
 }

@@ -227,6 +227,12 @@ object Backup {
                     off += page.size
                     _state.value = State.Working(L("Збираю листування…"), off.toFloat() / total * (if (media) 0.3f else 1f))
                 }
+                // Особисті нотатки: на сервері їх немає, тож копія — єдине місце, звідки їх можна повернути
+                val notes = dao.notes()
+                if (notes.isNotEmpty()) {
+                    zip.putNextEntry(ZipEntry("notes.json"))
+                    zip.write(JSONArray(notes.map { JSONObject().put("id", it.id).put("kind", it.kind).put("ts", it.ts).put("data", it.data) }).toString().toByteArray())
+                }
                 // Свої набори стікерів — завжди (вони малі й зроблені людиною; чужі пакети не копіюємо)
                 val packs = ua.dvoie.chat.ui.MyStickers.backupJson(ctx).first
                 if (packs.length() > 0) {
@@ -298,6 +304,13 @@ object Backup {
                                 )
                                 if (dao.insert(m) != -1L) { msgs++; if (fname != null) byFile.getOrPut(fname) { mutableListOf() } += m.id }
                                 if (msgs % 500 == 0) _state.value = State.Working(L("Відновлюю повідомлення… {0}", msgs), null)
+                            }
+                        }
+                        e.name == "notes.json" -> runCatching {
+                            val arr = JSONArray(zip.readUpTo(20_000_000).decodeToString())
+                            for (i in 0 until arr.length()) arr.getJSONObject(i).let { j ->
+                                // змінене вже тут новіше за копію — не чіпаємо
+                                if (dao.note(j.getString("id")) == null) Notes.put(Note(j.getString("id"), j.getString("kind"), j.getLong("ts"), j.getString("data")))
                             }
                         }
                         e.name == "stickers/packs.json" -> stickerPacks = runCatching { JSONArray(zip.readUpTo(4_000_000).decodeToString()) }.getOrNull()

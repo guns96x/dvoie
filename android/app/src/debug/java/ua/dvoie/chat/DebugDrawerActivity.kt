@@ -94,6 +94,19 @@ class DebugDrawerActivity : ComponentActivity() {
             kotlinx.coroutines.runBlocking {
                 ua.dvoie.chat.data.Repo.dao.upsertChat(ua.dvoie.chat.data.Chat("a_b", "peer", if (en) "Oksana" else "Оксана", "oksana", "https://picsum.photos/id/65/300", "AAAA"))
                 val now = System.currentTimeMillis()
+                if (intent.getBooleanExtra("notes", false)) {   // зразки своїх нотаток для знімків
+                    val h = 3_600_000L; val day = 24 * h
+                    fun n(id: String, kind: String, j: String) = ua.dvoie.chat.data.Note("demo$id", kind, now - id.toInt() * h, j)
+                    listOf(
+                        n("1", "reminder", """{"text":"Забрати посилку на пошті","at":${now + 2 * h}}"""),
+                        n("2", "reminder", """{"text":"Полити вазони","at":${now - 3 * day},"rep":"d"}"""),
+                        n("3", "reminder", """{"text":"День народження мами","at":${now + 12 * day},"rep":"y"}"""),
+                        n("4", "list", """{"title":"На вихідні","items":[{"t":"Молоко","d":true},{"t":"Хліб","d":false},{"t":"Яйця","d":false}]}"""),
+                        n("5", "note", """{"title":"Розміри штор","text":"Спальня 160×240, вітальня 280×250.\nКолір — льон.","pin":true}"""),
+                        n("6", "note", """{"title":"Wi-Fi на дачі: на наклейці під роутером","text":""}"""),
+                        n("7", "reminder", """{"text":"Подзвонити майстру","at":${now - 2 * day}}"""),
+                    ).forEach { ua.dvoie.chat.data.Notes.put(it) }
+                }
                 val M = ua.dvoie.chat.data.Msg::class
                 val dao = ua.dvoie.chat.data.Repo.dao
                 val texts = if (en) listOf(

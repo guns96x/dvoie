@@ -93,6 +93,16 @@ class MigrationTest {
         }
     }
 
+    /** 14 → 15: таблиця особистих нотаток; листування на місці. */
+    @Test fun migrate14to15() {
+        helper.createDatabase(db, 14).use { d -> d.execSQL(MSG.format("0", "Нотатки")) }
+        helper.runMigrationsAndValidate(db, 15, true, *ALL_MIGRATIONS).use { d ->
+            d.execSQL("INSERT INTO notes (id, kind, ts, data) VALUES ('n1', 'note', 1, '{}')")
+            d.query("SELECT COUNT(*) FROM notes").use { c -> c.moveToFirst(); assertEquals(1, c.getInt(0)) }
+            d.query("SELECT text FROM messages").use { c -> c.moveToFirst(); assertEquals("Нотатки", c.getString(0)) }
+        }
+    }
+
     /** Після всіх міграцій застосунок відкриває базу своїм кодом і читає повідомлення. */
     @Test fun appOpensMigratedDb() {
         helper.createDatabase(db, 12).use { d ->

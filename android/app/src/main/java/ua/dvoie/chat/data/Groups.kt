@@ -422,6 +422,7 @@ object Groups {
         runCatching { fanout(gid, Repo.uuid(), JSONObject().put("k", "gop").put("op", "leave")) }
         // роль — до зміни на сервері: інакше слухач побачить, що нас немає, і напише «Вас вилучили»
         Repo.dao.upsertChat(c.copy(role = "left", addedBy = null))
+        Reminders.prune(Repo.app, gid)   // спільні нагадування групи більше не для нас
         if (rest.isEmpty()) runCatching { Repo.chatRef(gid).delete().await() }
         else try { Repo.chatRef(gid).update(mapOf("members" to FieldValue.arrayRemove(me), "admins" to FieldValue.arrayRemove(me))).await() }
         catch (e: Exception) {

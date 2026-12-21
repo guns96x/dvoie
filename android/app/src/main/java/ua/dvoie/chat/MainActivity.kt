@@ -19,6 +19,7 @@ import androidx.navigation.compose.rememberNavController
 import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
 import ua.dvoie.chat.data.Repo
+import kotlinx.coroutines.launch
 import ua.dvoie.chat.ui.BootScreen
 import ua.dvoie.chat.ui.ChatListScreen
 import ua.dvoie.chat.ui.ChatScreen
@@ -49,6 +50,8 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
         val fromHistory = intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0
         if (savedInstanceState == null && !fromHistory) handleIntent(intent)
         if (Build.VERSION.SDK_INT >= 33) notifPerm.launch(Manifest.permission.POST_NOTIFICATIONS)
+        // «Зупинити» в налаштуваннях телефона стирає будильники — ставимо знову й нагадуємо пропущене
+        if (savedInstanceState == null) Repo.scope.launch { runCatching { ua.dvoie.chat.data.Reminders.restore(applicationContext) } }
 
         val start = when {
             Firebase.auth.currentUser == null -> "signin"
