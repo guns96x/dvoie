@@ -45,7 +45,8 @@
 - Шлюз мережі Dvoie: `FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 node functions/test/mesh.test.js` (або `firebase emulators:exec --only firestore "node functions/test/mesh.test.js"`).
 - Правила Firestore окремо (профілі, нікнейми, пошта, конверти): `FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 node functions/test/rules.test.js`.
 - Надсилання без мережі: `adb shell svc wifi disable; svc data disable` → надіслати → `run-as … kill -9` → мережу ввімкнути: конверт має з'явитись на сервері сам.
-У прогоні 21.12 на 2.21.0 (74) у `40_misc` позначка «друкує в bob» прийшла. Збій від 20.12 не повторився.
+Відомо: у `40_misc` перевірка «друкує в bob» то проходить, то ні. Застосунок навмисно не шле «друкує», якщо співрозмовник не в застосунку
+(`Repo.peerAway`), а в сценарії працює фонова служба. Справжню перевірку зроблено на двох емуляторах 21.12.2026 — працює.
 `@R` у тексті сценарію — мітка прогону, щоб повідомлення не збігались зі старими.
 
 | Сценарій | Що перевіряє |
@@ -81,6 +82,21 @@
 
 Емулятор має не спати: заснулий (екран вимкнено) переходить у Doze і блокує застосункам мережу — вхід падає з
 «Failed to connect to /10.0.2.2:9099». `setup.sh` сам будить його й вимикає Doze (`svc power stayon true`, `dumpsys deviceidle disable`).
+
+## Два емулятори — наживо
+
+Коли треба бачити обидва екрани (рація, «друкує…», дзвінок із відео): два екземпляри того самого `pixel36`, обидва `-read-only` —
+після вимкнення від тестових акаунтів нічого не лишається, у робочу базу нічого не йде.
+
+```bash
+emulator -avd pixel36 -port 5554 -read-only -gpu host -no-snapshot -no-audio -memory 2048   # другий: -port 5556
+bash tools/e2e/login.sh emulator-5554 dana; bash tools/e2e/login.sh emulator-5556 oleh        # локальний сервер уже працює
+bash tools/e2e/ui.sh emulator-5554 dump                                                       # підписи на екрані
+bash tools/e2e/ui.sh emulator-5554 tap Call; bash tools/e2e/ui.sh emulator-5556 tap Answer
+```
+
+Чат між ними створює сценарій `send oleh …` / `expect dana …` (`files/e2e.txt` + `E2EService`, як у `run.sh`). Мова емулятора — англійська.
+Обидва разом з локальним сервером займають близько 6 ГБ пам'яті: Gradle запускайте після того, як другий вимкнено.
 
 ## QA перед випуском — одна команда
 
