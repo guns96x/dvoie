@@ -24,6 +24,7 @@ import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.doubleClick
@@ -372,6 +373,29 @@ class Journeys {
             }
         } finally {
             ua.dvoie.chat.ui.MyStickers.delete(ctx, name)
+        }
+    }
+
+    /** Поле вводу тягнуть угору — панель смайлів; пошук знаходить, дотик вставляє, «Стерти» прибирає цілим; униз — закрити. */
+    @Test fun pullEmojiPanel() {
+        J.launchFake().use {
+            rule.waitText("Оксана").performClick()
+            rule.waitDesc(t("Смайли"))
+            val field = { rule.onAllNodes(hasSetTextAction()).onFirst() }
+            fun pull(dy: Float) = field().performTouchInput { down(center); repeat(12) { moveBy(androidx.compose.ui.geometry.Offset(0f, dy / 12)); advanceEventTime(16) }; up() }
+            pull(-700f)
+            rule.waitText("GIF"); rule.waitText(t("Стікери"))
+            if (!rule.hasDesc(t("Знайти смайл"))) rule.waitText(t("Смайли")).performClick()
+            rule.waitDesc(t("Знайти смайл")).performClick()
+            rule.waitUntil(J.WAIT) { rule.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().size == 2 }
+            rule.onAllNodes(hasSetTextAction()).onLast().performTextInput("кіт")
+            rule.waitText("🐈").performClick()
+            rule.waitUntil(J.WAIT) { field().fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsProperties.EditableText].text == "🐈" }
+            rule.waitDesc(t("Закрити пошук")).performClick()
+            rule.waitDesc(t("Стерти")).performClick()
+            rule.waitUntil(J.WAIT) { field().fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsProperties.EditableText].text.isEmpty() }
+            repeat(2) { pull(900f); rule.waitForIdle() }
+            rule.waitUntil(J.WAIT) { rule.onAllNodesWithText("GIF").fetchSemanticsNodes().isEmpty() }
         }
     }
 

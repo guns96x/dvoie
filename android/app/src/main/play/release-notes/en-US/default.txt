@@ -1,4 +1,3 @@
-New: walkie-talkie. Pull the chat header down, choose Radio and hold the big button to talk. If it is on for both of you, voice plays right away. Works in groups too.
-Dvoie network: more reliable message delivery without internet.
-Clearer explanations throughout the app.
-Sharing and chat export now skip empty media attachments.
+Pull the message field up to open emoji, GIFs and stickers. Pull again for full screen.
+Emoji search in Ukrainian and English, plus recent emoji.
+New attachment menu.

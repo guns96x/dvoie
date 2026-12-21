@@ -3,6 +3,8 @@ package ua.dvoie.chat.ui
 import ua.dvoie.chat.L
 
 import android.content.Context
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -60,8 +62,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.viewinterop.AndroidView
-import androidx.emoji2.emojipicker.EmojiPickerView
 import coil3.compose.AsyncImage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -266,52 +266,6 @@ fun StickerImage(url: String?, modifier: Modifier) {
     }
 }
 
-/** Нижня панель як у Telegram: Смайли · GIF · Стікери. */
-@Composable
-fun MediaPanel(onEmoji: (String) -> Unit, onGif: (Klipy.Item, Boolean) -> Unit, onSharePack: ((java.io.File, String) -> Unit)? = null) {
-    val c = LocalChat.current
-    val view = LocalView.current
-    val ctx = LocalContext.current
-    // Відкриваємо ту вкладку, якою користувались останньою: смайли, GIF чи стікери.
-    val panelPrefs = androidx.compose.ui.platform.LocalContext.current.getSharedPreferences("ui", android.content.Context.MODE_PRIVATE)
-    var tab by remember { mutableIntStateOf(panelPrefs.getInt("panelTab", 0)) }
-    val pick: (Klipy.Item, Boolean) -> Unit = { item, sticker ->
-        StickerStore.addRecent(ctx, if (sticker) "stickers" else "gifs", item)
-        onGif(item, sticker)
-    }
-    Column(Modifier.fillMaxWidth().height(360.dp).background(c.card)) {
-        // Компактні вкладки зверху: тонка смужка, щоб більше місця лишалось смайлам, GIF і стікерам.
-        Row(Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 4.dp), horizontalArrangement = Arrangement.Center) {
-            Row(Modifier.clip(Rd.s).background(c.list).padding(2.dp)) {
-                listOf(L("Смайли"), "GIF", L("Стікери")).forEachIndexed { i, t ->
-                    val sel = tab == i
-                    Text(
-                        t, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
-                        color = if (sel) Color.White else c.secondary,
-                        modifier = Modifier.clip(Rd.s)
-                            .background(if (sel) c.brand else SolidColor(Color.Transparent))
-                            .clickable { Haptic.tick(view); tab = i; panelPrefs.edit().putInt("panelTab", i).apply() }
-                            .padding(horizontal = 12.dp, vertical = 3.dp)
-                    )
-                }
-            }
-        }
-        when (tab) {
-            0 -> AndroidView(
-                factory = { vc ->
-                    EmojiPickerView(vc).apply {
-                        emojiGridColumns = 8
-                        setOnEmojiPickedListener { e -> Haptic.tick(this); onEmoji(e.emoji) }
-                    }
-                },
-                modifier = Modifier.fillMaxSize()
-            )
-            1 -> GifTab { pick(it, false) }
-            2 -> StickerTab(onSharePack) { pick(it, true) }
-        }
-    }
-}
-
 @Composable
 private fun NoKey() {
     Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
@@ -320,21 +274,30 @@ private fun NoKey() {
 }
 
 @Composable
-internal fun SearchField(q: String, hint: String, onQ: (String) -> Unit) {
+internal fun SearchField(q: String, hint: String, focus: androidx.compose.ui.focus.FocusRequester? = null, onQ: (String) -> Unit) {
     val c = LocalChat.current
+    val panel by androidx.compose.runtime.rememberUpdatedState(LocalPanelSearch.current)
+    // поле зникло разом із вкладкою — пошук закінчився
+    androidx.compose.runtime.DisposableEffect(Unit) { onDispose { panel?.invoke(false) } }
+    var had by remember { mutableStateOf(false) }
     Row(
-        Modifier.fillMaxWidth().padding(horizontal = 12.dp).clip(Rd.s).background(c.list)
-            .padding(horizontal = 12.dp, vertical = 6.dp),
+        Modifier.fillMaxWidth().padding(horizontal = 8.dp).height(38.dp).clip(RoundedCornerShape(19.dp)).background(c.text.copy(alpha = 0.06f))
+            .padding(start = 14.dp, end = 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Icon(Lu.Search, null, tint = c.secondary, modifier = Modifier.size(18.dp))
-        Spacer(Modifier.width(8.dp))
+        Icon(Lu.Search, null, tint = c.secondary, modifier = Modifier.size(17.dp))
+        Spacer(Modifier.width(9.dp))
         BasicTextField(
             q, onQ, singleLine = true,
-            textStyle = TextStyle(color = c.text, fontSize = 14.sp, fontFamily = Onest),
-            cursorBrush = SolidColor(c.accent), modifier = Modifier.weight(1f),
-            decorationBox = { inner -> if (q.isEmpty()) Text(hint, color = c.secondary, fontSize = 15.sp); inner() }
+            textStyle = TextStyle(color = c.text, fontSize = 15.sp, fontFamily = Onest),
+            cursorBrush = SolidColor(c.accent),
+            modifier = Modifier.weight(1f).then(if (focus != null) Modifier.focusRequester(focus) else Modifier)
+                .onFocusChanged { if (it.isFocused != had) { had = it.isFocused; panel?.invoke(had) } },
+            decorationBox = { inner -> if (q.isEmpty()) Text(hint, color = c.secondary, fontSize = 15.sp, maxLines = 1); inner() }
         )
+        if (q.isNotEmpty()) Box(Modifier.size(30.dp).clip(CircleShape).clickable { onQ("") }, contentAlignment = Alignment.Center) {
+            Icon(Lu.X, L("Очистити"), tint = c.secondary, modifier = Modifier.size(16.dp))
+        }
     }
 }
 
@@ -343,7 +306,7 @@ private const val KLIPY_HINT = "Search KLIPY"
 
 /** GIF: пошук; без запиту — "Недавні" стрічкою зверху і тренди нижче. */
 @Composable
-private fun GifTab(onPick: (Klipy.Item) -> Unit) {
+internal fun GifTab(onPick: (Klipy.Item) -> Unit) {
     if (!Klipy.enabled) { NoKey(); return }
     val ctx = LocalContext.current
     var q by remember { mutableStateOf("") }
@@ -362,7 +325,7 @@ private fun GifTab(onPick: (Klipy.Item) -> Unit) {
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun StickerTab(onSharePack: ((java.io.File, String) -> Unit)?, onPick: (Klipy.Item) -> Unit) {
+internal fun StickerTab(onSharePack: ((java.io.File, String) -> Unit)?, onPick: (Klipy.Item) -> Unit) {
     val ctx = LocalContext.current
     val c = LocalChat.current
     val view = LocalView.current
@@ -453,7 +416,7 @@ private fun StickerTab(onSharePack: ((java.io.File, String) -> Unit)?, onPick: (
             }
         }
         LazyRow(
-            Modifier.fillMaxWidth().background(c.list).padding(vertical = 6.dp),
+            Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 6.dp),
             contentPadding = PaddingValues(horizontal = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {

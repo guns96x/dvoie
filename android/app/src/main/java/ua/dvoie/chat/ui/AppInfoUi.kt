@@ -133,7 +133,7 @@ private val licenses = listOf(
     L("Мапи — MapTiler") to L("© MapTiler · дані карт © учасники OpenStreetMap (ODbL)"),
     "Lucide Icons" to "ISC", "Material Symbols" to "Apache-2.0 · Google",
     L("Шрифти Onest, Lora, Playfair Display, Oswald, Exo 2, IBM Plex Mono") to "SIL Open Font License 1.1",
-    "Emoji2, EmojiPicker" to "Apache-2.0",
+    "Emoji2, EmojiPicker" to "Apache-2.0", "Emojibase" to "MIT · Miles Johnson; Unicode CLDR",
     L("GIF і стікери — KLIPY") to L("за умовами KLIPY API"),
     L("Каталог стікерів — Noto Emoji Animation") to L("CC BY 4.0 · Google; змінено: стиснуто JSON"),
 )

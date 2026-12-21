@@ -5,6 +5,7 @@
     <application android:usesCleartextTraffic="true">
         <activity
             android:name=".DebugDrawerActivity"
+            android:windowSoftInputMode="adjustResize"
             android:exported="true"
             android:theme="@style/Theme.Dvoie" />
         <!-- наскрізні сценарії на локальному сервері (docs/TESTING.md) -->

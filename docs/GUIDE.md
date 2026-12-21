@@ -284,7 +284,11 @@ sendRound/sendGif` мають `sendAt`; `sendOrHold` або ставить у р
 (`rateInPlay`) — лише у збірці `play`.
 
 **Реакції** (`ui/Reactions.kt`): `QuickReactions` — смужка з 7 за частотою (чиста логіка, `ReactionsTest`), `EmojiGrid` — суцільний список із даних
-emoji2-emojipicker, значки типів синхронні з гортанням. Панель смайлів біля поля вводу — окрема (`Gifs.kt`, `EmojiPickerView`).
+emoji2-emojipicker, значки типів синхронні з гортанням. Та сама сітка — у панелі під полем вводу.
+
+**Панель під полем вводу** (`ui/InputPanel.kt`): `PanelPull` — рівні 0 / 1 (пів екрана) / 2 (весь), висота від низу екрана разом із клавіатурою;
+`Modifier.pullsPanel` — жест на полі й заголовку панелі, `PanelHost` — місце в розкладці, `MediaPanel` — вкладки (GIF і стікери — `Gifs.kt`), пошук смайлів —
+`EmojiWords` (`Reactions.kt`; дані оновлює `tools/emoji_words.py`). Журні `pullEmojiPanel`, юніт `InputPanelTest`.
 
 **«Поділитися» виділеним** (`media/ShareOut.kt`): файли — посиланнями FileProvider без копії, тексти — один `.txt` у `cache/export`. Dvoie зі списку
 прибрано (`Shortcuts.foreign` власних файлів не приймає). `SaveToTreeActivity` — пункт «Вибрати папку»; доступ до папки тримаємо, доки йде копіювання.

@@ -95,6 +95,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.imeAnimationTarget
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
@@ -298,7 +302,6 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
     // «Пізніше» (📎): наступне повідомлення будь-якого типу піде в цей час (>0) або коли співрозмовник буде в мережі (-1)
     var armedAt by remember(chatId) { androidx.compose.runtime.mutableLongStateOf(0L) }
     var laterOpen by remember { mutableStateOf(false) }
-    var laterMedia by remember { mutableStateOf<List<android.net.Uri>?>(null) }   // вибрані фото, які відкладаємо
     fun laterToast(at: Long) {
         Toast.makeText(ctx, if (at == -1L) L("Буде надіслано, щойно {0} з'явиться в мережі", chat?.peerName ?: L("співрозмовник"))
             else L("Заплановано на {0} о {1}", dayLower(dayLabel(at)), timeOf(at)), Toast.LENGTH_SHORT).show()
@@ -1111,7 +1114,7 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
             val shownAt = armedAt
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp).glass(Rd.m, strong = true, depth = 8.dp)
-                    .clickable { laterMedia = null; laterOpen = true }   // тап — змінити час
+                    .clickable { laterOpen = true }   // тап — змінити час
                     .padding(start = 14.dp, top = 6.dp, bottom = 6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -1129,16 +1132,10 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
             }
         }
         val laterView = LocalView.current
-        if (laterOpen) LaterSheet(ch?.peerName ?: "", onDismiss = { laterOpen = false; laterMedia = null }) { at ->
+        if (laterOpen) LaterSheet(ch?.peerName ?: "", onDismiss = { laterOpen = false }) { at ->
             laterOpen = false
             Haptic.confirm(laterView)
-            val media = laterMedia
-            laterMedia = null
-            if (media != null) {
-                Repo.sendAlbum(chatId, media, replyTo?.id, sendAt = at)
-                replyTo = null
-                laterToast(at)
-            } else armedAt = at
+            armedAt = at
         }
 
         // ---- Поле вводу ----
@@ -1193,11 +1190,10 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
             vc = vc,
             onRound = { f, dur -> Repo.sendRound(chatId, f.nameWithoutExtension, f, dur, replyTo?.id, sendAt = takeArmed()); replyTo = null },
             onGif = { g, sticker -> Repo.sendGif(chatId, g.url, g.w, g.h, sticker, replyTo?.id, g.pack, sendAt = takeArmed()); replyTo = null },
-            onLater = { laterMedia = null; laterOpen = true },
-            onMediaLater = { uris -> laterMedia = uris; laterOpen = true },
+            onLater = { laterOpen = true },
+            topH = topH,
             onActivity = { Repo.activity(chatId, it) },
             onLocation = { locSheet = true },
-            onEditImage = { editImage = it },
         )
         }
         // поверх поля вводу: жолоб маніпулятора заходить на нього
@@ -1620,7 +1616,7 @@ internal fun openMedia(ctx: Context, nav: NavController, m: Msg) {
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 private fun InputBar(
     chatId: String,
@@ -1642,9 +1638,8 @@ private fun InputBar(
     onGif: (Klipy.Item, Boolean) -> Unit,
     onActivity: (String) -> Unit = {},
     onLocation: () -> Unit = {},
-    onEditImage: (android.net.Uri) -> Unit = {},
     onLater: () -> Unit = {},
-    onMediaLater: (List<android.net.Uri>) -> Unit = {},
+    topH: Int = 0,
 ) {
     val ctx = LocalContext.current
     val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current
@@ -1669,7 +1664,14 @@ private fun InputBar(
     val keyboard = LocalSoftwareKeyboardController.current
     val focus = remember { FocusRequester() }
     var attachSheet by remember { mutableStateOf(false) }
-    var emojiOpen by remember { mutableStateOf(false) }
+    val panel = rememberPanelPull(chatId, topH)
+    val emojiOpen = panel.level > 0
+    val imeNow = WindowInsets.ime; val imeGoal = WindowInsets.imeAnimationTarget; val imeDens = androidx.compose.ui.platform.LocalDensity.current
+    var fieldFocus by remember { mutableStateOf(false) }
+    // клавіатура для повідомлення змінює панель; для пошуку в самій панелі — ні
+    val imeUp = WindowInsets.isImeVisible
+    LaunchedEffect(imeUp, fieldFocus) { if (imeUp && fieldFocus && panel.level > 0) panel.giveToKeyboard({ imeGoal.getBottom(imeDens) }, { imeNow.getBottom(imeDens) }) }
+    val fieldScroll = androidx.compose.foundation.rememberScrollState()
     val recording = remember { mutableStateOf(false) }
     val locked = remember { mutableStateOf(false) }
     var recStart by remember { mutableLongStateOf(0L) }
@@ -1813,7 +1815,7 @@ private fun InputBar(
         }
     }
 
-    Column(Modifier.fillMaxWidth().then(if (emojiOpen) Modifier else Modifier.navigationBarsPadding())) {
+    Column(Modifier.fillMaxWidth()) {
         Column(Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, bottom = 8.dp, top = 4.dp)) {
             AnimatedVisibility(hint) {
                 Text(
@@ -1858,6 +1860,8 @@ private fun InputBar(
                     Modifier.align(Alignment.BottomStart).padding(end = 66.dp).fillMaxWidth()
                         .graphicsLayer { alpha = (1f - recOpen * 2.2f).coerceIn(0f, 1f) }
                         .glass(if (c.horizon) RoundedCornerShape(28.dp) else Rd.l, strong = !c.dark, depth = 12.dp)
+                        // потягнули поле вгору — смайли, GIF і стікери; довгий текст у полі гортається сам
+                        .pullsPanel(panel, { !recording.value && preview == null && fieldScroll.maxValue == 0 }) { keyboard?.hide() }
                         .animateContentSize(spring(dampingRatio = 0.72f, stiffness = 340f))
                 ) {
                     if (context != null && !recording.value) {
@@ -1896,8 +1900,8 @@ private fun InputBar(
                         } else {
                             IconButton({
                                 Haptic.tick(view)
-                                if (emojiOpen) { emojiOpen = false; focus.requestFocus(); keyboard?.show() }
-                                else { keyboard?.hide(); emojiOpen = true }
+                                if (emojiOpen) { focus.requestFocus(); keyboard?.show() }
+                                else { panel.open(imeNow.getBottom(imeDens)); keyboard?.hide() }
                             }) {
                                 Icon(
                                     if (emojiOpen) Lu.Keyboard else Lu.Smile,
@@ -1910,10 +1914,10 @@ private fun InputBar(
                                 state = field,
                                 textStyle = TextStyle(color = c.text, fontSize = 17.sp, fontFamily = Onest),
                                 cursorBrush = SolidColor(c.accent),
-                                lineLimits = TextFieldLineLimits.MultiLine(maxHeightInLines = 6),
+                                lineLimits = TextFieldLineLimits.MultiLine(maxHeightInLines = 6), scrollState = fieldScroll,
                                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
                                 modifier = Modifier.weight(1f).padding(vertical = 14.dp).focusRequester(focus)
-                                    .onFocusChanged { if (it.isFocused) emojiOpen = false }
+                                    .onFocusChanged { fieldFocus = it.isFocused }
                                     .contentReceiver(receiver),
                                 decorator = { inner ->
                                     if (field.text.isEmpty()) Text(L("Повідомлення@@одне"),
@@ -2136,18 +2140,26 @@ private fun InputBar(
                 }
             }
         }
-        // Панель смайлів замість клавіатури
-        if (emojiOpen) {
-            BackHandler { emojiOpen = false }
-            Box(Modifier.background(c.card).navigationBarsPadding()) {
-                MediaPanel(
-                    onEmoji = { e -> field.edit { replace(selection.min, selection.max, e) } },
-                    // панель лишається відкритою — можна надіслати кілька стікерів чи GIF поспіль; закривається кнопкою, «назад» або полем вводу
-                    onGif = { item, sticker -> onGif(item, sticker) },
-                    // свій набір стікерів — файлом .dvstk у цей чат (наскрізно зашифровано, як будь-який файл)
-                    onSharePack = { f, title -> Repo.sendFile(chatId, f, "$title.${MyStickers.EXT}", MyStickers.MIME) },
-                )
-            }
+        PanelHost(panel) {
+            MediaPanel(
+                panel,
+                onEmoji = { e -> field.edit { replace(selection.min, selection.max, e) } },
+                onBackspace = {
+                    field.edit {
+                        if (!selection.collapsed) replace(selection.min, selection.max, "")
+                        else if (selection.min > 0) {
+                            // смайл — це кілька знаків: стираємо цілим
+                            val s = asCharSequence().toString()
+                            val cut = android.icu.text.BreakIterator.getCharacterInstance().run { setText(s); preceding(selection.min) }
+                            replace(cut.coerceAtLeast(0), selection.min, "")
+                        }
+                    }
+                },
+                // панель лишається відкритою — можна надіслати кілька стікерів чи GIF поспіль
+                onGif = { item, sticker -> onGif(item, sticker) },
+                // свій набір стікерів — файлом .dvstk у цей чат (наскрізно зашифровано, як будь-який файл)
+                onSharePack = { f, title -> Repo.sendFile(chatId, f, "$title.${MyStickers.EXT}", MyStickers.MIME) },
+            )
         }
     }
 
@@ -2172,9 +2184,7 @@ private fun InputBar(
         onMedia = { onPickMedia(it) },
         onFile = { filePicker.launch(arrayOf("*/*")) },
         onLocation = onLocation,
-        onEdit = onEditImage,
         onLater = onLater,
-        onMediaLater = onMediaLater,
     )
 }
 
@@ -2191,17 +2201,6 @@ private fun LaterSheet(peerName: String, onDismiss: () -> Unit, onPick: (Long) -
         Spacer(Modifier.height(28.dp))
     }
     else ScheduleDialog(onDismiss = onDismiss) { at -> onPick(at) }
-}
-
-@Composable
-private fun AttachTile(icon: ImageVector, label: String, g: List<Color>, onClick: () -> Unit) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.clip(Rd.m).clickable(onClick = onClick).padding(12.dp)) {
-        Box(Modifier.size(64.dp).clip(CircleShape).background(Brush.linearGradient(g)), contentAlignment = Alignment.Center) {
-            Icon(icon, null, tint = Color.White, modifier = Modifier.size(30.dp))
-        }
-        Spacer(Modifier.height(8.dp))
-        Text(label, fontSize = 14.sp, color = LocalChat.current.text)
-    }
 }
 
 @Composable

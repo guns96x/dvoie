@@ -2,6 +2,9 @@ package ua.dvoie.chat.ui
 
 import android.content.Context
 import android.graphics.Paint
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -141,71 +144,149 @@ object EmojiData {
 
 private const val COLUMNS = 8
 
-/**
- * Усі смайлики одним суцільним списком — без «нещодавніх» і заголовків. Угорі значки типів: під час гортання
- * підсвічується той, чиї смайлики на екрані, а дотик переносить до свого типу. Довге натискання — відтінки й варіанти.
- */
+/** Останні вставлені смайлики: свої, а на перший раз — ті, що назбирала попередня панель. */
+object EmojiRecents {
+    private const val MAX = 24
+    private fun sp(ctx: Context) = ctx.getSharedPreferences("ui", Context.MODE_PRIVATE)
+    fun load(ctx: Context): List<String> = (sp(ctx).getString("recentEmoji", null)
+        ?: ctx.getSharedPreferences("androidx.emoji2.emojipicker.preferences", Context.MODE_PRIVATE).getString("pref_key_recent_emoji", "")!!.replace(",", " "))
+        .split(" ").filter { it.isNotBlank() }.take(MAX)
+
+    fun used(ctx: Context, e: String) = sp(ctx).edit().putString("recentEmoji", (listOf(e) + (load(ctx) - e)).take(MAX).joinToString(" ")).apply()
+}
+
+/** Слова до смайликів українською й англійською (assets/emoji_words.txt, tools/emoji_words.py). */
+object EmojiWords {
+    @Volatile private var cache: Map<String, List<String>>? = null
+
+    suspend fun load(ctx: Context): Map<String, List<String>> = cache ?: withContext(Dispatchers.IO) {
+        ctx.assets.open("emoji_words.txt").bufferedReader().useLines { parse(it) }.also { cache = it }
+    }
+
+    fun parse(lines: Sequence<String>): Map<String, List<String>> = lines.filter { '\t' in it }.associate { l ->
+        l.substringBefore('\t') to l.substringAfter('\t').split(' ', '|').filter { it.isNotEmpty() }
+    }
+
+    fun bare(e: String) = e.replace("\uFE0F", "")
+
+    /** Кожне слово запиту — початок якогось слова смайлика; повні збіги й збіги в назві — першими. */
+    fun find(all: List<String>, words: Map<String, List<String>>, q: String): List<String> {
+        val need = q.lowercase().replace('\'', 'ʼ').replace('’', 'ʼ').split(' ', ',').filter { it.isNotBlank() }
+        if (need.isEmpty()) return emptyList()
+        return all.mapNotNull { e ->
+            if (bare(e) == bare(q.trim())) return@mapNotNull e to -1
+            val w = words[bare(e)] ?: return@mapNotNull null
+            var score = 0
+            for (n in need) {
+                val exact = w.indexOf(n)
+                val i = if (exact >= 0) exact else w.indexOfFirst { it.startsWith(n) }
+                if (i < 0) return@mapNotNull null
+                score += minOf(i, 12) + if (exact >= 0) 0 else 6
+            }
+            e to score
+        }.sortedBy { it.second }.map { it.first }
+    }
+}
+
+/** Знайдені смайлики замість повної сітки. */
+@Composable
+fun EmojiFound(q: String, modifier: Modifier = Modifier, onPick: (String) -> Unit) {
+    val ctx = LocalContext.current
+    val found by produceState<List<EmojiData.Item>?>(null, q) {
+        val all = EmojiData.load(ctx).flatMap { it.items }.associateBy { it.emoji }
+        val words = EmojiWords.load(ctx)
+        value = withContext(Dispatchers.Default) { EmojiWords.find(all.keys.toList(), words, q).take(120).mapNotNull(all::get) }
+    }
+    val list = found ?: return
+    if (list.isEmpty()) { Hint(L("Нічого не знайдено")); return }
+    LazyVerticalGrid(GridCells.Fixed(COLUMNS), modifier.fillMaxSize()) { items(list.size, key = { list[it].emoji }) { EmojiCell(list[it], onPick) } }
+}
+
+/** Клітинка смайлика: на дотик він «підстрибує»; довге натискання — відтінки шкіри, якщо є. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun EmojiGrid(height: Dp, modifier: Modifier = Modifier, onPick: (String) -> Unit) {
+private fun EmojiCell(it: EmojiData.Item, onPick: (String) -> Unit) {
+    val c = LocalChat.current
+    val view = LocalView.current
+    val scope = rememberCoroutineScope()
+    val size = with(LocalDensity.current) { 27.dp.toSp() }   // від розміру шрифту телефона не залежить — інакше не влізе в клітинку
+    var tones by remember(it) { mutableStateOf<List<String>?>(null) }
+    var pop by remember(it) { mutableStateOf<Animatable<Float, *>?>(null) }
+    val mark = c.secondary.copy(alpha = 0.5f)
+    Box(
+        // чутлива вся клітинка (без clip): з колом дотик у кут між смайликами пропадав
+        Modifier.aspectRatio(1f).combinedClickable(
+            interactionSource = null, indication = ripple(bounded = false, radius = 22.dp),
+            onClick = {
+                onPick(it.emoji)
+                val a = Animatable(0.72f); pop = a
+                scope.launch { a.animateTo(1f, spring(0.32f, 620f)) }
+            },
+            onLongClick = if (it.variants.isEmpty()) null else ({ Haptic.long(view); tones = EmojiData.supported(it.variants) }),
+        ).then(if (it.variants.isEmpty()) Modifier else Modifier.drawBehind {
+            // крапка — є відтінки
+            drawCircle(mark, 1.5.dp.toPx(), Offset(this.size.width - 8.dp.toPx(), this.size.height - 8.dp.toPx()))
+        }),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(it.emoji, fontSize = size, maxLines = 1, modifier = pop?.let { a -> Modifier.graphicsLayer { scaleX = a.value; scaleY = a.value } } ?: Modifier)
+        tones?.let { list ->
+            GlassMenu(true, { tones = null }) {
+                list.chunked(6).forEach { row ->
+                    Row(Modifier.padding(horizontal = 6.dp)) {
+                        row.forEach { v -> Text(v, fontSize = size, modifier = Modifier.clip(CircleShape).clickable { tones = null; onPick(v) }.padding(6.dp)) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Усі смайлики одним суцільним списком, без заголовків. Угорі значки типів: під час гортання
+ * підсвічується той, чиї смайлики на екрані, а дотик переносить до свого типу. [recents] — перші ряди «Недавні».
+ * [height] == null — на всю доступну висоту.
+ */
+@Composable
+fun EmojiGrid(height: Dp?, modifier: Modifier = Modifier, recents: List<String> = emptyList(), onPick: (String) -> Unit) {
     val c = LocalChat.current
     val ctx = LocalContext.current
     val view = LocalView.current
     val scope = rememberCoroutineScope()
     val cats by produceState(EmojiData.ready ?: emptyList()) { value = EmojiData.load(ctx) }
     val grid = rememberLazyGridState()
-    // Списки типів ідуть упритул, тож у рядку можуть бути кінець одного й початок іншого — дивимось на останній у рядку
-    val current by remember {
-        derivedStateOf { cats.indexOfLast { it.start <= grid.firstVisibleItemIndex + COLUMNS - 1 }.coerceAtLeast(0) }
+    val last = remember(recents) { recents.take(COLUMNS * 2).map { EmojiData.Item(it, emptyList()) } }
+    val shift = (last.size + COLUMNS - 1) / COLUMNS * COLUMNS   // «Недавні» займають цілі ряди
+    // Списки типів ідуть упритул, тож у рядку можуть бути кінець одного й початок іншого — дивимось на кінець першого видимого рядка
+    val current by remember(shift) {
+        derivedStateOf {
+            val i = grid.firstVisibleItemIndex + COLUMNS - 1 - shift
+            if (i < 0) -1 else cats.indexOfLast { it.start <= i }.coerceAtLeast(0)
+        }
     }
     val all = remember(cats) { cats.flatMap { it.items } }
-    val size = with(LocalDensity.current) { 27.dp.toSp() }   // від розміру шрифту телефона не залежить — інакше не влізе в клітинку
 
-    Column(modifier.fillMaxWidth().height(height)) {
+    Column(modifier.fillMaxWidth().then(if (height != null) Modifier.height(height) else Modifier.fillMaxSize())) {
         Row(Modifier.fillMaxWidth().padding(bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            cats.forEachIndexed { i, cat ->
+            for (i in (if (shift > 0) -1 else 0)..cats.lastIndex) {
                 val on = i == current
                 Box(
                     Modifier.weight(1f).height(44.dp).clickable(
                         interactionSource = null, indication = null,
-                    ) { Haptic.tick(view); scope.launch { grid.scrollToItem(cat.start) } }.semantics { selected = on },
+                    ) { Haptic.tick(view); scope.launch { grid.scrollToItem(if (i < 0) 0 else cats[i].start + shift) } }.semantics { selected = on },
                     contentAlignment = Alignment.Center,
                 ) {
                     Box(Modifier.size(36.dp).clip(CircleShape).background(if (on) c.accent.copy(alpha = 0.18f) else Color.Transparent), contentAlignment = Alignment.Center) {
-                        Icon(painterResource(cat.icon), cat.name, tint = if (on) c.accent else c.secondary, modifier = Modifier.size(22.dp))
+                        val tint = if (on) c.accent else c.secondary
+                        if (i < 0) Icon(Lu.History, L("Недавні"), tint = tint, modifier = Modifier.size(20.dp))
+                        else Icon(painterResource(cats[i].icon), cats[i].name, tint = tint, modifier = Modifier.size(22.dp))
                     }
                 }
             }
         }
         LazyVerticalGrid(GridCells.Fixed(COLUMNS), Modifier.fillMaxSize(), grid) {
-            items(all.size, contentType = { 0 }) { i ->
-                val it = all[i]
-                var tones by remember(it) { mutableStateOf<List<String>?>(null) }
-                val mark = c.secondary.copy(alpha = 0.5f)
-                Box(
-                    // чутлива вся клітинка (без clip): з колом дотик у кут між смайликами пропадав
-                    Modifier.aspectRatio(1f).combinedClickable(
-                        interactionSource = null, indication = ripple(bounded = false, radius = 22.dp),
-                        onClick = { onPick(it.emoji) },
-                        onLongClick = if (it.variants.isEmpty()) null else ({ Haptic.long(view); tones = EmojiData.supported(it.variants) }),
-                    ).then(if (it.variants.isEmpty()) Modifier else Modifier.drawBehind {
-                        // крапка — є відтінки
-                        drawCircle(mark, 1.5.dp.toPx(), Offset(this.size.width - 8.dp.toPx(), this.size.height - 8.dp.toPx()))
-                    }),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(it.emoji, fontSize = size, maxLines = 1)
-                    tones?.let { list ->
-                        GlassMenu(true, { tones = null }) {
-                            list.chunked(6).forEach { row ->
-                                Row(Modifier.padding(horizontal = 6.dp)) {
-                                    row.forEach { v -> Text(v, fontSize = size, modifier = Modifier.clip(CircleShape).clickable { tones = null; onPick(v) }.padding(6.dp)) }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
+            if (cats.isNotEmpty()) items(shift, contentType = { 0 }) { i -> last.getOrNull(i)?.let { EmojiCell(it, onPick) } }
+            items(all.size, contentType = { 0 }) { EmojiCell(all[it], onPick) }
         }
     }
 }
