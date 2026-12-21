@@ -45,7 +45,7 @@
 - Шлюз мережі Dvoie: `FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 node functions/test/mesh.test.js` (або `firebase emulators:exec --only firestore "node functions/test/mesh.test.js"`).
 - Правила Firestore окремо (профілі, нікнейми, пошта, конверти): `FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 node functions/test/rules.test.js`.
 - Надсилання без мережі: `adb shell svc wifi disable; svc data disable` → надіслати → `run-as … kill -9` → мережу ввімкнути: конверт має з'явитись на сервері сам.
-Відомо (20.12): у `40_misc` падає «друкує в bob» і з вимкненою мережею — схоже, з 13.12 (слухачі чату лише на відкритому екрані, `e70fbe3`), E2E чат не відкриває.
+У прогоні 21.12 на 2.21.0 (74) у `40_misc` позначка «друкує в bob» прийшла. Збій від 20.12 не повторився.
 `@R` у тексті сценарію — мітка прогону, щоб повідомлення не збігались зі старими.
 
 | Сценарій | Що перевіряє |
