@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -63,7 +64,9 @@ object SavedHint {
         val last = remember { arrayOfNulls<Saved>(1) }
         if (s != null) last[0] = s
         LaunchedEffect(s) { if (s != null) { delay(SHOW); if (state.value === s) state.value = null } }
-        AnimatedVisibility(s != null, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(horizontal = 12.dp).padding(bottom = 84.dp),
+        // Рація розгорнута — внизу її велика кнопка: картка лягала поверх і забирала дотик («тисну, а не говорить», 21.12)
+        val radio = ua.dvoie.chat.call.Radio.chat != null && !ua.dvoie.chat.call.Radio.folded
+        AnimatedVisibility(s != null, (if (radio) Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 72.dp) else Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 84.dp)).padding(horizontal = 12.dp),
             enter = fadeIn() + slideInVertically { it / 2 }, exit = fadeOut() + slideOutVertically { it / 2 }) {
             val v = s ?: last[0] ?: return@AnimatedVisibility
             Column(Modifier.fillMaxWidth().glass(Rd.l, strong = true, depth = 16.dp, opaque = true).padding(start = 16.dp, end = 6.dp, top = 8.dp, bottom = 10.dp)) {
