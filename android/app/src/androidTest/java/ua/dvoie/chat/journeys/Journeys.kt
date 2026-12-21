@@ -258,7 +258,7 @@ class Journeys {
                 hear("_3", ago = 600_000); rule.waitUntil("не дограло", J.WAIT) { !plays("_2") }
                 Thread.sleep(500); assertTrue("старе заговорило саме", !plays("_3"))
                 rule.onNodeWithContentDescription(t("Вимкнути рацію")).performClick()
-                rule.waitText(t("Повідомлення"))
+                rule.waitUntil("поле вводу не повернулось", J.WAIT) { rule.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().isNotEmpty() }
             } finally {
                 inst.runOnMainSync { radio.set("a_b", false); radio.calling.clear(); ua.dvoie.chat.media.AudioPlayer.stop() }
                 kotlinx.coroutines.runBlocking { repo.dao.lastIn("a_b", 30).filter { it.id.startsWith("RA") || it.fromMe && it.type == "voice" && it.id != "v2" }.forEach { repo.dao.update(it.copy(deleted = true)) } }
