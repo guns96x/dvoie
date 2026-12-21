@@ -73,6 +73,8 @@ android {
             ndk { abiFilters += listOf("x86_64") }
             // Заміри плавності (docs/GUIDE.md → «Плавність»): -Pperf — debug без налагодження, ART оптимізує як у релізі
             if (project.hasProperty("perf")) isDebuggable = false
+            // Сценарії tools/e2e на коді, стисненому так само, як для Play: -Pr8 (після оновлення бібліотек — обов'язково)
+            if (project.hasProperty("r8")) { isMinifyEnabled = true; proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro") }
         }
         // Збірка для Google Play — єдиний канал з 21.12.2026: без дозволів, які Play не пропускає (маніфест — src/play).
         // .\gradlew.bat :app:bundlePlay → app/build/outputs/bundle/play/app-play.aab. Ключ підпису той самий.
