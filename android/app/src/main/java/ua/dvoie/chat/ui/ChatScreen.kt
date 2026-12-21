@@ -1394,7 +1394,7 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
                             MenuGap()
                             DropdownMenuItem(text = { Text(L("Перейти до дати")) }, leadingIcon = { Icon(Lu.CalendarSearch, null, tint = c.accent) },
                                 onClick = { chatMenu = false; expanded = false; datePick = true })
-                            if (!isGroup) DropdownMenuItem(text = { Text(L("Спільні нотатки")) }, leadingIcon = { Icon(Lu.NotebookPen, null, tint = c.accent) },
+                            if (!isGroup || (ch != null && ua.dvoie.chat.data.Groups.active(ch))) DropdownMenuItem(text = { Text(L("Спільні нотатки")) }, leadingIcon = { Icon(Lu.NotebookPen, null, tint = c.accent) },
                                 onClick = { chatMenu = false; expanded = false; nav.navigate("notes/$chatId") })
                             if (!isGroup) DropdownMenuItem(text = { Text(L("Список бажань")) }, leadingIcon = { Icon(Lu.Gift, null, tint = c.accent) },
                                 onClick = { chatMenu = false; expanded = false; nav.navigate("wishes/$chatId") })

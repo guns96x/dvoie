@@ -33,8 +33,9 @@ import java.net.URL
 import kotlin.math.max
 
 /**
- * Спільний простір пари: нотатки, списки покупок, нагадування, список бажань.
- * Кожен запис шифрується двічі — копія для автора й копія для партнера; сервер бачить лише шифротекст.
+ * Спільний простір чату: нотатки, списки покупок, нагадування, список бажань (бажання — лише в особистих чатах).
+ * Особистий чат: кожен запис шифрується двічі — для автора й для партнера. Група: окремо для кожного учасника.
+ * Сервер бачить лише шифротекст.
  */
 object Shared {
     data class Item(val id: String, val author: String, val kind: String, val ts: Long, val data: JSONObject, val mine: Boolean)
@@ -43,30 +44,74 @@ object Shared {
     private val fs get() = Firebase.firestore
 
     private fun aad(chatId: String, coll: String, id: String) = "$chatId|$coll|$id".toByteArray()
+    private fun env(s: Crypto.Sealed) = mapOf("eph" to s.eph, "iv" to s.iv, "ct" to s.ct)
+    /** Особистий чат — `chats/…`, група — `groups/…`. */
+    private fun col(chatId: String, coll: String) = Repo.chatRef(chatId).collection(coll)
 
-    private suspend fun sealBoth(chatId: String, coll: String, id: String, json: JSONObject): Map<String, Any> {
+    // Група: запис шифрується окремо для кожного учасника (поле k: uid → конверт). Ключі — з профілів, кешуємо.
+    private val keys = java.util.concurrent.ConcurrentHashMap<String, ByteArray>()
+    private suspend fun keyOf(uid: String, fresh: Boolean = false): ByteArray? {
+        if (uid == Repo.uid) return Crypto.publicKey()
+        if (!fresh) keys[uid]?.let { return it }
+        val k = Repo.fetchProfile(uid)?.key?.takeIf { it.isNotEmpty() } ?: return keys[uid]
+        return Crypto.b64d(k).also { keys[uid] = it }
+    }
+
+    /** Ключі отримувачів: особистий чат — я й співрозмовник; група — я й чинні учасники (без вийшлих і заблокованих). */
+    private suspend fun recipientKeys(chatId: String): Map<String, ByteArray> {
+        val me = Repo.uid ?: error("not signed in")
         val chat = Repo.dao.chat(chatId) ?: error(L("Чат не знайдено"))
-        val bytes = json.toString().toByteArray()
-        val p = Crypto.seal(bytes, Crypto.b64d(chat.peerKey), aad(chatId, coll, id))
-        val m = Crypto.seal(bytes, Crypto.publicKey(), aad(chatId, coll, id))
-        return mapOf("p" to mapOf("eph" to p.eph, "iv" to p.iv, "ct" to p.ct), "m" to mapOf("eph" to m.eph, "iv" to m.iv, "ct" to m.ct))
+        if (!chat.isGroup) return mapOf(me to Crypto.publicKey(), chat.peerUid to Crypto.b64d(chat.peerKey))
+        if (!Groups.active(chat)) error(L("Ви не в цій групі"))
+        val out = linkedMapOf(me to Crypto.publicKey())
+        Groups.recipients(chat).forEach { u -> keyOf(u)?.let { out[u] = it } }
+        return out
+    }
+
+    /** Поля шифротексту: пара — `p` (співрозмовнику) і `m` (собі), група — `k` {uid: конверт}. */
+    private fun sealFor(chatId: String, bytes: ByteArray, ad: ByteArray, to: Map<String, ByteArray>): Map<String, Any> {
+        val me = Repo.uid ?: error("not signed in")
+        if (!Groups.isGroupId(chatId)) {
+            val peer = to.entries.first { it.key != me }.value
+            return mapOf("p" to env(Crypto.seal(bytes, peer, ad)), "m" to env(Crypto.seal(bytes, Crypto.publicKey(), ad)))
+        }
+        return mapOf("k" to to.mapValues { (_, pub) -> env(Crypto.seal(bytes, pub, ad)) })
+    }
+
+    private suspend fun sealBoth(chatId: String, coll: String, id: String, json: JSONObject): Map<String, Any> =
+        sealFor(chatId, json.toString().toByteArray(), aad(chatId, coll, id), recipientKeys(chatId))
+
+    /** Мій конверт у документі: пара — `m`, якщо автор я, інакше `p`; група — `k[я]`. */
+    private fun myPart(chatId: String, d: Map<String, Any?>, author: String, me: String): Map<*, *>? =
+        if (Groups.isGroupId(chatId)) (d["k"] as? Map<*, *>)?.get(me) as? Map<*, *>
+        else (if (author == me) d["m"] else d["p"]) as? Map<*, *>
+
+    private fun openPart(part: Map<*, *>, senderPub: ByteArray, ad: ByteArray) =
+        Crypto.open(part["eph"] as String, part["iv"] as String, part["ct"] as String, senderPub, ad)
+
+    private suspend fun senderKey(chatId: String, author: String, fresh: Boolean = false): ByteArray? {
+        if (author == Repo.uid) return Crypto.publicKey()
+        if (Groups.isGroupId(chatId)) return keyOf(author, fresh)
+        return Repo.dao.chat(chatId)?.peerKey?.let { Crypto.b64d(it) }
     }
 
     private suspend fun openDoc(chatId: String, coll: String, d: DocumentSnapshot, authorField: String = "author"): JSONObject? {
         val me = Repo.uid ?: return null
         val author = d.getString(authorField) ?: return null
-        val chat = Repo.dao.chat(chatId) ?: return null
-        val part = (if (author == me) d.get("m") else d.get("p")) as? Map<*, *> ?: return null
-        val senderPub = if (author == me) Crypto.publicKey() else Crypto.b64d(chat.peerKey)
-        return runCatching {
-            JSONObject(String(Crypto.open(part["eph"] as String, part["iv"] as String, part["ct"] as String, senderPub, aad(chatId, coll, d.id))))
-        }.getOrNull()
+        Repo.dao.chat(chatId) ?: return null
+        val part = myPart(chatId, d.data ?: return null, author, me) ?: return null   // група: доданий пізніше запису — копії для нього немає
+        val ad = aad(chatId, coll, d.id)
+        val pub = senderKey(chatId, author) ?: return null
+        return runCatching { JSONObject(String(openPart(part, pub, ad))) }.getOrNull()
+            // автор у групі міг змінити ключ (новий телефон) — беремо свіжий із профілю
+            ?: if (Groups.isGroupId(chatId) && author != me) senderKey(chatId, author, fresh = true)?.let { k ->
+                runCatching { JSONObject(String(openPart(part, k, ad))) }.getOrNull() } else null
     }
 
     // ---------------- Нотатки, списки, нагадування ----------------
 
     fun listenNotes(chatId: String, onChange: (List<Item>) -> Unit): ListenerRegistration =
-        fs.collection("chats").document(chatId).collection("notes").orderBy("ts", Query.Direction.DESCENDING)
+        col(chatId, "notes").orderBy("ts", Query.Direction.DESCENDING)
             .addSnapshotListener { snap, err ->
                 if (err != null) android.util.Log.w("Shared", "listen", err)
                 snap ?: return@addSnapshotListener
@@ -83,8 +128,8 @@ object Shared {
 
     suspend fun saveNote(chatId: String, kind: String, data: JSONObject, id: String? = null, ts: Long? = null) {
         val me = Repo.uid ?: return
-        val ref = if (id != null) fs.collection("chats").document(chatId).collection("notes").document(id)
-        else fs.collection("chats").document(chatId).collection("notes").document()
+        val ref = if (id != null) col(chatId, "notes").document(id)
+        else col(chatId, "notes").document()
         val body = sealBoth(chatId, "notes", ref.id, data) + mapOf(
             "author" to me, "kind" to kind, "ts" to (ts ?: System.currentTimeMillis()), "upd" to System.currentTimeMillis(),
         )
@@ -97,36 +142,31 @@ object Shared {
      */
     suspend fun toggleItem(chatId: String, noteId: String, index: Int, text: String, done: Boolean) {
         val me = Repo.uid ?: return
-        val chat = Repo.dao.chat(chatId) ?: return
-        val peerPub = Crypto.b64d(chat.peerKey)
-        val myPub = Crypto.publicKey()
+        val to = recipientKeys(chatId)
         val ad = aad(chatId, "notes", noteId)
-        val ref = fs.collection("chats").document(chatId).collection("notes").document(noteId)
+        val ref = col(chatId, "notes").document(noteId)
+        // Ключ автора — наперед (у транзакції не можна чекати мережу); автор, що вже вийшов із групи, — теж.
+        val author0 = ref.get().await().getString("author") ?: return
+        val authorPub = to[author0] ?: senderKey(chatId, author0) ?: return
         fs.runTransaction { tr ->
             val d = tr.get(ref)
             val author = d.getString("author") ?: return@runTransaction false
-            val part = (if (author == me) d.get("m") else d.get("p")) as? Map<*, *> ?: return@runTransaction false
-            val j = JSONObject(String(Crypto.open(part["eph"] as String, part["iv"] as String, part["ct"] as String,
-                if (author == me) myPub else peerPub, ad)))
+            val pub = to[author] ?: authorPub.takeIf { author == author0 } ?: throw IllegalStateException("author changed")
+            val part = myPart(chatId, d.data ?: return@runTransaction false, author, me) ?: return@runTransaction false
+            val j = JSONObject(String(openPart(part, pub, ad)))
             val arr = j.optJSONArray("items") ?: return@runTransaction false
             val i = if (arr.optJSONObject(index)?.optString("t") == text) index
                 else (0 until arr.length()).firstOrNull { arr.optJSONObject(it)?.optString("t") == text } ?: return@runTransaction false
             arr.getJSONObject(i).put("d", done)
-            val bytes = j.toString().toByteArray()
-            val p = Crypto.seal(bytes, peerPub, ad)
-            val m = Crypto.seal(bytes, myPub, ad)
-            tr.update(ref, mapOf(
-                "p" to mapOf("eph" to p.eph, "iv" to p.iv, "ct" to p.ct),
-                "m" to mapOf("eph" to m.eph, "iv" to m.iv, "ct" to m.ct),
-                "author" to me, "upd" to System.currentTimeMillis(),
-            ))
+            val upd = sealFor(chatId, j.toString().toByteArray(), ad, to) + mapOf("author" to me, "upd" to System.currentTimeMillis())
+            tr.update(ref, upd)
             true
         }.await()
     }
 
     suspend fun deleteNote(chatId: String, id: String) {
         Reminders.cancel(Repo.app, id)
-        fs.collection("chats").document(chatId).collection("notes").document(id).delete().await()
+        col(chatId, "notes").document(id).delete().await()
     }
 
     /**
@@ -134,7 +174,7 @@ object Shared {
      * Будильник нагадування перепланується/скасовується на цьому телефоні; сповіщення — лише про нове.
      */
     suspend fun onPushNote(ctx: Context, chatId: String, noteId: String, action: String = "create") {
-        val d = fs.collection("chats").document(chatId).collection("notes").document(noteId).get().await()
+        val d = col(chatId, "notes").document(noteId).get().await()
         if (!d.exists()) { Reminders.cancel(ctx, noteId); return }
         val j = openDoc(chatId, "notes", d) ?: return
         val kind = d.getString("kind") ?: "note"
@@ -153,7 +193,7 @@ object Shared {
     // ---------------- Список бажань ----------------
 
     fun listenWishes(chatId: String, onChange: (List<Wish>) -> Unit): ListenerRegistration =
-        fs.collection("chats").document(chatId).collection("wishes").orderBy("ts", Query.Direction.DESCENDING)
+        col(chatId, "wishes").orderBy("ts", Query.Direction.DESCENDING)
             .addSnapshotListener { snap, err ->
                 if (err != null) android.util.Log.w("Shared", "listen", err)
                 snap ?: return@addSnapshotListener
@@ -176,20 +216,20 @@ object Shared {
 
     suspend fun saveWish(chatId: String, data: JSONObject, id: String? = null) {
         val me = Repo.uid ?: return
-        val col = fs.collection("chats").document(chatId).collection("wishes")
+        val col = col(chatId, "wishes")
         val ref = if (id != null) col.document(id) else col.document()
         val body = sealBoth(chatId, "wishes", ref.id, data) + mapOf("owner" to me, "ts" to System.currentTimeMillis())
         if (id != null) ref.update(body).await() else ref.set(body).await()
     }
 
     suspend fun deleteWish(chatId: String, id: String) {
-        fs.collection("chats").document(chatId).collection("wishes").document(id).delete().await()
+        col(chatId, "wishes").document(id).delete().await()
     }
 
     /** Таємно забронювати бажання партнера (він цього не побачить). */
     suspend fun reserve(chatId: String, id: String, on: Boolean) {
         val me = Repo.uid ?: return
-        val ref = fs.collection("chats").document(chatId).collection("wishes").document(id)
+        val ref = col(chatId, "wishes").document(id)
         if (!on) { ref.update("rsv", FieldValue.delete()).await(); return }
         val s = Crypto.seal(me.toByteArray(), Crypto.publicKey(), "$chatId|rsv|$id".toByteArray())
         ref.update("rsv", mapOf("eph" to s.eph, "iv" to s.iv, "ct" to s.ct)).await()

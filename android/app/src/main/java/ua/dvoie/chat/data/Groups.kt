@@ -163,7 +163,7 @@ object Groups {
     }
 
     /** Кому шифрувати: перевірений склад ∩ склад на сервері (без мене). */
-    private suspend fun recipients(c: Chat): List<String> {
+    internal suspend fun recipients(c: Chat): List<String> {
         val me = Repo.uid ?: return emptyList()
         val verified = members(c).map { it.uid }
         val sv = server[c.chatId]?.members ?: runCatching {

@@ -79,17 +79,28 @@ import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
 import ua.dvoie.chat.data.Chat
+import ua.dvoie.chat.data.Groups
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.staticCompositionLocalOf
 import ua.dvoie.chat.data.Repo
 import ua.dvoie.chat.data.Shared
 import java.io.File
 import java.util.Calendar
 
-/** Особисті чати. Спільний простір (нотатки, покупки, нагадування, бажання) — свій у кожного чату, не один на всіх. */
+/**
+ * Чати зі спільним простором — свій у кожного чату, не один на всіх. Нотатки — особисті чати й групи, де я учасник;
+ * список бажань — лише особисті.
+ */
 @Composable
-private fun rememberPairChats(): List<Chat>? {
-    val v by produceState<List<Chat>?>(null) { value = Repo.dao.chats().filter { !it.isGroup } }
+private fun rememberSharedChats(groups: Boolean): List<Chat>? {
+    val v by produceState<List<Chat>?>(null) { value = Repo.dao.chats().filter { !it.isGroup || (groups && Groups.active(it)) } }
     return v
 }
+
+/** Простір групи: підписи «для всіх» замість «для вас обох». */
+private val LocalSharedGroup = staticCompositionLocalOf { false }
+@Composable private fun both(pair: String, group: String) = if (LocalSharedGroup.current) group else pair
+private fun Chat.seed() = if (isGroup) chatId else peerUid
 
 private fun whenShort(at: Long): String {
     val z = java.time.Instant.ofEpochMilli(at).atZone(java.time.ZoneId.systemDefault())
@@ -139,7 +150,7 @@ private fun SharedHub(nav: NavController, chats: List<Chat>, wishes: Boolean) {
     Box(Modifier.fillMaxSize().auroraStatic(c)) {
         Column(Modifier.fillMaxSize()) {
             SharedTopBar(if (wishes) L("Список бажань") else L("Спільне")) { nav.back() }
-            Text(if (wishes) L("З кожною людиною — свій список бажань.") else L("З кожною людиною — свій спільний простір: нотатки, покупки, нагадування."),
+            Text(if (wishes) L("З кожною людиною — свій список бажань.") else L("З кожною людиною й групою — свій спільний простір: нотатки, покупки, нагадування."),
                 color = c.secondary, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 16.dp))
             LazyColumn(Modifier.fillMaxSize().fadeBottom(WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 62.dp),
                 contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 170.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -150,7 +161,7 @@ private fun SharedHub(nav: NavController, chats: List<Chat>, wishes: Boolean) {
                     Row(Modifier.fillMaxWidth().glass(Rd.m, strong = true, depth = 10.dp)
                         .clickable { Haptic.tick(view); nav.navigate("$route/${ch.chatId}") }.padding(14.dp),
                         verticalAlignment = Alignment.CenterVertically) {
-                        Avatar(ch.peerName, ch.peerPhoto, ch.peerUid, 44.dp)
+                        Avatar(ch.peerName, ch.peerPhoto, ch.seed(), 44.dp)
                         Spacer(Modifier.width(12.dp))
                         Column(Modifier.weight(1f)) {
                             Text(ch.peerName, color = c.text, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -175,11 +186,24 @@ private fun SharedHub(nav: NavController, chats: List<Chat>, wishes: Boolean) {
         Column(Modifier.heightIn(max = 520.dp).verticalScroll(androidx.compose.foundation.rememberScrollState())) { chats.forEach { ch ->
             Row(Modifier.fillMaxWidth().clickable { pick = false; nav.navigate("notes/${ch.chatId}") }.padding(horizontal = 20.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically) {
-                Avatar(ch.peerName, ch.peerPhoto, ch.peerUid, 40.dp)
+                Avatar(ch.peerName, ch.peerPhoto, ch.seed(), 40.dp)
                 Spacer(Modifier.width(12.dp))
                 Text(ch.peerName, color = c.text, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-        } }
+        }
+            // Спільне на кількох — через групу
+            Row(Modifier.fillMaxWidth().clickable { pick = false; nav.navigate("newgroup") }.padding(horizontal = 20.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(40.dp).clip(CircleShape).background(c.brand), contentAlignment = Alignment.Center) {
+                    Icon(Lu.Users, null, tint = Color.White, modifier = Modifier.size(20.dp))
+                }
+                Spacer(Modifier.width(12.dp))
+                Column {
+                    Text(L("Нова група"), color = c.text, fontSize = 16.sp)
+                    Text(L("Спільне на кількох людей"), color = c.secondary, fontSize = 13.sp)
+                }
+            }
+        }
         Spacer(Modifier.height(26.dp))
     }
 }
@@ -202,7 +226,7 @@ private fun money(v: Double) = if (v % 1.0 == 0.0) String.format("%,.0f", v).rep
  */
 @Composable
 fun NotesScreen(nav: NavController, chatArg: String? = null) {
-    val chats = rememberPairChats()
+    val chats = rememberSharedChats(groups = true)
     when {
         chatArg != null -> NotesSpace(nav, chatArg, chats?.firstOrNull { it.chatId == chatArg }?.peerName, tab = false)
         chats == null -> Box(Modifier.fillMaxSize().auroraStatic(LocalChat.current)) {
@@ -216,6 +240,17 @@ fun NotesScreen(nav: NavController, chatArg: String? = null) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun NotesSpace(nav: NavController, chatId: String?, peerName: String?, tab: Boolean) {
+    CompositionLocalProvider(LocalSharedGroup provides Groups.isGroupId(chatId)) { NotesSpaceBody(nav, chatId, peerName, tab) }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun NotesSpaceBody(nav: NavController, chatId: String?, peerName: String?, tab: Boolean) {
+    val group = LocalSharedGroup.current
+    // Автори в групі — на імена учасників
+    val names by produceState(emptyMap<String, String>(), chatId) {
+        if (group && chatId != null) value = Groups.membersOf(chatId).associate { it.uid to it.name.ifEmpty { it.username } }
+    }
     val ctx = LocalContext.current
     val c = LocalChat.current
     val view = LocalView.current
@@ -249,17 +284,21 @@ private fun NotesSpace(nav: NavController, chatId: String?, peerName: String?, t
                         }
                     }
                 }
+                if (group) item {
+                    Text(L("Бачать усі учасники групи. Хто приєднався пізніше, побачить запис, щойно його хтось змінить."),
+                        color = c.secondary, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 4.dp))
+                }
                 if (shown.isEmpty()) item {
                     Text(when (kinds[filter].first) {
-                        "list" -> L("Додайте покупки через ＋. Позначати куплене зможете обоє.")
-                        "note" -> L("Натисніть ＋, щоб залишити записку для вас обох.")
-                        "reminder" -> L("Додайте нагадування через ＋. Воно прийде вам обом.")
+                        "list" -> both(L("Додайте покупки через ＋. Позначати куплене зможете обоє."), L("Додайте покупки через ＋. Позначати куплене зможе кожен у групі."))
+                        "note" -> both(L("Натисніть ＋, щоб залишити записку для вас обох."), L("Натисніть ＋, щоб залишити записку для всієї групи."))
+                        "reminder" -> both(L("Додайте нагадування через ＋. Воно прийде вам обом."), L("Додайте нагадування через ＋. Воно прийде всім у групі."))
                         else -> L("Тут поки порожньо. Натисніть ＋, щоб додати нотатку, список покупок чи нагадування.")
                     }, color = c.secondary,
                         modifier = Modifier.padding(vertical = 30.dp, horizontal = 12.dp))
                 }
                 items(shown, key = { it.id }) { it2 ->
-                    NoteCard(it2, peerName ?: "",
+                    NoteCard(it2, if (group) names[it2.author] ?: L("Учасник") else peerName ?: "",
                         onEdit = { editing = NoteDraft(it2.kind, it2) },
                         onNew = { editing = it },
                         onToggle = { idx ->
@@ -292,9 +331,9 @@ private fun NotesSpace(nav: NavController, chatId: String?, peerName: String?, t
     }
 
     if (addMenu && chatId != null) GlassSheet(onDismissRequest = { addMenu = false }, containerColor = c.card) {
-        AddRow(Lu.StickyNote, L("Нотатка"), L("Текст для вас обох"), listOf(Color(0xFFFFB86B), Color(0xFFFF7A59))) { addMenu = false; editing = NoteDraft("note") }
-        AddRow(Lu.ShoppingCart, L("Список покупок"), L("Відмічайте куплене — бачать обоє"), listOf(Color(0xFF6EE7A8), Color(0xFF2BB673))) { addMenu = false; editing = NoteDraft("list") }
-        AddRow(Lu.AlarmClock, L("Нагадування"), L("Сповіщення прийде вам обом у вказаний час"), listOf(Color(0xFF6FD6FF), Color(0xFF3A8DFF))) { addMenu = false; editing = NoteDraft("reminder") }
+        AddRow(Lu.StickyNote, L("Нотатка"), both(L("Текст для вас обох"), L("Текст для всієї групи")), listOf(Color(0xFFFFB86B), Color(0xFFFF7A59))) { addMenu = false; editing = NoteDraft("note") }
+        AddRow(Lu.ShoppingCart, L("Список покупок"), both(L("Відмічайте куплене — бачать обоє"), L("Відмічайте куплене — бачать усі")), listOf(Color(0xFF6EE7A8), Color(0xFF2BB673))) { addMenu = false; editing = NoteDraft("list") }
+        AddRow(Lu.AlarmClock, L("Нагадування"), both(L("Сповіщення прийде вам обом у вказаний час"), L("Сповіщення прийде всім у вказаний час")), listOf(Color(0xFF6FD6FF), Color(0xFF3A8DFF))) { addMenu = false; editing = NoteDraft("reminder") }
         Spacer(Modifier.height(26.dp))
     }
 
@@ -384,12 +423,12 @@ internal fun NoteCard(it: Shared.Item, peerName: String, onEdit: () -> Unit, onN
             }) {
                 Icon(if (it.kind == "list") Lu.Copy else Lu.Bell, null, modifier = Modifier.size(17.dp))
                 Spacer(Modifier.width(8.dp))
-                Text(if (it.kind == "list") L("Повторити список") else L("Нагадати обом"))
+                Text(if (it.kind == "list") L("Повторити список") else both(L("Нагадати обом"), L("Нагадати всім")))
             }
         }
         Text((if (it.mine) L("Ви") else peerName) + " · " + dayLower(dayLabel(it.ts)), color = c.secondary, fontSize = 11.sp, modifier = Modifier.padding(top = 6.dp))
     }
-    if (ask) GlassDialog(onDismissRequest = { ask = false }, containerColor = c.card, title = { Text(L("Видалити для обох?")) },
+    if (ask) GlassDialog(onDismissRequest = { ask = false }, containerColor = c.card, title = { Text(both(L("Видалити для обох?"), L("Видалити для всіх?"))) },
         confirmButton = { TextButton({ ask = false; onDelete() }) { Text(L("Видалити"), color = MaterialTheme.colorScheme.error) } },
         dismissButton = { TextButton({ ask = false }) { Text(L("Скасувати")) } })
 }
@@ -470,7 +509,7 @@ internal fun NoteEditor(draft: NoteDraft, onDismiss: () -> Unit, onSave: (JSONOb
                         Row(Modifier.fillMaxWidth().clip(Rd.s).clickable { listRemind = !listRemind }.padding(vertical = 4.dp),
                             verticalAlignment = Alignment.CenterVertically) {
                             Icon(Lu.AlarmClock, null, tint = if (listRemind) c.accent else c.secondary, modifier = Modifier.size(22.dp))
-                            Text(L("Нагадати обом"), color = c.text, modifier = Modifier.weight(1f).padding(start = 8.dp))
+                            Text(both(L("Нагадати обом"), L("Нагадати всім")), color = c.text, modifier = Modifier.weight(1f).padding(start = 8.dp))
                             androidx.compose.material3.Switch(listRemind, { listRemind = it },
                                 colors = androidx.compose.material3.SwitchDefaults.colors(checkedTrackColor = c.accent))
                         }
@@ -566,7 +605,7 @@ internal fun NoteEditor(draft: NoteDraft, onDismiss: () -> Unit, onSave: (JSONOb
 /** «Список бажань»: свій із кожною людиною. Без [chatArg]: один особистий чат — одразу його список, кілька — огляд. */
 @Composable
 fun WishesScreen(nav: NavController, chatArg: String? = null) {
-    val chats = rememberPairChats()
+    val chats = rememberSharedChats(groups = false)
     when {
         chatArg != null -> WishesSpace(nav, chatArg, chats?.firstOrNull { it.chatId == chatArg }?.peerName)
         chats == null -> Box(Modifier.fillMaxSize().auroraStatic(LocalChat.current))

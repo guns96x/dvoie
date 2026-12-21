@@ -1580,5 +1580,17 @@
  "З кожною людиною — свій список бажань.": "Each person has their own wishlist with you.",
  "З кожною людиною — свій спільний простір: нотатки, покупки, нагадування.": "A separate shared space with each person: notes, shopping, reminders.",
  "Мої: {0} · {1}: {2}": "Mine: {0} · {1}: {2}",
- "З ким поділитися?": "Share with whom?"
+ "З ким поділитися?": "Share with whom?",
+ "Ви не в цій групі": "You're not in this group",
+ "З кожною людиною й групою — свій спільний простір: нотатки, покупки, нагадування.": "A separate shared space with each person and group: notes, shopping, reminders.",
+ "Спільне на кількох людей": "Shared with several people",
+ "Бачать усі учасники групи. Хто приєднався пізніше, побачить запис, щойно його хтось змінить.": "All group members see this. Someone who joined later will see an entry once anyone edits it.",
+ "Додайте покупки через ＋. Позначати куплене зможе кожен у групі.": "Add shopping via ＋. Anyone in the group can tick off what's bought.",
+ "Натисніть ＋, щоб залишити записку для всієї групи.": "Tap ＋ to leave a note for the whole group.",
+ "Додайте нагадування через ＋. Воно прийде всім у групі.": "Add a reminder via ＋. Everyone in the group will get it.",
+ "Текст для всієї групи": "Text for the whole group",
+ "Відмічайте куплене — бачать усі": "Tick off what's bought — everyone sees it",
+ "Сповіщення прийде всім у вказаний час": "Everyone gets a notification at the set time",
+ "Нагадати всім": "Remind everyone",
+ "Видалити для всіх?": "Delete for everyone?"
 }

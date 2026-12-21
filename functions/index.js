@@ -1,6 +1,6 @@
 // Сервер нічого не знає про зміст повідомлень: тут лише шифротекст.
 // Функції лише "будять" телефон отримувача через FCM.
-const { onDocumentCreated, onDocumentWritten } = require("firebase-functions/v2/firestore");
+const { onDocumentCreated, onDocumentWritten, onDocumentDeleted } = require("firebase-functions/v2/firestore");
 const { onSchedule } = require("firebase-functions/v2/scheduler");
 const { onRequest } = require("firebase-functions/v2/https");
 const { setGlobalOptions } = require("firebase-functions/v2");
@@ -402,6 +402,24 @@ exports.onNote = onDocumentWritten("chats/{chatId}/notes/{noteId}", async (event
     // Хто видалив — невідомо; обом (на телефоні того, хто видалив, це просто нічого не змінить).
     await Promise.all(members.map((u) => push(u, base, 24 * 3600)));
   }
+});
+
+// Спільне групи: так само будимо телефони всіх учасників, крім автора (склад — з документа групи).
+exports.onGroupNote = onDocumentWritten("groups/{gid}/notes/{noteId}", async (event) => {
+  const before = event.data.before.exists ? event.data.before.data() : null;
+  const after = event.data.after.exists ? event.data.after.data() : null;
+  const g = await db.doc(`groups/${event.params.gid}`).get();
+  const members = (g.exists && g.data().members) || [];
+  const action = !before ? "create" : !after ? "delete" : "update";
+  const base = { type: "note", chatId: event.params.gid, noteId: event.params.noteId, action };
+  const to = after ? members.filter((u) => u !== after.author) : members;
+  const data = after ? { ...base, kind: String(after.kind || "note") } : base;
+  await Promise.all(to.map((u) => push(u, data, 24 * 3600).catch((e) => console.warn("onGroupNote", e.message))));
+});
+
+// Групу видалено — її спільне (зашифроване) теж прибираємо: підколекції Firestore самі не зникають.
+exports.onGroupDeleted = onDocumentDeleted("groups/{gid}", async (event) => {
+  await db.recursiveDelete(db.collection(`groups/${event.params.gid}/notes`));
 });
 
 // Прибирання: недоставлене старше 30 днів, сигналінг старше доби, медіа старше 14 днів.

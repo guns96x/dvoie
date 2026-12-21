@@ -407,6 +407,11 @@ object E2E {
                 ok(runCatching { ua.dvoie.chat.data.Shared.toggleItem(c, it0!!.id, 0, rest(2), true) }.isSuccess, "пункт позначено (правила дозволили)")
                 ok(waitFor(30) { notesOf(c).firstOrNull { n -> n.id == it0!!.id }?.data?.optJSONArray("items")?.optJSONObject(0)?.optBoolean("d") == true }, "позначка збереглась")
             }
+            "expectdone" -> {   // expectdone <ціль> <пункт> — пункт списку позначено (ким завгодно) і це розшифровується
+                val c = chatOf(a[1])
+                ok(waitFor(60) { notesOf(c).any { n -> n.kind == "list" && n.data.optJSONArray("items")?.optJSONObject(0)?.let { it.optString("t") == rest(2) && it.optBoolean("d") } == true } },
+                    "пункт позначено: ${rest(2)}")
+            }
             "wish" -> {   // wish <ціль> <що> — своє бажання
                 val c = chatOf(a[1])
                 ok(runCatching { ua.dvoie.chat.data.Shared.saveWish(c, org.json.JSONObject().put("t", rest(2)).put("n", "").put("l", "").put("pr", "").put("star", true)) }.isSuccess, "бажання збережено")

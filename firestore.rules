@@ -108,6 +108,19 @@ service cloud.firestore {
         allow delete: if signedIn() && (resource.data.to == me() || resource.data.from == me());
         allow update: if false;
       }
+
+      // Спільні нотатки, списки, нагадування групи: окремий конверт для кожного учасника (k: uid → {eph, iv, ct}).
+      // Перебрати конверти правила не можуть — розмір стримує межа документа Firestore (1 МБ).
+      match /notes/{noteId} {
+        function gnoteOk(d) {
+          return d.keys().hasOnly(['k', 'author', 'kind', 'ts', 'upd'])
+            && d.kind is string && d.kind.size() <= 16
+            && d.k is map && d.k.size() <= 51 && me() in d.k;
+        }
+        allow read, delete: if signedIn() && me() in grp(gid).members;
+        allow create, update: if signedIn() && me() in grp(gid).members
+          && request.resource.data.author == me() && gnoteOk(request.resource.data);
+      }
     }
 
     // Скринька: усі конверти для мене одним запитом — з усіх чатів і груп (застосунок перевіряє її у фоні, docs/COSTS.md)
