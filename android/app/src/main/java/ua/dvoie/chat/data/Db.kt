@@ -55,7 +55,7 @@ data class Msg(
     @ColumnInfo(defaultValue = "0") val openAt: Long = 0,
     /** Розшифровка голосового в текст (лише на цьому телефоні, не надсилається). */
     val transcript: String? = null,
-    /** Переклад від помічника ШІ (лише на цьому телефоні). */
+    /** Переклад від колишнього помічника ШІ (до 2.20). Не показується; колонку лишено, щоб не міняти схему. */
     val translation: String? = null,
     /** «Терміново»: у співрозмовника пробиває тихий режим і беззвучний чат. */
     @ColumnInfo(defaultValue = "0") val urgent: Boolean = false,
@@ -221,28 +221,12 @@ interface MsgDao {
     @Query("SELECT * FROM messages WHERE chatId = :chatId AND type = 'voice' AND deleted = 0 AND once = 0 AND ts > :after AND localPath IS NOT NULL AND dl = 0 ORDER BY ts ASC LIMIT 1")
     suspend fun nextVoice(chatId: String, after: Long): Msg?
 
-    // --- для помічника ШІ (ai/Assistant.kt): пошук лише в межах одного чату ---
-    @Query("SELECT * FROM messages WHERE chatId = :chatId AND deleted = 0 AND once = 0 AND (text LIKE :q OR transcript LIKE :q OR fileName LIKE :q) ORDER BY ts DESC LIMIT :limit")
-    suspend fun searchIn(chatId: String, q: String, limit: Int): List<Msg>
-
-    @Query("SELECT * FROM messages WHERE chatId = :chatId AND deleted = 0 AND ts BETWEEN :from AND :to ORDER BY ts ASC LIMIT :limit")
-    suspend fun between(chatId: String, from: Long, to: Long, limit: Int): List<Msg>
-
-    @Query("SELECT * FROM messages WHERE chatId = :chatId AND deleted = 0 AND once = 0 AND type = 'image' AND localPath IS NOT NULL AND dl = 0 AND ts BETWEEN :from AND :to ORDER BY ts DESC LIMIT :limit")
-    suspend fun photosBetween(chatId: String, from: Long, to: Long, limit: Int): List<Msg>
-
     @Query("SELECT * FROM messages WHERE chatId = :chatId AND deleted = 0 ORDER BY ts DESC LIMIT :limit")
     suspend fun lastIn(chatId: String, limit: Int): List<Msg>
 
-    // --- те саме по всіх чатах (помічник у списку чатів) ---
+    /** Пошук по всіх чатах без одноразових (ним наскрізний сценарій перевіряє, що одноразове не знайти). */
     @Query("SELECT * FROM messages WHERE deleted = 0 AND once = 0 AND (text LIKE :q OR transcript LIKE :q OR fileName LIKE :q) ORDER BY ts DESC LIMIT :limit")
     suspend fun searchAll(q: String, limit: Int): List<Msg>
-
-    @Query("SELECT * FROM messages WHERE deleted = 0 AND ts BETWEEN :from AND :to ORDER BY ts ASC LIMIT :limit")
-    suspend fun betweenAll(from: Long, to: Long, limit: Int): List<Msg>
-
-    @Query("SELECT * FROM messages WHERE deleted = 0 AND once = 0 AND type = 'image' AND localPath IS NOT NULL AND dl = 0 AND ts BETWEEN :from AND :to ORDER BY ts DESC LIMIT :limit")
-    suspend fun photosAll(from: Long, to: Long, limit: Int): List<Msg>
 
     /** Наступний кружечок після вказаного (автовідтворення підряд, як голосові). */
     @Query("SELECT * FROM messages WHERE chatId = :chatId AND type = 'round' AND deleted = 0 AND once = 0 AND ts > :after AND localPath IS NOT NULL AND dl = 0 ORDER BY ts ASC LIMIT 1")
@@ -272,12 +256,6 @@ interface MsgDao {
 
     @Query("SELECT COUNT(*) FROM messages WHERE deleted = 0")
     suspend fun countAll(): Int
-
-    @Query("UPDATE messages SET transcript = :t WHERE id = :id")
-    suspend fun setTranscript(id: String, t: String?)
-
-    @Query("UPDATE messages SET translation = :t WHERE id = :id")
-    suspend fun setTranslation(id: String, t: String?)
 
     /** Капсули, час яких настав, але які ще не «доставлені» в кінець чату ([ua.dvoie.chat.ui.Capsules.release]). */
     @Query("SELECT * FROM messages WHERE openAt > 0 AND openAt <= :now AND deleted = 0")

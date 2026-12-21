@@ -281,13 +281,6 @@ class DebugDrawerActivity : ComponentActivity() {
             }
             dao.markSeen("c_show")
         }
-        if (intent.getBooleanExtra("aitest", false)) kotlinx.coroutines.runBlocking {
-            // іншомовне вхідне (має з'явитися «🌐 Перекласти») і вже перекладене (показується переклад + «оригінал»)
-            val now = System.currentTimeMillis()
-            ua.dvoie.chat.data.Repo.dao.insert(ua.dvoie.chat.data.Msg("AI1", "a_b", false, "text", "Hey! Are we still meeting tomorrow at 7? I can bring the documents.", now - 4_000, 1, seen = true))
-            ua.dvoie.chat.data.Repo.dao.insert(ua.dvoie.chat.data.Msg("AI2", "a_b", false, "text", "Thanks a lot, see you soon!", now - 2_000, 1, seen = true,
-                translation = "Дуже дякую, до зустрічі!"))
-        }
         if (intent.getBooleanExtra("capsuletest", false)) kotlinx.coroutines.runBlocking {
             val now = System.currentTimeMillis()
             val en = intent.getBooleanExtra("en", false)

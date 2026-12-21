@@ -56,6 +56,8 @@ class DvoieApp : Application(), SingletonImageLoader.Factory {
         ua.dvoie.chat.call.CallManager.init(this)
         Repo.init(this)
         ua.dvoie.chat.data.Net.init(this)
+        // помічника ШІ прибрано (21.12.2026): ключ Gemini й згоди, що лишились від старих версій, стираємо з телефона
+        Repo.scope.launch(kotlinx.coroutines.Dispatchers.IO) { runCatching { deleteSharedPreferences("transcribe"); deleteSharedPreferences("ai") } }
         // падіння з минулого запуску — у журнал помилок (коли буде вхід і мережа)
         Repo.scope.launch { kotlinx.coroutines.delay(8_000); ua.dvoie.chat.data.CrashLog.flush(this@DvoieApp) }
         ua.dvoie.chat.ui.Capsules.schedule(this)

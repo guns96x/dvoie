@@ -462,7 +462,6 @@ fun Bubble(
                         TranscriptText(m, if (out) c.textOut else c.text)
                     }
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (m.type == "round" && !roundGone && canTranscribe(m)) { TranscribeButton(m, Color.White, c.scrim, 32.dp); Spacer(Modifier.width(6.dp)) }
                     Row(Modifier.clip(Rd.s).background(c.scrim).padding(horizontal = 6.dp, vertical = 1.dp),
                         verticalAlignment = Alignment.CenterVertically) {
                         // Кружечок ще не переглянуто: у вхідного — мною, у вихідного — співрозмовником.
@@ -523,11 +522,8 @@ fun Bubble(
                         m.openAt > System.currentTimeMillis() -> CapsuleContent(m, out, meta) { MetaRow(m, meta) }
                         m.text != null && m.type !in setOf("call", "location", "live") -> Box(Modifier.padding(start = 10.dp, end = 9.dp, top = 6.dp, bottom = 6.dp)) {
                             Column {
-                                // ✨ є переклад — показуємо його на місці тексту (перемикач «оригінал» — нижче)
-                                val shown = if (m.translation != null && ua.dvoie.chat.ai.Gemini.showOriginal[m.id] != true) m.translation else m.text
-                                val rich = remember(shown, out) { RichText.render(shown, accent, (if (out) c.textOut else c.accent).copy(alpha = 0.14f)) }
+                                val rich = remember(m.text, out) { RichText.render(m.text, accent, (if (out) c.textOut else c.accent).copy(alpha = 0.14f)) }
                                 TextWithMeta(rich.text, if (out) c.textOut else c.text, rich.spoilers) { MetaRow(m, meta) }
-                                AiTranslateRow(m, out, meta)
                                 ua.dvoie.chat.data.LinkPreview.parse(m.preview)?.let { LinkCard(it, out) }
                             }
                         }
@@ -629,9 +625,6 @@ private fun MediaContent(m: Msg) {
                 Icon(Lu.PlayFill, null, tint = Color.White, modifier = Modifier.size(36.dp))
             }
         }
-        if (m.type == "video" && canTranscribe(m)) Box(Modifier.align(Alignment.BottomStart).padding(8.dp)) {
-            TranscribeButton(m, Color.White, LocalChat.current.scrim, 36.dp)
-        }
         if (m.type == "video" && m.durationMs > 0) {
             Text(
                 durText(m.durationMs), color = Color.White, fontSize = 12.sp,
@@ -696,11 +689,6 @@ private fun VoiceContent(m: Msg, out: Boolean, title: String = "") {
                 if (m.text == null) MetaRow(m, if (out) c.metaOut else c.metaIn)
             }
             TranscriptText(m, if (out) c.textOut else c.text, Modifier.padding(top = 4.dp))
-        }
-        // «в текст» — велика кругла кнопка праворуч, легко влучити
-        if (canTranscribe(m)) {
-            Spacer(Modifier.width(8.dp))
-            TranscribeButton(m, accent, accent.copy(alpha = 0.16f))
         }
     }
 }

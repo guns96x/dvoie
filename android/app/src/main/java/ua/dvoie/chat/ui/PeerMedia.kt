@@ -112,7 +112,7 @@ fun LazyListScope.peerMediaTab(tab: Int, d: PeerMediaData, nav: NavController, c
 
 /** Відкрити чат саме на цьому повідомленні: повертаємось у вже відкритий чат, а не кладемо поверх ще один. */
 private fun openInChat(nav: NavController, m: Msg) {
-    AiJump.pending = m.id
+    ChatJump.pending = m.id
     val prev = nav.previousBackStackEntry
     if (prev?.destination?.route == "chat/{id}" && prev.arguments?.getString("id") == m.chatId) nav.popBackStack()
     else nav.navigate("chat/${m.chatId}")

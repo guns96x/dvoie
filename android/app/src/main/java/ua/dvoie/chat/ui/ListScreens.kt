@@ -186,16 +186,10 @@ fun ChatListScreen(nav: NavController) {
             InboxFilter.GROUPS -> rows.filter { it.chat.isGroup }
         }
     }
-    var aiAll by remember { mutableStateOf(false) }
-    if (aiAll) AssistantSheet(null, "", onJump = { id ->
-        dscope.launch {
-            Repo.dao.msg(id)?.let { m -> AiJump.pending = id; nav.navigate("chat/${m.chatId}") }
-        }
-    }, onInsert = null) { aiAll = false }
     AuroraBackground(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize().statusBarsPadding()) {
             val meP by Repo.me.collectAsState()
-            // Шапка: моя аватарка (меню з функціями), помічник, пошук, новий чат; під ними — заголовок на сцені стилю
+            // Шапка: моя аватарка (меню з функціями), пошук, новий чат; під ними — заголовок на сцені стилю
             val compact = androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp < 550
             Box(Modifier.fillMaxWidth().height(if (compact) 64.dp else if (c.scenic) 156.dp else 122.dp)) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 5.dp),
@@ -207,7 +201,6 @@ fun ChatListScreen(nav: NavController) {
                     if (compact) Text(if (tab == 0) L("Чати") else L("Дзвінки"), modifier = Modifier.padding(start = 10.dp),
                         color = c.text, fontSize = 22.sp, fontWeight = FontWeight.Bold)
                     Spacer(Modifier.weight(1f))
-                    IconButton({ aiAll = true }) { Icon(Lu.Sparkles, L("Помічник ШІ"), tint = c.text) }
                     if (tab == 0) IconButton({ query = if (query == null) "" else null }) {
                         Icon(if (query == null) Lu.Search else Lu.X, if (query == null) L("Пошук") else L("Закрити"), tint = c.text)
                     }
@@ -691,8 +684,6 @@ fun SettingsScreen(nav: NavController, section: String? = null) {
                 ToggleItem(Lu.Gauge, L("Економія трафіку"), L("Менші фото й відео, легші голосові"),
                     Prefs.lowData.value, Color(0xFF12A97A)) { Prefs.setLowData(it); Haptic.tick(view) }
                 RowDivider()
-                SettingsItem(Lu.Sparkles, L("Помічник ШІ"),
-                    if (ua.dvoie.chat.ai.Gemini.hasKey(LocalContext.current)) L("Gemini підключено") else L("Переклад, пошук, голос у текст"), Color(0xFF14B8A6)) { nav.navigate("settings/voice") }
                 SettingsItem(Lu.Moon, L("Тихий режим"), Quiet.label(), Color(0xFF6C5CE7)) { nav.navigate("settings/quiet") }
                 SettingsItem(Lu.CloudUpload, L("Резервна копія"), ua.dvoie.chat.data.Backup.summary(), Color(0xFF3A8DFF), divider = false) { nav.navigate("settings/backup") }
             }
@@ -765,7 +756,6 @@ fun SettingsScreen(nav: NavController, section: String? = null) {
                 "quiet" -> QuietSettings()
                 "feedback" -> FeedbackSettings()
                 "licenses" -> LicensesSettings()
-                "voice" -> VoiceTextSettings()
                 "backup" -> BackupSettings()
                 else -> {
                     SettingsGroup(null) {
@@ -790,7 +780,7 @@ fun SettingsScreen(nav: NavController, section: String? = null) {
             Spacer(Modifier.navigationBarsPadding().height(if (section == null) 96.dp else 16.dp))
         }
     }
-    if (section != null) PinnedBackBar(when (section) { "account" -> L("Акаунт"); "notif" -> L("Сповіщення і звуки"); "activity" -> L("Зараз грає"); "quiet" -> L("Тихий режим"); "feedback" -> L("Ідеї та помилки"); "licenses" -> L("Ліцензії"); "voice" -> L("Помічник ШІ"); "backup" -> L("Резервна копія"); else -> L("Застосунок") },
+    if (section != null) PinnedBackBar(when (section) { "account" -> L("Акаунт"); "notif" -> L("Сповіщення і звуки"); "activity" -> L("Зараз грає"); "quiet" -> L("Тихий режим"); "feedback" -> L("Ідеї та помилки"); "licenses" -> L("Ліцензії"); "backup" -> L("Резервна копія"); else -> L("Застосунок") },
         { 1f }, { nav.back() }, Modifier.align(Alignment.TopCenter))
     if (section == null) {
         PinnedBackBar(meP?.name ?: profile?.name ?: L("Налаштування"), progress, null, Modifier.align(Alignment.TopCenter))
