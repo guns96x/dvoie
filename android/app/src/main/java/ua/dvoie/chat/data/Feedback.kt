@@ -18,7 +18,7 @@ object Feedback {
         val t = text.trim()
         require(t.length >= 3) { L("Напишіть хоча б кілька слів") }
         val doc = hashMapOf<String, Any>(
-            "kind" to kind.id, "text" to t.take(4000), "ts" to System.currentTimeMillis(), "app" to Updater.currentName,
+            "kind" to kind.id, "text" to t.take(4000), "ts" to System.currentTimeMillis(), "app" to ua.dvoie.chat.BuildConfig.VERSION_NAME,
         )
         if (withTech) {
             doc["device"] = "${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}"

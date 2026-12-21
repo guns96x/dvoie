@@ -74,7 +74,7 @@ android {
             // Заміри плавності (docs/GUIDE.md → «Плавність»): -Pperf — debug без налагодження, ART оптимізує як у релізі
             if (project.hasProperty("perf")) isDebuggable = false
         }
-        // Збірка для Google Play: без самооновлення й дозволів, які Play не пропускає (маніфест — src/play).
+        // Збірка для Google Play — єдиний канал з 21.12.2026: без дозволів, які Play не пропускає (маніфест — src/play).
         // .\gradlew.bat :app:bundlePlay → app/build/outputs/bundle/play/app-play.aab. Ключ підпису той самий.
         create("play") {
             initWith(getByName("release"))

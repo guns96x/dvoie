@@ -39,7 +39,7 @@ object Blocks {
         val me = Repo.uid ?: error(L("Спершу увійдіть в акаунт"))
         val doc = hashMapOf<String, Any>(
             "peer" to peerUid, "chat" to chatId, "reason" to reason.id, "comment" to comment.take(2000),
-            "ts" to System.currentTimeMillis(), "app" to Updater.currentName,
+            "ts" to System.currentTimeMillis(), "app" to ua.dvoie.chat.BuildConfig.VERSION_NAME,
         )
         if (withMessages) {
             // лише з дозволу того, хто скаржиться: останні повідомлення ВІД порушника (текст і тип), як доказ
@@ -64,7 +64,7 @@ object Blocks {
         FirebaseFirestore.getInstance().collection("users").document(me).collection("private")
             .document("report_ai_" + System.currentTimeMillis())
             .set(hashMapOf<String, Any>("reason" to "ai_$kind", "comment" to excerpt.take(1500),
-                "ts" to System.currentTimeMillis(), "app" to Updater.currentName))
+                "ts" to System.currentTimeMillis(), "app" to ua.dvoie.chat.BuildConfig.VERSION_NAME))
             .await()
         Metrics.count("report_ai")
     }

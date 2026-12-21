@@ -94,7 +94,7 @@ fun AppDrawer(onClose: () -> Unit = {}, onNavigate: (String) -> Unit) {
                 Spacer(Modifier.width(18.dp))
                 Text(L("Налаштування"), color = c.text, fontSize = 16.sp, modifier = Modifier.weight(1f))
             }
-            Text("Dvoie ${ua.dvoie.chat.data.Updater.currentName}", color = c.secondary, fontSize = 12.sp,
+            Text("Dvoie ${ua.dvoie.chat.BuildConfig.VERSION_NAME}", color = c.secondary, fontSize = 12.sp,
                 modifier = Modifier.navigationBarsPadding().padding(start = 24.dp, bottom = 14.dp))
         }
     }

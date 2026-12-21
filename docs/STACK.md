@@ -42,7 +42,7 @@
 | Файли | **Cloud Storage** | зашифровані фото, відео, голосові, кружечки; `storage.rules` |
 | Пуші | **Firebase Cloud Messaging (FCM)** | сповіщення про повідомлення й дзвінки |
 | Функції | **Cloud Functions v2**, Node.js 22, регіон `europe-central2` (Варшава) | пуші (`onMessage`, `onGroupMessage`, `onSignal`, `onNote`), TURN-ключі (`iceServers`), наліпки (`stickerPack` з ffmpeg), чистка (`cleanup`, `cleanupDeleted` щодня) |
-| Сайт | **Firebase Hosting** | `dvoie-chat-1611.web.app`: головна, `/test/`, політика, APK і `version.json` для самооновлення |
+| Сайт | **Firebase Hosting** | `dvoie-chat-1611.web.app`: головна, `/test/`, політика, код випусків (AGPL) |
 | Локальний сервер для тестів | Firebase Emulator Suite | наскрізні тести, див. TESTING.md |
 
 ## Дзвінки, медіа, карта

@@ -35,7 +35,6 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
         /** Чат, який треба відкрити після натискання на сповіщення. */
         val pendingChat = mutableStateOf<String?>(null)
         /** Відкрито зі сповіщення про оновлення — одразу почати завантаження. */
-        val pendingUpdate = mutableStateOf(false)
         /** Поділились з іншого застосунку — показати «Надіслати в…». */
         val pendingShare = mutableStateOf<ua.dvoie.chat.ui.ShareData?>(null)
     }
@@ -138,7 +137,6 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
         i?.getStringExtra("jump")?.let { ua.dvoie.chat.ui.AiJump.pending = it }
         i?.getStringExtra("chatId")?.let { pendingChat.value = it }
         if (i?.getBooleanExtra("notes", false) == true) pendingChat.value = i.getStringExtra("notesChat")?.let { "@notes:$it" } ?: "@notes"
-        if (i?.getBooleanExtra("update", false) == true) pendingUpdate.value = true
         ua.dvoie.chat.ui.Shortcuts.parse(i)?.let { pendingShare.value = it }
     }
 }

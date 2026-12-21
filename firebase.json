@@ -17,30 +17,6 @@
     "public": "hosting",
     "ignore": [
       "firebase.json"
-    ],
-    "headers": [
-      {
-        "source": "**/*.apk",
-        "headers": [
-          {
-            "key": "Content-Type",
-            "value": "application/vnd.android.package-archive"
-          },
-          {
-            "key": "Cache-Control",
-            "value": "no-cache"
-          }
-        ]
-      },
-      {
-        "source": "version.json",
-        "headers": [
-          {
-            "key": "Cache-Control",
-            "value": "no-cache, no-store"
-          }
-        ]
-      }
     ]
   },
   "emulators": {

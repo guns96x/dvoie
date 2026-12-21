@@ -85,33 +85,6 @@ exports.onSignal = onDocumentCreated("chats/{chatId}/signals/{sigId}", async (ev
   await push(s.to, { type: s.kind === "offer" ? "call" : "hangup", chatId: event.params.chatId, sigId: event.params.sigId, sender: s.from, callId: String(s.callId || ""), video: String(!!s.video) }, 45);
 });
 
-// Оповіщення про нову версію застосунку. Скрипт публікації викликає цю адресу після деплою.
-// Безпечна для повторних викликів: шле пуш лише раз на кожну нову версію з version.json.
-exports.notifyRelease = onRequest({ invoker: "public" }, async (req, res) => {
-  const r = await fetch("https://dvoie-chat-1611.web.app/version.json?t=" + Date.now());
-  const v = await r.json();
-  const ref = db.doc("meta/release");
-  const snap = await ref.get();
-  const notified = (snap.exists && snap.data().notified) || 0;
-  if (!v.versionCode || v.versionCode <= notified) {
-    res.json({ sent: false, versionCode: v.versionCode, notified });
-    return;
-  }
-  const id = await admin.messaging().send({
-    topic: "updates",
-    data: {
-      type: "update",
-      versionCode: String(v.versionCode),
-      versionName: String(v.versionName || ""),
-      notes: String(v.notes || "").slice(0, 900),
-    },
-    android: { priority: "high", ttl: 7 * 24 * 3600 * 1000 },
-  });
-  await ref.set({ notified: v.versionCode, at: Date.now(), messageId: id });
-  console.log("release push", v.versionName, id);
-  res.json({ sent: true, versionCode: v.versionCode });
-});
-
 // Встановлення пакета стікерів Telegram за посиланням t.me/addstickers/NAME.
 // Сервер один раз забирає пакет через Bot API і кладе файли в наше сховище; токен бота не потрапляє в застосунок.
 // Звичайні стікери — webp, анімовані (.tgs) — розпакований Lottie JSON, відео-стікери — статична мініатюра.

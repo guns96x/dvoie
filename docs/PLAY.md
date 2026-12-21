@@ -186,17 +186,14 @@ $env:JAVA_HOME = "C:\Program Files\Microsoft\jdk-21.0.13.21-hotspot"
 9. **Why ready:** `Testers reported no crashes in their report. Every release passes unit, interface, database migration and end-to-end tests. Feedback from the closed test is already in the app, and crash and delivery monitoring is in place.`
 10. **What did you do differently this time?** — лише для повторної заявки.
 
-## 6. Переїзд із сайту в Play
+## 6. Сайтову версію прибрано (21.12.2026)
 
-Рішення (04.12.2026): основний канал — Google Play, роздачу APK із сайту згортаємо. Сайт лишається для сторінок,
-які вимагає Play (політика, видалення акаунта, безпека дітей).
-
-1. Поки триває закрите тестування — сайтова версія працює як є (Play-сторінка ще не публічна).
-2. Щойно Play-версія в продакшені — один останній випуск на сайт із посиланням:
-   `.\publish.ps1 -Notes "Dvoie переїхав у Google Play" -PlayUrl "https://play.google.com/store/apps/details?id=ua.dvoie.chat"`.
-   Сайтова версія покаже банер «Dvoie тепер у Google Play» і відкриє Play Маркет. Ключ той самий — Play ставить поверх,
-   листування лишається, далі оновлює Play.
-3. Після цього нові версії — лише `:app:bundlePlay` → Play Console.
+Рішення 04.12.2026 — основний канал Google Play; 21.12.2026 власник: «Сайтову версію ми прибираємо». Зроблено одразу, без
+прощального випуску на сайт: у 2.11.0 (55), останній сайтовій, немає банера «перейти в Play», тож через `version.json` людей не
+перевести. З сайту прибрано `Dvoie.apk` і `version.json`, з коду — самооновлення (`Updater`, банер, пуш «нова версія», дозвіл
+`REQUEST_INSTALL_PACKAGES`), функцію `notifyRelease` і `publish.ps1`. Хто ще на 2.11.0 — лишається на ній; на сайті — «Бета-тест» → Play.
+Сайт лишається для сторінок, які вимагає Play (політика, видалення акаунта, безпека дітей), і коду випусків (AGPL).
+Нові версії — лише `:app:publishPlayBundle` → Play.
 
 ## 7. Що лишилось зробити власнику
 

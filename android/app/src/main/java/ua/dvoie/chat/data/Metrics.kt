@@ -55,7 +55,7 @@ object Metrics {
         val doc = HashMap<String, Any>()
         c.forEach { (k, v) -> doc["c_$k"] = FieldValue.increment(v) }
         if (t.isNotEmpty()) doc["timings"] = FieldValue.arrayUnion(*t.toTypedArray())
-        doc["app"] = Updater.currentName
+        doc["app"] = ua.dvoie.chat.BuildConfig.VERSION_NAME
         doc["device"] = "${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}"
         doc["sdk"] = android.os.Build.VERSION.SDK_INT
         doc["net"] = if (Net.online.value) "online" else "offline"

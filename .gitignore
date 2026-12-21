@@ -15,7 +15,6 @@ functions/.env
 
 # зібрані APK (великі; джерело правди — код)
 releases/
-hosting/Dvoie.apk
 *.apk
 android/.kotlin/
 android/app/release/

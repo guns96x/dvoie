@@ -8,8 +8,8 @@
 
 Коротко:
 - код застосунку — `android/` (Kotlin, Jetpack Compose);
-- хмарні функції — `functions/`, сайт з оновленнями — `hosting/`;
-- публікація — `.\publish.ps1 -Notes "Що нового"` (лише за командою власника).
+- хмарні функції — `functions/`, сайт — `hosting/`;
+- розповсюдження — лише Google Play (`:app:publishPlayBundle`, docs/PLAY.md), публікація — лише за командою власника.
 
 ## Код випущеної версії
 

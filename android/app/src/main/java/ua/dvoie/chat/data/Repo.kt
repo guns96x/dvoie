@@ -2123,7 +2123,7 @@ object Repo {
         // токен записуємо лише коли він новий (раніше — на кожен старт процесу, а процес будить кожен пуш)
         val sent = "$me|$token|${System.currentTimeMillis() / 604_800_000}".hashCode()   // + раз на тиждень про всяк випадок
         if (prefs.getInt("fcm_sent", 0) == sent) return
-        runCatching { FirebaseMessaging.getInstance().subscribeToTopic("updates").await() }
+        runCatching { FirebaseMessaging.getInstance().unsubscribeFromTopic("updates").await() }   // колишні пуші про нову версію з сайту
         fs.collection("users").document(me).collection("private").document("fcm")
             .set(mapOf("tokens" to FieldValue.arrayUnion(token)), SetOptions.merge()).await()
         prefs.edit().putInt("fcm_sent", sent).apply()
@@ -2142,7 +2142,7 @@ object Repo {
         if (me != null) {
             kotlinx.coroutines.withTimeout(20_000) {
                 fs.collection("users").document(me).collection("private").document("delete_request")
-                    .set(mapOf("ts" to System.currentTimeMillis(), "app" to Updater.currentName, "deleteRequested" to true)).await()
+                    .set(mapOf("ts" to System.currentTimeMillis(), "app" to ua.dvoie.chat.BuildConfig.VERSION_NAME, "deleteRequested" to true)).await()
             }
             // із груп виходимо самі: учасники побачать «вийшов», власник передасться (сервер теж прибере — cleanupDeleted,
             // але без розсилки, тож у наскрізному складі інших людина лишилась би)

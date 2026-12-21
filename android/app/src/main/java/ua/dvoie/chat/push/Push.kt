@@ -65,9 +65,6 @@ class PushService : FirebaseMessagingService() {
                 if (Repo.inDecoy && Repo.dao.chat(chatId) == null) return@runBlocking   // код під примусом — справжні дзвінки не показуємо
                 withTimeoutOrNull(9_000) { runCatching { ua.dvoie.chat.call.CallManager.fetchAndHandle(chatId, sigId) } }
             }
-            "update" -> runBlocking {
-                withTimeoutOrNull(8_000) { ua.dvoie.chat.data.Updater.check() }?.let { Notifier.showUpdate(this@PushService, it.name, d["notes"] ?: it.notes) }
-            }
             "note" -> runBlocking {
                 val chatId = d["chatId"] ?: return@runBlocking
                 val noteId = d["noteId"] ?: return@runBlocking
@@ -129,7 +126,6 @@ class NotifActionReceiver : BroadcastReceiver() {
 
 object Notifier {
     const val CH_MSG = "messages_v2"
-    const val CH_UPD = "updates"
     const val CH_URGENT = "urgent_v1"
 
     /** Канал «Терміново»: гучний звук тривоги, довга вібрація; просить пропуск крізь «Не турбувати» (дає лише користувач). */
@@ -159,7 +155,7 @@ object Notifier {
     fun createChannels(ctx: Context) {
         val nm = ctx.getSystemService(NotificationManager::class.java)
         nm.deleteNotificationChannel("messages")
-        nm.createNotificationChannel(NotificationChannel(CH_UPD, L("Оновлення застосунку"), NotificationManager.IMPORTANCE_DEFAULT).apply { description = L("Коли виходить нова версія Dvoie") })
+        nm.deleteNotificationChannel("updates")   // сайтова версія з самооновленням прибрана 21.12.2026 — оновлює Google Play
         nm.createNotificationChannel(
             NotificationChannel(CH_MSG, L("Повідомлення"), NotificationManager.IMPORTANCE_HIGH).apply {
                 description = L("Нові повідомлення")
@@ -357,27 +353,6 @@ object Notifier {
             NotificationManagerCompat.from(ctx).notify(code, n)
         } catch (_: SecurityException) {
         }
-    }
-
-    /** Сповіщення "Доступна нова версія": тап відкриває застосунок і починає оновлення. */
-    fun showUpdate(ctx: Context, name: String, notes: String) {
-        val pi = PendingIntent.getActivity(
-            ctx, 777,
-            Intent(ctx, MainActivity::class.java).putExtra("update", true)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
-            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
-        )
-        val n = NotificationCompat.Builder(ctx, CH_UPD)
-            .setSmallIcon(R.drawable.ic_notif)
-            .setColor(0xFF7C5CFF.toInt())
-            .setContentTitle(L("Доступна нова версія Dvoie {0} ✨", name))
-            .setContentText(notes.ifBlank { L("Натисніть, щоб оновити") })
-            .setStyle(NotificationCompat.BigTextStyle().bigText(notes.ifBlank { L("Натисніть, щоб оновити") }))
-            .setContentIntent(pi)
-            .addAction(0, L("Оновити"), pi)
-            .setAutoCancel(true)
-            .build()
-        try { NotificationManagerCompat.from(ctx).notify(777, n) } catch (_: SecurityException) {}
     }
 
     /** Фонова відправка здалася (вичерпано спроби), а застосунок закритий — інакше «!» ніхто не побачить. Тап — у чат. */

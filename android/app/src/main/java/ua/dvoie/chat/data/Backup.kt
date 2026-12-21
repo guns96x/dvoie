@@ -209,7 +209,7 @@ object Backup {
                 val chats = dao.chats()
                 zip.putNextEntry(ZipEntry("meta.json"))
                 zip.write(JSONObject().put("format", 1).put("created", System.currentTimeMillis())
-                    .put("app", Updater.currentName).put("uid", com.google.firebase.auth.FirebaseAuth.getInstance().currentUser?.uid ?: "")
+                    .put("app", ua.dvoie.chat.BuildConfig.VERSION_NAME).put("uid", com.google.firebase.auth.FirebaseAuth.getInstance().currentUser?.uid ?: "")
                     .put("chats", chats.size).put("messages", total).put("media", media).toString().toByteArray())
                 zip.putNextEntry(ZipEntry("chats.json"))
                 zip.write(JSONArray(chats.map { chatJson(it) }).toString().toByteArray())

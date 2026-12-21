@@ -216,7 +216,6 @@ fun ChatListScreen(nav: NavController) {
                 Spacer(Modifier.width(10.dp))
                 Text(L("Пошук"), color = c.secondary, fontSize = 15.sp)
             }
-            UpdateBanner()
             MiniPlayer { nav.navigate("chat/$it") }
             // Обрані: швидкий доступ до розмов
             if (tab == 0 && rows.size > 6) {
@@ -627,8 +626,6 @@ fun SettingsScreen(nav: NavController, section: String? = null) {
     }
     val user = Firebase.auth.currentUser
     val view = LocalView.current
-    val ust by ua.dvoie.chat.data.Updater.state.collectAsState()
-    val uscope = rememberCoroutineScope()
     val meP by Repo.me.collectAsState()
     val themeSub = if (Skins.current.value.colors != null) L("Стиль «{0}»", Skins.current.value.name) +
         (if (Looks.accent.intValue > 0) " · " + Looks.accents[Looks.accent.intValue.coerceIn(0, Looks.accents.size - 1)].name else "") +
@@ -638,7 +635,7 @@ fun SettingsScreen(nav: NavController, section: String? = null) {
         (if (Looks.wall.intValue > 0) " · " + Looks.walls[Looks.wall.intValue].name else "")
     val footer: @Composable () -> Unit = {
         Text(
-            L("Dvoie {0} · повідомлення зберігаються лише на ваших телефонах", ua.dvoie.chat.data.Updater.currentName),
+            L("Dvoie {0} · повідомлення зберігаються лише на ваших телефонах", ua.dvoie.chat.BuildConfig.VERSION_NAME),
             color = c.secondary, fontSize = 12.sp, textAlign = TextAlign.Center,
             modifier = Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 24.dp, vertical = 18.dp)
                 .padding(bottom = if (section == null) 84.dp else 0.dp)
@@ -686,7 +683,7 @@ fun SettingsScreen(nav: NavController, section: String? = null) {
                 SettingsItem(Lu.Lightbulb, L("Ідеї та помилки"), L("Що покращити, чого бракує, що зламалось"), Color(0xFFF2B33D)) { nav.navigate("settings/feedback") }
                 SettingsItem(Lu.UserPlus, L("Розповісти про Dvoie"), L("Запросити близьких посиланням"), Color(0xFF3A8DFF)) { Haptic.tick(view); inviteToDvoie(ctx, profile?.username) }
                 if (ua.dvoie.chat.BuildConfig.PLAY) SettingsItem(Lu.Star, L("Оцінити в Google Play"), L("Кілька слів теж допоможуть"), Color(0xFFFF8A3D)) { Haptic.tick(view); rateInPlay(ctx) }
-                SettingsItem(Lu.Download, L("Застосунок"), L("Версія {0} · оновлення, журнал помилок", ua.dvoie.chat.data.Updater.currentName), Color(0xFF14B8A6), divider = false) { nav.navigate("settings/app") }
+                SettingsItem(Lu.Info, L("Застосунок"), L("Версія {0} · журнал помилок", ua.dvoie.chat.BuildConfig.VERSION_NAME), Color(0xFF14B8A6), divider = false) { nav.navigate("settings/app") }
             }
             footer()
         } else {
@@ -759,19 +756,6 @@ fun SettingsScreen(nav: NavController, section: String? = null) {
                             ua.dvoie.chat.I18n.choice.value.let { ch -> if (ch.isEmpty()) L("Як у системі") + " · " + (ua.dvoie.chat.I18n.names[ua.dvoie.chat.I18n.lang] ?: ua.dvoie.chat.I18n.lang) else ua.dvoie.chat.I18n.names[ch] ?: ch },
                             Color(0xFF3A8DFF)) { showLang = true }
                         RowDivider()
-                        // У Google Play оновлює сам Play
-                        if (!ua.dvoie.chat.BuildConfig.PLAY) SettingsItem(
-                            Lu.Download, L("Оновлення"),
-                            L("Версія {0} · ", ua.dvoie.chat.data.Updater.currentName) + when (val s = ust) {
-                                is ua.dvoie.chat.data.Updater.State.Checking -> L("перевіряю…")
-                                is ua.dvoie.chat.data.Updater.State.UpToDate -> L("найновіша")
-                                is ua.dvoie.chat.data.Updater.State.Available -> L("доступна {0} — натисніть", s.info.name)
-                                is ua.dvoie.chat.data.Updater.State.Downloading -> L("завантаження {0}%", (s.progress * 100).toInt())
-                                is ua.dvoie.chat.data.Updater.State.Ready -> L("готово, натисніть щоб встановити")
-                                is ua.dvoie.chat.data.Updater.State.Failed -> s.message
-                                else -> L("натисніть, щоб перевірити")
-                            }, Color(0xFF14B8A6)
-                        ) { updateAction(ctx, uscope, ust) }
                         SettingsItem(Lu.Bug, L("Журнал помилок"), L("Що пішло не так — скріньте розробнику"), Color(0xFF8E8BA6)) { showErrors = true }
                         ToggleItem(Lu.TrendingUp, L("Анонімна статистика"), L("Без вмісту переписки"),
                             ua.dvoie.chat.data.Metrics.enabled.value, Color(0xFF14B8A6)) { ua.dvoie.chat.data.Metrics.setEnabled(it) }

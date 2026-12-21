@@ -7,7 +7,7 @@ r"""
 
   uv run -q --with google-auth python -I tools/stickers/catalog.py curate   # Gemini (Vertex) → tools/stickers/packs.json
   py -I -X utf8 tools/stickers/catalog.py build                            # → hosting/stickers/v1/ (не в git)
-  firebase deploy --only hosting                                           # спершу перевірити version.json (AGENTS.md)
+  firebase deploy --only hosting
 
 packs.json — у git (його можна правити руками: назви, склад наборів, ключові слова для пошуку).
 Застосунок читає https://dvoie-chat-1611.web.app/stickers/v1/catalog.json (ui/StickerCatalog.kt).
