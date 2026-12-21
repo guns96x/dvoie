@@ -560,6 +560,22 @@ class Journeys {
     private fun selectedTab(name: String) = rule.onAllNodes(androidx.compose.ui.test.isSelected() and androidx.compose.ui.test.hasAnyDescendant(androidx.compose.ui.test.hasContentDescription(name)), useUnmergedTree = true)
         .fetchSemanticsNodes().isNotEmpty()
 
+    /** Нуль байтів не є записом. Звичайні порожні документи можна передавати. */
+    @Test fun emptyVoiceAttachment() {
+        val ctx = InstrumentationRegistry.getInstrumentation().targetContext
+        val file = java.io.File.createTempFile("empty-voice", ".m4a", ctx.cacheDir)
+        try {
+            val voice = ua.dvoie.chat.data.Msg("test", "a_b", true, "voice", null, 1L, 3, localPath = file.path)
+            assertFalse(ua.dvoie.chat.media.ShareOut.canShare(voice))
+            assertTrue(ua.dvoie.chat.media.ShareOut.collect(ctx, null, listOf(voice)).isEmpty())
+            assertTrue(ua.dvoie.chat.media.ShareOut.canShare(voice.copy(type = "file")))
+            file.writeBytes(byteArrayOf(1, 2, 3))
+            assertTrue(ua.dvoie.chat.media.ShareOut.canShare(voice))
+        } finally {
+            file.delete()
+        }
+    }
+
     /** «Поділитися»: файли — як є, тексти всіх вибраних — одним .txt; усе читається ззовні за виданим посиланням. */
     @Test fun shareOut() = kotlinx.coroutines.runBlocking {
         val ctx = InstrumentationRegistry.getInstrumentation().targetContext

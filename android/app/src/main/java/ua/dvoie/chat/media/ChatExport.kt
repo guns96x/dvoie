@@ -57,7 +57,9 @@ object ChatExport {
     fun shareUri(ctx: Context, f: File): Uri = FileProvider.getUriForFile(ctx, ctx.packageName + ".files", f)
 
     internal fun localFile(m: Msg): File? =
-        m.localPath?.takeIf { m.dl == 0 && m.type in setOf("image", "video", "round", "voice", "file", "sticker") }?.let(::File)?.takeIf { it.exists() }
+        m.localPath?.takeIf { m.dl == 0 && m.type in setOf("image", "video", "round", "voice", "file", "sticker") }?.let(::File)
+            // Перерваний запис може залишити порожній файл. Для документа нуль байтів допустимий.
+            ?.takeIf { it.isFile && (m.type == "file" || it.length() > 0L) }
 
     internal fun expectsFile(m: Msg) = m.type in setOf("image", "video", "round", "voice", "file")
 
