@@ -70,20 +70,20 @@ import kotlin.math.roundToInt
 /** Що вміє панель чату. Порядок тут — порядок за замовчуванням; перші [PanelPrefs.QUICK] — одразу, решта — другим свайпом. */
 enum class PanelFn(val icon: ImageVector) {
     CALL(Lu.Phone), VIDEO(Lu.Video), SEARCH(Lu.Search), MUTE(Lu.Bell), NOTES(Lu.NotebookPen),
-    INFO(Lu.Lock), WISHES(Lu.Gift), DATE(Lu.CalendarSearch), TTL(Lu.Timer), SECURE(Lu.EyeOff),
+    RADIO(Lu.Radio), INFO(Lu.Lock), WISHES(Lu.Gift), DATE(Lu.CalendarSearch), TTL(Lu.Timer), SECURE(Lu.EyeOff),
     SOUNDS(Lu.BellRing), MUSIC(Lu.MusicTwo), HOME(Lu.HousePlus), CLEAR(Lu.TrashTwo);
 
     val title get() = when (this) {
         CALL -> L("Дзвінок"); VIDEO -> L("Відеодзвінок"); SEARCH -> L("Пошук у чаті"); MUTE -> L("Сповіщення чату")
         NOTES -> L("Спільні нотатки"); INFO -> L("Шифрування і код безпеки"); WISHES -> L("Список бажань"); DATE -> L("Перейти до дати")
         TTL -> L("Автовидалення"); SECURE -> L("Заборонити скріншоти"); SOUNDS -> L("Звуки чату"); MUSIC -> L("Попросити ділитися музикою")
-        HOME -> L("Додати на робочий стіл"); CLEAR -> L("Очистити історію")
+        HOME -> L("Додати на робочий стіл"); CLEAR -> L("Очистити історію"); RADIO -> L("Рація: тримай і говори")
     }
     /** Короткий підпис під кнопкою — в один рядок. */
     val short get() = when (this) {
         CALL -> L("Дзвінок"); VIDEO -> L("Відео"); SEARCH -> L("Пошук"); MUTE -> L("Тихо"); NOTES -> L("Нотатки"); INFO -> L("Безпека")
         WISHES -> L("Бажання"); DATE -> L("Дата"); TTL -> L("Зникання"); SECURE -> L("Скріншоти"); SOUNDS -> L("Звуки"); MUSIC -> L("Музика")
-        HOME -> L("Ярлик"); CLEAR -> L("Очистити")
+        HOME -> L("Ярлик"); CLEAR -> L("Очистити"); RADIO -> L("Рація")
     }
 }
 

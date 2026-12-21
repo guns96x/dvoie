@@ -1,0 +1,9 @@
+# Рація (PTT): позначка `ra` доходить через сервер. Сторона alice
+send bob Старт @R
+expect bob Готовий @R
+voice bob
+send bob Звичайне голосове надіслано @R
+expect bob Без рації @R
+radio bob on
+radiosay bob
+radio bob off

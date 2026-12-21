@@ -1383,5 +1383,14 @@
  "Налаштувати панель": "Customize panel",
  "Увімкнути сповіщення": "Turn on notifications",
  "Панель чату": "Chat panel",
- "Кнопки під шапкою чату: які, де і як": "Buttons under the chat header: which, where and how"
+ "Кнопки під шапкою чату: які, де і як": "Buttons under the chat header: which, where and how",
+ "{0} на рації": "{0} is on the radio",
+ "Увімкніть — і чутимете голос одразу": "Turn it on to hear them right away",
+ "Не зараз": "Not now",
+ "Тримайте й говоріть": "Hold to talk",
+ "Говоріть…": "Talking…",
+ "Говорить {0}": "{0} is talking",
+ "Вимкнути рацію": "Turn off radio",
+ "Рація: тримай і говори": "Radio: push to talk",
+ "Рація": "Radio"
 }

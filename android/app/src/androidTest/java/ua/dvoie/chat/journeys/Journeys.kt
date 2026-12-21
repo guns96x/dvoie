@@ -216,6 +216,56 @@ class Journeys {
         }
     }
 
+    /** Рація: шторка → «Рація» → тримаємо велику кнопку й відпускаємо — голосове пішло; чуже звучить саме; вимкнена — лише пропонує. */
+    @Test fun radio() {
+        val inst = InstrumentationRegistry.getInstrumentation()
+        val ctx = inst.targetContext
+        val radio = ua.dvoie.chat.ui.Radio; val repo = ua.dvoie.chat.data.Repo
+        inst.uiAutomation.grantRuntimePermission(ctx.packageName, android.Manifest.permission.RECORD_AUDIO)
+        val run = "RA" + System.currentTimeMillis()   // повторний запуск — нові id
+        fun mine() = kotlinx.coroutines.runBlocking { repo.dao.lastIn("a_b", 30).filter { it.fromMe && it.type == "voice" && it.id != "v2" } }
+        // справжній звук, 2 с: WAV із тишею
+        val pcm = ByteArray(32_000)
+        val head = java.nio.ByteBuffer.allocate(44).order(java.nio.ByteOrder.LITTLE_ENDIAN).put("RIFF".toByteArray()).putInt(36 + pcm.size).put("WAVEfmt ".toByteArray())
+            .putInt(16).putShort(1).putShort(1).putInt(8000).putInt(16000).putShort(2).putShort(16).put("data".toByteArray()).putInt(pcm.size).array()
+        fun hear(id: String, ago: Long = 0) = kotlinx.coroutines.runBlocking {
+            repo.applyHeld("a_b", run + id, org.json.JSONObject().put("k", "msg").put("t", "voice").put("ts", System.currentTimeMillis() - ago).put("ra", true)
+                .put("m", org.json.JSONObject().put("mime", "audio/wav").put("d", 2000).put("inl", ua.dvoie.chat.crypto.Crypto.b64e(head + pcm))), "b")
+        }
+        fun plays(id: String) = ua.dvoie.chat.media.AudioPlayer.state.value.let { it.id == run + id && it.playing }
+        J.launchFake().use {
+            try {
+                rule.waitText("Оксана").performClick()
+                rule.waitDesc(t("Розгорнути"))
+                hear("_0"); rule.waitText(t("Увімкніть — і чутимете голос одразу"))
+                assertTrue("вимкнена рація заговорила сама", !plays("_0"))
+                rule.onNodeWithContentDescription(t("Не зараз")).performClick()
+                rule.waitDesc(t("Розгорнути")).performClick()
+                rule.waitDesc(t("Усі функції чату")).performClick()
+                rule.waitText(t("Рація")).performClick()
+                val before = mine().size
+                rule.waitDesc(t("Тримайте й говоріть")).performTouchInput { down(center) }
+                rule.waitText(t("Говоріть…"))
+                J.shot("radio_talk")
+                hear("_1")   // говорить і він — почекає, доки відпущу
+                Thread.sleep(1200); assertTrue("перебило мене", !plays("_1"))
+                rule.onNodeWithContentDescription(t("Надіслати")).performTouchInput { up() }
+                rule.waitUntil("голосове не пішло", J.WAIT) { mine().size == before + 1 && radio.isMine(mine().maxBy { it.ts }.id) }
+                rule.waitUntil("чуже не зазвучало саме", J.WAIT) { plays("_1") }
+                hear("_2")   // друге поспіль — після першого
+                rule.waitUntil("друге не зазвучало", J.WAIT) { plays("_2") }
+                J.shot("radio_hear")
+                hear("_3", ago = 600_000); rule.waitUntil("не дограло", J.WAIT) { !plays("_2") }
+                Thread.sleep(500); assertTrue("старе заговорило саме", !plays("_3"))
+                rule.onNodeWithContentDescription(t("Вимкнути рацію")).performClick()
+                rule.waitText(t("Повідомлення"))
+            } finally {
+                inst.runOnMainSync { radio.set("a_b", false); radio.calling.clear(); ua.dvoie.chat.media.AudioPlayer.stop() }
+                kotlinx.coroutines.runBlocking { repo.dao.lastIn("a_b", 30).filter { it.id.startsWith("RA") || it.fromMe && it.type == "voice" && it.id != "v2" }.forEach { repo.dao.update(it.copy(deleted = true)) } }
+            }
+        }
+    }
+
     /** Маніпулятор гортання: потягнули вгору — стрічка їде до старіших сама; торкнулись — знову найновіше. */
     @Test fun scrollStick() { J.launchFake("long" to true).use {
         val last = "Найновіше повідомлення"

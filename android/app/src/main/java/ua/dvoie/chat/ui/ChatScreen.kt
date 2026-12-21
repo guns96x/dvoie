@@ -314,7 +314,8 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
     LaunchedEffect(chat?.chatId) { chat?.draft?.let { if (input.isEmpty()) input = it } }
     DisposableEffect(chatId) {
         AudioPlayer.onStart = { id -> Repo.markPlayed(id) }
-        AudioPlayer.next = { id -> Repo.dao.msg(id)?.let { cur -> Repo.dao.nextVoice(chatId, cur.ts) }?.let { it.id to it.localPath!! } }
+        // рація сама грає лише те, що щойно сказали: інакше після чужого заговорило б моє власне
+        AudioPlayer.next = { id -> if (Radio.on(chatId)) null else Repo.dao.msg(id)?.let { cur -> Repo.dao.nextVoice(chatId, cur.ts) }?.let { it.id to it.localPath!! } }
         ua.dvoie.chat.media.RoundPlayer.next = { id ->
             Repo.dao.msg(id)?.let { cur -> Repo.dao.nextRound(chatId, cur.ts) }?.let { n ->
                 if (!n.fromMe) Repo.markPlayed(n.id)
@@ -1141,6 +1142,7 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
         }
 
         // ---- Поле вводу ----
+        if (Radio.calling[chatId] == true && !selecting) RadioInvite(chatId, ch?.peerName ?: L("Співрозмовник"))
         val unreadCount = remember(unreadAnchor, msgs.size) { unreadAnchor?.let { a -> msgs.indexOfFirst { it.id == a } + 1 } ?: 0 }
         if (isGroup) ch?.let { GroupBanners(nav, it) }
         // Згадки: набрали «@…» у кінці — підказки з учасників
@@ -1152,6 +1154,7 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
         }
         if (isGroup && ch != null && !ua.dvoie.chat.data.Groups.active(ch)) GroupClosedBar(ch) else
         if (isGroup && ch != null && !ua.dvoie.chat.data.Groups.canWrite(ch, Repo.uid)) GroupReadOnlyBar() else
+        if (Radio.on(chatId)) RadioBar(chatId, ch?.peerName ?: "") else
         InputBar(
             chatId = chatId,
             text = input,
@@ -1251,6 +1254,8 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
                                 add(PanelButton(PanelFn.CALL, go { startCall(false) }, on = true))
                                 add(PanelButton(PanelFn.VIDEO, go { startCall(true) }))
                             }
+                            if (!isGroup || (ch != null && ua.dvoie.chat.data.Groups.active(ch) && ua.dvoie.chat.data.Groups.canWrite(ch, Repo.uid)))
+                                add(PanelButton(PanelFn.RADIO, go { Radio.set(chatId, !Radio.on(chatId)) }, on = Radio.on(chatId)))
                             add(PanelButton(PanelFn.SEARCH, go { searching = true }))
                             // значок — поточний стан (дзвоник / перекреслений і підсвічений), підпис — дія (аудит 07.12)
                             add(PanelButton(PanelFn.MUTE, { if (muted) Prefs.setMute(chatId, 0) else muteMenu = true }, if (muted) Lu.BellOff else Lu.Bell,

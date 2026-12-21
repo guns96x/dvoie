@@ -1,0 +1,7 @@
+# Сторона bob: рація вимкнена — після звичайного голосового не кличе, після рації кличе
+expect alice Старт @R
+send alice Готовий @R
+expect alice Звичайне голосове надіслано @R
+expectnoradio alice
+send alice Без рації @R
+expectradio alice

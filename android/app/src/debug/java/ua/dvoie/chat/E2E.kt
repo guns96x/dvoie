@@ -331,6 +331,14 @@ object E2E {
                 val f = File(ua.dvoie.chat.media.Media.dir(ctx), "$id.m4a").apply { writeBytes(kotlin.random.Random.nextBytes(20_000)) }
                 Repo.sendVoice(c, id, f, 3000, null, null).join(); log("     voice ${a[1]}")
             }
+            "radio" -> { ua.dvoie.chat.ui.Radio.set(chatOf(a[1]), a[2] == "on"); log("     рація ${a[1]}: ${a[2]}") }
+            "radiosay" -> {   // radiosay <ціль> — голосове з рації
+                val c = chatOf(a[1]); val id = Repo.uuid()
+                val f = File(ua.dvoie.chat.media.Media.dir(ctx), "$id.m4a").apply { writeBytes(kotlin.random.Random.nextBytes(20_000)) }
+                Repo.sendVoice(c, id, f, 3000, null, null, radio = true).join(); log("     radiosay ${a[1]}")
+            }
+            "expectnoradio" -> { val c = chatOf(a[1]); ok(ua.dvoie.chat.ui.Radio.calling[c] != true, "рація мовчить: ${a[1]}") }
+            "expectradio" -> { val c = chatOf(a[1]); ok(waitFor { ua.dvoie.chat.ui.Radio.calling[c] == true }, "рація кличе: ${a[1]}") }   // у нас вимкнена
             "bigfile" -> {   // bigfile <ціль> <КБ> — файл через хмарне сховище (більший за вбудовування)
                 val c = chatOf(a[1])
                 val f = File(ctx.cacheDir, "e2e_${System.currentTimeMillis()}.bin").apply { writeBytes(kotlin.random.Random.nextBytes(a[2].toInt() * 1024)) }

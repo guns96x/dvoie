@@ -1092,6 +1092,7 @@ object Repo {
                 if (inserted && m.openAt > 0) ua.dvoie.chat.ui.Capsules.schedule(app)
                 if (inserted && m.dl == 1) { scheduleDownloads(); scope.launch { downloadPending() } }
                 if (inserted) ackDelivered(chatId, m.ts)
+                if (inserted && m.type == "voice" && !m.once && j.optBoolean("ra")) ua.dvoie.chat.ui.Radio.arrived(chatId, docId, m.ts)
                 return inserted
             }
             "edit" -> dao.msg(j.optString("target"))?.let {
@@ -1163,6 +1164,7 @@ object Repo {
         if (once) j.put("o", true)
         if (once && onceSec > 0) j.put("os", onceSec)
         if (fwd) j.put("fw", true)
+        if (type == "voice" && ua.dvoie.chat.ui.Radio.isMine(id)) j.put("ra", true)   // з рації: в іншого звучить одразу
         if (remotePath != null) {
             j.put("m", JSONObject()
                 .put("p", remotePath).put("k", mediaKey).put("mime", mime)
@@ -1631,12 +1633,13 @@ object Repo {
         }
     }
 
-    fun sendVoice(chatId: String, id: String, file: File, durationMs: Long, waveform: String?, replyTo: String?, sendAt: Long = 0) = scope.launch {
-        Metrics.count("send_voice")
+    fun sendVoice(chatId: String, id: String, file: File, durationMs: Long, waveform: String?, replyTo: String?, sendAt: Long = 0, radio: Boolean = false) = scope.launch {
+        Metrics.count(if (radio) "send_radio" else "send_voice")
+        if (radio) ua.dvoie.chat.ui.Radio.sent(id)
         ua.dvoie.chat.ui.Shortcuts.used(app, chatId)
         val m = Msg(id, chatId, true, "voice", null, System.currentTimeMillis(), 0, replyTo,
             localPath = file.path, mime = if (file.extension == "ogg") "audio/ogg" else "audio/mp4", durationMs = durationMs, fileSize = file.length(), waveform = waveform, played = false,
-            sendAt = sendAt, once = onceFor(chatId))
+            sendAt = sendAt, once = !radio && onceFor(chatId))
         dao.insert(m)
         sendOrHold(m)
     }
