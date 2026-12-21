@@ -24,6 +24,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -152,30 +153,36 @@ fun BoxScope.DateScrubber(
     LaunchedEffect(label) { if (dragging && lastLabel.isNotEmpty() && label != lastLabel) Haptic.tick(view); lastLabel = label }
     val y = ((1f - frac) * (areaH - handlePx)).roundToInt().coerceAtLeast(0)
 
-    // Зона дотику й ручка — вузька смуга праворуч (працює лише коли бігунок видно, інакше не заважає гортати)
+    // Дотик ловить лише сама ручка (40×70 dp) і лише поки її видно: смуга на всю висоту забирала дотики праворуч від повідомлень —
+    // у довгих чатах там не відкривалось меню й не виділялось
+    val from by rememberUpdatedState(frac)
     Box(
         Modifier.align(Alignment.TopEnd).padding(top = top + 8.dp, bottom = bottom + 8.dp).width(40.dp).fillMaxHeight()
             .onSizeChanged { areaH = it.height.toFloat() }
-            .graphicsLayer { this.alpha = alpha }
-            .pointerInput(n, itemOffset, visible) {
-                if (!visible) return@pointerInput
-                fun jump(py: Float) {
-                    dragFrac = (1f - ((py - handlePx / 2) / (size.height - handlePx))).coerceIn(0f, 1f)
-                    val i = (dragFrac * (n - 1)).roundToInt().coerceIn(0, n - 1)
-                    scope.launch { listState.scrollToItem(i + itemOffset) }
-                }
-                detectVerticalDragGestures(
-                    onDragStart = { o -> dragging = true; jump(o.y) },
-                    onDragEnd = { dragging = false }, onDragCancel = { dragging = false },
-                ) { ch, _ -> ch.consume(); jump(ch.position.y) }
-            }
     ) {
-        Box(Modifier.align(Alignment.TopEnd).offset { IntOffset(0, y) }.padding(end = 6.dp)
-            .size(width = if (dragging) 8.dp else 5.dp, height = 46.dp).glass(RoundedCornerShape(4.dp), strong = true, depth = 6.dp))
+        // біля найновіших ручка не потрібна: нове повідомлення саме зсуває стрічку, і вона накривала б його край
+        if (alpha > 0.01f && (dragging || listState.firstVisibleItemIndex > itemOffset + 3)) Box(
+            Modifier.align(Alignment.TopEnd).offset { IntOffset(0, y - 12.dp.roundToPx()) }.size(width = 40.dp, height = 70.dp)
+                .graphicsLayer { this.alpha = alpha }
+                .pointerInput(n, itemOffset) {
+                    detectVerticalDragGestures(
+                        onDragStart = { dragFrac = from; dragging = true },
+                        onDragEnd = { dragging = false }, onDragCancel = { dragging = false },
+                    ) { ch, dy ->
+                        ch.consume()
+                        dragFrac = (dragFrac - dy / (areaH - handlePx).coerceAtLeast(1f)).coerceIn(0f, 1f)
+                        val i = (dragFrac * (n - 1)).roundToInt().coerceIn(0, n - 1)
+                        scope.launch { listState.scrollToItem(i + itemOffset) }
+                    }
+                }
+        ) {
+            Box(Modifier.align(Alignment.CenterEnd).padding(end = 6.dp)
+                .size(width = if (dragging) 8.dp else 5.dp, height = 46.dp).glass(RoundedCornerShape(4.dp), strong = true, depth = 6.dp))
+        }
     }
     // Дата поруч із ручкою, поки тягнеш
     if (dragging) Text(
-        label, color = c.text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
+        label + "  ·  " + timeOf(msgs[idx].ts), color = c.text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
         modifier = Modifier.align(Alignment.TopEnd)
             .padding(top = top + 8.dp, end = 52.dp)
             .offset { IntOffset(0, y + 6.dp.roundToPx()) }

@@ -208,7 +208,7 @@ fun AttachSheet(onDismiss: () -> Unit, onMedia: (List<Uri>) -> Unit, onFile: () 
                                     .background(if (n >= 0) c.accent else Color(0x33000000))
                                     .border(2.dp, Color.White, CircleShape),
                                 contentAlignment = Alignment.Center
-                            ) { if (n >= 0) Text("${n + 1}", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold) }
+                            ) { if (n >= 0) Text("${n + 1}", color = c.onAccent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold) }
                         }
                     }
                 }

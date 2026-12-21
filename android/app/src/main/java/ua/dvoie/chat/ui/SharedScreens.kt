@@ -148,10 +148,11 @@ private fun SharedHub(nav: NavController, chats: List<Chat>, wishes: Boolean) {
         (if (wishes) wl[ch.chatId]?.maxOfOrNull { it.ts } else notes[ch.chatId]?.maxOfOrNull { it.ts }) ?: 0L
     }
     Box(Modifier.fillMaxSize().auroraStatic(c)) {
+        if (c.scenic) Spacer(Modifier.fillMaxWidth().height(210.dp).then(rememberScene(c, .68f)))
         Column(Modifier.fillMaxSize()) {
             SharedTopBar(if (wishes) L("Список бажань") else L("Спільне")) { nav.back() }
             Text(if (wishes) L("З кожною людиною — свій список бажань.") else L("З кожною людиною й групою — свій спільний простір: нотатки, покупки, нагадування."),
-                color = c.secondary, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 16.dp))
+                color = if (c.scenic) c.text else c.secondary, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 16.dp))
             LazyColumn(Modifier.fillMaxSize().fadeBottom(WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 62.dp),
                 contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 170.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 items(sorted, key = { it.chatId }) { ch ->
@@ -165,7 +166,11 @@ private fun SharedHub(nav: NavController, chats: List<Chat>, wishes: Boolean) {
                         Spacer(Modifier.width(12.dp))
                         Column(Modifier.weight(1f)) {
                             Text(ch.peerName, color = c.text, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(sub, color = c.secondary, fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            if (!c.horizon || sub != "…") {
+                                Text(sub, color = c.secondary, fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            } else if (!ch.isGroup && ch.peerUsername.isNotBlank()) {
+                                Text("@${ch.peerUsername}", color = c.secondary, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
                         }
                         Icon(Lu.ChevronRight, null, tint = c.secondary, modifier = Modifier.size(18.dp))
                     }
@@ -175,9 +180,9 @@ private fun SharedHub(nav: NavController, chats: List<Chat>, wishes: Boolean) {
         if (!wishes) {
             Box(
                 Modifier.align(Alignment.BottomEnd).navigationBarsPadding().padding(end = 22.dp, bottom = 96.dp).size(56.dp).clip(Rd.m)
-                    .background(c.brand).clickable { Haptic.tick(view); pick = true },
+                    .background(c.addBrush).clickable { Haptic.tick(view); pick = true },
                 contentAlignment = Alignment.Center
-            ) { Icon(Lu.Plus, L("Додати"), tint = Color.White) }
+            ) { Icon(Lu.Plus, L("Додати"), tint = c.onAdd) }
             AppDock(nav, 2, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 12.dp))
         }
     }
@@ -318,14 +323,14 @@ private fun NotesSpaceBody(nav: NavController, chatId: String?, peerName: String
         // Без співрозмовника немає куди зберігати.
         if (chatId != null) Box(
             Modifier.align(Alignment.BottomEnd).navigationBarsPadding().padding(end = 22.dp, bottom = if (tab) 96.dp else 28.dp).size(56.dp).clip(Rd.m)
-                .background(c.brand).clickable {
+                .background(c.addBrush).clickable {
                     Haptic.tick(view)
                     val kind = kinds[filter].first
                     if (kind == null) addMenu = true else editing = NoteDraft(kind)
                 },
             contentAlignment = Alignment.Center
         ) {
-            Icon(Lu.Plus, L("Додати"), tint = Color.White)
+            Icon(Lu.Plus, L("Додати"), tint = c.onAdd)
         }
         if (tab) AppDock(nav, 2, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 12.dp))
     }
@@ -677,9 +682,9 @@ private fun WishesSpace(nav: NavController, chatId: String?, peerName: String?) 
             }
         }
         if (tab == 0 && chatId != null) Box(
-            Modifier.align(Alignment.BottomEnd).navigationBarsPadding().padding(22.dp).size(60.dp).clip(Rd.m).background(c.brand)
+            Modifier.align(Alignment.BottomEnd).navigationBarsPadding().padding(22.dp).size(60.dp).clip(Rd.m).background(c.addBrush)
                 .clickable { edit = true to null }, contentAlignment = Alignment.Center
-        ) { Icon(Lu.Plus, L("Додати бажання"), tint = Color.White) }
+        ) { Icon(Lu.Plus, L("Додати бажання"), tint = c.onAdd) }
     }
 
     edit?.let { (_, w) ->

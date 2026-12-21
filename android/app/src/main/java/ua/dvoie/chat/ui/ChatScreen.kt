@@ -232,26 +232,6 @@ private fun TypingBubble(kind: String) {
 }
 
 @Composable
-private fun HeaderAction(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, primary: Boolean = false, onClick: () -> Unit) {
-    val c = LocalChat.current
-    // Дотик — по всій плитці (кружок + підпис), а відгук лише в самому кружку: хвиля всередині кола
-    // й легке «пружне» стискання. Раніше хвиля без меж малювала великий сірий ореол поверх підпису.
-    val src = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
-    val pressed by src.collectIsPressedAsState()
-    val press by animateFloatAsState(if (pressed) 0.9f else 1f, spring(dampingRatio = 0.5f, stiffness = 700f), label = "act")
-    Column(Modifier.width(58.dp).clickable(src, null, onClick = onClick), horizontalAlignment = Alignment.CenterHorizontally) {
-        Box(
-            Modifier.size(48.dp).graphicsLayer { scaleX = press; scaleY = press }
-                .then(if (primary) Modifier.softShadow(CircleShape, 12.dp, Aurora.glow(c, 0.5f)).clip(CircleShape).background(c.brand) else Modifier.glass(CircleShape, depth = 6.dp))
-                .clip(CircleShape).indication(src, androidx.compose.material3.ripple()),
-            contentAlignment = Alignment.Center
-        ) { Icon(icon, label, tint = if (primary) Color.White else c.text, modifier = Modifier.size(20.dp)) }
-        Spacer(Modifier.height(5.dp))
-        Text(label, fontSize = 11.sp, color = c.text.copy(alpha = 0.85f), maxLines = 1)
-    }
-}
-
-@Composable
 private fun UnreadDivider() {
     val c = LocalChat.current
     // Тонка лінія кольором акценту, як роздільник дати — капсула з рамкою виглядала як кнопка (аудит 07.12)
@@ -376,7 +356,7 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
     val peerBusy = activityMap[chatId]?.takeIf { now - it.second < 6000 }?.first ?: if (peerTyping) "text" else null
     val typingOffset = if (peerBusy != null) 1 else 0
     val pr = ch?.let { presence[it.peerUid] }
-    val showDown by remember { derivedStateOf { listState.firstVisibleItemIndex > 2 } }
+    val showDown by remember { derivedStateOf { listState.firstVisibleItemIndex > 1 } }
 
     LaunchedEffect(anchorReady, msgs.isNotEmpty()) {
         if (!anchorReady || initialDone || msgs.isEmpty()) return@LaunchedEffect
@@ -463,18 +443,15 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
 
     // Попросили відкрити саме це повідомлення (помічник, список медіа).
     // Чекаємо початкового позиціювання, інакше воно відкине чат назад до останнього повідомлення.
-    LaunchedEffect(msgs.isNotEmpty(), initialDone, AiJump.pending) {
-        val target = AiJump.pending
-        if (initialDone && target != null && msgs.any { it.id == target }) { AiJump.pending = null; delay(250); jumpTo(target) }
+    LaunchedEffect(msgs.isNotEmpty(), initialDone, ChatJump.pending) {
+        val target = ChatJump.pending
+        if (initialDone && target != null && msgs.any { it.id == target }) { ChatJump.pending = null; delay(250); jumpTo(target) }
     }
 
     var datePick by remember { mutableStateOf(false) }
     val saver = ua.dvoie.chat.media.rememberSaver()
     // Редактор зображення: File (з чату) або Uri (з галереї) — результат надсилається в цей чат
     var editImage by remember { mutableStateOf<Any?>(null) }
-    // ✨ помічник ШІ (ai/): панель, текст із фото, коротко про непрочитане — усе через вартового rememberAiGuard
-    var ocrFor by remember { mutableStateOf<Msg?>(null) }
-    var aiFor by remember { mutableStateOf<Msg?>(null) }
     var remindFor by remember { mutableStateOf<Msg?>(null) }
     remindFor?.let { rm ->
         ScheduleDialog(onDismiss = { remindFor = null }, title = L("Коли нагадати?"), confirm = L("Нагадати")) { at ->
@@ -485,22 +462,7 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
             remindFor = null
         }
     }
-    var summary by remember { mutableStateOf<String?>(null) }
-    val aiGuard = rememberAiGuard(chatId)
-    fun aiErr(e: Throwable) = Toast.makeText(ctx, e.message ?: L("Помилка ШІ"), Toast.LENGTH_LONG).show()
-    ocrFor?.let { pm -> OcrDialog(pm) { ocrFor = null } }
     readInfo?.let { rm -> GroupReadDialog(chatId, rm.ts) { readInfo = null } }
-    aiFor?.let { am -> AiMessageSheet(am, ch?.peerName ?: "", onReply = { t -> replyTo = am; editing = null; input = t }) { aiFor = null } }
-    summary?.let { s ->
-        GlassDialog(onDismissRequest = { summary = null }, containerColor = c.card,
-            title = { Text(L("✨ Коротко про непрочитане")) },
-            text = {
-                if (s == "…") Row(verticalAlignment = Alignment.CenterVertically) {
-                    androidx.compose.material3.CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp); Spacer(Modifier.width(10.dp)); Text(L("Читаю…"))
-                } else Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) { Text(s, color = c.text, fontSize = 15.sp, lineHeight = 21.sp) }
-            },
-            confirmButton = { TextButton({ summary = null }) { Text(L("Зрозуміло")) } })
-    }
 
     editImage?.let { src ->
         ImageEditor(src, onCancel = { editImage = null }) { f ->
@@ -612,7 +574,6 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
     }
 
     // Меню чату, вимкнення сповіщень, пошук, очищення.
-    var chatMenu by remember { mutableStateOf(false) }
     var soundsDlg by remember { mutableStateOf(false) }
     var locSheet by remember { mutableStateOf(false) }
     var packSheet by remember { mutableStateOf<String?>(null) }
@@ -626,20 +587,13 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
     var searching by remember { mutableStateOf(false) }
     var searchQ by remember { mutableStateOf("") }
     var matchIdx by remember { mutableIntStateOf(0) }
-    // ✨ Розумний пошук: питання своїми словами (текстом чи голосом) → коротка відповідь + знайдені повідомлення (↑↓ між ними)
-    var aiSearch by remember { mutableStateOf(false) }
-    val matches = remember(searchQ, msgs, aiSearch) {
-        if (aiSearch) return@remember emptyList<String>()
+    val matches = remember(searchQ, msgs) {
         val q = searchQ.trim().lowercase()
         // без одноразових і запечатаних капсул: інакше лічильник збігів видає, що в нерозкритому є шукане слово
         if (q.length < 2) emptyList() else msgs.filter { it.type == "text" && !it.once && !Capsules.sealed(it) &&
             RichText.plain(it.text ?: "", false).lowercase().contains(q) }.map { it.id }
     }
     LaunchedEffect(matches) { matches.firstOrNull()?.let { jumpTo(it) } }
-    var aiAnswer by remember { mutableStateOf<ua.dvoie.chat.ai.Assistant.Turn?>(null) }
-    var aiStep by remember { mutableStateOf<String?>(null) }
-    var aiOpenAnswer by remember { mutableStateOf(false) }
-    val hits = if (aiSearch) aiAnswer?.refs.orEmpty() else matches
 
     // Дзвінки: спершу дозволи (мікрофон, для відео — камера).
     var pendingVideo by remember { mutableStateOf(false) }
@@ -699,10 +653,12 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
     LaunchedEffect(vc.active) { while (vc.active) { Repo.activity(chatId, "round"); delay(4000) } }
     // Розгорнута панель шапки: відкривається тапом/свайпом униз по смужці, закривається тапом поза нею
     var expanded by remember(chatId) { mutableStateOf(false) }
+    var deep by remember(chatId) { mutableStateOf(false) }   // другий рівень шторки — усі функції
+    LaunchedEffect(expanded) { if (!expanded) deep = false }
     AuroraBackground(Modifier.fillMaxSize(), variant = 1) {
     Box(Modifier.fillMaxSize().then(if (Looks.wall.intValue == 0 && Looks.myWall.intValue == 0) Modifier else Modifier.wallpaper(c))
         // візерунок — у будь-якому стилі, кольором його акценту
-        .then(if (Looks.pattern.intValue == 1) Modifier.doodles(c.accent.copy(alpha = if (c.dark) 0.075f else 0.065f)) else Modifier)
+        .then(if (Looks.pattern.intValue == 1) Modifier.doodles(c.accent.copy(alpha = if (c.horizon) .035f else if (c.dark) 0.075f else 0.065f)) else Modifier)
         .imePadding()) {
         // Повідомлення прокручуються ПІД шапкою й полем вводу, а ті розмивають їх — справжнє матове скло
         val hz = remember { HazeState() }
@@ -712,11 +668,12 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
         val topPad = with(dens) { topH.toDp() }
         val botPad = with(dens) { botH.toDp() }
         // ---- Повідомлення ----
+        val speed = rememberScrollSpeed(listState)
         val listScrolling = remember { androidx.compose.runtime.derivedStateOf { listState.isScrollInProgress } }
-        Box(Modifier.fillMaxSize().hazeSource(hz)) {
+        Box(Modifier.fillMaxSize().then(if (c.horizon) Modifier else Modifier.hazeSource(hz))) {
           androidx.compose.runtime.CompositionLocalProvider(LocalListScrolling provides listScrolling) {
             LazyColumn(
-                state = listState, reverseLayout = true, modifier = Modifier.fillMaxSize(),
+                state = listState, reverseLayout = true, modifier = Modifier.fillMaxSize().speedBlur(speed),
                 flingBehavior = rememberCalmFling(),
                 contentPadding = PaddingValues(start = 6.dp, end = 6.dp, top = topPad + 14.dp, bottom = botPad + 8.dp),
             ) {
@@ -821,28 +778,12 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
             // Швидка навігація датами й передзавантаження медіа навколо видимої частини
             DateScrubber(listState, feed.items, if (peerBusy != null) 1 else 0, topPad, botPad)
             PrefetchMedia(listState, feed, ctx)
-            val downScale by animateFloatAsState(if (showDown) 1f else 0f, label = "down")
-            if (downScale > 0.01f) {
-                Box(Modifier.align(Alignment.BottomEnd).padding(end = 14.dp, bottom = botPad + 10.dp).scale(downScale)) {
-                    Box(
-                        Modifier.padding(top = 10.dp).size(44.dp).glass(CircleShape, strong = true, depth = 10.dp)
-                            .clickable { scope.launch { listState.animateScrollToItem(0) } },
-                        contentAlignment = Alignment.Center
-                    ) { Icon(Lu.ChevronDown, L("Вниз"), tint = c.text, modifier = Modifier.size(22.dp)) }
-                    if (newWhileAway > 0) {
-                        Text(
-                            if (newWhileAway > 99) "99+" else newWhileAway.toString(),
-                            color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier.align(Alignment.TopCenter).clip(Rd.s).background(c.brand)
-                                .padding(horizontal = 7.dp, vertical = 1.dp)
-                        )
-                    }
-                }
-            }
+            SpeedLines(speed)
+            ScrollWhen(listState, speed, topPad) { i -> feed.items.getOrNull(i - typingOffset)?.ts }
         }
 
         val edge = Aurora.base(c)
-        androidx.compose.runtime.CompositionLocalProvider(LocalHaze provides (if (Aurora.noHaze) null else hz)) {
+        androidx.compose.runtime.CompositionLocalProvider(LocalHaze provides (if (c.horizon || Aurora.noHaze) null else hz)) {
         Column(
             Modifier.align(Alignment.TopCenter).fillMaxWidth().onSizeChanged { topH = it.height }
                 // м'яке згасання стрічки під шапкою
@@ -889,63 +830,28 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
                 BarButton({ deleteSelected = true }) { Icon(Lu.TrashTwo, L("Видалити"), tint = Color(0xFFFF4D67)) }
             }
         } else if (searching) {
-            // Пошук у чаті: ↑↓ між збігами, кожен підсвічується. ✨ — розумний пошук (питання своїми словами).
-            fun aiAsk(q: String?, wav: ByteArray?) = aiGuard(AiUse.ASSIST, true) {
-                aiStep = L("Шукаю…"); aiAnswer = null; aiOpenAnswer = false
-                scope.launch {
-                    runCatching { ua.dvoie.chat.ai.Assistant.ask(ctx.applicationContext, chatId, ch?.peerName ?: "", emptyList(), q, wav) { st -> aiStep = st } }
-                        .onSuccess { r -> aiAnswer = r; matchIdx = 0; r.refs.firstOrNull()?.let { jumpTo(it) } }
-                        .onFailure { aiErr(it) }
-                    aiStep = null
-                }
-            }
-            Column(Modifier.fillMaxWidth().background(c.header)) {
+            // Пошук у чаті: ↑↓ між збігами, кожен підсвічується.
             Row(
-                Modifier.fillMaxWidth().statusBarsPadding().height(56.dp).padding(horizontal = 4.dp),
+                Modifier.fillMaxWidth().background(c.header).statusBarsPadding().height(56.dp).padding(horizontal = 4.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                IconButton({ searching = false; searchQ = ""; aiSearch = false; aiAnswer = null }) { Icon(Lu.ChevronLeft, L("Закрити пошук"), tint = c.onHeader) }
+                IconButton({ searching = false; searchQ = "" }) { Icon(Lu.ChevronLeft, L("Закрити пошук"), tint = c.onHeader) }
                 val focus = remember { FocusRequester() }
                 LaunchedEffect(Unit) { focus.requestFocus() }
                 BasicTextField(
                     searchQ, { searchQ = it; matchIdx = 0 }, singleLine = true,
                     textStyle = TextStyle(color = c.text, fontSize = 17.sp, fontFamily = Onest), cursorBrush = SolidColor(c.accent),
                     keyboardOptions = KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Search),
-                    keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = { if (aiSearch && searchQ.isNotBlank()) aiAsk(searchQ.trim(), null) }),
                     modifier = Modifier.weight(1f).focusRequester(focus),
-                    decorationBox = { inner -> if (searchQ.isEmpty()) Text(if (aiSearch) L("Спитайте: що, де, скільки…") else L("Пошук у чаті"), color = c.secondary, fontSize = 17.sp); inner() }
+                    decorationBox = { inner -> if (searchQ.isEmpty()) Text(L("Пошук у чаті"), color = c.secondary, fontSize = 17.sp); inner() }
                 )
-                if (aiSearch && searchQ.isBlank()) AiMicButton(c.onHeader) { wav -> aiAsk(null, wav) }
-                if (hits.isNotEmpty() || (!aiSearch && searchQ.isNotBlank())) Text(if (hits.isEmpty()) "0" else "${matchIdx + 1}/${hits.size}", color = c.secondary, fontSize = 13.sp)
-                if (!aiSearch || hits.isNotEmpty()) {
-                    IconButton({ if (hits.isNotEmpty()) { matchIdx = (matchIdx + 1) % hits.size; jumpTo(hits[matchIdx]) } }) {
-                        Icon(Lu.ChevronUp, L("Раніше"), tint = c.onHeader)
-                    }
-                    IconButton({ if (hits.isNotEmpty()) { matchIdx = (matchIdx - 1 + hits.size) % hits.size; jumpTo(hits[matchIdx]) } }) {
-                        Icon(Lu.ChevronDown, L("Пізніше"), tint = c.onHeader)
-                    }
+                if (searchQ.isNotBlank()) Text(if (matches.isEmpty()) "0" else "${matchIdx + 1}/${matches.size}", color = c.secondary, fontSize = 13.sp)
+                IconButton({ if (matches.isNotEmpty()) { matchIdx = (matchIdx + 1) % matches.size; jumpTo(matches[matchIdx]) } }) {
+                    Icon(Lu.ChevronUp, L("Раніше"), tint = c.onHeader)
                 }
-                // перемикач розумного пошуку
-                Box(Modifier.size(40.dp).clip(CircleShape).background(if (aiSearch) c.accent.copy(alpha = 0.18f) else Color.Transparent)
-                    .clickable { aiSearch = !aiSearch; aiAnswer = null; matchIdx = 0 }, contentAlignment = Alignment.Center) {
-                    AiSpark(Modifier.size(20.dp))
+                IconButton({ if (matches.isNotEmpty()) { matchIdx = (matchIdx - 1 + matches.size) % matches.size; jumpTo(matches[matchIdx]) } }) {
+                    Icon(Lu.ChevronDown, L("Пізніше"), tint = c.onHeader)
                 }
-            }
-            if (aiSearch && (aiStep != null || aiAnswer != null)) Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 10.dp)) {
-                aiStep?.let { st ->
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        androidx.compose.material3.CircularProgressIndicator(Modifier.size(14.dp), color = c.accent, strokeWidth = 2.dp)
-                        Spacer(Modifier.width(8.dp)); Text(st, color = c.secondary, fontSize = 14.sp)
-                    }
-                }
-                aiAnswer?.let { r ->
-                    AiLabel(L("Відповідь"), c.secondary)
-                    Text(r.text, color = c.text, fontSize = 15.sp, lineHeight = 20.sp, maxLines = if (aiOpenAnswer) 30 else 4,
-                        overflow = TextOverflow.Ellipsis, modifier = Modifier.clickable { aiOpenAnswer = !aiOpenAnswer })
-                    if (r.refs.isNotEmpty()) Text(L("Знайдено: {0} · гортайте ↑↓", r.refs.size), color = c.accent, fontSize = 12.5.sp, modifier = Modifier.padding(top = 2.dp))
-                    if (aiOpenAnswer) AiReportLink("chat", r.text, c.secondary)
-                }
-            }
             }
         } else {
             // ---- Шапка «Аврора»: вузька скляна смужка; тап по шалочці — панель плавно випадає ----
@@ -964,15 +870,9 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
             val fd = floatingDay
             Column(Modifier.fillMaxWidth().statusBarsPadding().padding(top = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 Row(
-                    Modifier.fillMaxWidth(0.9f).height(42.dp).glass(RoundedCornerShape(21.dp), depth = 14.dp)
-                        .pointerInput(Unit) {
-                            var acc = 0f
-                            detectVerticalDragGestures(onDragStart = { acc = 0f }) { ch, dy ->
-                                ch.consume(); acc += dy
-                                if (acc > 16.dp.toPx() && !expanded) { expanded = true; Haptic.tick(hv) }
-                                else if (acc < -16.dp.toPx() && expanded) expanded = false
-                            }
-                        },
+                    Modifier.fillMaxWidth(.95f).height(if (c.horizon) 54.dp else 48.dp)
+                        .glass(RoundedCornerShape(if (c.horizon) 27.dp else 24.dp), depth = 14.dp)
+                        .panelDrag({ if (deep) 2 else if (expanded) 1 else 0 }) { l -> expanded = l > 0; deep = l > 1; if (l > 0) Haptic.tick(hv) },
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Box(Modifier.size(42.dp).clip(CircleShape).clickable { nav.back() }, contentAlignment = Alignment.Center) {
@@ -1004,7 +904,7 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
                         }
                         if (ChatSafety.isSecure(chatId)) Icon(Lu.EyeOff, L("Скріншоти заборонено"), tint = c.accent,
                             modifier = Modifier.padding(start = 6.dp).size(13.dp))
-                        val stKey = when { showFloat && fd != null -> "d:" + fd; peerBusy != null -> "b:" + peerBusy; isGroup -> "g"; pr != null -> "s"; else -> "" }
+                        val stKey = when { showFloat && fd != null && !speed.held -> "d:" + fd; peerBusy != null -> "b:" + peerBusy; isGroup -> "g"; pr != null -> "s"; else -> "" }
                         if (stKey.isNotEmpty()) Text("  ·  ", color = c.secondary.copy(alpha = 0.6f), fontSize = 12.sp)
                         androidx.compose.animation.AnimatedContent(
                             stKey,
@@ -1024,10 +924,15 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
                         if (Prefs.isMuted(chatId)) Icon(Lu.BellOff, L("Без звуку"), tint = c.secondary, modifier = Modifier.padding(start = 6.dp).size(14.dp))
                         }
                         Spacer(Modifier.width(8.dp))
+                        if (!expanded && !isGroup && ch != null && !ua.dvoie.chat.data.Blocks.isBlocked(ch?.peerUid)) {
+                            IconButton({ startCall(false) }, Modifier.size(46.dp)) {
+                                Icon(Lu.Phone, L("Дзвінок"), tint = c.accent, modifier = Modifier.size(20.dp))
+                            }
+                        }
                         // тонкий індикатор «розгорнути» — всередині смужки, щоб не зіштовхувався зі стрічкою
                         val rot by animateFloatAsState(if (expanded) 180f else 0f, spring(dampingRatio = 0.7f, stiffness = 300f), label = "chev")
                         Icon(Lu.ChevronDown, if (expanded) L("Згорнути") else L("Розгорнути"), tint = c.text.copy(alpha = 0.45f),
-                            modifier = Modifier.padding(end = 14.dp).size(16.dp).rotate(rot))
+                            modifier = Modifier.padding(end = 14.dp).size(20.dp).rotate(rot))
                     }
                 }
                 Spacer(Modifier.height(8.dp))
@@ -1237,14 +1142,6 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
 
         // ---- Поле вводу ----
         val unreadCount = remember(unreadAnchor, msgs.size) { unreadAnchor?.let { a -> msgs.indexOfFirst { it.id == a } + 1 } ?: 0 }
-        fun askSummary() = aiGuard(AiUse.SUMMARY, true) {
-            summary = "…"
-            scope.launch {
-                runCatching { ua.dvoie.chat.ai.Gemini.summarize(ctx, msgs.take(unreadCount.coerceAtLeast(20)).filter { !it.once && it.openAt <= System.currentTimeMillis() }, ch?.peerName ?: "") }
-                    .onSuccess { summary = it }.onFailure { summary = null; aiErr(it) }
-            }
-        }
-
         if (isGroup) ch?.let { GroupBanners(nav, it) }
         // Згадки: набрали «@…» у кінці — підказки з учасників
         if (isGroup && ch != null && ua.dvoie.chat.data.Groups.active(ch)) {
@@ -1257,11 +1154,6 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
         if (isGroup && ch != null && !ua.dvoie.chat.data.Groups.canWrite(ch, Repo.uid)) GroupReadOnlyBar() else
         InputBar(
             chatId = chatId,
-            aiRecent = { msgs.take(20) },
-            aiUnread = unreadCount,
-            onSmartSearch = { searching = true; aiSearch = true },
-            onSummary = { askSummary() },
-            onAiJump = { id -> jumpTo(id) },
             text = input,
             onText = { input = it; if (it.isNotEmpty()) Repo.typing(chatId) },
             context = editing ?: replyTo,
@@ -1305,6 +1197,8 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
             onEditImage = { editImage = it },
         )
         }
+        // поверх поля вводу: жолоб маніпулятора заходить на нього
+        if (!selecting) ScrollStick(listState, speed, showDown, newWhileAway, botPad)
         }
     }
 
@@ -1326,15 +1220,9 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
                 ) {
                     Column(
                         Modifier.padding(start = 14.dp, end = 14.dp, bottom = 6.dp).fillMaxWidth()
-                            .pointerInput(Unit) {
-                                var acc = 0f
-                                detectVerticalDragGestures(onDragStart = { acc = 0f }) { ch, dy ->
-                                    acc += dy
-                                    if (acc < -24.dp.toPx() && expanded) { ch.consume(); expanded = false }
-                                }
-                            }
+                            .panelDrag({ if (deep) 2 else 1 }) { l -> expanded = l > 0; deep = l > 1; Haptic.tick(hv) }
                             .glass(Rd.l, strong = true, depth = 28.dp, opaque = true)
-                            .padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 12.dp)
+                            .padding(start = 16.dp, end = 16.dp, top = 16.dp)
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier.clip(Rd.m).clickable { expanded = false; nav.navigate(if (isGroup) "group/$chatId" else "peer/$chatId") }) {
@@ -1351,79 +1239,43 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
                                         color = if (online) c.online else c.secondary, fontSize = 13.sp)
                                 }
                             }
+                            if (deep) IconButton({ expanded = false; nav.navigate("settings/panel") }) {
+                                Icon(Lu.Pencil, L("Налаштувати панель"), tint = c.secondary, modifier = Modifier.size(19.dp))
+                            }
                         }
                         Spacer(Modifier.height(14.dp))
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            val muted = Prefs.isMuted(chatId)
-                            if (isGroup) {
-                                HeaderAction(Lu.Users, L("Учасники"), primary = true) { expanded = false; nav.navigate("group/$chatId") }
-                            } else {
-                                HeaderAction(Lu.Phone, L("Дзвінок"), primary = true) { expanded = false; startCall(false) }
-                                HeaderAction(Lu.Video, L("Відео")) { expanded = false; startCall(true) }
+                        val muted = Prefs.isMuted(chatId); val ttl = ChatSafety.ttlOf(chatId)
+                        fun go(act: () -> Unit): () -> Unit = { expanded = false; act() }
+                        PanelBody(buildList {
+                            if (!isGroup) {
+                                add(PanelButton(PanelFn.CALL, go { startCall(false) }, on = true))
+                                add(PanelButton(PanelFn.VIDEO, go { startCall(true) }))
                             }
-                            HeaderAction(Lu.Search, L("Пошук")) { expanded = false; searching = true }
+                            add(PanelButton(PanelFn.SEARCH, go { searching = true }))
                             // значок — поточний стан (дзвоник / перекреслений і підсвічений), підпис — дія (аудит 07.12)
-                            HeaderAction(if (muted) Lu.BellOff else Lu.Bell, if (muted) L("Увімкнути") else L("Тихо"), primary = muted) {
-                                if (muted) Prefs.setMute(chatId, 0) else muteMenu = true
-                            }
-                            Box {
-                                HeaderAction(Lu.Ellipsis, L("Ще")) { chatMenu = true }
-                        // Меню «Ще» — у стилі застосунку: заокруглене, з тонкою світлою рамкою скла й м'якою тінню,
-                        // групи розділені, небезпечне — окремо внизу (аудит 08.12: стандартне меню «нікуди не вписувалось»)
-                        GlassMenu(chatMenu, { chatMenu = false }) {
-                          MaterialTheme(typography = MaterialTheme.typography.copy(labelLarge = MaterialTheme.typography.labelLarge.copy(fontSize = 15.sp))) {
-                            // «Одноразове» — тепер у довгому дотику на «Надіслати» (08.12)
-                            if (!isGroup) DropdownMenuItem(text = { Text(L("Автовидалення") + ChatSafety.ttlOf(chatId).let { if (it > 0) ": " + ChatSafety.label(it) else "" }) },
-                                leadingIcon = { Icon(Lu.Timer, null, tint = c.accent) },
-                                onClick = { chatMenu = false; expanded = false; ttlDlg = true })
-                            if (!isGroup) DropdownMenuItem(text = { Text(if (secureChat) L("Дозволити скріншоти") else L("Заборонити скріншоти")) },
-                                leadingIcon = { Icon(Lu.EyeOff, null, tint = c.accent) },
-                                onClick = {
-                                    chatMenu = false; expanded = false
+                            add(PanelButton(PanelFn.MUTE, { if (muted) Prefs.setMute(chatId, 0) else muteMenu = true }, if (muted) Lu.BellOff else Lu.Bell,
+                                if (muted) L("Увімкнути сповіщення") else L("Вимкнути сповіщення"), if (muted) L("Увімкнути") else L("Тихо"), muted))
+                            if (!isGroup || (ch != null && ua.dvoie.chat.data.Groups.active(ch))) add(PanelButton(PanelFn.NOTES, go { nav.navigate("notes/$chatId") }))
+                            if (isGroup) add(PanelButton(PanelFn.INFO, go { nav.navigate("group/$chatId") }, Lu.Users, L("Про групу"), L("Учасники")))
+                            else add(PanelButton(PanelFn.INFO, go { nav.navigate("peer/$chatId") }))
+                            add(PanelButton(PanelFn.DATE, go { datePick = true }))
+                            add(PanelButton(PanelFn.SOUNDS, go { soundsDlg = true }, title = L("Звуки для {0}", ch?.peerName ?: L("чату"))))
+                            add(PanelButton(PanelFn.HOME, go { scope.launch { Shortcuts.pin(ctx, chatId) } }))
+                            add(PanelButton(PanelFn.CLEAR, go { clearAsk = true }))
+                            if (!isGroup) {
+                                add(PanelButton(PanelFn.WISHES, go { nav.navigate("wishes/$chatId") }))
+                                add(PanelButton(PanelFn.TTL, go { ttlDlg = true }, title = PanelFn.TTL.title + if (ttl > 0) ": " + ChatSafety.label(ttl) else "",
+                                    short = if (ttl > 0) ChatSafety.short(ttl) else PanelFn.TTL.short, on = ttl > 0))
+                                add(PanelButton(PanelFn.SECURE, go {
                                     Repo.setChatSecure(chatId, !secureChat)
-                                    android.widget.Toast.makeText(ctx, if (secureChat) L("Скріншоти в чаті дозволено") else L("Скріншоти в чаті заборонено для обох"), android.widget.Toast.LENGTH_SHORT).show()
-                                })
-                            if (!isGroup) DropdownMenuItem(text = { Text(if (ChatSafety.noAiMine[chatId] == true) L("Дозволити ШІ для моїх повідомлень") else L("Заборонити ШІ для моїх повідомлень")) },
-                                leadingIcon = { Icon(Lu.Sparkles, null, tint = c.accent) },
-                                onClick = {
-                                    chatMenu = false; expanded = false
-                                    val on = ChatSafety.noAiMine[chatId] != true
-                                    Repo.setNoAi(chatId, on)
-                                    Toast.makeText(ctx, if (on) L("{0} не зможе обробляти ваші повідомлення через ШІ", ch?.peerName ?: L("Співрозмовник")) else L("ШІ для ваших повідомлень дозволено"), Toast.LENGTH_LONG).show()
-                                })
-                            MenuGap()
-                            DropdownMenuItem(text = { Text(L("Перейти до дати")) }, leadingIcon = { Icon(Lu.CalendarSearch, null, tint = c.accent) },
-                                onClick = { chatMenu = false; expanded = false; datePick = true })
-                            if (!isGroup || (ch != null && ua.dvoie.chat.data.Groups.active(ch))) DropdownMenuItem(text = { Text(L("Спільні нотатки")) }, leadingIcon = { Icon(Lu.NotebookPen, null, tint = c.accent) },
-                                onClick = { chatMenu = false; expanded = false; nav.navigate("notes/$chatId") })
-                            if (!isGroup) DropdownMenuItem(text = { Text(L("Список бажань")) }, leadingIcon = { Icon(Lu.Gift, null, tint = c.accent) },
-                                onClick = { chatMenu = false; expanded = false; nav.navigate("wishes/$chatId") })
-                            if (!isGroup && ua.dvoie.chat.music.Music.peerSharing[chatId] != true) DropdownMenuItem(
-                                text = { Text(L("Попросити ділитися музикою")) },
-                                leadingIcon = { Icon(Lu.MusicTwo, null, tint = c.accent) },
-                                onClick = {
-                                    chatMenu = false; expanded = false
+                                    Toast.makeText(ctx, if (secureChat) L("Скріншоти в чаті дозволено") else L("Скріншоти в чаті заборонено для обох"), Toast.LENGTH_SHORT).show()
+                                }, title = if (secureChat) L("Дозволити скріншоти") else L("Заборонити скріншоти"), on = secureChat))
+                                if (ua.dvoie.chat.music.Music.peerSharing[chatId] != true) add(PanelButton(PanelFn.MUSIC, go {
                                     ua.dvoie.chat.music.Music.requestFromPeer(chatId)
-                                    android.widget.Toast.makeText(ctx, L("Запит надіслано"), android.widget.Toast.LENGTH_SHORT).show()
-                                })
-                            DropdownMenuItem(text = { Text(L("Звуки для {0}", ch?.peerName ?: L("чату"))) },
-                                leadingIcon = { Icon(Lu.BellRing, null, tint = c.accent) },
-                                onClick = { chatMenu = false; expanded = false; soundsDlg = true })
-                            DropdownMenuItem(text = { Text(L("Додати на робочий стіл")) },
-                                leadingIcon = { Icon(Lu.HousePlus, null, tint = c.accent) },
-                                onClick = { chatMenu = false; expanded = false; scope.launch { Shortcuts.pin(ctx, chatId) } })
-                            MenuGap()
-                            DropdownMenuItem(text = { Text(if (isGroup) L("Про групу") else L("Шифрування і код безпеки")) }, leadingIcon = { Icon(if (isGroup) Lu.Users else Lu.Lock, null, tint = if (ch?.verified == true) c.online else c.accent) },
-                                onClick = { chatMenu = false; expanded = false; nav.navigate(if (isGroup) "group/$chatId" else "peer/$chatId") })
-                            MenuGap()
-                            DropdownMenuItem(text = { Text(L("Очистити історію"), color = MaterialTheme.colorScheme.error) },
-                                leadingIcon = { Icon(Lu.TrashTwo, null, tint = MaterialTheme.colorScheme.error) },
-                                onClick = { chatMenu = false; expanded = false; clearAsk = true })
-                          }
-                        }
-
+                                    Toast.makeText(ctx, L("Запит надіслано"), Toast.LENGTH_SHORT).show()
+                                }))
                             }
-                        }
+                        }, deep) { deep = it; Haptic.tick(hv) }
                     }
                 }
         }
@@ -1627,10 +1479,6 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
                 if (android.os.Build.VERSION.SDK_INT < 33) Toast.makeText(ctx, L("Скопійовано"), Toast.LENGTH_SHORT).show()
                 menuFor = null
             }
-            // ✨ ШІ для цього повідомлення: готові дії за типом + «що зробити» своїми словами
-            val aiAble = m.openAt <= System.currentTimeMillis() && m.type !in setOf("call", "sticker", "gif", "location", "live") &&
-                (!(m.text ?: m.transcript).isNullOrBlank() || (m.localPath != null && m.dl == 0 && m.type in setOf("image", "voice", "round", "video")))
-            if (aiAble) MenuItem(Lu.Sparkles, L("ШІ…")) { aiFor = m; menuFor = null }
             if (m.type != "call" && m.openAt <= System.currentTimeMillis()) MenuItem(Lu.AlarmClock, L("Нагадати")) { remindFor = m; menuFor = null }
             if (m.fromMe && m.type == "text" && m.status >= 1) MenuItem(Lu.Pencil, L("Редагувати")) {
                 startEdit(m); menuFor = null
@@ -1790,11 +1638,6 @@ private fun InputBar(
     onActivity: (String) -> Unit = {},
     onLocation: () -> Unit = {},
     onEditImage: (android.net.Uri) -> Unit = {},
-    aiRecent: () -> List<Msg> = { emptyList() },
-    aiUnread: Int = 0,
-    onSmartSearch: () -> Unit = {},
-    onSummary: () -> Unit = {},
-    onAiJump: (String) -> Unit = {},
     onLater: () -> Unit = {},
     onMediaLater: (List<android.net.Uri>) -> Unit = {},
 ) {
@@ -1838,40 +1681,6 @@ private fun InputBar(
     var oncePick by remember { mutableStateOf(false) }
     var schedule by remember { mutableStateOf(false) }
     var capsule by remember { mutableStateOf(false) }
-    // ✨ Режим ШІ просто в полі вводу (як голосове/кружечок): поле стає командою, велика кнопка — «затисніть і скажіть»
-    var aiMode by remember { mutableStateOf(false) }
-    var aiStash by remember { mutableStateOf("") }                 // чернетка, поки поле зайняте командою
-    var aiBusy by remember { mutableStateOf<String?>(null) }
-    var aiRes by remember { mutableStateOf<ua.dvoie.chat.ai.Assistant.Cmd?>(null) }
-    var aiUndo by remember { mutableStateOf<Pair<String, String>?>(null) }   // (було, стало) — для «↩»
-    var aiRec by remember { mutableStateOf(false) }
-    var aiLevel by remember { mutableFloatStateOf(0f) }
-    var aiResOpen by remember { mutableStateOf(false) }
-    val aiRecorder = remember { VoiceRecorder(ctx) }
-    val aiGuardIn = rememberAiGuard(chatId)
-    fun aiEnter() { aiStash = text; aiRes = null; aiMode = true; onText("") }
-    fun aiExit() { aiMode = false; onText(aiStash) }
-    fun aiRun(cmd: String?, wav: ByteArray?) {
-        if (aiBusy != null) return
-        val draft = aiStash
-        aiGuardIn(AiUse.ASSIST, true) {
-            aiBusy = L("Думаю…"); aiRes = null; aiResOpen = false
-            gscope.launch {
-                runCatching { ua.dvoie.chat.ai.Assistant.command(ctx.applicationContext, chatId, peerName, draft, cmd, wav) { st -> aiBusy = st } }
-                    .onSuccess { r ->
-                        aiMode = false
-                        if (r is ua.dvoie.chat.ai.Assistant.Cmd.Draft && r.text.isNotBlank()) { onText(r.text); aiUndo = draft to r.text }
-                        else { onText(draft); aiRes = r }
-                    }
-                    .onFailure { e -> Toast.makeText(ctx, e.message ?: L("Помилка ШІ"), Toast.LENGTH_LONG).show() }
-                aiBusy = null
-            }
-        }
-    }
-    // «↩» живе, поки текст той, що написав ШІ
-    LaunchedEffect(text) { aiUndo?.let { (_, now) -> if (text != now) aiUndo = null } }
-    LaunchedEffect(aiRec) { while (aiRec) { aiLevel = (aiRecorder.amplitude() / 12000f).coerceIn(0f, 1f); delay(70) } ; aiLevel = 0f }
-
     // Стан поля вводу синхронізується з батьківським текстом (чернетка, редагування, очищення після відправки).
     val field = rememberTextFieldState(text)
     // Меню виділення з форматуванням (замість окремої панелі, яку перекривало системне меню).
@@ -2009,41 +1818,6 @@ private fun InputBar(
                         .background(Color(0xCC1F1A3A)).padding(horizontal = 12.dp, vertical = 8.dp)
                 )
             }
-            // ✨ результат ШІ — компактно над полем: варіанти рядком або коротка відповідь
-            val res = aiRes
-            AnimatedVisibility(res != null && !aiMode) {
-                when (res) {
-                    is ua.dvoie.chat.ai.Assistant.Cmd.Options -> Row(Modifier.fillMaxWidth().padding(bottom = 6.dp).horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                        AiSpark(Modifier.padding(start = 4.dp).size(16.dp))
-                        res.list.forEach { o ->
-                            Text(o, color = c.text, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.widthIn(max = 260.dp).glass(Rd.m, depth = 6.dp)
-                                    .clickable { Haptic.confirm(view); onText(o); aiRes = null }.padding(horizontal = 14.dp, vertical = 9.dp))
-                        }
-                        Icon(Lu.X, L("Закрити"), tint = c.secondary, modifier = Modifier.size(32.dp).clip(CircleShape).clickable { aiRes = null }.padding(7.dp))
-                    }
-                    is ua.dvoie.chat.ai.Assistant.Cmd.Answer -> Column(Modifier.fillMaxWidth().padding(bottom = 6.dp)
-                        .glass(Rd.m, strong = true, depth = 8.dp).padding(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 8.dp)) {
-                        Row(verticalAlignment = Alignment.Top) {
-                            AiSpark(Modifier.padding(top = 3.dp).size(15.dp)); Spacer(Modifier.width(8.dp))
-                            Text(res.text, color = c.text, fontSize = 14.5.sp, lineHeight = 19.sp, maxLines = if (aiResOpen) 20 else 3,
-                                overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).clickable { aiResOpen = !aiResOpen })
-                            Icon(Lu.X, L("Закрити"), tint = c.secondary, modifier = Modifier.size(30.dp).clip(CircleShape).clickable { aiRes = null }.padding(7.dp))
-                        }
-                        if (res.refs.isNotEmpty()) Row(Modifier.padding(start = 23.dp, top = 6.dp).horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            res.refs.take(6).forEachIndexed { i, id ->
-                                Text(if (res.refs.size > 1) L("Перейти {0}", i + 1) else L("Перейти"), color = if (i == 0) Color.White else c.accent,
-                                    fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
-                                    modifier = Modifier.clip(Rd.s).background(if (i == 0) c.brand else SolidColor(c.list))
-                                        .clickable { onAiJump(id) }.padding(horizontal = 12.dp, vertical = 6.dp))
-                            }
-                        }
-                    }
-                    else -> {}
-                }
-            }
             // Підказки стікерів: ввели одне емодзі — показуємо стікери з цим емодзі з ваших пакетів.
             val emojiQuery = text.trim().replace("\uFE0F", "")
             val suggestions = remember(emojiQuery) {
@@ -2078,8 +1852,7 @@ private fun InputBar(
                 Column(
                     Modifier.align(Alignment.BottomStart).padding(end = 66.dp).fillMaxWidth()
                         .graphicsLayer { alpha = (1f - recOpen * 2.2f).coerceIn(0f, 1f) }
-                        .aiGlow(aiMode || aiBusy != null, when { aiRec -> AiPhase.LISTEN; aiBusy != null -> AiPhase.THINK; else -> AiPhase.IDLE }, aiLevel)
-                        .glass(Rd.l, strong = !c.dark, depth = 12.dp)
+                        .glass(if (c.horizon) RoundedCornerShape(28.dp) else Rd.l, strong = !c.dark, depth = 12.dp)
                         .animateContentSize(spring(dampingRatio = 0.72f, stiffness = 340f))
                 ) {
                     if (context != null && !recording.value) {
@@ -2106,7 +1879,7 @@ private fun InputBar(
                                 Modifier.size(36.dp).clip(CircleShape).background(c.accent)
                                     .clickable { Haptic.tick(view); AudioPlayer.toggle("pv_" + pv.id, pv.file.path, L("Ваш запис"), null) },
                                 contentAlignment = Alignment.Center
-                            ) { Icon(if (mine && pst.playing) Lu.PauseFill else Lu.PlayFill, null, tint = Color.White, modifier = Modifier.size(22.dp)) }
+                            ) { Icon(if (mine && pst.playing) Lu.PauseFill else Lu.PlayFill, null, tint = c.onAccent, modifier = Modifier.size(22.dp)) }
                             Spacer(Modifier.width(10.dp))
                             LinearProgressIndicator(
                                 progress = { if (mine) pst.progress else 0f }, color = c.accent, trackColor = c.accent.copy(alpha = 0.25f),
@@ -2116,8 +1889,7 @@ private fun InputBar(
                             Text(durText(if (mine && pst.posMs > 0) pst.posMs else pv.dur), color = c.secondary, fontSize = 14.sp)
                             Spacer(Modifier.width(14.dp))
                         } else {
-                            if (aiMode || aiBusy != null) IconButton({ Haptic.tick(view); if (aiBusy == null) aiExit() }) { AiSpark(Modifier.size(22.dp)) }
-                            else IconButton({
+                            IconButton({
                                 Haptic.tick(view)
                                 if (emojiOpen) { emojiOpen = false; focus.requestFocus(); keyboard?.show() }
                                 else { keyboard?.hide(); emojiOpen = true }
@@ -2128,13 +1900,6 @@ private fun InputBar(
                                 )
                             }
                             val rowScope = this
-                            val busyNow = aiBusy
-                            if (aiRec) Row(Modifier.weight(1f).height(48.dp), verticalAlignment = Alignment.CenterVertically) {
-                                GlowWaves(kotlin.math.sqrt(aiLevel), 1f, Modifier.weight(1f).fillMaxHeight().padding(vertical = 6.dp), gain = 0.47f)
-                                Text(L("Слухаю…"), color = c.accent, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 8.dp))
-                            } else if (busyNow != null) Row(Modifier.weight(1f).height(48.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Text(busyNow, color = c.accent, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            } else
                             androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalTextToolbar provides formatToolbar) { with(rowScope) {
                             BasicTextField(
                                 state = field,
@@ -2146,23 +1911,14 @@ private fun InputBar(
                                     .onFocusChanged { if (it.isFocused) emojiOpen = false }
                                     .contentReceiver(receiver),
                                 decorator = { inner ->
-                                    if (field.text.isEmpty()) Text(if (aiMode) L("Що зробити?") else L("Повідомлення@@одне"),
-                                        color = if (aiMode) c.accent.copy(alpha = 0.8f) else c.secondary, fontSize = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    if (field.text.isEmpty()) Text(L("Повідомлення@@одне"),
+                                        color = c.secondary, fontSize = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     inner()
                                 }
                             )
                             } }
-                            if (aiMode || aiBusy != null) {
-                                if (aiBusy == null) IconButton({ Haptic.tick(view); aiExit() }, Modifier.size(40.dp)) { Icon(Lu.X, L("Вийти з режиму ШІ"), tint = c.secondary, modifier = Modifier.size(20.dp)) }
-                            } else {
-                                aiUndo?.let { (before, _) ->
-                                    IconButton({ Haptic.tick(view); onText(before); aiUndo = null }, Modifier.size(40.dp)) { Icon(Lu.UndoTwo, L("Повернути як було"), tint = c.accent, modifier = Modifier.size(20.dp)) }
-                                }
-                                IconButton({ attachSheet = true }, Modifier.size(40.dp)) { Icon(Lu.Paperclip, L("Прикріпити"), tint = c.secondary, modifier = Modifier.size(21.dp)) }
-                                if (!hasText) IconButton({ shootPhoto() }, Modifier.size(40.dp)) { Icon(Lu.Camera, L("Камера"), tint = c.secondary, modifier = Modifier.size(21.dp)) }
-                                // ✨ помічник: поле стає командою (як голосове чи кружечок — окремий режим)
-                                if (!editing) IconButton({ Haptic.tick(view); aiEnter(); focus.requestFocus(); keyboard?.show() }, Modifier.size(40.dp)) { AiSpark(Modifier.size(22.dp)) }
-                            }
+                            IconButton({ attachSheet = true }, Modifier.size(40.dp)) { Icon(Lu.Paperclip, L("Прикріпити"), tint = c.secondary, modifier = Modifier.size(21.dp)) }
+                            if (!hasText) IconButton({ shootPhoto() }, Modifier.size(40.dp)) { Icon(Lu.Camera, L("Камера"), tint = c.secondary, modifier = Modifier.size(21.dp)) }
                             Spacer(Modifier.width(4.dp))
                         }
                     }
@@ -2267,30 +2023,7 @@ private fun InputBar(
                             .softShadow(CircleShape, if (c.dark) 14.dp else 10.dp, Aurora.glow(c, 0.55f))
                             .clip(CircleShape).background(c.brand)
                             .then(
-                                if (aiMode) Modifier.pointerInput(aiMode, text) {
-                                    detectTapGestures(onPress = {
-                                        if (text.isNotBlank()) { if (tryAwaitRelease()) { Haptic.confirm(view); aiRun(text.trim(), null) }; return@detectTapGestures }
-                                        if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-                                            micPerm.launch(Manifest.permission.RECORD_AUDIO); return@detectTapGestures
-                                        }
-                                        Haptic.long(view)
-                                        if (runCatching { aiRecorder.start("ai_" + System.currentTimeMillis()) }.isFailure) return@detectTapGestures
-                                        aiRec = true
-                                        val released = tryAwaitRelease()
-                                        aiRec = false
-                                        val dur = aiRecorder.stop(); val f = aiRecorder.file
-                                        if (!released || f == null || dur < 700) {
-                                            f?.delete(); if (released) Toast.makeText(ctx, L("Затисніть і скажіть, що зробити"), Toast.LENGTH_SHORT).show()
-                                            return@detectTapGestures
-                                        }
-                                        gscope.launch {
-                                            val wav = runCatching { withContext(Dispatchers.IO) { ua.dvoie.chat.media.Transcribe.wav16k(f.path) } }.getOrNull()
-                                            f.delete()
-                                            if (wav != null) aiRun(null, wav) else Toast.makeText(ctx, L("Не вдалося записати"), Toast.LENGTH_SHORT).show()
-                                        }
-                                    })
-                                }
-                                else if (preview != null && !hasText) Modifier.clickable { sendPreview() }
+                                if (preview != null && !hasText) Modifier.clickable { sendPreview() }
                                 else if (hasText) Modifier.combinedClickable(
                                     onClick = { Haptic.confirm(view); onSend() },
                                     onLongClick = { if (!editing) { Haptic.long(view); sendMenu = true } },
@@ -2384,17 +2117,12 @@ private fun InputBar(
                         contentAlignment = Alignment.Center
                     ) {
                         AnimatedContent(
-                            targetState = when { aiMode && text.isNotBlank() -> 5; aiMode -> 4; editing && hasText -> 2; hasText || locked.value || preview != null || (videoRec && vc.locked) -> 1; videoMode -> 3; else -> 0 },
+                            targetState = when { editing && hasText -> 2; hasText || locked.value || preview != null || (videoRec && vc.locked) -> 1; videoMode -> 3; else -> 0 },
                             transitionSpec = { (scaleIn(spring(0.6f, 500f)) + fadeIn()) togetherWith (scaleOut() + fadeOut()) },
                             label = "btn"
                         ) { s ->
                             when (s) {
                                 2 -> Icon(Lu.Check, L("Зберегти"), tint = Color.White)
-                                4 -> Box(Modifier.size(30.dp)) {
-                                    Icon(Lu.Mic, L("Затисніть і скажіть, що зробити"), tint = Color.White, modifier = Modifier.size(24.dp).align(Alignment.Center))
-                                    Icon(Lu.Sparkles, null, tint = Color.White, modifier = Modifier.size(12.dp).align(Alignment.TopEnd))
-                                }
-                                5 -> Icon(Lu.Sparkles, L("Виконати"), tint = Color.White, modifier = Modifier.size(24.dp))
                                 1 -> Icon(Lu.SendHorizontal, L("Надіслати"), tint = Color.White, modifier = Modifier.size(24.dp).offset(x = 1.dp))
                                 else -> Icon(if (videoMode) Lu.Video else Lu.Mic, if (videoMode) L("Кружечок") else L("Голосове"), tint = Color.White, modifier = Modifier.size(24.dp))
                             }

@@ -125,6 +125,7 @@ fun ProfileHeader(
         }
     }
     Box(Modifier.fillMaxWidth().animateContentSize(spring(dampingRatio = 0.85f, stiffness = 380f))) {
+        if (c.scenic && !expanded) Spacer(Modifier.matchParentSize().then(rememberScene(c, if (c.horizon) .12f else .20f, .90f)))
         if (expanded && canExpand) {
             // Розгорнута карусель фото
             Box(Modifier.fillMaxWidth().aspectRatio(1f)) {

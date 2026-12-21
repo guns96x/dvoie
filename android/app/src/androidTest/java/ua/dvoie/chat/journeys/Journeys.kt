@@ -1,5 +1,10 @@
 package ua.dvoie.chat.journeys
 
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.click
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onRoot
 import android.content.Intent
 import androidx.activity.compose.setContent
 import androidx.compose.runtime.mutableStateOf
@@ -14,6 +19,7 @@ import android.view.WindowManager
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isFocused
@@ -26,6 +32,7 @@ import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.lifecycle.Lifecycle
@@ -152,6 +159,103 @@ class Journeys {
                 rule.waitText(t("Проста")).performClick()
                 rule.waitUntil(J.WAIT) { Skins.current.value.id == "simple" }
                 assertEquals("simple", Skins.current.value.id)
+            }
+        } finally {
+            InstrumentationRegistry.getInstrumentation().runOnMainSync { Skins.set(before) }
+        }
+    }
+
+    /** Усі фільтри доступні навіть без груп, зміна вкладки не ховає першу розмову. */
+    @Test fun horizonChat() {
+        val before = Skins.current.value.id
+        try {
+            J.launchFake("skin" to "horizon").use {
+                rule.waitText(t("Непрочитані")).performClick()
+                rule.waitText(t("Групи")).performClick()
+                rule.waitText(t("Усі")).performClick()
+                rule.waitDesc(t("Пошук")).performClick()
+                rule.onAllNodes(hasSetTextAction())[0].performTextInput("@OKSA")
+                rule.waitText("Оксана")
+                assertTrue(rule.onAllNodesWithText("Мама").fetchSemanticsNodes().isEmpty())
+                // нічого не знайдено — напис видно, а введене переходить у пошук людей
+                rule.onAllNodes(hasSetTextAction())[0].performTextInput("zz")
+                rule.waitText(t("Чатів не знайдено")).assertIsDisplayed()
+                rule.waitText(t("Нова людина — за нікнеймом або поштою")).assertIsDisplayed()
+                rule.waitDesc(t("Закрити")).performClick()
+                rule.waitText("Оксана").performClick()
+                rule.waitUntil(J.WAIT) { rule.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().isNotEmpty() }
+                assertEquals("horizon", Skins.current.value.id)
+            }
+        } finally {
+            InstrumentationRegistry.getInstrumentation().runOnMainSync { Skins.set(before) }
+        }
+    }
+
+    /** Шторка чату: перший рівень — 5 кнопок, другий — решта; олівець → налаштування, прибрана кнопка з панелі зникає. */
+    @Test fun chatPanel() {
+        val inst = InstrumentationRegistry.getInstrumentation()
+        fun reset() = inst.runOnMainSync { ua.dvoie.chat.ui.PanelPrefs.reset() }
+        fun has(s: String) = rule.onAllNodesWithText(s).fetchSemanticsNodes().isNotEmpty()
+        J.launchFake().use {
+            reset()
+            try {
+                rule.waitText("Оксана").performClick()
+                rule.waitDesc(t("Розгорнути")).performClick()
+                rule.waitText(t("Нотатки"))
+                assertTrue("другий рівень видно одразу", !has(t("Ярлик")))
+                rule.waitDesc(t("Усі функції чату")).performClick()
+                rule.waitText(t("Ярлик"))
+                rule.waitDesc(t("Налаштувати панель")).performClick()
+                rule.waitDesc(t("Прибрати") + ": " + t("Додати на робочий стіл")).performScrollTo().performClick()
+                inst.uiAutomation.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK)
+                rule.waitDesc(t("Розгорнути")).performClick()
+                rule.waitDesc(t("Усі функції чату")).performClick()
+                rule.waitText(t("Очистити"))
+                assertTrue("прибрана кнопка лишилась", !has(t("Ярлик")))
+            } finally { reset() }
+        }
+    }
+
+    /** Маніпулятор гортання: потягнули вгору — стрічка їде до старіших сама; торкнулись — знову найновіше. */
+    @Test fun scrollStick() { J.launchFake("long" to true).use {
+        val last = "Найновіше повідомлення"
+        kotlinx.coroutines.runBlocking { ua.dvoie.chat.data.Repo.dao.run {
+            val m = ua.dvoie.chat.data.Msg("STICK", "a_b", false, "text", last, System.currentTimeMillis(), 1, seen = true)
+            if (insert(m) == -1L) update(m)
+        } }
+        rule.waitText("Оксана").performClick()
+        rule.waitText(last)
+        repeat(4) { rule.onRoot().performTouchInput { swipeDown(startY = height * .35f, endY = height * .75f) } }
+        rule.waitDesc(L("Вниз"))
+        // поки кнопку тримають, стрічка їде кадр за кадром і «спокою» не буває — годинник ведемо самі
+        rule.mainClock.autoAdvance = false
+        val stick = rule.onNodeWithContentDescription(L("Вниз"))
+        stick.performTouchInput { down(center); moveBy(androidx.compose.ui.geometry.Offset(0f, -40.dp.toPx())); moveBy(androidx.compose.ui.geometry.Offset(0f, -70.dp.toPx())) }
+        rule.mainClock.advanceTimeBy(3_000)
+        stick.performTouchInput { up() }
+        rule.mainClock.autoAdvance = true
+        rule.waitForIdle()
+        rule.onAllNodesWithText(last).assertCountEquals(0)   // найновіше далеко внизу
+        rule.waitDesc(L("Вниз")).performTouchInput { click() }
+        rule.waitText(last).assertIsDisplayed()
+    } }
+
+    /** Кожен стиль малює свою сцену й ту саму розкладку: заголовок, фільтри, розмова з дзвінком у шапці. */
+    @Test fun everyStyle() {
+        val before = Skins.current.value.id
+        try {
+            J.launchFake().use {
+                Skins.all.forEach { s ->
+                    InstrumentationRegistry.getInstrumentation().runOnMainSync { Skins.set(s.id) }
+                    rule.waitText(t("Непрочитані")).assertIsDisplayed()
+                    rule.waitText("Оксана").assertIsDisplayed()
+                }
+                rule.waitText("Оксана").performClick()
+                rule.waitDesc(t("Дзвінок")).assertIsDisplayed()
+                Skins.all.forEach { s ->
+                    InstrumentationRegistry.getInstrumentation().runOnMainSync { Skins.set(s.id) }
+                    rule.waitDesc(t("Дзвінок")).assertIsDisplayed()
+                }
             }
         } finally {
             InstrumentationRegistry.getInstrumentation().runOnMainSync { Skins.set(before) }

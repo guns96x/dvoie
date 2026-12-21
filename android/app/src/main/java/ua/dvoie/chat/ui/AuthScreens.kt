@@ -67,7 +67,7 @@ fun SignInScreen(onDone: () -> Unit) {
     var error by remember { mutableStateOf<String?>(null) }
     val c = LocalChat.current
 
-    Box(Modifier.fillMaxSize().auroraStatic(DarkChat).systemBarsPadding().padding(32.dp)) {
+    Box(Modifier.fillMaxSize().nightBackdrop().systemBarsPadding().padding(32.dp)) {
         Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
             Box(Modifier.size(120.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.18f)), contentAlignment = Alignment.Center) {
                 Image(painterResource(R.drawable.logo_shield), null, Modifier.size(150.dp))
@@ -134,7 +134,7 @@ fun BootScreen(nav: NavController) {
             nav.navigate("chats") { popUpTo(0) }
         } else nav.navigate("setup") { popUpTo(0) }
     }
-    Box(Modifier.fillMaxSize().auroraStatic(DarkChat), contentAlignment = Alignment.Center) {
+    Box(Modifier.fillMaxSize().nightBackdrop(), contentAlignment = Alignment.Center) {
         CircularProgressIndicator(color = Color.White)
     }
 }

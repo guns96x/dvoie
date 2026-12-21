@@ -37,7 +37,7 @@
 <tr><td>Журнал помилок (модель телефону, версія Android і застосунку, технічний опис збою)</td><td>виправлення помилок</td><td>Firebase, у вашому приватному розділі; анонімна копія (без імені й акаунта) — у журналі розробника Google Cloud, до 30 днів</td></tr>
 <tr><td>Анонімна статистика: які функції використовуються, тривалість і розмір кроків (напр. відправлення відео) — без вмісту, контактів і місць</td><td>покращення швидкості й функцій</td><td>Firebase, у вашому приватному розділі; можна вимкнути</td></tr>
 <tr><td>Пропозиції та повідомлення про помилки, які ви надсилаєте</td><td>розвиток застосунку</td><td>Firebase, у вашому приватному розділі; копія без імені й акаунта — у журналі розробника Google Cloud, до 30 днів</td></tr>
-<tr><td>Скарга на користувача чи відповідь ШІ: на кого, причина, ваш коментар і — лише якщо ви самі це позначили — до 20 останніх повідомлень від того, на кого скарга (текст і тип), як доказ</td><td>розгляд скарг, безпека, протидія зловживанням</td><td>Firebase, у вашому приватному розділі; до 12 місяців. Список заблокованих вами — лише на вашому телефоні</td></tr>
+<tr><td>Скарга на користувача: на кого, причина, ваш коментар і — лише якщо ви самі це позначили — до 20 останніх повідомлень від того, на кого скарга (текст і тип), як доказ</td><td>розгляд скарг, безпека, протидія зловживанням</td><td>Firebase, у вашому приватному розділі; до 12 місяців. Список заблокованих вами — лише на вашому телефоні</td></tr>
 </table>
 
 <h2>2. Чого ми НЕ робимо</h2>
@@ -51,7 +51,7 @@
 <ul>
 <li><b>Google Firebase</b> (вхід, база, сховище зашифрованих файлів, сповіщення, хостинг) — обробник даних.</li>
 <li><b>Cloudflare</b> — ретрансляція зашифрованого звуку й відео дзвінків, коли прямий зв'язок неможливий.</li>
-<li><b>Google Gemini</b> — лише якщо ви підключили свій ключ і самі запустили функцію ШІ. Тоді вибраний вміст (текст, фото чи звук)
+<li><b>Google Gemini</b> — лише у версіях 2.19.2 і старіших (у новіших помічника ШІ немає) і лише якщо ви підключили свій ключ і самі запустили функцію ШІ. Тоді вибраний вміст (текст, фото чи звук)
 передається в Google без наскрізного шифрування за умовами Google; на безкоштовному тарифі Google може використовувати запити для навчання.</li>
 <li><b>Google Диск / Dropbox</b> — лише якщо ви самі підключили резервні копії; копії зашифровані вашим паролем.</li>
 <li><b>KLIPY</b> — пошук GIF і стікерів (передається пошуковий запит).</li>
@@ -61,7 +61,7 @@
 <h2>4. Ваші права й керування</h2>
 <ul>
 <li>вимкнути анонімну статистику: Налаштування → Застосунок;</li>
-<li>самознищення повідомлень, заборона скріншотів, заборона ШІ для ваших повідомлень — у меню кожного чату;</li>
+<li>самознищення повідомлень, заборона скріншотів — у меню кожного чату;</li>
 <li>видалити акаунт: Налаштування → Акаунт → «Видалити акаунт» або <a href="delete-account.html">так</a>;</li>
 <li>доступ, виправлення, видалення даних, відкликання згоди — напишіть на <a href="mailto:guns96x@gmail.com">guns96x@gmail.com</a>.</li>
 </ul>
@@ -99,7 +99,7 @@ is end-to-end encrypted — neither we nor Google can read it.</b></p>
 <tr><td>Error log (phone model, Android and app version, technical description of the crash)</td><td>fixing bugs</td><td>Firebase, in your private section; an anonymous copy (no name or account) in the developer log on Google Cloud, up to 30 days</td></tr>
 <tr><td>Anonymous statistics: which features are used, duration and size of steps (e.g. sending a video) — without content, contacts or places</td><td>improving speed and features</td><td>Firebase, in your private section; can be turned off</td></tr>
 <tr><td>Suggestions and bug reports you send</td><td>developing the app</td><td>Firebase, in your private section; a copy without name or account in the developer log on Google Cloud, up to 30 days</td></tr>
-<tr><td>A report about a user or an AI answer: who it is about, the reason, your comment and — only if you tick it yourself — up to 20 latest messages from the reported person (text and type) as evidence</td><td>reviewing reports, safety, preventing abuse</td><td>Firebase, in your private section; up to 12 months. Your list of blocked users stays only on your phone</td></tr>
+<tr><td>A report about a user: who it is about, the reason, your comment and — only if you tick it yourself — up to 20 latest messages from the reported person (text and type) as evidence</td><td>reviewing reports, safety, preventing abuse</td><td>Firebase, in your private section; up to 12 months. Your list of blocked users stays only on your phone</td></tr>
 </table>
 
 <h2>2. What we DON'T do</h2>
@@ -113,7 +113,7 @@ is end-to-end encrypted — neither we nor Google can read it.</b></p>
 <ul>
 <li><b>Google Firebase</b> (sign-in, database, storage of encrypted files, notifications, hosting) — data processor.</li>
 <li><b>Cloudflare</b> — relaying encrypted call audio and video when a direct connection isn't possible.</li>
-<li><b>Google Gemini</b> — only if you connected your own key and started an AI feature yourself. The selected content (text, photo or audio)
+<li><b>Google Gemini</b> — only in versions 2.19.2 and earlier (newer versions have no AI assistant), and only if you connected your own key and started an AI feature yourself. The selected content (text, photo or audio)
 is then sent to Google without end-to-end encryption under Google's terms; on the free tier Google may use requests for training.</li>
 <li><b>Google Drive / Dropbox</b> — only if you connected backups yourself; backups are encrypted with your password.</li>
 <li><b>KLIPY</b> — GIF and sticker search (the search query is sent).</li>
@@ -123,7 +123,7 @@ is then sent to Google without end-to-end encryption under Google's terms; on th
 <h2>4. Your rights and controls</h2>
 <ul>
 <li>turn off anonymous statistics: Settings → App;</li>
-<li>disappearing messages, screenshot blocking, blocking AI for your messages — in each chat's menu;</li>
+<li>disappearing messages, screenshot blocking — in each chat's menu;</li>
 <li>delete your account: Settings → Account → "Delete account", or <a href="delete-account.html">this way</a>;</li>
 <li>access, correction, deletion of data, withdrawing consent — write to <a class="mail"></a>.</li>
 </ul>

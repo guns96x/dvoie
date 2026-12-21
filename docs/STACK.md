@@ -59,7 +59,6 @@
 
 | Що | Технологія |
 |---|---|
-| ШІ-помічник, розшифровка голосових | **Google Gemini API** (моделі 2.x Flash) |
 | Резервні копії | Google Drive (`drive.file`), Dropbox, Nextcloud — зашифровані на телефоні |
 | Магазин | Google Play Console + Play Developer API (сервісний акаунт) |
 | Код | GitHub `guns96x/dvoie`, ліцензія AGPL-3.0 |

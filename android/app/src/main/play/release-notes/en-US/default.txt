@@ -1,2 +1,5 @@
-New: shared notes, shopping lists and reminders now work in groups too, for several people. Each entry is encrypted separately for every member. Group → menu → “Shared notes”, or the Notes tab.
-Also: Dvoie mesh — messages get through without internet via nearby phones with Dvoie (Settings → “Without internet”).
+New: every style has its own hand-drawn scene, plus the “Horizon” style with an evening lake. Settings → Themes and colors.
+Chat panel: pull the header down once, then again. Choose its buttons and look in Settings → Chat panel.
+Easier: All / Unread / Groups filters, one-tap call, video mid-call.
+Chat: drag the “down” button, farther is faster. Video notes no longer jump back while you scroll.
+The AI assistant has been removed.

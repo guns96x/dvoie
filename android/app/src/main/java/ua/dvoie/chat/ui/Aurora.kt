@@ -1,5 +1,8 @@
 package ua.dvoie.chat.ui
 
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.fillMaxWidth
+
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -99,6 +102,16 @@ object Grain {
 @Composable
 fun AuroraBackground(modifier: Modifier = Modifier, variant: Int = 0, content: @Composable BoxScope.() -> Unit = {}) {
     val c = LocalChat.current
+    val compact = androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp < 550
+    // сцена стилю: у списку — в шапці, у чаті — приглушено внизу; окремим шаром, щоб не перемальовувати
+    val scene: @Composable BoxScope.() -> Unit = {
+        if (c.scenic) Spacer(if (variant == 0) Modifier.fillMaxWidth().height(if (compact) 100.dp else 216.dp).then(rememberScene(c, if (compact) .55f else 0f))
+            else Modifier.matchParentSize().then(rememberScene(c, if (c.horizon) .57f else .62f, .82f)))
+    }
+    if (c.horizon) {
+        Box(modifier.background(c.bg)) { scene(); content() }
+        return
+    }
     val cols = Aurora.blobs(c)
     val look = c.look
     val alpha = look?.blobAlpha ?: if (c.dark) 0.44f else 0.38f   // 10.12: спокійніше (було 0.62 / 0.5) — менше ряботи під текстом
@@ -148,6 +161,7 @@ fun AuroraBackground(modifier: Modifier = Modifier, variant: Int = 0, content: @
         Textures.brush(c)?.let { b ->
             Spacer(Modifier.matchParentSize().graphicsLayer(alpha = Textures.alpha(c)).background(b))
         }
+        scene()   // над фактурою: на картинці вона лише каламутить
         content()
     }
 }
@@ -160,6 +174,7 @@ fun AuroraBackground(modifier: Modifier = Modifier, variant: Int = 0, content: @
 @Composable
 fun Modifier.glass(shape: Shape = Rd.l, strong: Boolean = false, depth: Dp = 0.dp, opaque: Boolean = false): Modifier {
     val c = LocalChat.current
+    if (c.horizon) return this.clip(shape).background(if (strong || opaque) c.card else c.inputBar)
     val hz = LocalHaze.current
     val fill = (if (strong) Aurora.glassStrong(c) else Aurora.glassFill(c)).let { if (opaque) it.copy(alpha = 1f) else it }
     val rim = Brush.verticalGradient(
@@ -186,7 +201,8 @@ fun Modifier.glass(shape: Shape = Rd.l, strong: Boolean = false, depth: Dp = 0.d
 }
 
 /** Нерухомий фон «Аврора» для другорядних екранів (налаштування, нотатки, профіль). */
-fun Modifier.auroraStatic(c: ChatColors): Modifier = this.background(Aurora.base(c)).drawBehind {
+fun Modifier.auroraStatic(c: ChatColors): Modifier = if (c.horizon) this.background(c.bg)
+else this.background(Aurora.base(c)).drawBehind {
     val cols = Aurora.blobs(c)
     val a = if (c.dark) 0.4f else 0.3f
     listOf(Triple(Offset(size.width * 1.0f, size.height * 0.05f), size.width * 0.9f, 0),

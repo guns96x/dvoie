@@ -54,18 +54,4 @@ object Blocks {
             .document("report_" + System.currentTimeMillis()).set(doc).await()
         Metrics.count("report_" + reason.id)
     }
-
-    /**
-     * Скарга на згенероване ШІ (відповідь, картинка печатки) — вимога Google Play для застосунків із генеративним ШІ.
-     * Іде лише сам фрагмент відповіді чи опис картинки, без листування: users/{uid}/private/report_ai_<час>.
-     */
-    suspend fun reportAi(kind: String, excerpt: String) {
-        val me = Repo.uid ?: error(L("Спершу увійдіть в акаунт"))
-        FirebaseFirestore.getInstance().collection("users").document(me).collection("private")
-            .document("report_ai_" + System.currentTimeMillis())
-            .set(hashMapOf<String, Any>("reason" to "ai_$kind", "comment" to excerpt.take(1500),
-                "ts" to System.currentTimeMillis(), "app" to ua.dvoie.chat.BuildConfig.VERSION_NAME))
-            .await()
-        Metrics.count("report_ai")
-    }
 }

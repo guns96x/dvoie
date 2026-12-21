@@ -26,9 +26,6 @@ SECURITY AND PRIVACY
 • Backups that you encrypt yourself
 • Save a chat or selected messages to a folder or an archive
 
-OPTIONAL AI ASSISTANT
-Translation, chat search, voice to text. It uses your own free Google Gemini key: requests go from your phone straight to Google, and only when you tap a button. Don't need it? Just leave it off.
-
 No ads. We never sell your data and can't read your chats.
 
 OPEN SOURCE

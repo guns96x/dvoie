@@ -6,8 +6,9 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.drag
+import androidx.compose.foundation.gestures.awaitTouchSlopOrCancellation
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.ui.input.pointer.pointerInput
 import android.annotation.SuppressLint
@@ -39,6 +40,8 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -465,9 +468,10 @@ fun RoundVideo(
     // поки запускається відео, видно вже саме відео, без «мила» і чорного блимання
     var frame by remember(id) { mutableStateOf(RoundFrames.peek(id)) }
     LaunchedEffect(id, path) { if (path != null && frame == null) frame = RoundFrames.load(id, path) }
-    val still = frame ?: thumb
+    // грає зі звуком і бульбашка повернулась на екран — кадр, на якому вона зникла, а не початок
+    val still = ua.dvoie.chat.media.RoundPlayer.lastFrame?.takeIf { active && it.first == id }?.second ?: frame ?: thumb
     Box(Modifier.size(sizeDp), contentAlignment = Alignment.Center) {
-        if (path == null || !settled) {
+        if (path == null || (!settled && !active)) {
             if (still != null) androidx.compose.foundation.Image(still, null, Modifier.size(sizeDp).clip(CircleShape),
                 contentScale = androidx.compose.ui.layout.ContentScale.Crop)
             else Box(Modifier.size(sizeDp).clip(CircleShape).background(Color(0x33000000)))
@@ -477,29 +481,66 @@ fun RoundVideo(
             androidx.compose.runtime.key(active) {
                 val preview = remember { arrayOfNulls<RoundPreview>(1) }
                 val surf = remember { arrayOfNulls<Surface>(1) }
+                val view = remember { arrayOfNulls<TextureView>(1) }
                 var shown by remember { mutableStateOf(false) }   // перший кадр відео вже на екрані
+                if (active) LaunchedEffect(rs.videoW, rs.videoH) { view[0]?.let { centerCrop(it, rs.videoW, rs.videoH) } }
                 DisposableEffect(Unit) {
                     onDispose {
                         preview[0]?.release(null)
-                        if (active) ua.dvoie.chat.media.RoundPlayer.detach(id)
+                        if (active) {
+                            if (shown) runCatching { view[0]?.takeIf { it.isAvailable }?.let { it.getBitmap(it.width / 2, it.height / 2) } }.getOrNull()
+                                ?.let { ua.dvoie.chat.media.RoundPlayer.keepFrame(id, it.asImageBitmap()) }
+                            ua.dvoie.chat.media.RoundPlayer.detach(surf[0])
+                        }
                     }
                 }
+                // жести й підпис — на обгортці: у вбудованого вікна TalkBack їх не бачить
+                Box(
+                    Modifier.size(sizeDp).clip(CircleShape)
+                        // Перемотати — потягнути за крапку на кільці. Лише за неї: палець, що гортає стрічку через кружечок,
+                        // раніше перемотував його.
+                        .pointerInput(active) {
+                            if (!active) return@pointerInput
+                            awaitEachGesture {
+                                val d = awaitFirstDown(requireUnconsumed = false)
+                                var at = ua.dvoie.chat.media.RoundPlayer.state.value.progress
+                                val mid = Offset(size.width / 2f, size.height / 2f)
+                                if ((d.position - mid - roundHead(at, size.width / 2f - 4.dp.toPx())).getDistance() > 30.dp.toPx()) return@awaitEachGesture
+                                val start = awaitTouchSlopOrCancellation(d.id) { ch, _ -> ch.consume() } ?: return@awaitEachGesture
+                                drag(start.id) { ch ->
+                                    ch.consume()
+                                    val v = ch.position - mid
+                                    val f = ((kotlin.math.atan2(v.x, -v.y) / (2 * Math.PI) + 1.0) % 1.0).toFloat()
+                                    if (kotlin.math.abs(f - at) < 0.5f) { at = f; ua.dvoie.chat.media.RoundPlayer.seek(f) }   // через верх (кінець ↔ початок) не перескакуємо
+                                }
+                            }
+                        }
+                        .semantics { contentDescription = L("Кружечок") }
+                        .clickable {
+                            if (active) ua.dvoie.chat.media.RoundPlayer.toggle()
+                            else {
+                                preview[0]?.release(null)
+                                ua.dvoie.chat.media.RoundPlayer.play(id, path, chatId, title, onPlay)  // картинку підхопить нове вікно (attach)
+                            }
+                        }
+                ) {
                 AndroidView(
                     factory = { ctx ->
                         TextureView(ctx).apply {
+                            view[0] = this
                             surfaceTextureListener = object : TextureView.SurfaceTextureListener {
                                 override fun onSurfaceTextureAvailable(st: SurfaceTexture, w: Int, h: Int) {
                                     val sf = Surface(st); surf[0] = sf
                                     if (active) {
                                         ua.dvoie.chat.media.RoundPlayer.attach(id, sf)
-                                        ua.dvoie.chat.media.RoundPlayer.videoSize().let { (vw, vh) -> post { centerCrop(this@apply, vw, vh) } }
+                                        ua.dvoie.chat.media.RoundPlayer.state.value.let { s -> post { centerCrop(this@apply, s.videoW, s.videoH) } }
                                         return
                                     }
                                     preview[0] = RoundPreview(this@apply).also { it.start(path, sf) }
                                 }
                                 override fun onSurfaceTextureSizeChanged(st: SurfaceTexture, w: Int, h: Int) {}
                                 override fun onSurfaceTextureDestroyed(st: SurfaceTexture): Boolean {
-                                    if (active) { ua.dvoie.chat.media.RoundPlayer.detach(id); return true }
+                                    if (active) { ua.dvoie.chat.media.RoundPlayer.detach(surf[0]); return true }
                                     // поверхню звільняємо після плеєра (у його фоновому потоці), щоб декодер не писав у знищену
                                     val p = preview[0]
                                     if (p == null) return true
@@ -509,26 +550,8 @@ fun RoundVideo(
                             }
                         }
                     },
-                    modifier = Modifier.size(sizeDp).clip(CircleShape)
-                        // Як у Telegram: поки грає зі звуком — ведіть пальцем по колу, щоб перемотати.
-                        .pointerInput(active) {
-                            if (!active) return@pointerInput
-                            detectDragGestures { change, _ ->
-                                change.consume()
-                                val dx = change.position.x - size.width / 2f
-                                val dy = change.position.y - size.height / 2f
-                                val a = kotlin.math.atan2(dx.toDouble(), (-dy).toDouble())
-                                ua.dvoie.chat.media.RoundPlayer.seek((((a / (2 * Math.PI)) + 1.0) % 1.0).toFloat())
-                            }
-                        }
-                        .clickable {
-                            if (active) ua.dvoie.chat.media.RoundPlayer.toggle()
-                            else {
-                                preview[0]?.release(null)
-                                ua.dvoie.chat.media.RoundPlayer.play(id, path, chatId, title, null, onPlay)  // картинку підхопить нове вікно (attach)
-                            }
-                        }
-                )
+                    modifier = Modifier.size(sizeDp)
+                ) }
                 if (!shown && still != null) androidx.compose.foundation.Image(still, null, Modifier.size(sizeDp).clip(CircleShape),
                     contentScale = androidx.compose.ui.layout.ContentScale.Crop)
             }
@@ -540,6 +563,7 @@ fun RoundVideo(
                         topLeft = Offset(4.dp.toPx(), 4.dp.toPx()),
                         size = Size(this.size.width - 8.dp.toPx(), this.size.height - 8.dp.toPx())
                     )
+                    drawCircle(Color.White, 7.dp.toPx(), center + roundHead(rs.progress, this.size.width / 2 - 4.dp.toPx()))
                 }
                 if (!rs.playing) Box(Modifier.clip(CircleShape).background(LocalChat.current.scrim).padding(10.dp)) {
                     Icon(Lu.PlayFill, null, tint = Color.White, modifier = Modifier.size(26.dp))
@@ -551,6 +575,12 @@ fun RoundVideo(
             }
         }
     }
+}
+
+/** Де на кільці крапка програвання (від центру кружечка): 0 — угорі, далі за годинниковою стрілкою. */
+private fun roundHead(progress: Float, r: Float): Offset {
+    val a = progress * 2 * Math.PI
+    return Offset((kotlin.math.sin(a) * r).toFloat(), (-kotlin.math.cos(a) * r).toFloat())
 }
 
 private fun centerCrop(tv: TextureView, vw: Int, vh: Int) {

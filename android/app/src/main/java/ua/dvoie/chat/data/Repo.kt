@@ -254,7 +254,6 @@ object Repo {
     }
 
     /** Заборона скріншотів у чаті — для обох. */
-    /** Заборонити (чи дозволити) співрозмовнику обробляти мої повідомлення через ШІ. */
     /** «Знову на зв'язку»: сказати близьким (чати з перепискою за останні 30 днів), що я повернувся після [gap] мс без зв'язку. */
     fun announceBack(gap: Long) = scope.launch {
         if (uid == null || !::db.isInitialized) return@launch
@@ -263,11 +262,6 @@ object Repo {
             sendControl(ch.chatId, JSONObject().put("k", "back").put("gap", gap).put("at", System.currentTimeMillis()))
         }
         Metrics.count("back_online")
-    }
-
-    fun setNoAi(chatId: String, on: Boolean) = scope.launch {
-        withContext(Dispatchers.Main) { ua.dvoie.chat.ui.ChatSafety.applyNoAiMine(chatId, on) }
-        sendControl(chatId, JSONObject().put("k", "noai").put("on", on))
     }
 
     fun setChatSecure(chatId: String, on: Boolean) = scope.launch {
@@ -1133,7 +1127,7 @@ object Repo {
                 runCatching { purgeExpired() }
             }
             "secure" -> withContext(Dispatchers.Main) { ua.dvoie.chat.ui.ChatSafety.applySecure(chatId, j.optBoolean("on")) }
-            "noai" -> withContext(Dispatchers.Main) { ua.dvoie.chat.ui.ChatSafety.applyNoAiPeer(chatId, j.optBoolean("on")) }
+            "noai" -> {}   // заборона ШІ від версій до 2.20: помічника вже немає
             "back" -> BackOnline.onReceived(app, chatId, dao.chat(chatId)?.peerName ?: L("Співрозмовник"), j.optLong("gap"), j.optLong("at"))
             "react" -> dao.msg(j.optString("target"))?.takeIf { it.chatId == chatId }?.let {
                 if (group) dao.update(it.copy(rx = Groups.withReaction(it.rx, from, j.optString("e").ifEmpty { null })))

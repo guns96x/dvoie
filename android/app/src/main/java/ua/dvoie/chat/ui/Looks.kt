@@ -193,7 +193,8 @@ fun AppearanceScreen(nav: NavController) {
         ScreenHeader(L("Теми й кольори"), { nav.back() })
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
             // Живе прев'ю
-            Column(Modifier.padding(14.dp).fillMaxWidth().clip(Rd.l).background(c.wallBrush).padding(14.dp),
+            Column(Modifier.padding(14.dp).fillMaxWidth().clip(Rd.l)
+                .background(c.wallBrush).then(androidx.compose.runtime.remember(c, Looks.wall.intValue, Looks.myWall.intValue) { if (Looks.wall.intValue == 0 && Looks.myWall.intValue == 0) Modifier.scene(c, .48f) else Modifier }).padding(14.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 PreviewBubble(L("Привіт! Як тобі нова тема? 😊"), out = false)
                 PreviewBubble(L("Дуже гарно! ❤️"), out = true)
@@ -203,7 +204,8 @@ fun AppearanceScreen(nav: NavController) {
             Section(L("Стиль"))
             SkinPicker()
             Text(
-                if (Skins.current.value.colors == null) L("Іконка на робочому столі теж зміниться — коли вийдете із застосунку.")
+                if (c.horizon) L("Кольори й фон «Обрію» можна змінювати окремо. Іконка стандартна.")
+                else if (Skins.current.value.colors == null) L("Іконка на робочому столі теж зміниться — коли вийдете із застосунку.")
                 else L("Стиль задає шрифт, фактуру та іконку; кольори й фон нижче можна змінити під себе — окремо для кожного стилю. Іконка зміниться, коли вийдете із застосунку."),
                 color = c.secondary, fontSize = 12.5.sp, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp)
             )
@@ -317,18 +319,20 @@ private fun SkinPicker() {
                 row.forEach { s ->
                     val sel = Skins.current.value.id == s.id
                     val (bg, inB, outB, acc) = s.swatch
+                    val pal = s.colors ?: DarkChat
                     Column(Modifier.weight(1f).clickable { Haptic.tick(view); Skins.set(s.id) },
                         horizontalAlignment = Alignment.CenterHorizontally) {
                         Box(Modifier.fillMaxWidth().aspectRatio(0.82f).clip(Rd.m).background(bg)
+                            .then(androidx.compose.runtime.remember(pal) { Modifier.scene(pal, heightFraction = .62f) })
                             .border(if (sel) 3.dp else 1.dp, if (sel) c.accent else acc.copy(alpha = 0.35f), Rd.m)
                             .padding(9.dp)) {
                             // міні-іконка стилю
-                            Box(Modifier.align(Alignment.TopStart).size(22.dp).clip(RoundedCornerShape(6.dp))
+                            if (!pal.scenic) Box(Modifier.align(Alignment.TopStart).size(22.dp).clip(RoundedCornerShape(6.dp))
                                 .background(Brush.linearGradient(listOf(outB, acc))))
                             Box(Modifier.align(Alignment.CenterStart).padding(top = 6.dp).width(44.dp).height(13.dp).clip(RoundedCornerShape(7.dp)).background(inB))
                             Box(Modifier.align(Alignment.BottomEnd).padding(bottom = 4.dp).width(50.dp).height(13.dp).clip(RoundedCornerShape(7.dp)).background(outB))
                             if (sel) Box(Modifier.align(Alignment.TopEnd).size(20.dp).clip(CircleShape).background(c.accent), contentAlignment = Alignment.Center) {
-                                Icon(Lu.Check, null, tint = if (c.accent.luminance() > 0.5f) Color.Black else Color.White, modifier = Modifier.size(13.dp))
+                                Icon(Lu.Check, null, tint = c.onAccent, modifier = Modifier.size(13.dp))
                             }
                         }
                         Text(s.name, color = if (sel) c.accent else c.text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,

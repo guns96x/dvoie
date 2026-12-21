@@ -136,7 +136,6 @@ private val licenses = listOf(
     "Emoji2, EmojiPicker" to "Apache-2.0",
     L("GIF і стікери — KLIPY") to L("за умовами KLIPY API"),
     L("Каталог стікерів — Noto Emoji Animation") to L("CC BY 4.0 · Google; змінено: стиснуто JSON"),
-    L("Помічник ШІ — Google Gemini API") to L("за умовами Google (ключ користувача)"),
 )
 
 @Composable

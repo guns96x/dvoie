@@ -419,7 +419,12 @@ fun Bubble(
             horizontalAlignment = if (out) Alignment.End else Alignment.Start
         ) {
             if (group != null && !out && groupTop) SenderName(m.sender)
-            val shape = BubbleShape(out, tail, groupTop, c.look?.corner ?: 17f)
+            val shape = if (c.horizon) {
+                val start = if (groupTop) 21.dp else 7.dp
+                val end = if (tail) 17.dp else 7.dp
+                if (out) RoundedCornerShape(21.dp, start, end, 21.dp)
+                else RoundedCornerShape(start, 21.dp, 21.dp, end)
+            } else BubbleShape(out, tail, groupTop, c.look?.corner ?: 17f)
             var bubbleW by remember(m.id) { androidx.compose.runtime.mutableIntStateOf(0) }   // для місця печатки
             val view = LocalView.current
             val click = if (selecting) Modifier.clickable { Haptic.tick(view); onToggleSelect() }
@@ -457,7 +462,6 @@ fun Bubble(
                         TranscriptText(m, if (out) c.textOut else c.text)
                     }
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (m.type == "round" && !roundGone && canTranscribe(m)) { TranscribeButton(m, Color.White, c.scrim, 32.dp); Spacer(Modifier.width(6.dp)) }
                     Row(Modifier.clip(Rd.s).background(c.scrim).padding(horizontal = 6.dp, vertical = 1.dp),
                         verticalAlignment = Alignment.CenterVertically) {
                         // Кружечок ще не переглянуто: у вхідного — мною, у вихідного — співрозмовником.
@@ -479,10 +483,11 @@ fun Bubble(
                     else Modifier.softShadow(shape, 4.dp, Aurora.shadow(c))).clip(shape)
                     .then(if (out) Modifier.background(c.outBrush) else Modifier.background(c.bubbleIn))
                     // світло згори: легкий відблиск і тонкий блик по верхньому краю — бульбашка об'ємна, а не пласка
-                    .background(Brush.verticalGradient(0f to Color.White.copy(alpha = if (out) 0.13f else if (c.dark) 0.05f else 0f), 0.6f to Color.Transparent))
-                    .then(if (out || c.dark) Modifier.border(0.8.dp, Brush.verticalGradient(0f to Color.White.copy(alpha = if (out) 0.28f else 0.16f), 0.45f to Color.Transparent), shape) else Modifier)
+                    .then(if (c.horizon) Modifier else Modifier.background(Brush.verticalGradient(0f to Color.White.copy(alpha = if (out) 0.13f else if (c.dark) 0.05f else 0f), 0.6f to Color.Transparent)))
+                    .then(if (!c.horizon && (out || c.dark)) Modifier.border(0.8.dp, Brush.verticalGradient(0f to Color.White.copy(alpha = if (out) 0.28f else 0.16f), 0.45f to Color.Transparent), shape) else Modifier)
                     .then(click)
-                    .padding(start = if (out) 0.dp else TAIL, end = if (out) TAIL else 0.dp)
+                    .then(if (c.horizon) Modifier.padding(horizontal = 3.dp, vertical = 1.dp)
+                        else Modifier.padding(start = if (out) 0.dp else TAIL, end = if (out) TAIL else 0.dp))
             ) {
                 Column(Modifier.padding(if (isMedia && m.text == null && reply == null) 2.dp else 0.dp)) {
                     // одноразове — лише обкладинка; вміст відкривається у вікні без скріншотів (OnceViewer)
@@ -517,11 +522,8 @@ fun Bubble(
                         m.openAt > System.currentTimeMillis() -> CapsuleContent(m, out, meta) { MetaRow(m, meta) }
                         m.text != null && m.type !in setOf("call", "location", "live") -> Box(Modifier.padding(start = 10.dp, end = 9.dp, top = 6.dp, bottom = 6.dp)) {
                             Column {
-                                // ✨ є переклад — показуємо його на місці тексту (перемикач «оригінал» — нижче)
-                                val shown = if (m.translation != null && ua.dvoie.chat.ai.Gemini.showOriginal[m.id] != true) m.translation else m.text
-                                val rich = remember(shown, out) { RichText.render(shown, accent, (if (out) c.textOut else c.accent).copy(alpha = 0.14f)) }
+                                val rich = remember(m.text, out) { RichText.render(m.text, accent, (if (out) c.textOut else c.accent).copy(alpha = 0.14f)) }
                                 TextWithMeta(rich.text, if (out) c.textOut else c.text, rich.spoilers) { MetaRow(m, meta) }
-                                AiTranslateRow(m, out, meta)
                                 ua.dvoie.chat.data.LinkPreview.parse(m.preview)?.let { LinkCard(it, out) }
                             }
                         }
@@ -584,9 +586,10 @@ fun Bubble(
                         val mine = m.reactionMine == e
                         Text(
                             if (count > 1) "$e $count" else e, fontSize = 15.sp,
-                            color = if (mine) Color.White else c.text,
+                            color = c.text,
                             modifier = Modifier.padding(end = 4.dp).clip(Rd.s)
-                                .background(if (mine) c.accent else c.card)
+                                .background(if (mine) androidx.compose.ui.graphics.lerp(c.card.copy(alpha = 1f), c.accent, if (c.dark) .28f else .14f) else c.card)
+                                .then(if (mine) Modifier.border(1.dp, c.accent.copy(alpha = .8f), Rd.s) else Modifier)   // моя — обідком: суцільний акцент ховав червоне серце
                                 .clickable { Haptic.tick(swipeView); Repo.react(m, e) }
                                 .padding(horizontal = 9.dp, vertical = 3.dp)
                         )
@@ -622,9 +625,6 @@ private fun MediaContent(m: Msg) {
                 Icon(Lu.PlayFill, null, tint = Color.White, modifier = Modifier.size(36.dp))
             }
         }
-        if (m.type == "video" && canTranscribe(m)) Box(Modifier.align(Alignment.BottomStart).padding(8.dp)) {
-            TranscribeButton(m, Color.White, LocalChat.current.scrim, 36.dp)
-        }
         if (m.type == "video" && m.durationMs > 0) {
             Text(
                 durText(m.durationMs), color = Color.White, fontSize = 12.sp,
@@ -642,7 +642,7 @@ private fun VoiceContent(m: Msg, out: Boolean, title: String = "") {
     val mine = st.id == m.id
     val accent = if (out) c.textOut else c.accent
     val ready = m.localPath != null && m.dl == 0
-    val onAcc = if (out) c.accent else Color.White
+    val onAcc = if (out) c.outGradient.last() else c.onAccent   // значок на кружку: читається в кожному стилі
     Row(Modifier.padding(start = 6.dp, end = 12.dp, top = 5.dp, bottom = 0.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(
             Modifier.size(38.dp).clip(CircleShape).background(accent)
@@ -689,11 +689,6 @@ private fun VoiceContent(m: Msg, out: Boolean, title: String = "") {
                 if (m.text == null) MetaRow(m, if (out) c.metaOut else c.metaIn)
             }
             TranscriptText(m, if (out) c.textOut else c.text, Modifier.padding(top = 4.dp))
-        }
-        // «в текст» — велика кругла кнопка праворуч, легко влучити
-        if (canTranscribe(m)) {
-            Spacer(Modifier.width(8.dp))
-            TranscribeButton(m, accent, accent.copy(alpha = 0.16f))
         }
     }
 }
@@ -766,7 +761,7 @@ private fun Waveform(code: String?, seed: String, progress: Float, active: Color
 private fun FileContent(m: Msg, out: Boolean) {
     val c = LocalChat.current
     val accent = if (out) c.textOut else c.accent
-    val onAcc = if (out) c.accent else Color.White
+    val onAcc = if (out) c.outGradient.last() else c.onAccent   // значок на кружку: читається в кожному стилі
     Row(Modifier.padding(start = 8.dp, end = 12.dp, top = 8.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(46.dp).clip(CircleShape).background(accent), contentAlignment = Alignment.Center) {
             if (m.dl != 0 && m.dl != 3) LoadRing(m.id, onAcc, 30.dp)

@@ -295,7 +295,7 @@ private fun DestRow(icon: androidx.compose.ui.graphics.vector.ImageVector, title
             Text(sub, color = c.secondary, fontSize = 13.sp)
         }
         if (selected) Box(Modifier.size(24.dp).clip(CircleShape).background(c.accent), contentAlignment = Alignment.Center) {
-            Icon(Lu.Check, null, tint = Color.White, modifier = Modifier.size(15.dp))
+            Icon(Lu.Check, null, tint = c.onAccent, modifier = Modifier.size(15.dp))
         }
     }
 }

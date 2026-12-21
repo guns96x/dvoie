@@ -4,7 +4,7 @@ import ua.dvoie.chat.ui.Rd
 
 import ua.dvoie.chat.L
 
-import ua.dvoie.chat.ui.auroraStatic
+import ua.dvoie.chat.ui.nightBackdrop
 
 import android.Manifest
 import android.app.Notification
@@ -56,6 +56,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.key
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
@@ -326,7 +327,16 @@ class CallActivity : ComponentActivity() {
     private val perms = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { res ->
         if (res.values.all { it }) CallManager.accept(this) else CallManager.decline(this)
     }
+    private val camPerm = registerForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+        CallManager.session.value?.let { if (ok) it.setCamera(true) else it.notice.value = L("Щоб увімкнути відео, дозвольте камеру в налаштуваннях телефона") }
+    }
     private var proximity: PowerManager.WakeLock? = null
+
+    /** Кнопка відео в розмові; дозвіл на камеру просимо лише тоді, коли людина сама її вмикає. */
+    fun camera(s: CallSession, on: Boolean) {
+        if (!on || ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) s.setCamera(on)
+        else camPerm.launch(Manifest.permission.CAMERA)
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -377,19 +387,17 @@ class CallActivity : ComponentActivity() {
         val pm = getSystemService(PowerManager::class.java)
         if (on && proximity == null && pm.isWakeLockLevelSupported(PowerManager.PROXIMITY_SCREEN_OFF_WAKE_LOCK)) {
             proximity = pm.newWakeLock(PowerManager.PROXIMITY_SCREEN_OFF_WAKE_LOCK, "dvoie:prox").also { it.acquire(3 * 3600_000L) }
-        } else if (!on) { proximity?.let { if (it.isHeld) it.release() }; proximity = null }
+        } else if (!on) { proximity?.let { if (it.isHeld) it.release(PowerManager.RELEASE_FLAG_WAIT_FOR_NO_PROXIMITY) }; proximity = null }   // біля вуха екран не засвічуємо
     }
 
     override fun onDestroy() { proximity(false); super.onDestroy() }
 }
 
-private val CallBg = Brush.verticalGradient(listOf(Color(0xFF2A1B5E), Color(0xFF4B2A8C), Color(0xFF16112B)))
-
 @Composable
-private fun IncomingScreen(inc: CallManager.Incoming, chat: Chat?, onAccept: () -> Unit, onDecline: () -> Unit) {
+internal fun IncomingScreen(inc: CallManager.Incoming, chat: Chat?, onAccept: () -> Unit, onDecline: () -> Unit) {
     val t = rememberInfiniteTransition(label = "ring")
     val pulse by t.animateFloat(1f, 1.12f, infiniteRepeatable(tween(900), RepeatMode.Reverse), label = "p")
-    Box(Modifier.fillMaxSize().auroraStatic(ua.dvoie.chat.ui.DarkChat).statusBarsPadding().navigationBarsPadding()) {
+    Box(Modifier.fillMaxSize().nightBackdrop().statusBarsPadding().navigationBarsPadding()) {
         Column(Modifier.fillMaxWidth().padding(top = 90.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Avatar(chat?.peerName ?: "", chat?.peerPhoto, inc.peerUid, 130.dp, Modifier.scale(pulse))
             Spacer(Modifier.height(24.dp))
@@ -421,7 +429,11 @@ private fun InCall(s: CallSession, chat: Chat?) {
     val front by s.frontCamera.collectAsState()
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) { while (true) { now = System.currentTimeMillis(); delay(500) } }
-    DisposableEffect(s.video, speaker, headset) { activity.proximity(!s.video && !speaker && headset == null); onDispose { } }
+    val remoteCam by s.remoteCamera.collectAsState()
+    val notice by s.notice.collectAsState()
+    DisposableEffect(camOn, remoteCam, speaker, headset) { activity.proximity(!camOn && !remoteCam && !speaker && headset == null); onDispose { } }
+    LaunchedEffect(remoteCam) { if (remoteCam && !s.video) Haptic.confirm(view) }
+    LaunchedEffect(notice) { if (notice != null) { delay(6000); s.notice.value = null } }
     LaunchedEffect(phase) { if (phase == CallSession.Phase.Active) Haptic.confirm(view) }
 
     val status = when (phase) {
@@ -437,10 +449,14 @@ private fun InCall(s: CallSession, chat: Chat?) {
             else -> L("Дзвінок завершено")
         }
     }
-    val showRemote = s.video && remote != null && phase == CallSession.Phase.Active
+    val showRemote = remoteCam && remote != null && phase == CallSession.Phase.Active
+    val canVideo = s.video || phase == CallSession.Phase.Active   // у голосовому — щойно з'єдналось
 
-    Box(Modifier.fillMaxSize().auroraStatic(ua.dvoie.chat.ui.DarkChat)) {
-        if (showRemote) VideoView(remote!!, mirror = false, modifier = Modifier.fillMaxSize())
+    Box(Modifier.fillMaxSize().nightBackdrop()) {
+        if (showRemote) key(remote) { VideoView(remote!!, mirror = false, modifier = Modifier.fillMaxSize()) }
+        // на світлому відео білі кнопки й напис губились би
+        if (showRemote) Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Brush.verticalGradient(
+            0f to Color(0x99000000), 0.22f to Color.Transparent, 0.68f to Color.Transparent, 1f to Color(0xB3000000))))
         Column(
             Modifier.fillMaxWidth().statusBarsPadding().padding(top = if (showRemote) 16.dp else 90.dp),
             horizontalAlignment = Alignment.CenterHorizontally
@@ -452,10 +468,16 @@ private fun InCall(s: CallSession, chat: Chat?) {
             Text(chat?.peerName ?: "", color = Color.White, fontSize = if (showRemote) 18.sp else 28.sp, fontWeight = FontWeight.SemiBold)
             Spacer(Modifier.height(6.dp))
             Text(status, color = Color.White.copy(alpha = 0.8f), fontSize = 15.sp)
+            val hint = notice ?: if (showRemote && !camOn) L("Вас не видно — ваша камера вимкнена") else null
+            if (hint != null) {
+                Spacer(Modifier.height(10.dp))
+                Text(hint, color = Color.White, fontSize = 13.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                    modifier = Modifier.padding(horizontal = 40.dp).clip(Rd.m).background(Color(0x66000000)).padding(horizontal = 12.dp, vertical = 6.dp))
+            }
         }
         // Своє відео — у віконці.
         val local = s.localVideo
-        if (s.video && local != null && camOn) {
+        if (local != null && camOn) {
             Box(
                 Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(16.dp).size(110.dp, 160.dp)
                     .clip(Rd.m).background(Color.Black)
@@ -467,10 +489,10 @@ private fun InCall(s: CallSession, chat: Chat?) {
         ) {
             CallButton(if (muted) ua.dvoie.chat.ui.Lu.MicOff else ua.dvoie.chat.ui.Lu.Mic, if (muted) L("Увімк. мік") else L("Вимк. мік"),
                 if (muted) Color.White else Color(0x33FFFFFF), iconTint = if (muted) Color(0xFF2A1B5E) else Color.White) { Haptic.tick(view); s.toggleMute() }
-            if (s.video) {
-                CallButton(if (camOn) ua.dvoie.chat.ui.Lu.Video else ua.dvoie.chat.ui.Lu.VideoOff, L("Камера"),
-                    if (!camOn) Color.White else Color(0x33FFFFFF), iconTint = if (!camOn) Color(0xFF2A1B5E) else Color.White) { Haptic.tick(view); s.toggleCamera() }
-                CallButton(ua.dvoie.chat.ui.Lu.SwitchCamera, L("Перемкнути"), Color(0x33FFFFFF)) { Haptic.tick(view); s.switchCamera() }
+            if (canVideo) {
+                CallButton(if (camOn) ua.dvoie.chat.ui.Lu.VideoOff else ua.dvoie.chat.ui.Lu.Video, if (camOn) L("Вимк. відео") else L("Увімк. відео"),
+                    if (camOn) Color.White else Color(0x33FFFFFF), iconTint = if (camOn) Color(0xFF2A1B5E) else Color.White) { Haptic.tick(view); activity.camera(s, !camOn) }
+                if (camOn) CallButton(ua.dvoie.chat.ui.Lu.SwitchCamera, L("Перемкнути"), Color(0x33FFFFFF)) { Haptic.tick(view); s.switchCamera() }
             }
             CallButton(if (speaker) ua.dvoie.chat.ui.Lu.VolumeTwo else ua.dvoie.chat.ui.Lu.PhoneCall,
                 if (speaker) L("Динамік") else if (headset != null) L("Навушники") else L("Телефон"),

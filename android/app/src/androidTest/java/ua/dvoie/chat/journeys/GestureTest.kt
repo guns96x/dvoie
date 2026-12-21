@@ -17,9 +17,10 @@ import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeUp
 import androidx.core.content.ContextCompat
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -163,7 +164,9 @@ class GestureTest {
     /** Налаштування → «Розповісти про Dvoie»: запрошення з посиланням на сайт справді доходить до іншого застосунку. */
     @Test fun inviteFromSettings() {
         J.launchFake("start" to "settings").use {
-            val row = rule.waitText(L("Розповісти про Dvoie")).performScrollTo()
+            // не performScrollTo: до рядка треба менше пів шапки, вона доїжджає назад, і той гортав би безкінечно
+            val row = rule.waitText(L("Розповісти про Dvoie"))
+            rule.onRoot().performTouchInput { swipeUp() }
             val i = received(folderToo = false) { row.performClick() }
             assertEquals("text/plain", i.getStringExtra("type"))
             assertTrue("немає посилання: ${i.getStringExtra("text")}", i.getStringExtra("text").orEmpty().endsWith(ua.dvoie.chat.ui.SITE))

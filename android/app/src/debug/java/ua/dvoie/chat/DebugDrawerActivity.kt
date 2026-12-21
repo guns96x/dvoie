@@ -281,13 +281,6 @@ class DebugDrawerActivity : ComponentActivity() {
             }
             dao.markSeen("c_show")
         }
-        if (intent.getBooleanExtra("aitest", false)) kotlinx.coroutines.runBlocking {
-            // іншомовне вхідне (має з'явитися «🌐 Перекласти») і вже перекладене (показується переклад + «оригінал»)
-            val now = System.currentTimeMillis()
-            ua.dvoie.chat.data.Repo.dao.insert(ua.dvoie.chat.data.Msg("AI1", "a_b", false, "text", "Hey! Are we still meeting tomorrow at 7? I can bring the documents.", now - 4_000, 1, seen = true))
-            ua.dvoie.chat.data.Repo.dao.insert(ua.dvoie.chat.data.Msg("AI2", "a_b", false, "text", "Thanks a lot, see you soon!", now - 2_000, 1, seen = true,
-                translation = "Дуже дякую, до зустрічі!"))
-        }
         if (intent.getBooleanExtra("capsuletest", false)) kotlinx.coroutines.runBlocking {
             val now = System.currentTimeMillis()
             val en = intent.getBooleanExtra("en", false)
@@ -395,6 +388,16 @@ class DebugDrawerActivity : ComponentActivity() {
         if (intent.hasExtra("disguise")) ua.dvoie.chat.ui.Skins.setDisguise(intent.getBooleanExtra("disguise", false))
         setContent {
             DvoieTheme {
+                // Екрани поза навігацією: --es screen call | signin | lock
+                when (intent.getStringExtra("screen")) {
+                    "call" -> {
+                        val chat by androidx.compose.runtime.produceState<ua.dvoie.chat.data.Chat?>(null) { value = ua.dvoie.chat.data.Repo.dao.chat("a_b") }
+                        ua.dvoie.chat.call.IncomingScreen(ua.dvoie.chat.call.CallManager.Incoming("a_b", "x", "peer", false, ""), chat, {}, {})
+                        return@DvoieTheme
+                    }
+                    "signin" -> { ua.dvoie.chat.ui.SignInScreen { }; return@DvoieTheme }
+                    "lock" -> { ua.dvoie.chat.ui.LockScreen(); return@DvoieTheme }
+                }
                 if (intent.getBooleanExtra("real", false)) {
                     val nav = androidx.navigation.compose.rememberNavController()
                     val start = intent.getStringExtra("start")
