@@ -1,5 +1,6 @@
 package ua.dvoie.chat.ui
 
+import androidx.compose.ui.draw.drawBehind
 import ua.dvoie.chat.L
 
 import androidx.compose.foundation.clickable
@@ -96,10 +97,12 @@ fun MediaViewer(nav: NavController, msgId: String) {
     var zoomed by remember { mutableStateOf(false) }
     val drag = remember { Animatable(0f) }
     val closeAt = with(density) { 140.dp.toPx() }
-    val fade = (1f - abs(drag.value) / (closeAt * 2.2f)).coerceIn(0f, 1f)
+    // за пальцем міняється щокадру — читаємо лише під час малювання
+    val fade = { (1f - abs(drag.value) / (closeAt * 2.2f)).coerceIn(0f, 1f) }
+    val calm by remember { androidx.compose.runtime.derivedStateOf { fade() > 0.6f } }
 
     Box(
-        Modifier.fillMaxSize().background(Color.Black.copy(alpha = fade))
+        Modifier.fillMaxSize().drawBehind { drawRect(Color.Black, alpha = fade()) }
             .pointerInput(zoomed) {
                 if (zoomed) return@pointerInput
                 detectVerticalDragGestures(
@@ -151,7 +154,7 @@ fun MediaViewer(nav: NavController, msgId: String) {
             }
         }
 
-        if (showBar && fade > 0.6f) {
+        if (showBar && calm) {
             val cur = items.getOrNull(pager.currentPage)
             Row(
                 Modifier.fillMaxWidth().background(Color(0x66000000)).statusBarsPadding().padding(4.dp),

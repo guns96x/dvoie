@@ -106,7 +106,7 @@ private fun PeoplePicker(exclude: Set<String>, picked: SnapshotStateList<Repo.Pr
             }
             items(list, key = { it.uid }) { p ->
                 val on = picked.any { it.uid == p.uid }
-                Row(Modifier.fillMaxWidth().clickable {
+                Row(Modifier.animateItem().fillMaxWidth().clickable {
                     if (on) picked.removeAll { it.uid == p.uid }
                     else if (picked.size + exclude.size < Groups.MAX) picked.add(p)
                 }.padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -281,7 +281,7 @@ fun GroupInfoScreen(nav: NavController, chatId: String) {
             }
             items(members, key = { it.uid }) { m ->
                 val pr = presence[m.uid]
-                Box {
+                Box(Modifier.animateItem()) {
                     Row(Modifier.fillMaxWidth().clickable(enabled = m.uid != me) { memberMenu = m }.padding(horizontal = 16.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically) {
                         Avatar(memberName(m), m.photo, m.uid, 44.dp, online = pr?.online == true)

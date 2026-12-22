@@ -61,7 +61,7 @@ fun ForwardDialog(fromChatId: String, count: Int, onDismiss: () -> Unit, onPick:
                 if (list.isEmpty()) Text(L("Нічого не знайдено"), color = c.secondary)
                 LazyColumn(Modifier.heightIn(max = 420.dp)) {
                     items(list, key = { it.chat.chatId }) { r ->
-                        Row(Modifier.fillMaxWidth().padding(vertical = 3.dp).clip(Rd.s)
+                        Row(Modifier.animateItem().fillMaxWidth().padding(vertical = 3.dp).clip(Rd.s)
                             .clickable { onPick(r.chat.chatId) }.background(c.list).padding(10.dp),
                             verticalAlignment = Alignment.CenterVertically) {
                             Avatar(r.chat.peerName, r.chat.peerPhoto, r.chat.peerUid.ifEmpty { r.chat.chatId }, 40.dp)

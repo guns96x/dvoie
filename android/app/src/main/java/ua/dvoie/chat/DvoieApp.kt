@@ -38,6 +38,7 @@ class DvoieApp : Application(), SingletonImageLoader.Factory {
         I18n.init(this)   // першим: решта ініціалізації вже може брати рядки мовою людини
         ua.dvoie.chat.data.CrashLog.install(this)
         ua.dvoie.chat.ui.Prefs.init(this)
+        ua.dvoie.chat.ui.FastScreen.watch(this)
         ua.dvoie.chat.ui.PanelPrefs.init(this)
         ua.dvoie.chat.ui.Quiet.init(this)
         ua.dvoie.chat.data.Metrics.init(this)

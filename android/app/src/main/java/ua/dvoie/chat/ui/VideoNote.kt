@@ -1,5 +1,6 @@
 package ua.dvoie.chat.ui
 
+import androidx.compose.ui.draw.drawBehind
 import ua.dvoie.chat.L
 
 import androidx.compose.runtime.mutableIntStateOf
@@ -329,12 +330,12 @@ fun VideoNoteOverlay(vc: VideoNoteController, onSend: () -> Unit) {
     }
     val elapsed = (now - vc.startedAt).coerceAtLeast(0)
     val progress = (elapsed / ROUND_MAX_MS.toFloat()).coerceIn(0f, 1f)
-    val bg by animateFloatAsState(if (screenFlash) 1f else 0f, label = "flash")
+    val bg = animateFloatAsState(if (screenFlash) 1f else 0f, label = "flash")
     val size = 290.dp
 
     Box(
         Modifier.fillMaxSize()
-            .background(if (screenFlash) Color(0xFFFFF4E0) else Color(0xE6000000).copy(alpha = 0.9f - bg * 0.9f))
+            .drawBehind { drawRect(if (screenFlash) Color(0xFFFFF4E0) else Color(0xE6000000).copy(alpha = 0.9f - bg.value * 0.9f)) }
             .clickable(enabled = false) {},
         contentAlignment = Alignment.Center
     ) {

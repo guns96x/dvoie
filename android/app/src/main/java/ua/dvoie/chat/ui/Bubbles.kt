@@ -1,5 +1,6 @@
 package ua.dvoie.chat.ui
 
+import androidx.compose.ui.draw.drawBehind
 import ua.dvoie.chat.L
 
 
@@ -340,7 +341,7 @@ fun Bubble(
     // у групі реакції інших — мапа uid → емодзі (rx); у особистому — одна від співрозмовника
     val reactions = listOfNotNull(m.reactionPeer, m.reactionMine) + (if (group != null) ua.dvoie.chat.data.Groups.reactions(m.rx).values else emptyList())
     val accent = if (out) c.accentOut else c.accent
-    val hl by androidx.compose.animation.core.animateFloatAsState(if (highlight) 1f else 0f, androidx.compose.animation.core.tween(350), label = "hl")
+    val hl = androidx.compose.animation.core.animateFloatAsState(if (highlight) 1f else 0f, androidx.compose.animation.core.tween(350), label = "hl")
     // Щойно надіслане вилітає з поля вводу: знизу, трохи менше, з пружинкою.
     val fresh = remember(m.id) { out && System.currentTimeMillis() - m.ts < 1200 }
     val fly = remember(m.id) { Animatable(if (fresh) 1f else 0f) }
@@ -360,7 +361,7 @@ fun Bubble(
 
     Box(
         Modifier.fillMaxWidth().testTag("msg:${m.id}")
-            .background(c.accent.copy(alpha = 0.16f * hl + if (selected) 0.14f else 0f))
+            .drawBehind { val a = 0.16f * hl.value + if (selected) 0.14f else 0f; if (a > 0f) drawRect(c.accent.copy(alpha = a)) }
             .graphicsLayer {
                 val j = jump.value
                 translationY = fly.value * 90.dp.toPx() - j.coerceAtLeast(0f) * 13.dp.toPx()

@@ -1,5 +1,10 @@
 package ua.dvoie.chat.ui
 
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.lazy.grid.LazyGridState
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.LayoutCoordinates
 import android.content.Context
 import android.graphics.Paint
 import androidx.compose.ui.graphics.graphicsLayer
@@ -199,13 +204,14 @@ fun EmojiFound(q: String, modifier: Modifier = Modifier, onPick: (String) -> Uni
     }
     val list = found ?: return
     if (list.isEmpty()) { Hint(L("Нічого не знайдено")); return }
-    LazyVerticalGrid(GridCells.Fixed(COLUMNS), modifier.fillMaxSize()) { items(list.size, key = { list[it].emoji }) { EmojiCell(list[it], onPick) } }
+    LazyVerticalGrid(GridCells.Fixed(COLUMNS), modifier.fillMaxSize()) { items(list.size, key = { list[it].emoji }) { EmojiCell(list[it], fly = true, onPick = onPick) } }
 }
 
 /** Клітинка смайлика: на дотик він «підстрибує»; довге натискання — відтінки шкіри, якщо є. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun EmojiCell(it: EmojiData.Item, onPick: (String) -> Unit) {
+private fun EmojiCell(it: EmojiData.Item, modifier: Modifier = Modifier, fly: Boolean = false, onPick: (String) -> Unit) {
+    val at = remember { arrayOfNulls<LayoutCoordinates>(1) }
     val c = LocalChat.current
     val view = LocalView.current
     val scope = rememberCoroutineScope()
@@ -215,10 +221,11 @@ private fun EmojiCell(it: EmojiData.Item, onPick: (String) -> Unit) {
     val mark = c.secondary.copy(alpha = 0.5f)
     Box(
         // чутлива вся клітинка (без clip): з колом дотик у кут між смайликами пропадав
-        Modifier.aspectRatio(1f).combinedClickable(
+        modifier.aspectRatio(1f).then(if (fly) Modifier.onPlaced { p -> at[0] = p } else Modifier).combinedClickable(
             interactionSource = null, indication = ripple(bounded = false, radius = 22.dp),
             onClick = {
                 onPick(it.emoji)
+                if (fly) at[0]?.takeIf { p -> p.isAttached }?.let { p -> EmojiFly.start(it.emoji, p.localToWindow(Offset(p.size.width / 2f, p.size.height / 2f))) }
                 val a = Animatable(0.72f); pop = a
                 scope.launch { a.animateTo(1f, spring(0.32f, 620f)) }
             },
@@ -248,7 +255,7 @@ private fun EmojiCell(it: EmojiData.Item, onPick: (String) -> Unit) {
  * [height] == null — на всю доступну висоту.
  */
 @Composable
-fun EmojiGrid(height: Dp?, modifier: Modifier = Modifier, recents: List<String> = emptyList(), onPick: (String) -> Unit) {
+fun EmojiGrid(height: Dp?, modifier: Modifier = Modifier, recents: List<String> = emptyList(), pull: PanelPull? = null, onPick: (String) -> Unit) {
     val c = LocalChat.current
     val ctx = LocalContext.current
     val view = LocalView.current
@@ -265,10 +272,17 @@ fun EmojiGrid(height: Dp?, modifier: Modifier = Modifier, recents: List<String> 
         }
     }
     val all = remember(cats) { cats.flatMap { it.items } }
+    // панель під полем вводу сховали — наступного разу знову від початку
+    if (pull != null) { val live = pull.live; LaunchedEffect(live) { if (!live) grid.scrollToItem(0) } }
+    val first = if (shift > 0) -1 else 0
+    val lit by animateFloatAsState((current - first).toFloat(), spring(0.72f, 460f), label = "cat")
 
     Column(modifier.fillMaxWidth().then(if (height != null) Modifier.height(height) else Modifier.fillMaxSize())) {
-        Row(Modifier.fillMaxWidth().padding(bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            for (i in (if (shift > 0) -1 else 0)..cats.lastIndex) {
+        // підкладка вибраного типу переїжджає, а не блимає з місця на місце
+        Row(Modifier.fillMaxWidth().padding(bottom = 4.dp).drawBehind {
+            if (cats.isNotEmpty()) { val w = size.width / (cats.size - first); drawCircle(c.accent.copy(alpha = 0.18f), 18.dp.toPx(), Offset((lit + 0.5f) * w, size.height / 2)) }
+        }, verticalAlignment = Alignment.CenterVertically) {
+            for (i in first..cats.lastIndex) {
                 val on = i == current
                 Box(
                     Modifier.weight(1f).height(44.dp).clickable(
@@ -276,7 +290,7 @@ fun EmojiGrid(height: Dp?, modifier: Modifier = Modifier, recents: List<String> 
                     ) { Haptic.tick(view); scope.launch { grid.scrollToItem(if (i < 0) 0 else cats[i].start + shift) } }.semantics { selected = on },
                     contentAlignment = Alignment.Center,
                 ) {
-                    Box(Modifier.size(36.dp).clip(CircleShape).background(if (on) c.accent.copy(alpha = 0.18f) else Color.Transparent), contentAlignment = Alignment.Center) {
+                    Box(Modifier.size(36.dp), contentAlignment = Alignment.Center) {
                         val tint = if (on) c.accent else c.secondary
                         if (i < 0) Icon(Lu.History, L("Недавні"), tint = tint, modifier = Modifier.size(20.dp))
                         else Icon(painterResource(cats[i].icon), cats[i].name, tint = tint, modifier = Modifier.size(22.dp))
@@ -285,9 +299,19 @@ fun EmojiGrid(height: Dp?, modifier: Modifier = Modifier, recents: List<String> 
             }
         }
         LazyVerticalGrid(GridCells.Fixed(COLUMNS), Modifier.fillMaxSize(), grid) {
-            if (cats.isNotEmpty()) items(shift, contentType = { 0 }) { i -> last.getOrNull(i)?.let { EmojiCell(it, onPick) } }
-            items(all.size, contentType = { 0 }) { EmojiCell(all[it], onPick) }
+            if (cats.isNotEmpty()) items(shift, contentType = { 0 }) { i -> last.getOrNull(i)?.let { EmojiCell(it, Modifier.rises(pull, grid, i), pull != null, onPick) } }
+            items(all.size, contentType = { 0 }) { EmojiCell(all[it], Modifier.rises(pull, grid, it + shift), pull != null, onPick) }
         }
+    }
+}
+
+/** Ряди виринають один за одним слідом за пальцем, що тягне панель; лише шар малювання — розкладка стоїть на місці. */
+private fun Modifier.rises(p: PanelPull?, grid: LazyGridState, index: Int): Modifier = if (p == null) this else graphicsLayer {
+    val f = p.h / p.half
+    if (f < 1f) {
+        val row = ((index - grid.firstVisibleItemIndex) / COLUMNS).coerceIn(0, 6)
+        val k = ((f - 0.12f - row * 0.09f) / 0.34f).coerceIn(0f, 1f); val e = 1f - (1f - k) * (1f - k)
+        alpha = e; translationY = (1f - e) * 30.dp.toPx(); scaleX = 0.6f + 0.4f * e; scaleY = scaleX
     }
 }
 

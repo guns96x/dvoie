@@ -30,7 +30,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
@@ -114,7 +114,7 @@ fun AlbumBubble(
         ) { if (allSel) Icon(Lu.Check, null, tint = Color.White, modifier = Modifier.size(16.dp)) }
         Box(
             Modifier.align(Alignment.CenterEnd).padding(end = 12.dp).size(32.dp)
-                .alpha((-drag.value / trigger).coerceIn(0f, 1f)).clip(CircleShape).background(c.chip),
+                .graphicsLayer { alpha = (-drag.value / trigger).coerceIn(0f, 1f) }.clip(CircleShape).background(c.chip),
             contentAlignment = Alignment.Center
         ) { Icon(Lu.Reply, null, tint = Color.White, modifier = Modifier.size(18.dp)) }
 

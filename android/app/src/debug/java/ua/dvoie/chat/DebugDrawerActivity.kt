@@ -329,6 +329,9 @@ class DebugDrawerActivity : ComponentActivity() {
         }
         if (intent.hasExtra("albumtest")) older("EX1", "EX2", "EX3", "EX4", "EX5")
         if (intent.hasExtra("exporttest")) older(*Array(8) { "ALB$it" })
+        // щойно надіслане іншим тестом вклинилося б посеред альбому (він стоїть «20 с тому») і поділило його
+        if (intent.hasExtra("albumtest")) older(*kotlinx.coroutines.runBlocking { ua.dvoie.chat.data.Repo.dao.lastIn("a_b", 30) }
+            .filter { it.ts > System.currentTimeMillis() - 60_000 && !it.id.startsWith("ALB") }.map { it.id }.toTypedArray())
         if (intent.hasExtra("exporttest")) kotlinx.coroutines.runBlocking {
             val now = System.currentTimeMillis()
             val dao = ua.dvoie.chat.data.Repo.dao

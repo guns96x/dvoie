@@ -91,8 +91,7 @@ fun BuzzHearts(burst: Int) {
                 val sym = remember { listOf("💜", "💗", "❤️", "💞").random() }
                 LaunchedEffect(Unit) { a.animateTo(1f, tween(900)); hearts.remove(k) }
                 Text(sym, fontSize = 18.sp, modifier = Modifier
-                    .offset(x = (8 + dx * a.value).dp, y = (-46 * a.value).dp)
-                    .graphicsLayer { alpha = 1f - a.value; val s = 0.7f + 0.6f * a.value; scaleX = s; scaleY = s })
+                    .graphicsLayer { translationX = (8 + dx * a.value).dp.toPx(); translationY = (-46 * a.value).dp.toPx(); alpha = 1f - a.value; val s = 0.7f + 0.6f * a.value; scaleX = s; scaleY = s })
             }
         }
     }

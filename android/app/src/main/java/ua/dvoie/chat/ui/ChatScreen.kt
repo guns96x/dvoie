@@ -1,5 +1,7 @@
 package ua.dvoie.chat.ui
 
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onPlaced
 import ua.dvoie.chat.L
 
 import kotlinx.coroutines.Dispatchers
@@ -21,7 +23,6 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
-import androidx.compose.ui.draw.rotate
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.togetherWith
@@ -31,7 +32,6 @@ import android.Manifest
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.ui.draw.alpha
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
@@ -138,7 +138,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
@@ -192,8 +191,9 @@ fun Modifier.wallpaper(c: ChatColors): Modifier = this
 @Composable
 fun TypingDots(color: Color, label: String = L("друкує"), size: androidx.compose.ui.unit.TextUnit = 13.sp) {
     val t = rememberInfiniteTransition(label = "dots")
-    val p by t.animateFloat(0f, 3f, infiniteRepeatable(tween(1200), RepeatMode.Restart), label = "p")
-    Text(label + ".".repeat(p.toInt() + 1), color = color, fontSize = size, maxLines = 1)
+    val p = t.animateFloat(0f, 3f, infiniteRepeatable(tween(1200), RepeatMode.Restart), label = "p")
+    val n by remember { androidx.compose.runtime.derivedStateOf { p.value.toInt().coerceIn(0, 2) + 1 } }   // напис міняється тричі на коло, а не щокадру
+    Text(label + ".".repeat(n), color = color, fontSize = size, maxLines = 1)
 }
 
 /** Що саме робить співрозмовник. */
@@ -211,7 +211,7 @@ fun activityLabel(kind: String) = when (kind) {
 private fun TypingBubble(kind: String) {
     val c = LocalChat.current
     val t = rememberInfiniteTransition(label = "tb")
-    val phase by t.animateFloat(0f, 1f, infiniteRepeatable(tween(1100)), label = "ph")
+    val phase = t.animateFloat(0f, 1f, infiniteRepeatable(tween(1100)), label = "ph")
     Row(Modifier.fillMaxWidth().padding(start = 12.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         Row(
             Modifier.clip(Rd.m).background(c.bubbleIn).padding(horizontal = 14.dp, vertical = 12.dp),
@@ -223,12 +223,11 @@ private fun TypingBubble(kind: String) {
                 Spacer(Modifier.width(8.dp))
             }
             repeat(3) { i ->
-                val local = ((phase - i * 0.18f) % 1f + 1f) % 1f
-                val lift = if (local < 0.35f) kotlin.math.sin(local / 0.35f * Math.PI).toFloat() else 0f
+                val lift = { val local = ((phase.value - i * 0.18f) % 1f + 1f) % 1f; if (local < 0.35f) kotlin.math.sin(local / 0.35f * Math.PI).toFloat() else 0f }
                 Box(
                     // у спокої — контрастний другорядний колір (видно в будь-якій темі), у стрибку — акцент
-                    Modifier.padding(horizontal = 2.dp).offset(y = (-5 * lift).dp).size(8.dp).clip(CircleShape)
-                        .background(androidx.compose.ui.graphics.lerp(c.secondary, c.accent, lift))
+                    Modifier.padding(horizontal = 2.dp).size(8.dp).graphicsLayer { translationY = -5.dp.toPx() * lift() }
+                        .drawBehind { drawCircle(androidx.compose.ui.graphics.lerp(c.secondary, c.accent, lift())) }
                 )
             }
         }
@@ -685,7 +684,14 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
         var topH by remember { mutableIntStateOf(0) }
         var botH by remember { mutableIntStateOf(0) }
         val topPad = with(dens) { topH.toDp() }
-        val botPad = with(dens) { botH.toDp() }
+        // Низ (поле вводу, панель смайлів, клавіатура) змінюється щокадру: читаємо його лише в розкладці, інакше перебудовувався б увесь екран
+        val bottomPx = remember { { botH } }
+        val listPad = remember(dens) { object : PaddingValues {
+            override fun calculateLeftPadding(layoutDirection: androidx.compose.ui.unit.LayoutDirection) = 6.dp
+            override fun calculateRightPadding(layoutDirection: androidx.compose.ui.unit.LayoutDirection) = 6.dp
+            override fun calculateTopPadding() = with(dens) { topH.toDp() } + 14.dp
+            override fun calculateBottomPadding() = with(dens) { botH.toDp() } + 8.dp
+        } }
         // ---- Повідомлення ----
         val speed = rememberScrollSpeed(listState)
         val listScrolling = remember { androidx.compose.runtime.derivedStateOf { listState.isScrollInProgress } }
@@ -694,7 +700,7 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
             LazyColumn(
                 state = listState, reverseLayout = true, modifier = Modifier.fillMaxSize().speedBlur(speed),
                 flingBehavior = rememberCalmFling(),
-                contentPadding = PaddingValues(start = 6.dp, end = 6.dp, top = topPad + 14.dp, bottom = botPad + 8.dp),
+                contentPadding = listPad,
             ) {
                 if (peerBusy != null) item(key = "typing") {
                     Box(Modifier.animateItem()) { TypingBubble(peerBusy) }
@@ -798,7 +804,7 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
                 }
             }
             // Швидка навігація датами й передзавантаження медіа навколо видимої частини
-            DateScrubber(listState, feed.items, if (peerBusy != null) 1 else 0, topPad, botPad)
+            DateScrubber(listState, feed.items, if (peerBusy != null) 1 else 0, topPad, bottomPx)
             PrefetchMedia(listState, feed, ctx)
             SpeedLines(speed)
             ScrollWhen(listState, speed, topPad) { i -> feed.items.getOrNull(i - typingOffset)?.ts }
@@ -952,9 +958,9 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
                             }
                         }
                         // тонкий індикатор «розгорнути» — всередині смужки, щоб не зіштовхувався зі стрічкою
-                        val rot by animateFloatAsState(if (expanded) 180f else 0f, spring(dampingRatio = 0.7f, stiffness = 300f), label = "chev")
+                        val rot = animateFloatAsState(if (expanded) 180f else 0f, spring(dampingRatio = 0.7f, stiffness = 300f), label = "chev")
                         Icon(Lu.ChevronDown, if (expanded) L("Згорнути") else L("Розгорнути"), tint = c.text.copy(alpha = 0.45f),
-                            modifier = Modifier.padding(end = 14.dp).size(20.dp).rotate(rot))
+                            modifier = Modifier.padding(end = 14.dp).size(20.dp).graphicsLayer { rotationZ = rot.value })
                     }
                 }
                 Spacer(Modifier.height(8.dp))
@@ -1040,8 +1046,8 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
                 val cur = if (pinIds.size <= 4) pi else (pi * segs / pinIds.size)
                 Column(Modifier.width(3.dp).height(34.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     repeat(segs) { k ->
-                        val on by animateFloatAsState(if (k == cur) 1f else 0.25f, tween(200), label = "seg")
-                        Box(Modifier.weight(1f).fillMaxWidth().clip(RoundedCornerShape(2.dp)).background(c.accent.copy(alpha = on)))
+                        val on = animateFloatAsState(if (k == cur) 1f else 0.25f, tween(200), label = "seg")
+                        Box(Modifier.weight(1f).fillMaxWidth().clip(RoundedCornerShape(2.dp)).drawBehind { drawRect(c.accent.copy(alpha = on.value)) })
                     }
                 }
                 Spacer(Modifier.width(10.dp))
@@ -1216,7 +1222,7 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
         )
         }
         // поверх поля вводу: жолоб маніпулятора заходить на нього
-        if (!selecting) ScrollStick(listState, speed, showDown, newWhileAway, botPad)
+        if (!selecting) ScrollStick(listState, speed, showDown, newWhileAway, bottomPx)
         }
     }
 
@@ -1224,10 +1230,11 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
     run {
         val hv = LocalView.current
         val online = pr?.online == true
-        val scrimA by animateFloatAsState(if (expanded) 1f else 0f, tween(180), label = "hscrim")
-        if (scrimA > 0.01f) Box(
+        val scrimA = animateFloatAsState(if (expanded) 1f else 0f, tween(180), label = "hscrim")
+        val dim by remember { androidx.compose.runtime.derivedStateOf { scrimA.value > 0.01f } }
+        if (dim) Box(
             // смужка лишається над затемненням: тап по ній — закрити, 3+ тапи — «дотик»
-            Modifier.fillMaxSize().statusBarsPadding().padding(top = 50.dp).background(Color(0xFF0B0820).copy(alpha = 0.36f * scrimA))
+            Modifier.fillMaxSize().statusBarsPadding().padding(top = 50.dp).drawBehind { drawRect(Color(0xFF0B0820), alpha = 0.36f * scrimA.value) }
                 .pointerInput(Unit) { awaitEachGesture { awaitFirstDown(); expanded = false } }
         )
         Column(Modifier.fillMaxWidth().statusBarsPadding().padding(top = 54.dp)) {
@@ -1304,6 +1311,7 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
     }
 
     EffectOverlay(effect) { effect = null }
+    EmojiFlights()
     }
 
     if (locSheet) ua.dvoie.chat.geo.LocationSheet(chatId) { locSheet = false }
@@ -1660,6 +1668,8 @@ private fun InputBar(
     val imeUp = WindowInsets.isImeVisible
     LaunchedEffect(imeUp, fieldFocus) { if (imeUp && fieldFocus && panel.level > 0) panel.giveToKeyboard({ imeGoal.getBottom(imeDens) }, { imeNow.getBottom(imeDens) }) }
     val fieldScroll = androidx.compose.foundation.rememberScrollState()
+    val fieldAt = remember { arrayOfNulls<androidx.compose.ui.layout.LayoutCoordinates>(1) }
+    val fieldText = remember { arrayOfNulls<() -> androidx.compose.ui.text.TextLayoutResult?>(1) }
     val recording = remember { mutableStateOf(false) }
     val locked = remember { mutableStateOf(false) }
     var recStart by remember { mutableLongStateOf(0L) }
@@ -1678,6 +1688,13 @@ private fun InputBar(
     var capsule by remember { mutableStateOf(false) }
     // Стан поля вводу синхронізується з батьківським текстом (чернетка, редагування, очищення після відправки).
     val field = rememberTextFieldState(text)
+    DisposableEffect(field) {
+        val at = { val p = fieldAt[0]; val l = fieldText[0]?.invoke()
+            if (p == null || l == null || !p.isAttached) null
+            else l.getCursorRect(field.selection.min.coerceIn(0, l.layoutInput.text.length)).let { r -> p.localToWindow(androidx.compose.ui.geometry.Offset((r.left - r.height * 0.4f).coerceAtLeast(0f), r.center.y - fieldScroll.value)) } }
+        EmojiFly.target = at
+        onDispose { if (EmojiFly.target === at) EmojiFly.target = null }
+    }
     // Меню виділення з форматуванням (замість окремої панелі, яку перекривало системне меню).
     val formatToolbar = remember(view) {
         FormatToolbar(view) { k ->
@@ -1706,10 +1723,11 @@ private fun InputBar(
     fun stopToPreview() {
         val wf = encodeWaveform(samples.toList())
         recording.value = false; locked.value = false; recPaused = false
-        val dur = recorder.stop()
-        val f = recorder.file
-        if (dur > 700 && f != null) { preview = VoicePreview(recId.value, f, dur, wf); SoundFx.recStop() }
-        else { f?.delete(); Haptic.reject(view) }
+        val id = recId.value
+        recorder.finish { dur, f ->
+            if (dur > 700 && f != null) { preview = VoicePreview(id, f, dur, wf); SoundFx.recStop() }
+            else { f?.delete(); Haptic.reject(view) }
+        }
     }
 
     fun sendPreview() {
@@ -1728,21 +1746,23 @@ private fun InputBar(
     }
 
     fun finishRecording(send: Boolean) {
+        if (!recording.value) { dragX = 0f; dragY = 0f; return }   // мікрофон так і не ввімкнувся або запис уже зупинено
         recPaused = false
         recording.value = false
         locked.value = false
         val elapsed = System.currentTimeMillis() - recStart
         if (!send || elapsed < 700) {
-            recorder.cancel()
+            recorder.drop()
             Haptic.reject(view)
             if (send) hint = true else SoundFx.trash()
         } else {
-            val dur = recorder.stop()
-            val f = recorder.file
-            if (dur > 0 && f != null) {
-                Haptic.confirm(view)
-                SoundFx.recStop()
-                onVoice(recId.value, f, dur, encodeWaveform(samples.toList()))
+            val id = recId.value; val wf = encodeWaveform(samples.toList())
+            recorder.finish { dur, f ->
+                if (dur > 0 && f != null) {
+                    Haptic.confirm(view)
+                    SoundFx.recStop()
+                    onVoice(id, f, dur, wf)
+                }
             }
         }
         dragX = 0f; dragY = 0f
@@ -1758,7 +1778,7 @@ private fun InputBar(
             }
         }
         recLife.lifecycle.addObserver(obs)
-        onDispose { recLife.lifecycle.removeObserver(obs); if (recording.value) { recording.value = false; locked.value = false; recorder.cancel() } }
+        onDispose { recLife.lifecycle.removeObserver(obs); if (recording.value) { recording.value = false; locked.value = false; recorder.drop() } }
     }
 
     LaunchedEffect(recording.value) {
@@ -1766,7 +1786,7 @@ private fun InputBar(
         while (recording.value) {
             recNow = recStart + recorder.elapsed()
             if (!recorder.paused) {
-                val raw = if (Aurora.debugSilent) 0f else (recorder.amplitude() / 12000f).coerceIn(0f, 1f)
+                val raw = if (Aurora.debugSilent) 0f else (recorder.level() / 12000f).coerceIn(0f, 1f)
                 amp = max(raw, amp * 0.82f)
                 samples.add(raw)
                 onActivity("voice")
@@ -1779,7 +1799,7 @@ private fun InputBar(
     // Запис кружечка — та сама стрічка внизу, що й для голосового
     val videoRec = vc.active
     LaunchedEffect(videoRec) { while (vc.active) { recNow = System.currentTimeMillis(); delay(100) } }
-    val btnScale by animateFloatAsState(
+    val btnScale = animateFloatAsState(
         if (recording.value && !locked.value) 1.06f + amp * 0.16f else 1f,
         spring(dampingRatio = 0.55f, stiffness = 400f), label = "btn"
     )
@@ -1838,7 +1858,8 @@ private fun InputBar(
                     }
                 }
             }
-            val recOpen by animateFloatAsState(if (recording.value || videoRec) 1f else 0f, spring(dampingRatio = 0.78f, stiffness = 320f), label = "recOpen")
+            // стрічка запису розтягується щокадру: ширину читає лише розкладка, прозорість — лише малювання
+            val recOpen = animateFloatAsState(if (recording.value || videoRec) 1f else 0f, spring(dampingRatio = 0.78f, stiffness = 320f), label = "recOpen")
             val recLocked = if (videoRec) vc.locked else locked.value
             val recLevel = if (videoRec) vc.level else amp
             androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth()) {
@@ -1846,7 +1867,7 @@ private fun InputBar(
                 // Пігулка з полем вводу: під час запису згасає, поки кнопка розтягується поверх неї
                 Column(
                     Modifier.align(Alignment.BottomStart).padding(end = 66.dp).fillMaxWidth()
-                        .graphicsLayer { alpha = (1f - recOpen * 2.2f).coerceIn(0f, 1f) }
+                        .graphicsLayer { alpha = (1f - recOpen.value * 2.2f).coerceIn(0f, 1f) }
                         .glass(if (c.horizon) RoundedCornerShape(28.dp) else Rd.l, strong = !c.dark, depth = 12.dp)
                         // потягнули поле вгору — смайли, GIF і стікери; довгий текст у полі гортається сам
                         .pullsPanel(panel, { !recording.value && preview == null && fieldScroll.maxValue == 0 }) { keyboard?.hide() }
@@ -1891,10 +1912,7 @@ private fun InputBar(
                                 if (emojiOpen) { focus.requestFocus(); keyboard?.show() }
                                 else { panel.open(imeNow.getBottom(imeDens)); keyboard?.hide() }
                             }) {
-                                Icon(
-                                    if (emojiOpen) Lu.Keyboard else Lu.Smile,
-                                    L("Смайли"), tint = if (emojiOpen) c.accent else c.secondary
-                                )
+                                SwapIcon(emojiOpen, Lu.Smile, Lu.Keyboard, L("Смайли"), if (emojiOpen) c.accent else c.secondary)
                             }
                             val rowScope = this
                             androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalTextToolbar provides formatToolbar) { with(rowScope) {
@@ -1906,7 +1924,8 @@ private fun InputBar(
                                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
                                 modifier = Modifier.weight(1f).padding(vertical = 14.dp).focusRequester(focus)
                                     .onFocusChanged { fieldFocus = it.isFocused }
-                                    .contentReceiver(receiver),
+                                    .contentReceiver(receiver).onPlaced { fieldAt[0] = it },
+                                onTextLayout = { fieldText[0] = it },
                                 decorator = { inner ->
                                     if (field.text.isEmpty()) Text(L("Повідомлення@@одне"),
                                         color = c.secondary, fontSize = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -1921,20 +1940,23 @@ private fun InputBar(
                     }
                 }
                 // ---- Запис: кнопка мікрофона розтягується вліво на всю ширину, всередині — світні хвилі ----
-                if (recOpen > 0.01f) {
-                    val o = recOpen.coerceIn(0f, 1f)
+                val recSeen by remember { androidx.compose.runtime.derivedStateOf { recOpen.value > 0.01f } }
+                if (recSeen) {
+                    val wide = { recOpen.value.coerceIn(0f, 1f) }
                     val rv = remember { androidx.compose.animation.core.Animatable(0f) }
                     LaunchedEffect(recording.value || videoRec) {
                         if (recording.value || videoRec) { rv.snapTo(0f); delay(120); rv.animateTo(1f, tween(700, easing = androidx.compose.animation.core.CubicBezierEasing(0.16f, 0.9f, 0.25f, 1f))) }
                         else rv.animateTo(0f, tween(260))
                     }
                     val tr = rememberInfiniteTransition(label = "rec")
-                    val blink by tr.animateFloat(1f, 0.25f, infiniteRepeatable(tween(600), RepeatMode.Reverse), label = "a")
+                    val blink = tr.animateFloat(1f, 0.25f, infiniteRepeatable(tween(600), RepeatMode.Reverse), label = "a")
                     val spin = tr.animateFloat(0f, 360f, infiniteRepeatable(tween(3600, easing = androidx.compose.animation.core.LinearEasing)), label = "spin")
                     val neonLvl = animateFloatAsState(if ((recording.value && !recPaused) || videoRec) kotlin.math.sqrt(recLevel) else 0f, spring(dampingRatio = 0.8f, stiffness = 200f), label = "neon")
-                    val inner = ((o - 0.45f) * 2.2f).coerceIn(0f, 1f)
                     Box(
-                        Modifier.align(Alignment.BottomEnd).width(56.dp + (fullW - 56.dp) * o).height(56.dp)
+                        Modifier.align(Alignment.BottomEnd).layout { m, _ ->
+                            val w = (56.dp + (fullW - 56.dp) * wide()).roundToPx(); val h = 56.dp.roundToPx()
+                            val p = m.measure(androidx.compose.ui.unit.Constraints.fixed(w, h)); layout(w, h) { p.place(0, 0) }
+                        }
                             // Неон навколо смужки: кольорове сяйво, що обертається й дихає в такт голосу
                             .drawWithCache {
                                 val r = size.height / 2
@@ -1945,6 +1967,7 @@ private fun InputBar(
                                 val cr = androidx.compose.ui.geometry.CornerRadius(r, r)
                                 // Неон кількома прозорими шарами (без розмиття на процесорі — нічого не блимає)
                                 onDrawBehind {
+                                    val o = wide()
                                     if (o > 0.05f) {
                                         val lv = neonLvl.value
                                         m.setRotate(spin.value, size.width / 2, size.height / 2); sh.setLocalMatrix(m)
@@ -1964,13 +1987,13 @@ private fun InputBar(
                             .clickable(interactionSource = null, indication = null) {}
                     ) {
                         // кнопка «темніє» зсередини, щоб сяйво було видно
-                        Box(Modifier.matchParentSize().background(Color(0xFF110C2A).copy(alpha = 0.62f * o)))
-                        Row(Modifier.fillMaxSize().graphicsLayer { alpha = inner }, verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.matchParentSize().drawBehind { drawRect(Color(0xFF110C2A), alpha = 0.62f * wide()) })
+                        Row(Modifier.fillMaxSize().graphicsLayer { alpha = ((wide() - 0.45f) * 2.2f).coerceIn(0f, 1f) }, verticalAlignment = Alignment.CenterVertically) {
                             if (recLocked) {
                                 IconButton({ if (videoRec) { SoundFx.trash(); vc.finish(false) { _, _ -> } } else finishRecording(false) }, Modifier.size(44.dp)) {
                                     Icon(Lu.TrashTwo, L("Скасувати"), tint = Color(0xFFFF7A8C), modifier = Modifier.size(21.dp)) }
                             } else Spacer(Modifier.width(16.dp))
-                            Box(Modifier.size(8.dp).clip(CircleShape).background(Color(0xFFFF4D67).copy(alpha = if (recPaused) 0.4f else blink)))
+                            Box(Modifier.size(8.dp).clip(CircleShape).drawBehind { drawRect(Color(0xFFFF4D67), alpha = if (recPaused) 0.4f else blink.value) })
                             Spacer(Modifier.width(7.dp))
                             // цифри однакової ширини в рамці фіксованої ширини: таймер не «штовхає» хвилі щосекунди
                             Text(durText(max(0L, recNow - (if (videoRec) vc.startedAt else recStart))), fontSize = 15.sp, color = Color.White,
@@ -2015,8 +2038,8 @@ private fun InputBar(
                         }
                     }
                     Box(
-                        Modifier.size(56.dp).scale(btnScale)
-                            .drawBehind { if (recOpen < 0.05f) drawCircle(c.accent.copy(alpha = if (c.dark) 0.16f else 0.08f), radius = size.minDimension / 2 + 6.dp.toPx()) }
+                        Modifier.size(56.dp).graphicsLayer { scaleX = btnScale.value; scaleY = scaleX }
+                            .drawBehind { if (recOpen.value < 0.05f) drawCircle(c.accent.copy(alpha = if (c.dark) 0.16f else 0.08f), radius = size.minDimension / 2 + 6.dp.toPx()) }
                             .softShadow(CircleShape, if (c.dark) 14.dp else 10.dp, Aurora.glow(c, 0.55f))
                             .clip(CircleShape).background(c.brand)
                             .then(
@@ -2080,15 +2103,15 @@ private fun InputBar(
                                         }
                                         val id = Repo.uuid()
                                         recId.value = id
-                                        val started = try { recorder.start(id); true } catch (e: Exception) {
-                                            Repo.logError("recorder", e)
-                                            Toast.makeText(ctx, L("Не вдалося увімкнути мікрофон"), Toast.LENGTH_SHORT).show()
-                                            false
-                                        }
-                                        if (!started) return@awaitEachGesture
-                                        Haptic.start(view)
-                                        SoundFx.recStart()
                                         AudioPlayer.stop()
+                                        recorder.begin(id) { e ->
+                                            val on = recording.value && recId.value == id
+                                            if (e != null) {
+                                                Repo.logError("recorder", e)
+                                                Toast.makeText(ctx, L("Не вдалося увімкнути мікрофон"), Toast.LENGTH_SHORT).show()
+                                                if (on) { recording.value = false; locked.value = false }
+                                            } else if (on) { recStart = System.currentTimeMillis(); Haptic.start(view); SoundFx.recStart() }   // «говоріть» — лише коли справді пише
+                                        }
                                         recording.value = true; recStart = System.currentTimeMillis(); dragX = 0f; dragY = 0f
                                         var crossedCancel = false
                                         while (true) {
@@ -2349,11 +2372,12 @@ private fun PinnedSheet(items: List<Msg>, onDismiss: () -> Unit, onOpen: (String
 private fun FloatingDate(day: () -> String?, show: () -> Boolean, modifier: Modifier) {
     val c = LocalChat.current
     val d = day()
-    val fa by animateFloatAsState(if (show() && d != null) 1f else 0f, tween(220), label = "fd")
-    if (fa > 0.01f && d != null) {
+    val fa = animateFloatAsState(if (show() && d != null) 1f else 0f, tween(220), label = "fd")
+    val seen by remember { androidx.compose.runtime.derivedStateOf { fa.value > 0.01f } }
+    if (seen && d != null) {
         Text(
             d, color = c.secondary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
-            modifier = modifier.padding(top = 8.dp).alpha(fa)
+            modifier = modifier.padding(top = 8.dp).graphicsLayer { alpha = fa.value }
                 .glass(Rd.s, strong = true, depth = 8.dp)
                 .padding(horizontal = 12.dp, vertical = 4.dp)
         )

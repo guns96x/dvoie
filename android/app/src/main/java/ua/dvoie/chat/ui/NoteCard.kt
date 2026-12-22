@@ -46,7 +46,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -167,7 +167,7 @@ private fun DoneMark(done: Boolean, onToggle: () -> Unit) {
         scope.launch { s.snapTo(0.6f); s.animateTo(1f, spring(0.38f, 420f)) }
         scope.launch { delay(330); onToggle() }
     }, contentAlignment = Alignment.Center) {
-        Box(Modifier.size(24.dp).scale(s.value).clip(CircleShape).background(if (on) c.accent else Color.Transparent).border(2.dp, c.accent, CircleShape), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(24.dp).graphicsLayer { scaleX = s.value; scaleY = scaleX }.clip(CircleShape).background(if (on) c.accent else Color.Transparent).border(2.dp, c.accent, CircleShape), contentAlignment = Alignment.Center) {
             if (on) Icon(Lu.Check, null, tint = Color.White, modifier = Modifier.size(15.dp))
         }
     }

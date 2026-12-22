@@ -29,6 +29,34 @@ import kotlin.math.exp
 import kotlin.math.min
 import kotlin.math.sin
 
+/**
+ * Найвища частота екрана (90/120 Гц), поки застосунок відкритий. Сама система часто лишає 60 — «Адаптивна» частота в налаштуваннях телефона
+ * піднімає її не для всіх і не для анімацій без дотику. В енергозбереженні не втручаємось.
+ */
+object FastScreen {
+    /** Для кожного вікна застосунку — чат, дзвінок, спливна відповідь. */
+    fun watch(app: android.app.Application) = app.registerActivityLifecycleCallbacks(object : android.app.Application.ActivityLifecycleCallbacks {
+        override fun onActivityResumed(a: android.app.Activity) = on(a)   // щоразу: енергозбереження могли ввімкнути, поки нас не було
+        override fun onActivityCreated(a: android.app.Activity, b: android.os.Bundle?) {}
+        override fun onActivityStarted(a: android.app.Activity) {}
+        override fun onActivityPaused(a: android.app.Activity) {}
+        override fun onActivityStopped(a: android.app.Activity) {}
+        override fun onActivitySaveInstanceState(a: android.app.Activity, b: android.os.Bundle) {}
+        override fun onActivityDestroyed(a: android.app.Activity) {}
+    })
+
+    fun on(a: android.app.Activity) = runCatching {
+        val save = a.getSystemService(android.os.PowerManager::class.java).isPowerSaveMode
+        @Suppress("DEPRECATION") val d = (if (Build.VERSION.SDK_INT >= 30) a.display else a.windowManager.defaultDisplay) ?: return@runCatching
+        val now = d.mode
+        val best = d.supportedModes.filter { it.physicalWidth == now.physicalWidth && it.physicalHeight == now.physicalHeight }.maxByOrNull { it.refreshRate }
+        val want = if (save || best == null || best.refreshRate <= 61f) 0 else best.modeId
+        if (a.window.attributes.preferredDisplayModeId != want) a.window.attributes = a.window.attributes.apply { preferredDisplayModeId = want }
+        // Android 15+: не опускати частоту анімацій заради батареї
+        if (Build.VERSION.SDK_INT >= 35) a.window.isFrameRatePowerSavingsBalanced = save
+    }.let { }
+}
+
 /** Налаштування відчуттів: звуки, вібрація, тема. */
 object Prefs {
     private lateinit var sp: android.content.SharedPreferences
@@ -319,10 +347,14 @@ object NavFx {
  * Застосовувати до самого списку, без фону: фон на ньому теж згас би.
  */
 fun androidx.compose.ui.Modifier.fadeBottom(clear: androidx.compose.ui.unit.Dp, fade: androidx.compose.ui.unit.Dp = 36.dp): androidx.compose.ui.Modifier =
+    fadeBottom(fade) { clear.toPx() }
+
+/** Те саме, але висоту знизу читаємо лише під час малювання: клавіатура їде щокадру, а екран не перебудовується. */
+fun androidx.compose.ui.Modifier.fadeBottom(fade: androidx.compose.ui.unit.Dp, clear: androidx.compose.ui.unit.Density.() -> Float): androidx.compose.ui.Modifier =
     this.graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen }
         .drawWithContent {
             drawContent()
-            val end = size.height - clear.toPx()
+            val end = size.height - clear()
             val start = end - fade.toPx()
             drawRect(androidx.compose.ui.graphics.Brush.verticalGradient(
                 0f to androidx.compose.ui.graphics.Color.Black, 1f to androidx.compose.ui.graphics.Color.Transparent,

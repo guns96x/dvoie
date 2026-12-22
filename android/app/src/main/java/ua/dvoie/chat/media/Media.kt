@@ -1,5 +1,6 @@
 package ua.dvoie.chat.media
 
+import kotlinx.coroutines.asCoroutineDispatcher
 import ua.dvoie.chat.L
 
 import android.content.ContentValues
@@ -267,13 +268,44 @@ object Media {
 
 /** Запис голосових повідомлень (AAC, як у Telegram). */
 class VoiceRecorder(private val ctx: Context) {
-    private var rec: MediaRecorder? = null
-    var file: File? = null
+    @Volatile private var rec: MediaRecorder? = null
+    @Volatile var file: File? = null
         private set
-    private var started = 0L
+    @Volatile private var started = 0L
 
-    fun start(id: String) {
+    fun start(id: String) { MediaFocus.recording(); open(id) }
+
+    // Увімкнути й зупинити мікрофон — це чекати на систему до 200 мс. У потоці екрана це завмирання, тож чат користується цими трьома:
+    // усе йде по черзі в окремому потоці, відповідь — у головному.
+    /** Почати запис; [onReady] — мікрофон уже пише (null) або не ввімкнувся. */
+    fun begin(id: String, onReady: (Exception?) -> Unit) {
         MediaFocus.recording()
+        started = System.currentTimeMillis(); pausedTotal = 0; pausedAt = 0
+        lane.execute {
+            file = null
+            val e = try { open(id); null } catch (e: Exception) { e }
+            main.post { if (e != null) MediaFocus.release("rec"); onReady(e) }
+        }
+    }
+
+    /** Закінчити; [onDone] — тривалість (−1, якщо запис не вдався) і файл. */
+    fun finish(onDone: (Long, File?) -> Unit) {
+        MediaFocus.release("rec")
+        lane.execute { val dur = halt(); val f = file; file = null; main.post { onDone(dur, f) } }
+    }
+
+    fun drop() {
+        MediaFocus.release("rec")
+        lane.execute { halt(); file?.delete(); file = null }
+    }
+
+    private companion object {
+        val lane: java.util.concurrent.ExecutorService = java.util.concurrent.Executors.newSingleThreadExecutor { Thread(it, "voice-rec").apply { isDaemon = true } }
+        val laneCtx = lane.asCoroutineDispatcher()
+        val main = android.os.Handler(android.os.Looper.getMainLooper())
+    }
+
+    private fun open(id: String) {
         // Opus (як у Telegram): утричі легший за AAC за тієї ж якості голосу.
         val opus = Build.VERSION.SDK_INT >= 29
         val f = File(Media.dir(ctx), if (opus) "$id.ogg" else "$id.m4a")
@@ -305,8 +337,8 @@ class VoiceRecorder(private val ctx: Context) {
         pausedTotal = 0; pausedAt = 0
     }
 
-    private var pausedTotal = 0L
-    private var pausedAt = 0L
+    @Volatile private var pausedTotal = 0L
+    @Volatile private var pausedAt = 0L
     val paused get() = pausedAt > 0
 
     /** Тривалість без пауз. */
@@ -316,10 +348,11 @@ class VoiceRecorder(private val ctx: Context) {
     fun resume() { val r = rec ?: return; if (pausedAt > 0) runCatching { r.resume(); pausedTotal += System.currentTimeMillis() - pausedAt; pausedAt = 0 } }
 
     /** Повертає тривалість у мс або -1, якщо запис не вдався. */
-    fun stop(): Long {
+    fun stop(): Long { if (rec != null) MediaFocus.release("rec"); return halt() }
+
+    private fun halt(): Long {
         val r = rec ?: return -1
         rec = null
-        MediaFocus.release("rec")
         val dur = elapsed()
         return try {
             if (pausedAt > 0) runCatching { r.resume() }
@@ -335,6 +368,9 @@ class VoiceRecorder(private val ctx: Context) {
         file?.delete()
         file = null
     }
+
+    /** Гучність зараз. Теж питання до системи (десятки мілісекунд, 12 разів на секунду) — не в потоці екрана. */
+    suspend fun level(): Int = kotlinx.coroutines.withContext(laneCtx) { amplitude() }
 
     fun amplitude(): Int = try { rec?.maxAmplitude ?: 0 } catch (e: Exception) { 0 }
 }

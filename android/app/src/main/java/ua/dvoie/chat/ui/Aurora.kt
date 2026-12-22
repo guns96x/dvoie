@@ -192,9 +192,9 @@ fun Modifier.glass(shape: Shape = Rd.l, strong: Boolean = false, depth: Dp = 0.d
                 else listOf(HazeTint(Aurora.base(c).copy(alpha = if (c.dark) 0.62f else 0.55f)), HazeTint(fill)),
             blurRadius = 24.dp, noiseFactor = 0.05f,
         )) {
-            // розмиваємо зменшену вдвічі картинку — на око те саме (радіус 24 dp), а роботи вчетверо менше: гортання плавне
+            // розмиваємо зменшену втричі картинку — на око те саме (радіус 24 dp), а роботи вчетверо менше: гортання плавне
             @OptIn(dev.chrisbanes.haze.ExperimentalHazeApi::class)
-            inputScale = dev.chrisbanes.haze.HazeInputScale.Fixed(0.5f)
+            inputScale = dev.chrisbanes.haze.HazeInputScale.Fixed(0.33f)
         }
     else base.background(fill)
     return filled.background(sheen).background(Grain.brush, alpha = if (c.dark) 0.35f else 0.2f).border(0.8.dp, rim, shape)
@@ -334,30 +334,54 @@ object Textures {
 fun Modifier.softShadow(shape: Shape, depth: Dp, color: Color): Modifier =
     if (depth <= 0.dp || color.alpha == 0f || android.os.Build.VERSION.SDK_INT < 28 || Aurora.noShadow) this   // до Android 9 розмиття на GPU не працює
     else this.drawWithCache {
-        val ap = androidx.compose.ui.graphics.Path().apply { addOutline(shape.createOutline(size, layoutDirection, this@drawWithCache)) }.asAndroidPath()
-        val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
-            this.color = color.toArgb()
-            maskFilter = android.graphics.BlurMaskFilter(depth.toPx(), android.graphics.BlurMaskFilter.Blur.NORMAL)
+        // Розмиття — дорога операція (рахує процесор), тому маска спільна на всі однакові кути: розмиваємо найменший зразок ОДИН раз,
+        // а під потрібний розмір лише розтягуємо його середину. Раніше кожна бульбашка мала власну, а поле, шапка чи стрічка запису
+        // розмивались наново на кожному кадрі, поки міняли розмір, — звідси йшли ривки.
+        val d = depth.toPx(); val dy = d * 0.4f; val even = { v: Float -> (kotlin.math.ceil(v / 2f) * 2f).toInt() }
+        val pad = even(d * 2.5f + dy)
+        val outline = shape.createOutline(size, layoutDirection, this@drawWithCache)
+        val rr = when (outline) {
+            is androidx.compose.ui.graphics.Outline.Rounded -> outline.roundRect
+            is androidx.compose.ui.graphics.Outline.Rectangle -> androidx.compose.ui.geometry.RoundRect(outline.rect, androidx.compose.ui.geometry.CornerRadius.Zero)
+            else -> null
         }
-        val dy = depth.toPx() * 0.4f
-        // Розмиття — дорога операція. Рахуємо тінь ОДИН раз (коли бульбашка з'явилась чи змінила розмір) у маску
-        // в половинній роздільності (1 байт на піксель), а на кожному кадрі лише малюємо її потрібним кольором.
-        // Раніше розмиття перераховувалось на кожному кадрі гортання — стрічка йшла ривками.
-        val pad = kotlin.math.ceil(depth.toPx() * 2.5f + dy).toInt()
-        val k = 0.5f
-        val mask = android.graphics.Bitmap.createBitmap(
-            ((size.width + pad * 2) * k).toInt().coerceAtLeast(1), ((size.height + pad * 2) * k).toInt().coerceAtLeast(1),
-            android.graphics.Bitmap.Config.ALPHA_8)
-        android.graphics.Canvas(mask).apply {
-            scale(k, k); translate(pad.toFloat(), pad.toFloat())
-            paint.color = android.graphics.Color.BLACK   // маска — лише форма; колір і прозорість дає tint нижче
-            save(); translate(0f, dy); drawPath(ap, paint); restore()
-            // усередині форми тіні немає (скло напівпрозоре — інакше просвічує)
-            drawPath(ap, android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
-                xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.CLEAR)
-            })
+        // далі від краю, ніж кут і розмиття, тінь уже рівна — там її можна тягти
+        val reach = if (rr == null) 0 else even(maxOf(rr.topLeftCornerRadius.x, rr.topRightCornerRadius.x, maxOf(rr.bottomLeftCornerRadius.x, rr.bottomRightCornerRadius.x)) + d * 2f + dy)
+        val sx = rr != null && size.width > reach * 2 + 8; val sy = rr != null && size.height > reach * 2 + 8
+        val tw = if (sx) reach * 2f + 8 else size.width; val th = if (sy) reach * 2f + 8 else size.height
+        val key = rr?.let { ShadeKey(it.topLeftCornerRadius.x, it.topRightCornerRadius.x, it.bottomRightCornerRadius.x, it.bottomLeftCornerRadius.x, d, tw, th) }
+        val mask = key?.let { shades.get(it) } ?: run {
+            val p = androidx.compose.ui.graphics.Path()
+            if (rr != null) p.addRoundRect(androidx.compose.ui.geometry.RoundRect(0f, 0f, tw, th, rr.topLeftCornerRadius, rr.topRightCornerRadius, rr.bottomRightCornerRadius, rr.bottomLeftCornerRadius))
+            else p.addOutline(outline)
+            shade(p.asAndroidPath(), tw, th, d, dy, pad).also { if (key != null) shades.put(key, it) }
         }
         val tint = android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG).apply { this.color = color.toArgb() }
-        val dst = android.graphics.RectF(-pad.toFloat(), -pad.toFloat(), size.width + pad, size.height + pad)
-        onDrawBehind { drawIntoCanvas { it.nativeCanvas.drawBitmap(mask, null, dst, tint) } }
+        fun cuts(stretch: Boolean, len: Float, px: Int): Pair<IntArray, FloatArray> { val e = ((pad + reach) * SHADE_K).toInt()
+            return if (stretch) intArrayOf(0, e, px - e, px) to floatArrayOf(-pad.toFloat(), reach.toFloat(), len - reach, len + pad) else intArrayOf(0, px) to floatArrayOf(-pad.toFloat(), len + pad) }
+        val (ax, bx) = cuts(sx, size.width, mask.width); val (ay, by) = cuts(sy, size.height, mask.height)
+        val cells = buildList { for (x in 0 until ax.size - 1) for (y in 0 until ay.size - 1) if (!(sx && sy && x == 1 && y == 1))   // посередині форми тіні немає
+            add(android.graphics.Rect(ax[x], ay[y], ax[x + 1], ay[y + 1]) to android.graphics.RectF(bx[x], by[y], bx[x + 1], by[y + 1])) }
+        onDrawBehind { drawIntoCanvas { cv -> cells.forEach { (s, r) -> cv.nativeCanvas.drawBitmap(mask, s, r, tint) } } }
     }
+
+private const val SHADE_K = 0.5f   // маска в половинній роздільності, 1 байт на піксель: м'якій тіні досить
+
+private data class ShadeKey(val lt: Float, val rt: Float, val rb: Float, val lb: Float, val depth: Float, val w: Float, val h: Float)
+
+private val shades = object : android.util.LruCache<ShadeKey, android.graphics.Bitmap>(4 shl 20) {
+    override fun sizeOf(key: ShadeKey, value: android.graphics.Bitmap) = value.allocationByteCount
+}
+
+/** Маска тіні: лише форма, колір і прозорість — під час малювання. Усередині самої форми тіні немає (скло напівпрозоре — інакше просвічує). */
+private fun shade(path: android.graphics.Path, w: Float, h: Float, depth: Float, dy: Float, pad: Int): android.graphics.Bitmap {
+    val mask = android.graphics.Bitmap.createBitmap(((w + pad * 2) * SHADE_K).toInt().coerceAtLeast(1), ((h + pad * 2) * SHADE_K).toInt().coerceAtLeast(1), android.graphics.Bitmap.Config.ALPHA_8)
+    android.graphics.Canvas(mask).apply {
+        scale(SHADE_K, SHADE_K); translate(pad.toFloat(), pad.toFloat())
+        save(); translate(0f, dy)
+        drawPath(path, android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { maskFilter = android.graphics.BlurMaskFilter(depth, android.graphics.BlurMaskFilter.Blur.NORMAL) })
+        restore()
+        drawPath(path, android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.CLEAR) })
+    }
+    return mask
+}

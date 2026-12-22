@@ -96,7 +96,7 @@ private fun WishesHub(nav: NavController, chats: List<Chat>) {
                 contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 170.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 items(sorted, key = { it.chatId }) { ch ->
                     val sub = wl[ch.chatId]?.let { w -> L("Мої: {0} · {1}: {2}", w.count { it.mine }, ch.peerName, w.count { !it.mine }) } ?: "…"
-                    Row(Modifier.fillMaxWidth().glass(Rd.m, strong = true, depth = 10.dp)
+                    Row(Modifier.animateItem().fillMaxWidth().glass(Rd.m, strong = true, depth = 10.dp)
                         .clickable { Haptic.tick(view); nav.navigate("wishes/${ch.chatId}") }.padding(14.dp),
                         verticalAlignment = Alignment.CenterVertically) {
                         Avatar(ch.peerName, ch.peerPhoto, ch.seed(), 44.dp)
@@ -186,7 +186,7 @@ private fun WishesSpace(nav: NavController, chatId: String?, peerName: String?) 
                 if (shown.isEmpty()) item { Text(if (tab == 0) L("Ваш список порожній. Натисніть ＋.") else L("Тут поки порожньо."), color = c.secondary, modifier = Modifier.padding(20.dp)) }
                 items(shown, key = { it.id }) { w ->
                     val d = w.data
-                    Column(Modifier.fillMaxWidth().glass(Rd.m, strong = true, depth = 10.dp).clickable(enabled = w.mine) { edit = true to w }.padding(14.dp)) {
+                    Column(Modifier.animateItem().fillMaxWidth().glass(Rd.m, strong = true, depth = 10.dp).clickable(enabled = w.mine) { edit = true to w }.padding(14.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Box(Modifier.size(34.dp).clip(RoundedCornerShape(11.dp)).background((if (d.optBoolean("star")) Color(0xFFFF5C9C) else c.accent).copy(alpha = 0.16f)), contentAlignment = Alignment.Center) {
                                 Icon(if (d.optBoolean("star")) Lu.Heart else Lu.Gift, null, tint = if (d.optBoolean("star")) Color(0xFFFF5C9C) else c.accent, modifier = Modifier.size(18.dp))

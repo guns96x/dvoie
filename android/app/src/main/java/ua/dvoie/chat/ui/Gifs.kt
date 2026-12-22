@@ -1,5 +1,6 @@
 package ua.dvoie.chat.ui
 
+import androidx.compose.ui.draw.drawBehind
 import ua.dvoie.chat.L
 
 import android.content.Context
@@ -543,7 +544,7 @@ private fun OwnGrid(items: List<Klipy.Item>, onPick: (Klipy.Item) -> Unit, onLon
             StickerImage(
                 g.preview,
                 modifier = Modifier.fillMaxWidth().aspectRatio((g.w.toFloat() / g.h.coerceAtLeast(1)).coerceIn(0.5f, 2.5f))
-                    .clip(Rd.s).combinedClickable(onClick = { Haptic.confirm(view); onPick(g) }, onLongClick = { onLong(g) })
+                    .springClick(Rd.s, 0.86f, onLongClick = { onLong(g) }) { Haptic.confirm(view); onPick(g) }
             )
         }
     }
@@ -560,10 +561,10 @@ internal fun Hint(text: String) {
 @Composable
 private fun PackChip(selected: Boolean, onClick: () -> Unit, onLong: (() -> Unit)? = null, content: @Composable () -> Unit) {
     val c = LocalChat.current
+    val lit = androidx.compose.animation.core.animateFloatAsState(if (selected) 1f else 0f, androidx.compose.animation.core.spring(0.6f, 500f), label = "pack")
     Box(
-        Modifier.size(42.dp).clip(CircleShape)
-            .background(if (selected) c.accent.copy(alpha = 0.18f) else Color.Transparent)
-            .combinedClickable(onClick = onClick, onLongClick = onLong),
+        Modifier.size(42.dp).springClick(CircleShape, 0.86f, onLongClick = onLong, onClick = onClick)
+            .drawBehind { drawCircle(c.accent, size.minDimension / 2 * (0.6f + 0.4f * lit.value), alpha = 0.18f * lit.value.coerceIn(0f, 1f)) },
         contentAlignment = Alignment.Center
     ) { content() }
 }
@@ -685,7 +686,7 @@ private fun KlipyGrid(kind: String, q: String, columns: Int, header: List<Klipy.
 private fun Modifier.favClick(
     ctx: Context, kind: String, g: Klipy.Item, view: android.view.View,
     onChanged: () -> Unit = {}, onClick: () -> Unit,
-): Modifier = combinedClickable(
+): Modifier = springClick(Rd.s, 0.86f,   // під пальцем стискається й пружинить — як смайлик
     onClick = onClick,
     onLongClick = {
         val now = StickerStore.toggleFav(ctx, kind, g)
@@ -717,7 +718,7 @@ fun PackSheet(name: String, onDismiss: () -> Unit, onSend: (Klipy.Item) -> Unit)
             ) {
                 items(pack.stickers.size) { i ->
                     val s = pack.stickers[i]
-                    StickerImage(s.url, Modifier.fillMaxWidth().aspectRatio(1f).clip(Rd.s).clickable {
+                    StickerImage(s.url, Modifier.fillMaxWidth().aspectRatio(1f).springClick(Rd.s, 0.86f) {
                         Haptic.confirm(view)
                         onSend(Klipy.Item(s.id, s.url, s.url, s.w, s.h, if (MyStickers.isOwn(pack.name)) null else pack.name)); onDismiss()
                     })

@@ -12,6 +12,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
 import androidx.test.runner.lifecycle.Stage
 import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -57,6 +58,9 @@ class RoundScrollTest {
     }
     private fun wait(label: String): Rect { var r: Rect? = null; until("немає «$label»") { r = find(label); r != null }; return r!! }
 
+    /** Те саме, але вже стоїть на місці: рядок чату саме переїжджає вгору списку, і дотик на старе місце влучив би в сусідній. */
+    private fun still(label: String): Rect { var r = wait(label); while (true) { Thread.sleep(250); val n = wait(label); if (n == r) return r; r = n } }
+
     /** Відкрити чат із кружечками й запустити верхній; повертає його місце. */
     private fun playing(body: (Rect) -> Unit) { J.launchFake("long" to true, "roundtest" to true).use {
         // кружечки — найновіші: інші тести лишають у чаті свої повідомлення, а «EX4» — узагалі не відео
@@ -64,7 +68,7 @@ class RoundScrollTest {
         until("немає тестових кружечків") { msg("RT1") != null && msg("RT2") != null }
         val now = System.currentTimeMillis()
         runBlocking { Repo.dao.update(msg("RT1")!!.copy(ts = now)); Repo.dao.update(msg("RT2")!!.copy(ts = now + 1)) }
-        wait("Оксана").let { sh("input tap ${it.centerX()} ${it.centerY()}") }
+        still("Оксана").let { sh("input tap ${it.centerX()} ${it.centerY()}") }
         wait(L("Кружечок")); Thread.sleep(1_500)
         val b = wait(L("Кружечок"))
         sh("input tap ${b.centerX()} ${b.centerY()}")
@@ -101,5 +105,33 @@ class RoundScrollTest {
         for (k in 1..3) { val a = Math.toRadians(k * 30.0); sh("input motionevent MOVE ${(x + r * Math.cos(a)).toInt()} ${(y + r * Math.sin(a)).toInt()}") }
         sh("input motionevent UP $x ${(y + r).toInt()}")
         until("крапка не перемотала") { st.progress in 0.45f..0.55f }
+    }
+
+    /** Голосове утриманням: пішло те, що сказали; короткий дотик і рух убік — нічого; два записи поспіль — два різні файли. */
+    @Test fun holdToRecord() {
+        inst.uiAutomation.grantRuntimePermission(inst.targetContext.packageName, android.Manifest.permission.RECORD_AUDIO)
+        inst.targetContext.getSharedPreferences("ui", 0).edit().putBoolean("videoMode", false).commit()   // кнопка пам'ятає режим
+        val began = System.currentTimeMillis()
+        fun mine() = runBlocking { Repo.dao.lastIn("a_b", 30) }.filter { it.fromMe && it.type == "voice" && it.ts >= began }
+        J.launchFake().use {
+            still("Оксана").let { sh("input tap ${it.centerX()} ${it.centerY()}") }
+            wait(L("Прикріпити")); Thread.sleep(1_500)
+            val dm = inst.targetContext.resources.displayMetrics
+            val y = wait(L("Прикріпити")).centerY(); val x = (dm.widthPixels - 37 * dp).toInt()
+            fun hold(ms: Int, dx: Int = 0) { sh("input swipe $x $y ${x + dx} $y $ms"); Thread.sleep(700) }
+            try {
+                hold(1_500); until("голосове не пішло") { mine().size == 1 }
+                hold(1_500); until("друге голосове не пішло") { mine().size == 2 }
+                hold(450)
+                hold(1_500, -600)
+                val all = mine()
+                assertEquals("скасоване надіслано", 2, all.size)
+                assertEquals("той самий файл двічі", 2, all.mapNotNull { it.localPath }.toSet().size)
+                all.forEach { m ->
+                    assertTrue("файл порожній", java.io.File(m.localPath!!).length() > 500)
+                    assertTrue("тривалість ${m.durationMs}", (m.durationMs ?: 0) in 900..2_600)
+                }
+            } finally { runBlocking { mine().forEach { Repo.dao.update(it.copy(deleted = true, ts = 1)) } } }
+        }
     }
 }

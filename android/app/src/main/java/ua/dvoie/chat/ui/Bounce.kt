@@ -55,6 +55,10 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.ui.unit.offset
 import ua.dvoie.chat.L
 import kotlin.math.PI
 import kotlin.math.abs
@@ -254,4 +258,60 @@ private fun Coin(eagle: Boolean, p: () -> Float, touch: Modifier) {
         // підпис з'являється, коли монета вляглась: інакше видав би результат завчасно
         Box(Modifier.padding(top = 6.dp).graphicsLayer { alpha = ((p() - 0.85f) / 0.15f).coerceIn(0f, 1f) }) { Text(name, color = c.text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold) }
     }
+}
+
+/** Відступ знизу, який читають лише під час розкладки: змінюється щокадру (панель, клавіатура), а екран не перебудовується. */
+fun Modifier.padBottom(bottom: () -> Int, extra: Dp = 0.dp): Modifier = layout { m, cs ->
+    val b = bottom() + extra.roundToPx()
+    val p = m.measure(cs.offset(vertical = -b))
+    layout(p.width, (p.height + b).coerceIn(cs.minHeight, cs.maxHeight)) { p.place(0, 0) }
+}
+
+/** Два значки на одному місці: один відкручується, другий прикручується. */
+@Composable
+fun SwapIcon(on: Boolean, a: androidx.compose.ui.graphics.vector.ImageVector, b: androidx.compose.ui.graphics.vector.ImageVector, label: String, tint: Color) {
+    val k by animateFloatAsState(if (on) 1f else 0f, spring(0.62f, 420f), label = "swap")
+    Box {
+        Icon(a, label, tint = tint, modifier = Modifier.graphicsLayer { alpha = (1f - k * 1.6f).coerceIn(0f, 1f); rotationZ = 90f * k; scaleX = 1f - 0.5f * k.coerceIn(0f, 1f); scaleY = scaleX })
+        Icon(b, null, tint = tint, modifier = Modifier.graphicsLayer { alpha = ((k - 0.38f) * 1.6f).coerceIn(0f, 1f); rotationZ = -90f * (1f - k); scaleX = 0.5f + 0.5f * k; scaleY = scaleX })
+    }
+}
+
+/** Вибраний у панелі смайл летить дугою просто до курсора в полі вводу. */
+object EmojiFly {
+    internal class Flight(val emoji: String, val from: Offset, val id: Long)
+    internal val list = androidx.compose.runtime.mutableStateListOf<Flight>()
+    /** Де зараз курсор (координати вікна); ставить поле вводу. */
+    var target: (() -> Offset?)? = null
+    private var n = 0L
+    fun start(emoji: String, from: Offset) { if (target != null && list.size < 8) list += Flight(emoji, from, n++) }
+}
+
+@Composable
+fun EmojiFlights() {
+    if (EmojiFly.list.isEmpty()) return
+    var origin by remember { androidx.compose.runtime.mutableStateOf(Offset.Zero) }
+    Box(Modifier.fillMaxSize().onGloballyPositioned { origin = it.positionInWindow() }) {
+        EmojiFly.list.forEach { f -> androidx.compose.runtime.key(f.id) { Flying(f) { origin } } }
+    }
+}
+
+@Composable
+private fun Flying(f: EmojiFly.Flight, origin: () -> Offset) {
+    val t = remember { Animatable(0f) }
+    var to by remember { androidx.compose.runtime.mutableStateOf(f.from) }
+    LaunchedEffect(Unit) {
+        try {
+            repeat(2) { androidx.compose.runtime.withFrameNanos { } }   // смайл уже в полі — знаємо, де курсор
+            to = EmojiFly.target?.invoke() ?: return@LaunchedEffect
+            t.animateTo(1f, tween(300, easing = androidx.compose.animation.core.FastOutSlowInEasing))
+        } finally { EmojiFly.list.remove(f) }
+    }
+    Text(f.emoji, fontSize = with(androidx.compose.ui.platform.LocalDensity.current) { 27.dp.toSp() }, maxLines = 1, modifier = Modifier.graphicsLayer {
+        val k = t.value; val o = origin()
+        translationX = f.from.x + (to.x - f.from.x) * k - o.x - size.width / 2
+        translationY = f.from.y + (to.y - f.from.y) * k - kotlin.math.sin(k * PI).toFloat() * 34.dp.toPx() - o.y - size.height / 2
+        scaleX = 1f - 0.34f * k + 0.25f * kotlin.math.sin(k * PI).toFloat(); scaleY = scaleX
+        alpha = if (k == 0f) 0f else ((1f - k) * 6f).coerceIn(0f, 1f)
+    })
 }

@@ -1,5 +1,6 @@
 package ua.dvoie.chat.ui
 
+import androidx.compose.ui.draw.drawBehind
 import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
@@ -229,7 +230,13 @@ fun NotesScreen(nav: NavController, chatArg: String? = null) {
 
     val ime = WindowInsets.isImeVisible
     val density = androidx.compose.ui.platform.LocalDensity.current
-    var bar by remember { mutableStateOf(130.dp) }   // поле й нижня панель разом: під ними список тане
+    var bar by remember { androidx.compose.runtime.mutableIntStateOf(with(density) { 130.dp.roundToPx() }) }   // поле й нижня панель разом: під ними список тане
+    val listPad = remember(density) { object : PaddingValues {   // клавіатура їде щокадру: відступ читає лише розкладка списку
+        override fun calculateLeftPadding(layoutDirection: androidx.compose.ui.unit.LayoutDirection) = 12.dp
+        override fun calculateRightPadding(layoutDirection: androidx.compose.ui.unit.LayoutDirection) = 12.dp
+        override fun calculateTopPadding() = 6.dp
+        override fun calculateBottomPadding() = with(density) { bar.toDp() } + 24.dp
+    } }
     Box(Modifier.fillMaxSize().auroraStatic(c)) {
         if (c.scenic) Spacer(Modifier.fillMaxWidth().height(210.dp).then(rememberScene(c, .68f)))
         Column(Modifier.fillMaxSize()) {
@@ -256,7 +263,7 @@ fun NotesScreen(nav: NavController, chatArg: String? = null) {
                     WhoPill(ch.peerName, who == ch.chatId, { Avatar(ch.peerName, ch.peerPhoto, ch.seed(), 20.dp) }) { who = ch.chatId; space = ch.chatId }
                 }
             }
-            LazyColumn(Modifier.fillMaxSize().fadeBottom(bar - 10.dp, 30.dp), contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 6.dp, bottom = bar + 24.dp),
+            LazyColumn(Modifier.fillMaxSize().fadeBottom(30.dp) { bar - 10.dp.toPx() }, contentPadding = listPad,
                 verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (late && all.any { !it.done && it.nextAt(now) > now }) item(key = "exact") {
                     Row(Modifier.fillMaxWidth().animateItem().clip(RoundedCornerShape(22.dp)).background(c.accent.copy(alpha = if (c.dark) 0.18f else 0.11f)).clickable {
@@ -289,7 +296,7 @@ fun NotesScreen(nav: NavController, chatArg: String? = null) {
                 }
             }
         }
-        Column(Modifier.align(Alignment.BottomCenter).onSizeChanged { bar = with(density) { it.height.toDp() } }.imePadding().then(if (ime) Modifier else Modifier.navigationBarsPadding()).padding(bottom = if (ime) 8.dp else 12.dp),
+        Column(Modifier.align(Alignment.BottomCenter).onSizeChanged { bar = it.height }.imePadding().then(if (ime) Modifier else Modifier.navigationBarsPadding()).padding(bottom = if (ime) 8.dp else 12.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)) {
             QuickNote(space, chats.orEmpty(), fixed = chatArg != null, seed = seed, onSeeded = { seed = null }, onSpace = { space = it },
                 onKinds = { kinds = true }, onNewGroup = { nav.navigate("newgroup") }) { kind, data -> save(space, kind, data, null) }
@@ -314,7 +321,8 @@ fun NotesScreen(nav: NavController, chatArg: String? = null) {
 private fun WhoPill(text: String, on: Boolean, icon: (@Composable () -> Unit)? = null, onClick: () -> Unit) {
     val c = LocalChat.current
     val view = LocalView.current
-    Row(Modifier.clip(CircleShape).background(if (on) c.brand else SolidColor(c.card)).clickable(role = Role.Tab) { Haptic.tick(view); onClick() }
+    val lit = androidx.compose.animation.core.animateFloatAsState(if (on) 1f else 0f, androidx.compose.animation.core.tween(180), label = "who")
+    Row(Modifier.clip(CircleShape).background(c.card).drawBehind { drawRect(c.brand, alpha = lit.value) }.clickable(role = Role.Tab) { Haptic.tick(view); onClick() }
         .padding(start = if (icon != null) 8.dp else 14.dp, end = 14.dp).height(34.dp), verticalAlignment = Alignment.CenterVertically) {
         if (icon != null) { icon(); Spacer(Modifier.width(7.dp)) }
         Text(text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = if (on) Color.White else c.text, maxLines = 1)

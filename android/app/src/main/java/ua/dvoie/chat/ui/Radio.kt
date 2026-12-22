@@ -43,7 +43,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
@@ -254,7 +254,7 @@ fun RadioBar(ch: Chat) {
     DisposableEffect(awake) { val was = v.keepScreenOn; if (awake) v.keepScreenOn = true; onDispose { v.keepScreenOn = was } }
     BackHandler { Radio.folded = true }
 
-    val press by animateFloatAsState(if (talk) 1.08f else 1f, spring(0.55f, 500f), label = "ptt")
+    val press = animateFloatAsState(if (talk) 1.08f else 1f, spring(0.55f, 500f), label = "ptt")
     val latestStart by rememberUpdatedState({ start() })
     val latestFinish by rememberUpdatedState({ send: Boolean -> finish(send) })
     val say = L("Утримуйте, щоб говорити"); val stop = L("Надіслати")
@@ -281,7 +281,7 @@ fun RadioBar(ch: Chat) {
         if (ch.isGroup) Crew(ch)
         Spacer(Modifier.height(12.dp))
         Box(
-            Modifier.size(124.dp).scale(press)
+            Modifier.size(124.dp).graphicsLayer { scaleX = press.value; scaleY = scaleX }
                 // кільце дихає з голосом
                 .drawBehind { drawCircle((if (talk && Radio.liveTalk) LiveGreen else c.accent).copy(alpha = if (talk) 0.28f else 0.14f), radius = size.minDimension / 2 + (8 + 26 * Radio.amp).dp.toPx()) }
                 .softShadow(CircleShape, if (c.dark) 18.dp else 12.dp, Aurora.glow(c, 0.6f))

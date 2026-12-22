@@ -1,5 +1,8 @@
 package ua.dvoie.chat.ui
 
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.draw.drawBehind
 import android.content.Context
 import android.graphics.RuntimeShader
 import android.os.Build
@@ -239,7 +242,7 @@ fun BoxScope.SpeedLines(s: ScrollSpeed) {
  * угору — до старіших, вниз — до новіших; далі від середини — швидше. Відпустити — м'яко зупиняється.
  */
 @Composable
-fun BoxScope.ScrollStick(list: LazyListState, flow: ScrollSpeed, show: Boolean, unread: Int, bottom: Dp) {
+fun BoxScope.ScrollStick(list: LazyListState, flow: ScrollSpeed, show: Boolean, unread: Int, bottom: () -> Int) {
     val c = LocalChat.current
     val ctx = LocalContext.current
     val view = LocalView.current
@@ -249,9 +252,10 @@ fun BoxScope.ScrollStick(list: LazyListState, flow: ScrollSpeed, show: Boolean, 
     var pull by remember { mutableFloatStateOf(0f) }   // −1 (вниз) … 1 (угору)
     var drive by remember { mutableStateOf<Job?>(null) }
 
-    val appear by animateFloatAsState(if (show || held) 1f else 0f, label = "stick")
-    val open by animateFloatAsState(if (held) 1f else 0f, spring(0.7f, Spring.StiffnessMediumLow), label = "well")
-    val lean by animateFloatAsState(pull, if (held) spring(1f, 2500f) else spring(0.45f, 500f), label = "bubble")
+    // Рух кнопки читаємо лише в розкладці й малюванні: гортання щокадру не має перебудовувати її вміст
+    val appear = animateFloatAsState(if (show || held) 1f else 0f, label = "stick")
+    val open = animateFloatAsState(if (held) 1f else 0f, spring(0.7f, Spring.StiffnessMediumLow), label = "well")
+    val lean = animateFloatAsState(pull, if (held) spring(1f, 2500f) else spring(0.45f, 500f), label = "bubble")
 
     fun speed(p: Float) = sign(p) * (0.06f * abs(p) + 0.94f * abs(p).pow(2.4f)) * TOP_SPEED * density
 
@@ -292,7 +296,10 @@ fun BoxScope.ScrollStick(list: LazyListState, flow: ScrollSpeed, show: Boolean, 
         }.also { j -> j.invokeOnCompletion { flow.asked = 0f } }
     }
 
-    if (appear < 0.01f) return
+    val seen by remember { derivedStateOf { appear.value >= 0.01f } }
+    val well by remember { derivedStateOf { open.value > 0.02f } }
+    val step by remember { derivedStateOf { (lean.value * 8).roundToInt() / 8f } }   // колір і кількість стрілок — сходинками
+    if (!seen) return
 
     // Перші два рази — коротка підказка, що це не просто кнопка
     var hint by remember { mutableStateOf(false) }
@@ -302,13 +309,13 @@ fun BoxScope.ScrollStick(list: LazyListState, flow: ScrollSpeed, show: Boolean, 
     }
     if (hint && !held) Text(
         L("Торкніться, щоб перейти донизу. Потягніть угору або вниз, щоб гортати: чим далі, тим швидше"), color = c.text, fontSize = 13.sp, lineHeight = 17.sp,
-        modifier = Modifier.align(Alignment.BottomEnd).padding(end = 68.dp, bottom = bottom + 8.dp).widthIn(max = 220.dp)
+        modifier = Modifier.align(Alignment.BottomEnd).padBottom(bottom, 8.dp).padding(end = 68.dp).widthIn(max = 220.dp)
             .glass(Rd.m, strong = true, depth = 10.dp, opaque = true).padding(horizontal = 12.dp, vertical = 8.dp)
     )
 
     Box(
-        Modifier.align(Alignment.BottomEnd).padding(end = 14.dp, bottom = bottom + 10.dp).size(44.dp)
-            .graphicsLayer { scaleX = appear; scaleY = appear }
+        Modifier.align(Alignment.BottomEnd).padBottom(bottom, 10.dp).padding(end = 14.dp).size(44.dp)
+            .graphicsLayer { scaleX = appear.value; scaleY = scaleX }
             .hopOnMore(unread, 12.dp)   // прийшло ще одне — кнопка підстрибує: є що почитати внизу
             .semantics { contentDescription = L("Вниз"); role = Role.Button; onClick { toBottom(); true } }
             .pointerInput(list) {
@@ -347,21 +354,26 @@ fun BoxScope.ScrollStick(list: LazyListState, flow: ScrollSpeed, show: Boolean, 
         contentAlignment = Alignment.Center
     ) {
         // жолоб, у якому ходить бульбашка
-        if (open > 0.02f) Box(
-            Modifier.requiredHeight(44.dp + 96.dp * open).size(width = 44.dp, height = 140.dp).graphicsLayer { alpha = open.coerceIn(0f, 1f) }
+        if (well) Box(
+            Modifier.layout { m, _ ->
+                val w = 44.dp.roundToPx(); val tall = (44.dp + 96.dp * open.value).roundToPx()
+                val p = m.measure(androidx.compose.ui.unit.Constraints.fixed(w, tall))
+                layout(w, w) { p.place(0, (w - tall) / 2) }
+            }.graphicsLayer { alpha = open.value.coerceIn(0f, 1f) }
                 .glass(CircleShape, depth = 12.dp), contentAlignment = Alignment.Center
         ) { Box(Modifier.size(width = 16.dp, height = 1.5.dp).background(c.secondary.copy(alpha = 0.5f))) }
-        val a = abs(lean).coerceAtMost(1f)
+        val a = abs(step).coerceAtMost(1f)
+        val live = { abs(lean.value).coerceAtMost(1f) }
         Box(
-            Modifier.offset { IntOffset(0, (-sign(lean) * abs(lean).pow(0.7f) * 48.dp.toPx()).roundToInt()) }.size(44.dp)
+            Modifier.offset { IntOffset(0, (-sign(lean.value) * abs(lean.value).pow(0.7f) * 48.dp.toPx()).roundToInt()) }.size(44.dp)
                 // бульбашка пружно витягується в бік руху
-                .graphicsLayer { scaleX = 1f - 0.16f * a; scaleY = 1f + 0.18f * a }
+                .graphicsLayer { scaleX = 1f - 0.16f * live(); scaleY = 1f + 0.18f * live() }
                 .glass(CircleShape, strong = true, depth = 10.dp)
-                .background(c.accent.copy(alpha = 0.75f * a)),
+                .drawBehind { drawRect(c.accent.copy(alpha = 0.75f * live())) },
             contentAlignment = Alignment.Center
         ) {
             val tint = lerp(c.text, c.onAccent, a)
-            val icon = if (lean > 0.04f) Lu.ChevronUp else Lu.ChevronDown
+            val icon = if (step > 0.04f) Lu.ChevronUp else Lu.ChevronDown
             val n = when { a > 0.66f -> 3; a > 0.3f -> 2; else -> 1 }   // більше стрілок — швидше
             repeat(n) { i -> Icon(icon, null, tint = tint, modifier = Modifier.offset(y = ((i - (n - 1) / 2f) * 8).dp).size(22.dp)) }
         }

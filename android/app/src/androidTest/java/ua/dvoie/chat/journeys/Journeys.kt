@@ -538,7 +538,7 @@ class Journeys {
                 assertEquals(names.toString(), 4, names.size)
                 assertTrue(names.toString(), names.any { it.startsWith(L("Фото") + "/") } && names.any { it == L("Файли") + "/Договір.pdf" } && names.any { it.startsWith(L("Кружечки") + "/") })
                 assertEquals("$name (2)", ua.dvoie.chat.media.FolderSink(InstrumentationRegistry.getInstrumentation().targetContext, name).name)
-            } finally { dir.deleteRecursively() }
+            } finally { dir.deleteRecursively(); ua.dvoie.chat.ui.SavedHint.state.value = null }   // картка «Збережено» накрила б фото в наступному тесті
         }
     }
 
@@ -607,7 +607,7 @@ class Journeys {
                 rule.waitDesc(t("Позначити всі прослуханими")).performClick()
                 rule.waitUntil(J.WAIT) { kotlinx.coroutines.runBlocking { dao.unheardList(ua.dvoie.chat.ui.Unheard.videoSince).isEmpty() } }
             }
-        } finally { kotlinx.coroutines.runBlocking { listOf("UNH1", "UNH2").forEach { dao.update(dao.msg(it)!!.copy(deleted = true)) } } }
+        } finally { kotlinx.coroutines.runBlocking { listOf("UNH1", "UNH2").forEach { dao.update(dao.msg(it)!!.copy(deleted = true, ts = 1)) } } }
     }
 
     /** Нагадування: «Слухати» грає просто в шторці підряд — і з різних чатів; саме нагадування зникає. */
@@ -633,7 +633,7 @@ class Journeys {
             }
         } finally {
             InstrumentationRegistry.getInstrumentation().runOnMainSync { ap.stop() }
-            kotlinx.coroutines.runBlocking { listOf("UR1", "UR2").forEach { id -> dao.msg(id)?.let { dao.update(it.copy(deleted = true)) } } }
+            kotlinx.coroutines.runBlocking { listOf("UR1", "UR2").forEach { id -> dao.msg(id)?.let { dao.update(it.copy(deleted = true, ts = 1)) } } }
         }
     }
 
@@ -656,7 +656,7 @@ class Journeys {
         } finally {
             net(true)
             InstrumentationRegistry.getInstrumentation().runOnMainSync { ap.stop() }
-            kotlinx.coroutines.runBlocking { dao.msg("UW1")?.let { dao.update(it.copy(deleted = true)) } }
+            kotlinx.coroutines.runBlocking { dao.msg("UW1")?.let { dao.update(it.copy(deleted = true, ts = 1)) } }
         }
     }
 
@@ -700,7 +700,7 @@ class Journeys {
             }
         } finally {
             InstrumentationRegistry.getInstrumentation().runOnMainSync { ap.stop(); rp.stop() }
-            kotlinx.coroutines.runBlocking { listOf("UP1", "UP2", "UP3", "UP4").forEach { id -> dao.msg(id)?.let { dao.update(it.copy(deleted = true)) } } }
+            kotlinx.coroutines.runBlocking { listOf("UP1", "UP2", "UP3", "UP4").forEach { id -> dao.msg(id)?.let { dao.update(it.copy(deleted = true, ts = 1)) } } }
         }
     }
 

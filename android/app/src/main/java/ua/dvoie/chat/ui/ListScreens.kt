@@ -244,7 +244,7 @@ fun ChatListScreen(nav: NavController) {
                 ) {
                     items(rows.take(10), key = { "f" + it.chat.chatId }) { r ->
                         Column(
-                            Modifier.width(62.dp).clip(Rd.s).clickable { nav.navigate("chat/${r.chat.chatId}") },
+                            Modifier.animateItem().width(62.dp).springClick(Rd.s, 0.92f) { nav.navigate("chat/${r.chat.chatId}") },
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
                             val ring = if (r.unread > 0) c.brand else androidx.compose.ui.graphics.SolidColor(Aurora.glassLine(c))
@@ -421,7 +421,7 @@ private fun CallsTab(nav: NavController) {
             val missed = !answered && !m.fromMe
             val secs = p.getOrNull(1)?.toLongOrNull() ?: 0L
             Row(
-                Modifier.fillMaxWidth().clip(Rd.m).clickable { nav.navigate("chat/${m.chatId}") }
+                Modifier.animateItem().fillMaxWidth().springClick(Rd.m) { nav.navigate("chat/${m.chatId}") }
                     .padding(horizontal = 12.dp, vertical = 9.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -600,7 +600,7 @@ fun SearchScreen(nav: NavController) {
         LazyColumn {
             items(results, key = { it.uid }) { p ->
                 Row(
-                    Modifier.fillMaxWidth().clickable {
+                    Modifier.animateItem().fillMaxWidth().clickable {
                         scope.launch {
                             try {
                                 val id = Repo.openChatWith(p)

@@ -128,7 +128,7 @@ fun PrefetchMedia(listState: LazyListState, feed: ua.dvoie.chat.data.Albums.Feed
 @Composable
 fun BoxScope.DateScrubber(
     listState: LazyListState, msgs: List<Msg>, itemOffset: Int,
-    top: Dp, bottom: Dp,
+    top: Dp, bottom: () -> Int,
 ) {
     if (msgs.size < 40) return
     val c = LocalChat.current
@@ -157,7 +157,7 @@ fun BoxScope.DateScrubber(
     // у довгих чатах там не відкривалось меню й не виділялось
     val from by rememberUpdatedState(frac)
     Box(
-        Modifier.align(Alignment.TopEnd).padding(top = top + 8.dp, bottom = bottom + 8.dp).width(40.dp).fillMaxHeight()
+        Modifier.align(Alignment.TopEnd).padBottom(bottom, 8.dp).padding(top = top + 8.dp).width(40.dp).fillMaxHeight()
             .onSizeChanged { areaH = it.height.toFloat() }
     ) {
         // біля найновіших ручка не потрібна: нове повідомлення саме зсуває стрічку, і вона накривала б його край

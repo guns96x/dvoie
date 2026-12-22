@@ -1,8 +1,12 @@
 package ua.dvoie.chat.ui
 
+import kotlinx.coroutines.delay
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.SpringSpec
 import android.content.Context
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -99,31 +103,39 @@ internal fun panelLevel(h: Float, up: Float, from: Int, half: Float, full: Float
  * екран, униз — назад. Висота рахується від низу екрана разом із клавіатурою, тож одна змінює іншу без стрибка.
  */
 class PanelPull(private val scope: CoroutineScope) {
-    val h = Animatable(0f)
+    /** Скільки панелі видно, px. Читати лише в розкладці й малюванні: змінюється щокадру. */
+    var h by mutableFloatStateOf(0f); private set
     var level by mutableIntStateOf(0); private set
+    /** Вкладка: смайли, GIF, стікери. */
+    var tab by mutableIntStateOf(0)
     var searching by mutableStateOf(false)
     var half = 1f; var full = 2f
-    val live by derivedStateOf { level > 0 || h.value > 0.5f }
+    val live by derivedStateOf { level > 0 || h > 0.5f }
     private var from = 0
     private var job: Job? = null
+    private var raw = 0f
+
+    private suspend fun glide(to: Float, s: SpringSpec<Float>, v0: Float = 0f) = animate(h, to, v0, s) { v, _ -> h = v }
 
     private fun px(l: Int) = when (l) { 0 -> 0f; 1 -> half; else -> full }
 
     fun to(l: Int, up: Float = 0f) {
         if (l == 0) searching = false
         level = l; job?.cancel()
-        job = scope.launch { h.animateTo(px(l), spring(if (l == 0) 1f else 0.74f, if (l == 0) 520f else 380f), up) }
+        job = scope.launch { glide(px(l), spring(if (l == 0) 1f else 0.78f, if (l == 0) 520f else 380f), up) }
     }
 
     /** Відкрити замість клавіатури заввишки [ime]: панель виростає з її місця. */
     fun open(ime: Int) {
         level = 1; job?.cancel()
-        job = scope.launch { if (ime > h.value) h.snapTo(minOf(ime.toFloat(), full)); h.animateTo(half, spring(0.74f, 380f)) }
+        job = scope.launch { if (ime > h) h = minOf(ime.toFloat(), full); glide(half, spring(0.78f, 380f)) }
     }
 
-    fun grab(ime: Int) { from = level; job?.cancel(); scope.launch { h.snapTo(max(h.value, minOf(ime.toFloat(), half))) } }
-    fun drag(dy: Float) { scope.launch { h.snapTo((h.value - dy).coerceIn(0f, full)) } }
-    fun drop(up: Float, fling: Float) { to(panelLevel(h.value, up, from, half, full, fling), up) }
+    // палець веде панель напряму, у тому ж кадрі: через корутину вона відставала б на кадр
+    fun grab(ime: Int) { from = level; job?.cancel(); h = max(h, minOf(ime.toFloat(), half)); raw = h }
+    /** Вище за край — із пружним опором, а не в стіну. */
+    fun drag(dy: Float) { raw = (raw - dy).coerceAtLeast(0f); h = if (raw <= full) raw else full + (raw - full) / (1f + (raw - full) / (full * 0.06f)) }
+    fun drop(up: Float, fling: Float) { to(panelLevel(h, up, from, half, full, fling), up) }
 
     /** Дотик до поля вводу: чекаємо клавіатуру на своєму місці й лише тоді зникаємо. */
     fun giveToKeyboard(target: () -> Int, now: () -> Int) {
@@ -131,10 +143,10 @@ class PanelPull(private val scope: CoroutineScope) {
         job = scope.launch {
             val t = withTimeoutOrNull(250) { snapshotFlow { target() }.first { it > 0 } } ?: 0
             if (t > 0) {
-                h.animateTo(t.toFloat(), spring(1f, 900f))
+                glide(t.toFloat(), spring(1f, 900f))
                 withTimeoutOrNull(500) { snapshotFlow { now() }.first { it >= t - 2 } }
-                h.snapTo(0f)
-            } else h.animateTo(0f, spring(1f, 520f))
+                h = 0f
+            } else glide(0f, spring(1f, 520f))
         }
     }
 }
@@ -145,7 +157,8 @@ fun rememberPanelPull(key: Any, top: Int): PanelPull {
     val d = LocalDensity.current
     val screen = LocalWindowInfo.current.containerSize.height
     val nav = WindowInsets.navigationBars.getBottom(d)
-    val p = remember(key) { PanelPull(scope) }
+    val ctx = LocalContext.current
+    val p = remember(key) { PanelPull(scope).apply { tab = ctx.getSharedPreferences("ui", Context.MODE_PRIVATE).getInt("panelTab", 0) } }
     // на весь екран — під шапкою чату ([top], зі смугами під нею) й полем вводу: видно, що вже набрано
     val full = with(d) { (screen - top - 78.dp.toPx()).coerceAtLeast(200.dp.toPx()) }
     val half = with(d) { minOf(372.dp.toPx() + nav, full * 0.66f) }
@@ -182,9 +195,9 @@ fun Modifier.pullsPanel(p: PanelPull, enabled: () -> Boolean = { true }, onGrab:
                     if (!on) continue
                 }
                 ch.consume()
-                val was = panelLevel(p.h.value, 0f, p.level, p.half, p.full, fling)
+                val was = panelLevel(p.h, 0f, p.level, p.half, p.full, fling)
                 p.drag(m.y)
-                if (panelLevel(p.h.value - m.y, 0f, p.level, p.half, p.full, fling) != was) Haptic.tick(view)
+                if (panelLevel(p.h, 0f, p.level, p.half, p.full, fling) != was) Haptic.tick(view)
             }
             if (on) p.drop(-v.calculateVelocity().y, fling)
         }
@@ -198,16 +211,22 @@ val LocalPanelSearch = compositionLocalOf<((Boolean) -> Unit)?> { null }
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun PanelHost(p: PanelPull, content: @Composable () -> Unit) {
+    // Смайли збираємо заздалегідь, коли чат уже відкрився й ніхто нічого не гортає: на перший рух пальця панель має бути готова
+    // (без цього її перший кадр тривав учетверо довше за інші). GIF і стікери — лише коли відкрили: вони качаються.
+    val ctx = LocalContext.current
+    val scrolling = LocalListScrolling.current
+    var warm by remember(p) { mutableStateOf(false) }
+    LaunchedEffect(p) { EmojiData.load(ctx); delay(900); snapshotFlow { scrolling.value }.first { !it }; warm = true }
     val ime = WindowInsets.ime; val nav = WindowInsets.navigationBars
     if (p.level > 0) BackHandler { if (p.searching) p.searching = false; p.to(p.level - 1) }
-    Box(Modifier.fillMaxWidth().clipToBounds().layout { m, cs ->
+    Box(Modifier.fillMaxWidth().clipToBounds().then(if (p.live) Modifier else Modifier.clearAndSetSemantics { }).layout { m, cs ->
         val i = ime.getBottom(this)
-        val shown = max(p.h.value.roundToInt() - i, nav.getBottom(this) - i).coerceIn(0, cs.maxHeight)
+        val shown = max(p.h.roundToInt() - i, nav.getBottom(this) - i).coerceIn(0, cs.maxHeight)
         // поки панель виїжджає, вміст уже має свою висоту — сітка не перебудовується щокадру
-        val inner = if (p.searching) shown else max(shown, p.half.roundToInt())
+        val inner = when { p.searching -> shown; shown > p.half * 1.12f -> max(shown, p.full.roundToInt() - i); else -> max(shown, p.half.roundToInt()) }.coerceAtMost(cs.maxHeight)
         val pl = m.measure(cs.copy(minHeight = inner, maxHeight = inner))
-        layout(pl.width, shown) { pl.place(0, 0) }
-    }) { if (p.live) content() }
+        layout(pl.width, shown) { if (p.live) pl.place(0, 0) }
+    }) { if (p.live || warm && p.tab == 0) content() }
 }
 
 /** Ручка: рівна риска, що під пальцем вигинається туди, куди тягнуть. */
@@ -216,7 +235,7 @@ fun PullHandle(p: PanelPull, modifier: Modifier = Modifier) {
     val color = LocalChat.current.secondary.copy(alpha = 0.45f)
     Canvas(modifier.size(36.dp, 10.dp)) {
         val rest = when (p.level) { 0 -> 0f; 1 -> p.half; else -> p.full }
-        val bend = ((p.h.value - rest) / 90.dp.toPx()).coerceIn(-1f, 1f) * 3.dp.toPx()
+        val bend = ((p.h - rest) / 90.dp.toPx()).coerceIn(-1f, 1f) * 3.dp.toPx()
         val y = size.height / 2; val w = 4.dp.toPx(); val x = w / 2
         val line = Path().apply { moveTo(x, y + bend); lineTo(size.width / 2, y - bend); lineTo(size.width - x, y + bend) }
         drawPath(line, color, style = Stroke(w, cap = StrokeCap.Round, join = StrokeJoin.Round))
@@ -233,10 +252,12 @@ fun MediaPanel(p: PanelPull, onEmoji: (String) -> Unit, onBackspace: () -> Unit,
     val fm = androidx.compose.ui.platform.LocalFocusManager.current
     // Відкриваємо ту вкладку, якою користувались останньою.
     val prefs = remember { ctx.getSharedPreferences("ui", Context.MODE_PRIVATE) }
-    var tab by remember { mutableIntStateOf(prefs.getInt("panelTab", 0)) }
+    val tab = p.tab
     var find by remember { mutableStateOf(false) }      // пошук смайлів
     var q by remember { mutableStateOf("") }
-    val recents = remember { EmojiRecents.load(ctx) }   // поки панель відкрита, порядок не стрибає
+    var recents by remember { mutableStateOf(EmojiRecents.load(ctx)) }   // поки панель відкрита, порядок не стрибає
+    val live = p.live
+    LaunchedEffect(live) { if (!live) { find = false; q = ""; recents = EmojiRecents.load(ctx) } }
     val pick: (Klipy.Item, Boolean) -> Unit = { item, sticker ->
         StickerStore.addRecent(ctx, if (sticker) "stickers" else "gifs", item)
         onGif(item, sticker)
@@ -274,7 +295,7 @@ fun MediaPanel(p: PanelPull, onEmoji: (String) -> Unit, onBackspace: () -> Unit,
                     } else {
                         if (tab == 0) PanelIcon(Lu.Search, L("Знайти смайл")) { find = true } else Box(Modifier.size(40.dp))
                         PanelTabs(tab, Modifier.weight(1f).padding(horizontal = 8.dp)) { i ->
-                            Haptic.tick(view); tab = i; prefs.edit().putInt("panelTab", i).apply()
+                            Haptic.tick(view); p.tab = i; prefs.edit().putInt("panelTab", i).apply()
                         }
                         if (tab == 0) PanelIcon(Lu.Delete, L("Стерти")) { onBackspace() } else Box(Modifier.size(40.dp))
                     }
@@ -283,7 +304,7 @@ fun MediaPanel(p: PanelPull, onEmoji: (String) -> Unit, onBackspace: () -> Unit,
             Box(Modifier.weight(1f).fillMaxWidth().nestedScroll(pullDown).navigationBarsPadding()) {
                 when (tab) {
                     0 -> if (find && q.isNotBlank()) EmojiFound(q, Modifier.padding(horizontal = 8.dp), emoji)
-                        else EmojiGrid(null, Modifier.padding(horizontal = 8.dp), recents, emoji)
+                        else EmojiGrid(null, Modifier.padding(horizontal = 8.dp), recents, p, emoji)
                     1 -> GifTab { pick(it, false) }
                     else -> StickerTab(onSharePack) { pick(it, true) }
                 }
