@@ -1,5 +1,6 @@
 package ua.dvoie.chat.ui
 
+import kotlinx.coroutines.flow.first
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.fillMaxWidth
 
@@ -109,7 +110,7 @@ fun AuroraBackground(modifier: Modifier = Modifier, variant: Int = 0, content: @
             else Modifier.matchParentSize().then(rememberScene(c, if (c.horizon) .57f else .62f, .82f)))
     }
     if (c.horizon) {
-        Box(modifier.background(c.bg)) { scene(); content() }
+        Box(modifier.background(c.bg).wakes()) { scene(); content() }
         return
     }
     val cols = Aurora.blobs(c)
@@ -118,15 +119,23 @@ fun AuroraBackground(modifier: Modifier = Modifier, variant: Int = 0, content: @
     val still = look != null && !look.animated
     // Плями пливуть повільно (оберт — 30 с, до ~16 px/с): ~15 оновлень на секунду оку не відрізнити від 60,
     // а перемальовувати три великі градієнти на весь екран щокадру — зайва робота відеочипа й батарея.
-    val phase = remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
+    // Ніхто не торкався 20 с або енергозбереження — плями плавно спиняються ([Awake]) і екран не перемальовується зовсім.
+    val phase = remember { androidx.compose.runtime.mutableFloatStateOf(1f) }
     LaunchedEffect(still) {
         if (still) return@LaunchedEffect
+        fun go() = Awake.on.value && !Awake.save.value
+        var speed = 0f; var last = 0L
         while (true) {
-            androidx.compose.runtime.withFrameMillis { ms -> phase.floatValue = (ms % 30_000L) / 30_000f * 6.2832f }
+            if (speed < .02f && !go()) { speed = 0f; last = 0L; androidx.compose.runtime.snapshotFlow { go() }.first { it } }
+            androidx.compose.runtime.withFrameMillis { ms ->
+                val dt = if (last == 0L) 0f else (ms - last).coerceAtMost(100L).toFloat(); last = ms
+                speed += ((if (go()) 1f else 0f) - speed) * dt / 800f
+                phase.floatValue = (phase.floatValue + dt / 30_000f * 6.2832f * speed) % 6.2832f
+            }
             kotlinx.coroutines.delay(60)
         }
     }
-    Box(modifier.background(Aurora.base(c))) {
+    Box(modifier.background(Aurora.base(c)).wakes()) {
         // Плями — в окремому шарі: щокадрово перемальовується лише він, а не весь екран зі склом і тінями
         Spacer(Modifier.matchParentSize().graphicsLayer().drawBehind {
             val ph = if (still) 1f else phase.value

@@ -107,6 +107,15 @@ class RoundScrollTest {
         until("крапка не перемотала") { st.progress in 0.45f..0.55f }
     }
 
+    /** Згорнули застосунок — рухоме (плями тла, беззвучні кружечки) спить і не їсть батарею; повернулись — рухається. */
+    @Test fun sleepsInBackground() = J.launchFake().use { s ->
+        until("не прокинулось") { ua.dvoie.chat.ui.Awake.on.value }
+        s.moveToState(androidx.lifecycle.Lifecycle.State.CREATED)
+        until("не заснуло") { !ua.dvoie.chat.ui.Awake.on.value }
+        s.moveToState(androidx.lifecycle.Lifecycle.State.RESUMED)
+        until("не прокинулось знову") { ua.dvoie.chat.ui.Awake.on.value }
+    }
+
     /** Голосове утриманням: пішло те, що сказали; короткий дотик і рух убік — нічого; два записи поспіль — два різні файли. */
     @Test fun holdToRecord() {
         inst.uiAutomation.grantRuntimePermission(inst.targetContext.packageName, android.Manifest.permission.RECORD_AUDIO)

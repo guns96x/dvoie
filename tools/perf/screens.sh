@@ -15,6 +15,9 @@ try "чат: гортання" "input swipe 540 700 540 1700 120; sleep 0.7; inp
 try "чат: шапка" "input tap 400 225; sleep 0.8; input keyevent 4; sleep 0.6"
 adb shell "input swipe 540 1700 540 700 100; input swipe 540 1700 540 700 100; sleep 1"
 try "чат: клавіатура" "input tap 480 2230; sleep 1.2; input keyevent 4; sleep 0.8"
+adb shell "input tap 480 2230; sleep 1.2"
+try "чат: набір тексту" "for i in a b c d e f g h; do input text \$i; sleep 0.1; done; sleep 0.4"
+adb shell "for i in 1 2 3 4 5 6 7 8; do input keyevent 67; done; input keyevent 4; sleep 0.8"
 try "чат: запис голосового" "input swipe 990 2230 990 2230 1500; sleep 0.8"
 go chats
 try "чати: гортання" "input swipe 540 1700 540 700 120; sleep 0.7; input swipe 540 700 540 1700 120; sleep 0.7"

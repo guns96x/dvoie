@@ -410,6 +410,8 @@ fun Bubble(
                 contentAlignment = Alignment.Center
             ) { if (selected) Icon(Lu.Check, null, tint = Color.White, modifier = Modifier.size(16.dp)) }
         }
+        // «вистрибує» щокадру — в окремій межі, щоб не перебудовувати всю бульбашку
+        OwnIn {
         if (pop.value > 0f) {
             val v = pop.value
             val sc = if (v < 0.35f) 0.3f + 0.95f * (v / 0.35f) else 1.25f - 0.25f * ((v - 0.35f) / 0.65f)
@@ -426,6 +428,7 @@ fun Bubble(
                 }.clip(CircleShape).background(androidx.compose.ui.graphics.lerp(c.chip.copy(alpha = 1f), c.accent, ready.value.coerceIn(0f, 1f))),
             contentAlignment = Alignment.Center
         ) { Icon(Lu.Reply, null, tint = Color.White, modifier = Modifier.size(18.dp)) }
+        }
 
         Column(
             Modifier.fillMaxWidth().padding(start = if (selecting && !out) 40.dp else 0.dp).offset { IntOffset(drag.value.roundToInt(), 0) }
@@ -448,7 +451,7 @@ fun Bubble(
                 // Подвійний тап лише на тексті: інакше фото/відео/голосові відкривались би із затримкою
                 onDoubleClick = if (m.type == "text" && !m.once) ({ Haptic.tick(view); like() }) else null,
             )
-            if (!m.once && (bigEmoji || m.type == "sticker" || m.type == "round")) Box {
+            if (!m.once && (bigEmoji || m.type == "sticker" || m.type == "round")) OwnIn { Box {
                 Column(click.padding(horizontal = 8.dp), horizontalAlignment = Alignment.End) {
                     ForwardedLabel(m, androidx.compose.ui.graphics.Color.White, onScrim = true)
                     // Файл кружечка зник із телефона (почистили пам'ять, збій запису) — замість порожнього чи чорного кола
@@ -492,7 +495,7 @@ fun Bubble(
                 }
                 // Кружечок сам ловить дотик (відтворення, перемотування) — у режимі виділення накриваємо його, інакше не вибрати
                 if (selecting) SelectOverlay(Modifier.matchParentSize(), onToggleSelect)
-            } else Box(
+            } } else OwnIn { Box(
                 Modifier.onSizeChanged { bubbleW = it.width }.widthIn(max = 318.dp).then(
                     // Бульбашки «висять» над фоном: вихідні — з кольоровою тінню, вхідні — з м'якою
                     if (out) Modifier.softShadow(shape, if (c.dark) 8.dp else 5.dp, Aurora.glow(c, 0.32f))
@@ -558,7 +561,7 @@ fun Bubble(
                 }
                 // У режимі виділення дотик по будь-якому місцю бульбашки лише виділяє (кнопки всередині не спрацьовують)
                 if (selecting) SelectOverlay(Modifier.matchParentSize(), onToggleSelect)
-            }
+            } }
             // Не надіслалось. Текст — як у Telegram: лише червоний «!» біля часу, тап по бульбашці = повтор (і плашка над чатом).
             // Медіа — тихий підпис під бульбашкою (тап по кружечку/відео/голосовому керує плеєром, тож «тап = повтор» там не працює)
             if (out && m.status == -1 && !selecting) {
@@ -569,6 +572,7 @@ fun Bubble(
                 }
                 if (m.type != "text" || fileGone) FailedRow(fileGone) { Haptic.tick(view); onRetry(m) }
             }
+            OwnIn {
             // Печатки — відбиток на зовнішньому нижньому куточку бульбашки (не на тексті й не на часі);
             // щойно поставлена «притискається»
             val seals = listOfNotNull(m.sealPeer, m.sealMine).distinct()
@@ -615,6 +619,7 @@ fun Bubble(
                         )
                     } }
                 }
+            }
             }
         }
     }

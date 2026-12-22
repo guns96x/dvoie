@@ -13,6 +13,7 @@ import androidx.compose.runtime.Composable
 import androidx.navigation.compose.composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.drawWithContent
@@ -38,15 +39,16 @@ object FastScreen {
     fun watch(app: android.app.Application) = app.registerActivityLifecycleCallbacks(object : android.app.Application.ActivityLifecycleCallbacks {
         override fun onActivityResumed(a: android.app.Activity) = on(a)   // щоразу: енергозбереження могли ввімкнути, поки нас не було
         override fun onActivityCreated(a: android.app.Activity, b: android.os.Bundle?) {}
-        override fun onActivityStarted(a: android.app.Activity) {}
+        override fun onActivityStarted(a: android.app.Activity) = Awake.shown(1)
         override fun onActivityPaused(a: android.app.Activity) {}
-        override fun onActivityStopped(a: android.app.Activity) {}
+        override fun onActivityStopped(a: android.app.Activity) = Awake.shown(-1)
         override fun onActivitySaveInstanceState(a: android.app.Activity, b: android.os.Bundle) {}
         override fun onActivityDestroyed(a: android.app.Activity) {}
     })
 
     fun on(a: android.app.Activity) = runCatching {
         val save = a.getSystemService(android.os.PowerManager::class.java).isPowerSaveMode
+        Awake.save.value = save
         @Suppress("DEPRECATION") val d = (if (Build.VERSION.SDK_INT >= 30) a.display else a.windowManager.defaultDisplay) ?: return@runCatching
         val now = d.mode
         val best = d.supportedModes.filter { it.physicalWidth == now.physicalWidth && it.physicalHeight == now.physicalHeight }.maxByOrNull { it.refreshRate }
@@ -55,6 +57,43 @@ object FastScreen {
         // Android 15+: не опускати частоту анімацій заради батареї
         if (Build.VERSION.SDK_INT >= 35) a.window.isFrameRatePowerSavingsBalanced = save
     }.let { }
+}
+
+/**
+ * Чи є кому дивитися: застосунок на екрані й людина торкалася його щойно. Те, що рухається саме (плями тла, беззвучні кружечки),
+ * працює лише тоді, — інакше воно марно їсть батарею: раніше кружечки декодувалися навіть у згорнутому застосунку.
+ */
+object Awake {
+    private const val FOR = 20_000L
+    private val h = android.os.Handler(android.os.Looper.getMainLooper())
+    private val sleep = Runnable { on.value = false }
+    private var windows = 0
+    val on = mutableStateOf(false)
+    /** Енергозбереження: саме нічого не рухається. */
+    val save = mutableStateOf(false)
+    /** Пишемо голосове чи кружечок: камері й мікрофону — усі сили. */
+    val recording = mutableStateOf(false)
+
+    fun touch() {
+        if (windows <= 0) return
+        on.value = true
+        h.removeCallbacks(sleep); h.postDelayed(sleep, FOR)
+    }
+
+    fun shown(d: Int) {
+        windows = (windows + d).coerceAtLeast(0)
+        if (windows > 0) touch() else { h.removeCallbacks(sleep); on.value = false }
+    }
+}
+
+/** Дотики будь-де на екрані не дають тому, що рухається саме, заснути ([Awake]); самі дотики йдуть далі. */
+fun Modifier.wakes(): Modifier = pointerInput(Unit) {
+    awaitPointerEventScope {
+        while (true) {
+            val e = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+            if (e.type == androidx.compose.ui.input.pointer.PointerEventType.Press || e.type == androidx.compose.ui.input.pointer.PointerEventType.Release) Awake.touch()
+        }
+    }
 }
 
 /** Налаштування відчуттів: звуки, вібрація, тема. */
@@ -403,3 +442,15 @@ object Rd {
  */
 fun androidx.navigation.NavGraphBuilder.screen(route: String, content: @Composable (androidx.navigation.NavBackStackEntry) -> Unit) =
     composable(route) { e -> content(e) }
+
+/**
+ * Невидима межа: частина екрана, що перебудовується окремо. Місця не займає й нічого не малює, але стан, прочитаний усередині,
+ * зачіпає лише її: набір тексту не чіпає шапку, шторка — список. Заодно вміст стає окремою функцією, і великий екран
+ * не впирається в межу, після якої Android функцію не компілює (`tools/perf/huge.py`).
+ */
+@androidx.compose.runtime.Composable
+fun Own(content: @androidx.compose.runtime.Composable () -> Unit) = content()
+
+/** Те саме всередині Box чи Column: [content] бачить їхні `align`, `weight`. */
+@androidx.compose.runtime.Composable
+fun <S> S.OwnIn(content: @androidx.compose.runtime.Composable S.() -> Unit) = content()

@@ -43,12 +43,15 @@ android {
         ndk { abiFilters += listOf("arm64-v8a") }
     }
 
+    // Для вирізання налагоджувальних даних із нативних бібліотек: без цієї версії NDK Gradle мовчки лишає їх (libsignal — 74 МБ замість 6)
+    ndkVersion = "27.2.12479018"
+
     packaging {
         // Signal-бібліотека везе ще й версії для комп'ютерів і тестові — у телефон вони не потрібні.
         resources { excludes += listOf("libsignal_jni*.so", "libsignal_jni*.dylib", "signal_jni*.dll", "assets/acknowledgments/libsignal-testing.md") }
         jniLibs {
             excludes += listOf("**/libsignal_jni_testing.so")
-            useLegacyPackaging = true // стискати нативні бібліотеки в APK: оновлення важить у рази менше
+            useLegacyPackaging = false // система бере бібліотеки просто з APK: не лежать на телефоні двічі, запуск швидший; завантаження стискає сам Play
         }
     }
 
@@ -89,6 +92,8 @@ android {
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             // Лише для перевірки на емуляторі: .\gradlew.bat :app:bundlePlay -PemuAbi
             if (project.hasProperty("emuAbi")) ndk { abiFilters += listOf("x86_64") }
+            // Імена функцій нативних бібліотек — окремо, лише для Play Console (падіння читаються), у телефон не їдуть
+            ndk { debugSymbolLevel = "SYMBOL_TABLE" }
         }
     }
 

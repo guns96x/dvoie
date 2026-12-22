@@ -66,11 +66,26 @@ class DvoieApp : Application(), SingletonImageLoader.Factory {
         Repo.scope.launch(kotlinx.coroutines.Dispatchers.IO) { runCatching { deleteSharedPreferences("transcribe"); deleteSharedPreferences("ai") } }
         // падіння з минулого запуску — у журнал помилок (коли буде вхід і мережа)
         Repo.scope.launch { kotlinx.coroutines.delay(8_000); ua.dvoie.chat.data.CrashLog.flush(this@DvoieApp) }
+        Repo.scope.launch(kotlinx.coroutines.Dispatchers.IO) { kotlinx.coroutines.delay(30_000); runCatching { tidyCache() } }
         ua.dvoie.chat.ui.Capsules.schedule(this)
         ua.dvoie.chat.ui.Memories.init(this)
         ua.dvoie.chat.ui.Unheard.init(this)
         ua.dvoie.chat.data.BackOnline.init(this)
         ua.dvoie.chat.data.mesh.Mesh.init(this)
+    }
+
+    /**
+     * Тимчасове, що пережило свою справу: знімки з камери й редактора (надіслане вже скопійовано в папку чатів), недокачане,
+     * перші кадри кружечків, яких давно не бачили. Раніше лежало, доки Android сам не почистить кеш.
+     */
+    private fun tidyCache(now: Long = System.currentTimeMillis()) {
+        val day = 86_400_000L
+        fun old(f: java.io.File, days: Int) = f.isFile && now - f.lastModified() > days * day
+        for ((dir, days) in listOf("camera" to 3, "edited" to 3, "backup" to 3, "rframes" to 30))
+            cacheDir.resolve(dir).listFiles()?.forEach { if (old(it, days)) it.delete() }
+        cacheDir.listFiles()?.forEach { f ->
+            if ((f.name.startsWith("pack_") || f.name.startsWith("kb_") || f.name.endsWith(".enc") || f.name.endsWith(".dl")) && old(f, 3)) f.delete()
+        }
     }
 
     override fun newImageLoader(context: PlatformContext): ImageLoader =
@@ -80,6 +95,6 @@ class DvoieApp : Application(), SingletonImageLoader.Factory {
                 if (android.os.Build.VERSION.SDK_INT >= 28) add(coil3.gif.AnimatedImageDecoder.Factory()) else add(coil3.gif.GifDecoder.Factory())
             }
             .crossfade(true)
-            .diskCache { coil3.disk.DiskCache.Builder().directory(cacheDir.resolve("image_cache").toOkioPath()).maxSizeBytes(300L * 1024 * 1024).build() }
+            .diskCache { coil3.disk.DiskCache.Builder().directory(cacheDir.resolve("image_cache").toOkioPath()).maxSizeBytes(150L * 1024 * 1024).build() }
             .build()
 }

@@ -683,7 +683,6 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
         val dens = androidx.compose.ui.platform.LocalDensity.current
         var topH by remember { mutableIntStateOf(0) }
         var botH by remember { mutableIntStateOf(0) }
-        val topPad = with(dens) { topH.toDp() }
         // Низ (поле вводу, панель смайлів, клавіатура) змінюється щокадру: читаємо його лише в розкладці, інакше перебудовувався б увесь екран
         val bottomPx = remember { { botH } }
         val listPad = remember(dens) { object : PaddingValues {
@@ -695,7 +694,9 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
         // ---- Повідомлення ----
         val speed = rememberScrollSpeed(listState)
         val listScrolling = remember { androidx.compose.runtime.derivedStateOf { listState.isScrollInProgress } }
+        OwnIn {
         Box(Modifier.fillMaxSize().then(if (c.horizon) Modifier else Modifier.hazeSource(hz))) {
+        val topPad = with(dens) { topH.toDp() }
           androidx.compose.runtime.CompositionLocalProvider(LocalListScrolling provides listScrolling) {
             LazyColumn(
                 state = listState, reverseLayout = true, modifier = Modifier.fillMaxSize().speedBlur(speed),
@@ -809,15 +810,18 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
             SpeedLines(speed)
             ScrollWhen(listState, speed, topPad) { i -> feed.items.getOrNull(i - typingOffset)?.ts }
         }
+        }
 
         val edge = Aurora.base(c)
         androidx.compose.runtime.CompositionLocalProvider(LocalHaze provides (if (c.horizon || Aurora.noHaze) null else hz)) {
+        OwnIn {
         Column(
             Modifier.align(Alignment.TopCenter).fillMaxWidth().onSizeChanged { topH = it.height }
                 // м'яке згасання стрічки під шапкою
                 .background(Brush.verticalGradient(0f to edge, 0.66f to edge.copy(alpha = 0.95f), 0.84f to edge.copy(alpha = 0.6f), 1f to edge.copy(alpha = 0f)))
         ) {
         // ---- Верхня панель ----
+        OwnIn {
         if (selecting) {
             val view = LocalView.current
             Row(
@@ -966,6 +970,7 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
                 Spacer(Modifier.height(8.dp))
             }
         }
+        }
         // Заблокований співрозмовник — плашка з «Розблокувати»
         if (ua.dvoie.chat.data.Blocks.isBlocked(ch?.peerUid)) Row(
             Modifier.padding(horizontal = 12.dp, vertical = 4.dp).fillMaxWidth().glass(Rd.m, depth = 8.dp)
@@ -1087,10 +1092,12 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
         }
 
         }
+        }
         VideoNoteOverlay(vc, onSend = {
             SoundFx.recStop()
             vc.finish(true) { f, dur -> if (f != null) { Repo.sendRound(chatId, f.nameWithoutExtension, f, dur, replyTo?.id, sendAt = takeArmed()); replyTo = null } }
         })
+        OwnIn {
         Column(
             Modifier.align(Alignment.BottomCenter).fillMaxWidth().onSizeChanged { botH = it.height }
                 .background(Brush.verticalGradient(listOf(edge.copy(alpha = 0f), edge.copy(alpha = 0.6f), edge.copy(alpha = 0.92f))))
@@ -1221,13 +1228,14 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
             onLocation = { locSheet = true },
         )
         }
+        }
         // поверх поля вводу: жолоб маніпулятора заходить на нього
         if (!selecting) ScrollStick(listState, speed, showDown, newWhileAway, bottomPx)
         }
     }
 
     // ---- Розгорнута шапка — поверх усього чату: рівне затемнення всього екрана, панель випадає згори ----
-    run {
+    OwnIn {
         val hv = LocalView.current
         val online = pr?.online == true
         val scrimA = animateFloatAsState(if (expanded) 1f else 0f, tween(180), label = "hscrim")
@@ -1314,6 +1322,7 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
     EmojiFlights()
     }
 
+    Own {
     if (locSheet) ua.dvoie.chat.geo.LocationSheet(chatId) { locSheet = false }
     packImport?.let { m ->
         GlassDialog(
@@ -1537,6 +1546,7 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
             },
             dismissButton = { TextButton({ deleteFor = null }) { Text(L("Скасувати")) } }
         )
+    }
     }
 }
 
@@ -1798,6 +1808,7 @@ private fun InputBar(
     LaunchedEffect(hint) { if (hint) { delay(2200); hint = false } }
     // Запис кружечка — та сама стрічка внизу, що й для голосового
     val videoRec = vc.active
+    DisposableEffect(recording.value || videoRec) { Awake.recording.value = recording.value || videoRec; onDispose { Awake.recording.value = false } }
     LaunchedEffect(videoRec) { while (vc.active) { recNow = System.currentTimeMillis(); delay(100) } }
     val btnScale = animateFloatAsState(
         if (recording.value && !locked.value) 1.06f + amp * 0.16f else 1f,

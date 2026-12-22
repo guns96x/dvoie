@@ -1,4 +1,4 @@
-Smoother everywhere: the app now uses your screen's full refresh rate (up to 120 Hz), the emoji panel follows your finger, voice recording starts without a freeze.
-Unplayed messages play right in the list: “Play all”, seek, speed, reactions and replies in the same row.
-“Listen” button in the reminder.
+Smoother: full screen refresh rate (up to 120 Hz), the emoji panel follows your finger, voice recording starts without a freeze.
+Lighter: the download is a third smaller, and the app no longer spends battery on video in the background.
+Unplayed messages play right in the list: “Play all” runs voice and video notes in a row. “Listen” is in the reminder too.
 Little touches: emoji fly into your message, stickers spring under your finger.

@@ -455,8 +455,10 @@ fun RoundVideo(
     onWant: () -> Unit = {},
     onPlay: () -> Unit = {},
 ) {
-    val rs by ua.dvoie.chat.media.RoundPlayer.state.collectAsState()
-    val active = rs.id == id
+    val player = ua.dvoie.chat.media.RoundPlayer.state.collectAsState()
+    val rs by player   // стан міняється 12 разів на секунду: читати лише там, де малюємо, решта — через похідні
+    val active by remember(id) { androidx.compose.runtime.derivedStateOf { player.value.id == id } }
+    val playing by remember { androidx.compose.runtime.derivedStateOf { player.value.playing } }
 
     // Під час швидкого гортання не створюємо плеєр для кожного кружечка, що пролітає повз.
     // І не запускаємо новий, поки список ще гортається: прев'ю стартує, щойно стрічка зупинилась (плавність, GUIDE).
@@ -491,8 +493,15 @@ fun RoundVideo(
                 val preview = remember { arrayOfNulls<RoundPreview>(1) }
                 val surf = remember { arrayOfNulls<Surface>(1) }
                 val view = remember { arrayOfNulls<TextureView>(1) }
+                // Беззвучні грають, лише поки є кому дивитися й ніщо важливіше не потребує сил
+                val call by ua.dvoie.chat.call.CallManager.session.collectAsState()
+                val run by remember { androidx.compose.runtime.derivedStateOf {
+                    Awake.on.value && !Awake.save.value && !Awake.recording.value && !player.value.playing && call == null } }
+                if (!active) LaunchedEffect(run) { preview[0]?.run(run) }
                 var shown by remember { mutableStateOf(false) }   // перший кадр відео вже на екрані
-                if (active) LaunchedEffect(rs.videoW, rs.videoH) { view[0]?.let { centerCrop(it, rs.videoW, rs.videoH) } }
+                if (active) LaunchedEffect(Unit) {
+                    androidx.compose.runtime.snapshotFlow { player.value.videoW to player.value.videoH }.collect { (w, h) -> view[0]?.let { centerCrop(it, w, h) } }
+                }
                 DisposableEffect(Unit) {
                     onDispose {
                         preview[0]?.release(null)
@@ -545,7 +554,7 @@ fun RoundVideo(
                                         ua.dvoie.chat.media.RoundPlayer.state.value.let { s -> post { centerCrop(this@apply, s.videoW, s.videoH) } }
                                         return
                                     }
-                                    preview[0] = RoundPreview(this@apply).also { it.start(path, sf) }
+                                    preview[0] = RoundPreview(this@apply, path, sf).also { it.run(run) }
                                 }
                                 override fun onSurfaceTextureSizeChanged(st: SurfaceTexture, w: Int, h: Int) {}
                                 override fun onSurfaceTextureDestroyed(st: SurfaceTexture): Boolean {
@@ -569,6 +578,7 @@ fun RoundVideo(
                 ) }
                 if (!shown && still != null) androidx.compose.foundation.Image(still, null, Modifier.size(sizeDp).clip(CircleShape),
                     contentScale = androidx.compose.ui.layout.ContentScale.Crop)
+                else if (!shown) Box(Modifier.size(sizeDp).clip(CircleShape).background(Color(0x33000000)))   // відео не читається — коло, а не порожнє місце
             }
             if (active) {
                 Canvas(Modifier.size(sizeDp)) {
@@ -580,7 +590,7 @@ fun RoundVideo(
                     )
                     drawCircle(Color.White, 7.dp.toPx(), center + roundHead(rs.progress, this.size.width / 2 - 4.dp.toPx()))
                 }
-                if (!rs.playing) Box(Modifier.clip(CircleShape).background(LocalChat.current.scrim).padding(10.dp)) {
+                if (!playing) Box(Modifier.clip(CircleShape).background(LocalChat.current.scrim).padding(10.dp)) {
                     Icon(Lu.PlayFill, null, tint = Color.White, modifier = Modifier.size(26.dp))
                 }
             } else {
@@ -623,7 +633,7 @@ val LocalListScrolling = androidx.compose.runtime.staticCompositionLocalOf<andro
  * (плеєр повертається в пул, а не створюється заново на кожен кружечок). Усе — у власному фоновому потоці плеєрів:
  * готування й звільнення на головному давали ривки під час гортання чату з кружечками.
  */
-class RoundPreview(private val tv: TextureView) {
+class RoundPreview(private val tv: TextureView, private val path: String, private val sf: Surface) {
     private var p: androidx.media3.exoplayer.ExoPlayer? = null
     private var lis: androidx.media3.common.Player.Listener? = null
     @Volatile private var dead = false
@@ -631,13 +641,22 @@ class RoundPreview(private val tv: TextureView) {
     @Volatile var size = 0 to 0
         private set
 
-    fun start(path: String, sf: Surface) { PreviewPool.h.post {
+    /** Грати чи стояти на кадрі. Плеєр беремо, лише коли справді треба грати. */
+    fun run(v: Boolean) { PreviewPool.h.post {
         if (dead) return@post
-        val pl = PreviewPool.take() ?: return@post          // усі плеєри зайняті — лишається перший кадр
+        val pl = p
+        if (pl != null) pl.playWhenReady = v
+        else if (v) PreviewPool.take()?.let(::begin) ?: PreviewPool.wait(this)          // усі плеєри зайняті — перший кадр, поки не звільниться
+        else PreviewPool.forget(this)
+    } }
+
+    internal fun begin(pl: androidx.media3.exoplayer.ExoPlayer) {
         val l = object : androidx.media3.common.Player.Listener {
             override fun onVideoSizeChanged(v: androidx.media3.common.VideoSize) {
                 val w = v.width; val hh = v.height; size = w to hh; tv.post { centerCrop(tv, w, hh) }
             }
+            // декодер забрала система (дзвінок, камера, довго згорнутий застосунок) — віддаємо плеєр, наступний [run] візьме новий
+            override fun onPlayerError(e: androidx.media3.common.PlaybackException) { drop() }
         }
         runCatching {
             pl.addListener(l)
@@ -645,16 +664,21 @@ class RoundPreview(private val tv: TextureView) {
             val uri = if (path.startsWith("/")) android.net.Uri.fromFile(java.io.File(path)) else android.net.Uri.parse(path)
             pl.setMediaItem(androidx.media3.common.MediaItem.fromUri(uri))
             pl.prepare(); pl.playWhenReady = true
-        }.onFailure { pl.removeListener(l); PreviewPool.give(pl); return@post }
+        }.onFailure { pl.removeListener(l); PreviewPool.give(pl); return }
         p = pl; lis = l
-    } }
+    }
+
+    private fun drop() {
+        val pl = p ?: return
+        lis?.let(pl::removeListener); p = null; lis = null
+        PreviewPool.give(pl)
+    }
 
     /** Зупинити й повернути плеєр у пул (повторний виклик безпечний); st — поверхня, яку звільнити вже після плеєра. */
     fun release(st: SurfaceTexture?) {
         dead = true
         PreviewPool.h.post {
-            p?.let { pl -> lis?.let(pl::removeListener); PreviewPool.give(pl) }
-            p = null; lis = null
+            PreviewPool.forget(this); drop()
             st?.let { runCatching { it.release() } }
         }
     }
@@ -665,11 +689,14 @@ class RoundPreview(private val tv: TextureView) {
  * без звукової доріжки й аудіофокусу, по колу. Усі виклики — лише в потоці [h]; простоюючі звільняються за хвилину.
  */
 object PreviewPool {
-    private const val MAX = 3
+    private const val MAX = 2
     private val thread = android.os.HandlerThread("round-preview").apply { start() }
     val h = android.os.Handler(thread.looper)
     private val idle = ArrayDeque<androidx.media3.exoplayer.ExoPlayer>()
     private var made = 0
+    private val waiting = ArrayDeque<RoundPreview>()
+    fun wait(p: RoundPreview) { if (p !in waiting) waiting.addLast(p) }
+    fun forget(p: RoundPreview) { waiting.remove(p) }
     private val trim = Runnable { while (idle.isNotEmpty()) { runCatching { idle.removeFirst().release() }; made-- } }
 
     fun take(): androidx.media3.exoplayer.ExoPlayer? {
@@ -691,6 +718,8 @@ object PreviewPool {
         runCatching { p.stop(); p.clearMediaItems(); p.clearVideoSurface() }
             .onFailure { runCatching { p.release() }; made--; return }
         idle.addLast(p)
+        // звільнився — наступному, хто чекає (після поточної роботи: той, хто віддав, ще прибирає за собою)
+        h.post { waiting.removeFirstOrNull()?.let { w -> take()?.let(w::begin) ?: waiting.addFirst(w) } }
         h.removeCallbacks(trim); h.postDelayed(trim, 60_000)
     }
 }
