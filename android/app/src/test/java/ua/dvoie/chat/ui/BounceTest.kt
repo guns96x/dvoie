@@ -26,4 +26,11 @@ class BounceTest {
         val l = listOf(m("ok", "a", now - h), m("old", "a", now - 8 * 86_400_000L), m("muted", "b", now - h), m("sealed", "a", now - h, now + h), m("hushed", "a", now - 5 * h))
         assertEquals(listOf("ok"), Unheard.due(l, now, now - 4 * h) { it == "b" }.map { it.id })
     }
+
+    /** «Слухати все»: чат за чатом, у чаті — як говорили; відео саме не вмикається. */
+    @Test fun listenInTheOrderOfTalk() {
+        fun m(id: String, chat: String, ts: Long, type: String = "voice") = Msg(id, chat, false, type, null, ts, 1)
+        val l = listOf(m("b2", "b", 50), m("a2", "a", 40, "round"), m("v", "a", 35, "video"), m("b1", "b", 20), m("a1", "a", 10))
+        assertEquals(listOf("b1", "b2", "a1", "a2"), Unheard.queue(l).map { it.id })
+    }
 }

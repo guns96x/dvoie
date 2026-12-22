@@ -231,6 +231,7 @@ sendRound/sendGif` мають `sendAt`; `sendOrHold` або ставить у р
 
 **Вибір кількох поза чатом** (`ui/MsgPick.kt`): `MsgPick` + `PickBar` — профіль, «Непрослухані»; `openInChat` — перейти до повідомлення в чаті. **Підглядання чату** — `ui/ChatPeek.kt`.
 **«Непрослухані»** (`ui/Unheard.kt`): `Msg.played = 0` вхідних голосових, кружечків, відео; `UnheardWorker` нагадує (не в тихому режимі, не про беззвучні чати, не давніше тижня).
+Грає просто зі списку — `media/ListenQueue.kt`: своя черга поверх `AudioPlayer` і `RoundPlayer` (їхні `next` веде вона, доки не відкрили чат), сама докачує й минає недоступне. «Слухати» в нагадуванні — `NotifPlayer.reminder`.
 
 **Кружечки й голосові зі сповіщення.** `media/PlaySoon.kt` — «хочу зараз»: `Repo.downloadNow` качає поруч із чергою, `ChatScreen` вмикає, щойно готово. `media/NotifPlayer.kt` — картка в шторці:
 `MediaSession` + `MediaStyle`, малює її система; грають ті самі `AudioPlayer` / `RoundPlayer`; служба — `shortService` (без дозволу й декларації Play, до 3 хв). З кодом на застосунок кнопка веде в застосунок.

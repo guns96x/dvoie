@@ -42,13 +42,11 @@ import kotlinx.coroutines.withTimeoutOrNull
 import ua.dvoie.chat.L
 import ua.dvoie.chat.MainActivity
 import ua.dvoie.chat.R
-import ua.dvoie.chat.data.Groups
 import ua.dvoie.chat.data.Msg
 import ua.dvoie.chat.data.Repo
 import ua.dvoie.chat.push.Notifier
 import ua.dvoie.chat.ui.AppLock
 import ua.dvoie.chat.ui.Prefs
-import ua.dvoie.chat.ui.memberName
 import java.io.File
 
 /**
@@ -72,8 +70,13 @@ class NotifPlayer : Service() {
             val f = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
             if (AppLock.enabled.value || Prefs.notifLevel() > 0)
                 return PendingIntent.getActivity(ctx, code, open(ctx, chatId, clips.first().id).putExtra("ask", true), f)
-            return PendingIntent.getForegroundService(ctx, code, Intent(ctx, NotifPlayer::class.java).putExtra("chatId", chatId).putExtra("ids", clips.map { it.id }.toTypedArray()), f)
+            return service(ctx, code, chatId, clips, false)
         }
+        /** «Слухати» в нагадуванні про непрослухані: підряд, хоч би з різних чатів. */
+        fun reminder(ctx: Context, code: Int, clips: List<Msg>) = service(ctx, code, clips.first().chatId, clips, true)
+        private fun service(ctx: Context, code: Int, chatId: String, clips: List<Msg>, reminder: Boolean): PendingIntent =
+            PendingIntent.getForegroundService(ctx, code, Intent(ctx, NotifPlayer::class.java).putExtra("chatId", chatId).putExtra("ids", clips.map { it.id }.toTypedArray()).putExtra("reminder", reminder),
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         private fun open(ctx: Context, chatId: String, id: String?) = Intent(ctx, MainActivity::class.java).putExtra("chatId", chatId).putExtra("play", id)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
     }
@@ -118,6 +121,7 @@ class NotifPlayer : Service() {
         publish()
         runCatching { ServiceCompat.startForeground(this, NOTIF, card(), if (Build.VERSION.SDK_INT >= 34) ServiceInfo.FOREGROUND_SERVICE_TYPE_SHORT_SERVICE else 0) }
             .onFailure { Repo.logError("notif-player", it); stopSelf(); return START_NOT_STICKY }
+        if (i?.getBooleanExtra("reminder", false) == true) ua.dvoie.chat.ui.Unheard.cancel(this)
         val my = ++turn
         job = scope.launch { was?.cancel(); was?.join(); run(my) }
         return START_NOT_STICKY
@@ -141,7 +145,7 @@ class NotifPlayer : Service() {
                 if (jump >= 0) { at = jump; jump = -1; continue }
                 if (at + 1 < ids.size) { at++; continue }
                 // додивились усе, що було непрочитане, — чат прочитано й сповіщення прибираємо; є ще текст — лишаємо
-                if (Repo.dao.unseen(chatId).all { it.id in ids }) Repo.markRead(chatId)
+                ids.mapNotNull { Repo.dao.msg(it)?.chatId }.distinct().forEach { c -> if (Repo.dao.unseen(c).all { it.id in ids }) Repo.markRead(c) }
                 ended = true; refresh()
                 withTimeoutOrNull(REST) { while (jump < 0) delay(100) } ?: return
                 at = jump; jump = -1; ended = false
@@ -161,8 +165,9 @@ class NotifPlayer : Service() {
         var m = Repo.dao.msg(id) ?: return End.DONE
         if (m.deleted || m.once) return End.DONE
         val c = Repo.dao.chat(m.chatId) ?: return End.STOPPED
+        chatId = m.chatId
         msg = m; mineLast = m; loading = !PlaySoon.ready(m); dur = m.durationMs
-        title = if (c.isGroup) memberName(Groups.members(c).firstOrNull { it.uid == m.sender }) + " · " + c.peerName else c.peerName
+        title = ListenQueue.title(m, c)
         kind = if (m.type == "voice") L("Голосове") else L("Відеоповідомлення")
         cover = withContext(Dispatchers.Default) { voiceCover(Notifier.avatar(this@NotifPlayer, c), m.waveform) }
         refresh()
@@ -196,6 +201,8 @@ class NotifPlayer : Service() {
                 delay(50)
             }
         } finally { withContext(kotlinx.coroutines.NonCancellable + Dispatchers.IO) { runCatching { shot?.await() }; runCatching { shots?.release() } } }
+        // у застосунку ввімкнули щось інше — черга шторки його не перебиває
+        if (ListenQueue.playing().let { it != null && it != m.id }) return End.STOPPED
         // інший звук (дзвінок, запис) забрав динамік — далі не граємо
         return if (MediaFocus.owner.value.let { it != null && it != "voice" }) End.STOPPED else End.DONE
     }

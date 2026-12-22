@@ -729,7 +729,7 @@ fun encodeWaveform(samples: List<Float>): String? {
 }
 
 @Composable
-private fun Waveform(code: String?, seed: String, progress: Float, active: Color, inactive: Color, durationMs: Long, onSeek: (Float) -> Unit) {
+internal fun Waveform(code: String?, seed: String, progress: Float, active: Color, inactive: Color, durationMs: Long, onSeek: (Float) -> Unit) {
     val bars = remember(code, seed, durationMs) {
         val full = if (code != null && code.length >= 8) code.map { (WF.indexOf(it).coerceAtLeast(0) / 35f).coerceIn(0.12f, 1f) }
         else {

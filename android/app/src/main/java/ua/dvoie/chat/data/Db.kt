@@ -240,6 +240,9 @@ interface MsgDao {
     @Query("SELECT * FROM messages WHERE fromMe = 0 AND deleted = 0 AND once = 0 AND played = 0 AND (type IN ('voice','round') OR type = 'video' AND ts > :since) ORDER BY ts DESC LIMIT 500")
     suspend fun unheardList(since: Long): List<Msg>
 
+    @Query("SELECT * FROM messages WHERE id IN (:ids) AND deleted = 0 ORDER BY ts DESC")
+    fun msgsFlow(ids: List<String>): Flow<List<Msg>>
+
     /** Наступне голосове після вказаного (для автовідтворення). */
     @Query("SELECT * FROM messages WHERE chatId = :chatId AND type = 'voice' AND deleted = 0 AND once = 0 AND ts > :after AND localPath IS NOT NULL AND dl = 0 ORDER BY ts ASC LIMIT 1")
     suspend fun nextVoice(chatId: String, after: Long): Msg?

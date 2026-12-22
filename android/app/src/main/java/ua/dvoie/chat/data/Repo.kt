@@ -1965,7 +1965,7 @@ object Repo {
     val lostMedia = _lostMedia.asStateFlow()
     private val lostPrefs by lazy { app.getSharedPreferences("lost_media", Context.MODE_PRIVATE) }
     @Volatile private var lostLoaded = false
-    private fun loadLost() {
+    fun loadLost() {
         if (lostLoaded) return
         lostLoaded = true
         _lostMedia.value = _lostMedia.value + (lostPrefs.getStringSet("ids", null) ?: emptySet())

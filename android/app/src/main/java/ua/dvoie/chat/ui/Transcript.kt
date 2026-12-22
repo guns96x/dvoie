@@ -18,7 +18,11 @@ import ua.dvoie.chat.L
 import ua.dvoie.chat.data.Msg
 
 /** Стрибок до повідомлення в чаті (зі сповіщення чи «Медіа»): чат, відкрившись, гортає до [pending]. */
-object ChatJump { var pending by mutableStateOf<String?>(null) }
+object ChatJump {
+    var pending by mutableStateOf<String?>(null)
+    /** Не лише показати [pending], а й одразу відповідати на нього. */
+    var reply = false
+}
 
 /** Текст голосового, розшифрований ще до 2.20 (помічника ШІ прибрано, а збережене лишається); тап — згорнути/розгорнути. */
 @Composable

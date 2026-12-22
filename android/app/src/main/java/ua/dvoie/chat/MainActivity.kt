@@ -157,6 +157,7 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
             // «Приєднатися» в сповіщенні рації — лише якщо справді кликали
             if (i.getBooleanExtra("radio", false) && id in ua.dvoie.chat.call.Radio.invites) ua.dvoie.chat.call.Radio.joinAsked = id
         }
+        if (i?.getBooleanExtra("listen", false) == true) ua.dvoie.chat.media.ListenQueue.asked = true
         i?.getStringExtra("unheard")?.let { pendingChat.value = if (it == "*") "@unheard" else "@unheard:$it" }
         if (i?.getBooleanExtra("notes", false) == true) pendingChat.value = i.getStringExtra("notesChat")?.let { "@notes:$it" } ?: "@notes"
         ua.dvoie.chat.ui.Shortcuts.parse(i)?.let { pendingShare.value = it }

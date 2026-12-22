@@ -1,7 +1,3 @@
-Live radio: invite a person or a group, hold the button and be heard at once.
-Watch video notes and hear voice messages right in the notification shade.
-Hold a chat in the list: preview without marking as read, and a menu.
-A list of unplayed messages with reminders. Select several photos in a profile.
-Notes: write “tomorrow at 9 buy flowers”.
-Pull the message field up for emoji, GIFs and stickers. Send 🎲 or 🪙!
-Fixed: the app closing while choosing a folder.
+Unplayed messages can now be played right in the list: “Play all” goes through voice messages and video notes one after another.
+Seek, change speed, react and reply in the same row.
+New “Listen” button in the reminder: the player opens right in the notification shade.

@@ -1501,6 +1501,10 @@
  "Подобається": "Like",
  "Прибрати реакцію": "Remove reaction",
  "Ще раз": "Try again",
+ "Слухати все": "Play all",
+ "Швидкість": "Speed",
+ "Файл уже недоступний": "This file is no longer available",
+ "файл уже недоступний": "file no longer available",
  "Знайдіть людину за нікнеймом або поштою Google. Листування бачитимуть лише його учасники.": "Find a person by username or Google email. Only the people in a chat can read it.",
  "Усе, що ви напишете, бачитимете лише ви й ваш співрозмовник.": "Everything you write is seen only by you and the person you're talking to."
 }

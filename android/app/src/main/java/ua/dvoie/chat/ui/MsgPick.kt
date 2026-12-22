@@ -56,8 +56,8 @@ class MsgPick {
 }
 
 /** Відкрити чат саме на цьому повідомленні: повертаємось у вже відкритий чат, а не кладемо поверх ще один. */
-fun openInChat(nav: NavController, m: Msg) {
-    ChatJump.pending = m.id
+fun openInChat(nav: NavController, m: Msg, reply: Boolean = false) {
+    ChatJump.reply = reply; ChatJump.pending = m.id
     val open = runCatching { nav.getBackStackEntry("chat/{id}") }.getOrNull()?.arguments?.getString("id")
     if (open == m.chatId) nav.popBackStack("chat/{id}", false)
     else nav.navigate("chat/${m.chatId}") { popUpTo("chats"); launchSingleTop = true }

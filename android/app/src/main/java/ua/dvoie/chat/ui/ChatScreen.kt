@@ -463,7 +463,7 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
     // Чекаємо початкового позиціювання, інакше воно відкине чат назад до останнього повідомлення.
     LaunchedEffect(msgs.isNotEmpty(), initialDone, ChatJump.pending) {
         val target = ChatJump.pending
-        if (initialDone && target != null && msgs.any { it.id == target }) { ChatJump.pending = null; delay(250); jumpTo(target) }
+        if (initialDone && target != null && msgs.any { it.id == target }) { ChatJump.pending = null; if (ChatJump.reply) { ChatJump.reply = false; replyTo = msgs.firstOrNull { it.id == target } }; delay(250); jumpTo(target) }
     }
 
     var datePick by remember { mutableStateOf(false) }

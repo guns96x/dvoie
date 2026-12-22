@@ -610,6 +610,100 @@ class Journeys {
         } finally { kotlinx.coroutines.runBlocking { listOf("UNH1", "UNH2").forEach { dao.update(dao.msg(it)!!.copy(deleted = true)) } } }
     }
 
+    /** Нагадування: «Слухати» грає просто в шторці підряд — і з різних чатів; саме нагадування зникає. */
+    @Test fun unheardReminder() {
+        val dao = ua.dvoie.chat.data.Repo.dao; val now = System.currentTimeMillis()
+        val ctx = InstrumentationRegistry.getInstrumentation().targetContext
+        val nm = ctx.getSystemService(android.app.NotificationManager::class.java)
+        val ap = ua.dvoie.chat.media.AudioPlayer
+        kotlinx.coroutines.runBlocking { dao.unheardList(ua.dvoie.chat.ui.Unheard.videoSince).forEach { dao.markPlayed(it.id) } }
+        try {
+            J.launchFake().use {
+                rule.waitText("Оксана")
+                val other = kotlinx.coroutines.runBlocking { dao.chatRows().first().map { it.chat }.first { it.chatId != "a_b" && !it.isGroup } }
+                put(ua.dvoie.chat.data.Msg("UR1", "a_b", false, "voice", null, now - 1_000, 1, seen = true, durationMs = 1_500, localPath = wav("ur1.wav", 1_500)),
+                    ua.dvoie.chat.data.Msg("UR2", other.chatId, false, "voice", null, now - 9_000, 1, seen = true, durationMs = 20_000, localPath = wav("ur2.wav", 20_000)))
+                kotlinx.coroutines.runBlocking { ua.dvoie.chat.ui.Unheard.remind(ctx, force = true) }
+                fun remind() = nm.activeNotifications.firstOrNull { it.notification.channelId == "unheard_v1" }
+                rule.waitUntil("немає нагадування", J.WAIT) { remind() != null }
+                remind()!!.notification.actions.first { it.title == t("Слухати") }.actionIntent.send()
+                rule.waitUntil("не грає", J.WAIT) { ap.state.value.let { s -> s.id == "UR1" && s.playing } }
+                rule.waitUntil("другий чат не грає", J.WAIT) { ap.state.value.let { s -> s.id == "UR2" && s.playing && s.title == other.peerName } }
+                assertTrue("нагадування лишилось", remind() == null)
+            }
+        } finally {
+            InstrumentationRegistry.getInstrumentation().runOnMainSync { ap.stop() }
+            kotlinx.coroutines.runBlocking { listOf("UR1", "UR2").forEach { id -> dao.msg(id)?.let { dao.update(it.copy(deleted = true)) } } }
+        }
+    }
+
+    /** Ще не завантажене в «Непрослуханих»: дотик чекає на файл і вмикає сам, у чат не перекидає; рядок бачить, що файл уже є. */
+    @Test fun unheardWaits() {
+        val dao = ua.dvoie.chat.data.Repo.dao; val now = System.currentTimeMillis(); val ap = ua.dvoie.chat.media.AudioPlayer; val q = ua.dvoie.chat.media.ListenQueue
+        fun net(on: Boolean) = listOf("wifi", "data").forEach { InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand("svc $it ${if (on) "enable" else "disable"}").close() }
+        kotlinx.coroutines.runBlocking { dao.unheardList(ua.dvoie.chat.ui.Unheard.videoSince).forEach { dao.markPlayed(it.id) } }
+        net(false)   // без мережі завантаження чекає, а не падає одразу
+        try {
+            J.launchFake("start" to "unheard").use {
+                put(ua.dvoie.chat.data.Msg("UW1", "a_b", false, "voice", null, now - 1_000, 1, seen = true, durationMs = 8_000, dl = 1, remotePath = "none/x", mediaKey = "AAAA"))
+                rule.waitText("0:08").performClick()
+                rule.waitUntil("не чекає", J.WAIT) { q.waiting == "UW1" }; J.shot("unheard_wait")
+                put(kotlinx.coroutines.runBlocking { dao.msg("UW1")!! }.copy(localPath = wav("uw1.wav", 8_000), dl = 0))
+                rule.waitUntil("не ввімкнулось саме", J.WAIT) { ap.state.value.let { s -> s.id == "UW1" && s.playing } }
+                rule.waitText(t("Пауза")).performClick()
+                rule.waitUntil("пауза", J.WAIT) { ap.state.value.let { s -> s.id == "UW1" && !s.playing } }
+            }
+        } finally {
+            net(true)
+            InstrumentationRegistry.getInstrumentation().runOnMainSync { ap.stop() }
+            kotlinx.coroutines.runBlocking { dao.msg("UW1")?.let { dao.update(it.copy(deleted = true)) } }
+        }
+    }
+
+    /** Справжній звук потрібної довжини. */
+    private fun wav(name: String, ms: Int) = java.io.File(InstrumentationRegistry.getInstrumentation().targetContext.filesDir, name).apply {
+        val n = 8 * ms * 2; val b = java.nio.ByteBuffer.allocate(44 + n).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+        b.put("RIFF".toByteArray()).putInt(36 + n).put("WAVEfmt ".toByteArray()).putInt(16).putShort(1).putShort(1).putInt(8000).putInt(16000).putShort(2).putShort(16).put("data".toByteArray()).putInt(n)
+        repeat(n / 2) { b.putShort((kotlin.math.sin(it * 0.3) * 6000).toInt().toShort()) }
+        writeBytes(b.array())
+    }.path
+
+    /** Справді слухаємо зі списку: «Слухати все» грає голосове, минає недоступне, далі сам вмикає кружечок; пауза; дотик по рядку — саме він; «Відповісти» веде в чат. */
+    @Test fun unheardPlays() {
+        val dao = ua.dvoie.chat.data.Repo.dao; val now = System.currentTimeMillis()
+        val ap = ua.dvoie.chat.media.AudioPlayer; val rp = ua.dvoie.chat.media.RoundPlayer
+        fun played(id: String) = kotlinx.coroutines.runBlocking { dao.msg(id)!!.played }
+        val wave = ua.dvoie.chat.ui.encodeWaveform(List(48) { 0.2f + (it % 7) / 9f })
+        kotlinx.coroutines.runBlocking { dao.unheardList(ua.dvoie.chat.ui.Unheard.videoSince).forEach { dao.markPlayed(it.id) } }
+        try {
+            J.launchFake("roundtest" to true, "start" to "unheard/a_b").use {
+                rule.waitUntil("немає тестового кружечка", 30_000) { kotlinx.coroutines.runBlocking { dao.msg("RT1") != null && dao.msg("RT2") != null } }
+                val clip = kotlinx.coroutines.runBlocking { dao.markPlayed("RT1"); dao.markPlayed("RT2"); dao.msg("RT1")!! }
+                put(ua.dvoie.chat.data.Msg("UP1", "a_b", false, "voice", null, now - 5_000, 1, seen = true, durationMs = 2_500, waveform = wave, localPath = wav("up1.wav", 2_500)),
+                    ua.dvoie.chat.data.Msg("UP2", "a_b", false, "voice", null, now - 4_000, 1, seen = true, durationMs = 9_000, waveform = wave),
+                    clip.copy(id = "UP3", ts = now - 3_000, played = false),
+                    ua.dvoie.chat.data.Msg("UP4", "a_b", false, "voice", null, now - 2_000, 1, seen = true, durationMs = 65_000, waveform = wave, localPath = wav("up4.wav", 65_000)))
+                rule.waitText(t("Слухати все")); J.shot("unheard_list")
+                rule.waitText(t("Слухати все")).performClick()
+                rule.waitUntil("голосове не грає", J.WAIT) { ap.state.value.let { s -> s.id == "UP1" && s.playing && s.posMs > 0 } }
+                J.shot("unheard_voice")
+                rule.waitUntil("кружечок не ввімкнувся сам", J.WAIT) { rp.state.value.let { s -> s.id == "UP3" && s.posMs > 300 } }
+                assertTrue(played("UP1") && !played("UP2")); J.shot("unheard_round")
+                rule.waitText(t("Пауза")).performClick()
+                rule.waitUntil("пауза", J.WAIT) { rp.state.value.let { s -> s.id == "UP3" && !s.playing } }
+                rule.waitText("1:05").performClick()
+                rule.waitUntil("дотик по рядку не грає", J.WAIT) { ap.state.value.let { s -> s.id == "UP4" && s.playing } && rp.state.value.id == null }
+                rule.waitUntil("не прослухано", J.WAIT) { played("UP4") }
+                J.shot("unheard_tap")
+                rule.waitDesc(t("Відповісти")).performClick()
+                rule.waitDesc(t("Розгорнути")); J.shot("unheard_reply")
+            }
+        } finally {
+            InstrumentationRegistry.getInstrumentation().runOnMainSync { ap.stop(); rp.stop() }
+            kotlinx.coroutines.runBlocking { listOf("UP1", "UP2", "UP3", "UP4").forEach { id -> dao.msg(id)?.let { dao.update(it.copy(deleted = true)) } } }
+        }
+    }
+
     /** Медіа в профілі: довгий дотик вибирає, наступний додає, «Показати в чаті» веде до повідомлення. */
     @Test fun profilePick() {
         J.launchFake("albumtest" to "1", "start" to "peer/a_b").use {
