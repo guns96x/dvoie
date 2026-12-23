@@ -60,18 +60,23 @@ object Shared {
     private suspend fun keyOf(uid: String, fresh: Boolean = false): ByteArray? {
         if (uid == Repo.uid) return Crypto.publicKey()
         if (!fresh) keys[uid]?.let { return it }
-        val k = Repo.fetchProfile(uid)?.key?.takeIf { it.isNotEmpty() } ?: return keys[uid]
+        val p = Repo.fetchProfile(uid) ?: return keys[uid]
+        // відомий ключ — з особистого чату, якщо він є: підмінений у профілі не приймаємо
+        val known = keys[uid]?.let { Crypto.b64e(it) } ?: Repo.dao.chat(Repo.chatIdWith(uid))?.peerKey
+        val k = Trust.check(p, known).first?.takeIf { it.isNotEmpty() } ?: return null
         return Crypto.b64d(k).also { keys[uid] = it }
     }
+    internal fun forgetKey(uid: String) { keys.remove(uid) }
 
     /** Ключі отримувачів: особистий чат — я й співрозмовник; група — я й чинні учасники (без вийшлих і заблокованих). */
     private suspend fun recipientKeys(chatId: String): Map<String, ByteArray> {
         val me = Repo.uid ?: error("not signed in")
         val chat = Repo.dao.chat(chatId) ?: error(L("Чат не знайдено"))
+        if (!chat.isGroup && Trust.blocked(chat.peerUid)) error(L("Спершу підтвердьте новий ключ безпеки співрозмовника"))
         if (!chat.isGroup) return mapOf(me to Crypto.publicKey(), chat.peerUid to Crypto.b64d(chat.peerKey))
         if (!Groups.active(chat)) error(L("Ви не в цій групі"))
         val out = linkedMapOf(me to Crypto.publicKey())
-        Groups.recipients(chat).forEach { u -> keyOf(u)?.let { out[u] = it } }
+        Groups.recipients(chat).filterNot { Trust.blocked(it) }.forEach { u -> keyOf(u)?.let { out[u] = it } }
         return out
     }
 
@@ -276,7 +281,7 @@ object Reminders {
             val left = item.data.optJSONArray("items")?.let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it) }.filter { !it.optBoolean("d") }.map { it.optString("t") } }.orEmpty()
             "🛒 " + item.data.optString("title").ifBlank { L("Час у магазин") } + (if (left.isNotEmpty()) ": " + left.joinToString(", ") else "")
         } else item.data.optString("text")
-        store(ctx).edit().putString(item.id, JSONObject().put("at", at).put("text", text).put("rep", item.repeat.code).put("space", item.space ?: "").toString()).apply()
+        store(ctx).edit().putString(item.id, JSONObject().put("at", at).put("text", text).put("rep", item.repeat.code).put("from", item.data.optLong("at", at)).put("space", item.space ?: "").toString()).apply()
         arm(ctx, item.id, at, text)
     }
 
@@ -288,7 +293,8 @@ object Reminders {
         val j = saved(ctx, id) ?: return
         val rep = Repeat.of(j.optString("rep"))
         if (rep == Repeat.NONE) { fired(ctx, id); return }
-        val at = PhraseTime.next(j.optLong("at"), rep)
+        // рахуємо від початкової дати: від попереднього разу «31-ше щомісяця» після лютого назавжди ставало б 28-м
+        val at = PhraseTime.next(j.optLong("from", 0L).takeIf { it > 0 } ?: j.optLong("at"), rep)
         store(ctx).edit().putString(id, j.put("at", at).toString()).apply()
         arm(ctx, id, at, j.optString("text"))
     }
@@ -337,6 +343,9 @@ object Reminders {
     fun prune(ctx: Context, space: String, keep: Set<String> = emptySet()) =
         store(ctx).all.keys.filter { base(it) !in keep && saved(ctx, it)?.optString("space") == space }.forEach { drop(ctx, it) }
 
+    /** Вихід з акаунта: жодне нагадування цієї людини більше не дзвонить (нотатки лишаються, [Notes.rearm] поверне). */
+    fun clear(ctx: Context) = store(ctx).all.keys.toList().forEach { drop(ctx, it) }
+
     /** «+10 хв» / «+1 год» у сповіщенні. */
     fun later(ctx: Context, id: String, text: String, chat: String?, msg: String?, space: String?, ms: Long) {
         val at = System.currentTimeMillis() + ms; val lid = base(id) + LATER
@@ -358,7 +367,7 @@ object Reminders {
                 ctx.getSystemService(AlarmManager::class.java).cancel(p); runCatching { p.send() }
                 return@forEach
             }
-            val at = j?.let { PhraseTime.next(was, Repeat.of(it.optString("rep")), now) } ?: 0L
+            val at = j?.let { PhraseTime.next(it.optLong("from", 0L).takeIf { f -> f > 0 && Repeat.of(j.optString("rep")) != Repeat.NONE } ?: was, Repeat.of(it.optString("rep")), now) } ?: 0L
             if (at > now) arm(ctx, id, at, j!!.optString("text"), chat, msg) else ed.remove(id)
         }
         ed.apply()

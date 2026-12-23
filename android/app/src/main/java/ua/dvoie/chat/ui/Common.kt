@@ -66,6 +66,12 @@ data class ChatColors(
     /** Напис чи значок на [brand]. */
     val onBrand get() = if (look != null) textOut else onAccent
     val outBrush get() = Brush.linearGradient(outGradient)
+    /** Час і галочки на вихідній бульбашці — за її справжнім кольором ([Ink]). */
+    val marks: Ink.Marks by lazy(LazyThreadSafetyMode.PUBLICATION) { Ink.marks(metaOut, marksBg) }
+    /** Підписи ліворуч (тривалість, розмір файлу): там градієнт ще темний, тож колір — самого тексту. */
+    val subOut get() = textOut.copy(alpha = 0.85f)
+    /** Де вони стоять: унизу бульбашки, тобто від середини градієнта до його кінця. */
+    val marksBg get() = listOf(androidx.compose.ui.graphics.lerp(outGradient.first(), outGradient.last(), 0.5f), outGradient.last())
     val wallBrush get() = Brush.verticalGradient(wallpaper)
     /** Підкладка під час і кнопки поверх фото, відео й кружечків: глибокий відтінок теми, а не чисто чорна. */
     // у світлій темі — насиченіше й щільніше: на світлому фоні напівпрозоре темне виглядає брудно-сірим

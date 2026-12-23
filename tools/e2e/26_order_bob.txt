@@ -1,0 +1,16 @@
+send alice Глухий @R
+sleep 2
+deaf
+sleep 14
+listen
+expect alice Кінець @R
+sleep 2
+expectnot alice Зайве-1 @R
+expectnot alice Зайве-2 @R
+expectnot alice Зайве-3 @R
+expectnot alice Зайве-4 @R
+expect alice Нова-1 @R
+# те саме навмисно: видалення раніше за повідомлення; чуже видалення в групі не глушить
+tombtest alice
+heldput @R
+heldget @R

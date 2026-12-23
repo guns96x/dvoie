@@ -104,7 +104,7 @@ class LinkWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, 
     override suspend fun doWork(): Result {
         BackOnline.onLink(applicationContext, sure = true)
         // раз на годину — чи не лежить щось, про що пуш не дійшов (телефон «приспав» застосунок)
-        runCatching { Repo.syncInbox() }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
+        if (!Repo.inboxQuiet()) runCatching { Repo.syncInbox() }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
         return Result.success()
     }
 }

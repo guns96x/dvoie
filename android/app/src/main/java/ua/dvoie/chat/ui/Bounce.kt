@@ -123,7 +123,7 @@ fun LiveTicks(status: Int, tint: Color, size: Int = 16) {
     if (status < 1) return StillTicks(status, tint, size)
     val say = when (status) { 1 -> L("Надіслано"); 2 -> L("Доставлено"); else -> L("Прочитано") }
     Canvas(Modifier.size(size.dp).semantics { contentDescription = say }.hopLayer(y, 4.dp)) {
-        val u = this.size.width / 24f; val w = Stroke(1.8f * u, cap = StrokeCap.Round)
+        val u = this.size.width / 24f; val w = Stroke((if (status == 3) 2.8f else 2.1f) * u, cap = StrokeCap.Round)   // прочитане — ще й товстіше: сам колір не всім видно
         val b = two.value
         val dx = -2f * b
         stroke(floatArrayOf(4f + dx, 12f, 9f + dx, 17f, 20f + dx, 6f), one.value, u, color, w)

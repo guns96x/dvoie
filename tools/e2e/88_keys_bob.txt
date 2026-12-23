@@ -1,0 +1,9 @@
+expect alice Привіт до підміни @R
+send alice Відповідь до підміни @R
+expect g:Щит-@R Група до @R
+sleep 45
+expectnot alice Секрет @R
+republish
+expect alice Секрет @R
+send alice Секрет отримано @R
+expect g:Щит-@R Група під час @R

@@ -12,9 +12,12 @@ import org.json.JSONObject
 object Notes {
     private fun item(n: Note) = Shared.Item(n.id, Repo.uid ?: "", n.kind, n.ts, runCatching { JSONObject(n.data) }.getOrDefault(JSONObject()), true, null)
 
-    fun mine(): Flow<List<Shared.Item>> = Repo.dao.notesFlow().map { l -> l.map(::item) }
+    fun mine(): Flow<List<Shared.Item>> = Repo.dao.notesFlow(Repo.uid.orEmpty()).map { l -> l.map(::item) }
 
-    suspend fun put(n: Note) { Repo.dao.saveNote(n); Reminders.schedule(Repo.app, item(n)) }
+    /** Мої нотатки знову нагадують (вхід у цей акаунт). Чужі, що лежать на цьому телефоні, — ні. */
+    suspend fun rearm(ctx: Context) { Repo.uid?.let { me -> Repo.dao.notes(me).forEach { Reminders.schedule(ctx, item(it)) } } }
+
+    suspend fun put(n0: Note) { val n = n0.copy(owner = Repo.uid ?: n0.owner); Repo.dao.saveNote(n); Reminders.schedule(Repo.app, item(n)) }
 
     /** Зберегти в [space]; [from] — запис, який правимо. Інший простір — переїзд: новий запис там, старий прибираємо. */
     suspend fun save(space: String?, kind: String, data: JSONObject, from: Shared.Item? = null) {

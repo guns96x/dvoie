@@ -26,6 +26,7 @@ step "Переклади (усі L(\"…\") є в en.json)"
 
 if [ $FAST = 0 ] && [ $rc = 0 ]; then
   step "Журні інтерфейсу (емулятор)"
+  bash tools/emu.sh free   # збірка скінчилась — її пам'ять потрібна емулятору
   # QA_DEVICES="emulator-5554 emulator-5556" — тести діляться між емуляторами й ідуть одночасно
   DEV=(${QA_DEVICES:-$(adb devices | awk '$2=="device"{print $1; exit}')})
   if [ ${#DEV[@]} = 0 ]; then
@@ -47,7 +48,7 @@ if [ $FAST = 0 ] && [ $rc = 0 ]; then
     for n in "${!DEV[@]}"; do shard "${DEV[$n]}" "$n" & done; wait
     ok=0
     for n in "${!DEV[@]}"; do
-      echo "— ${DEV[$n]}"; grep -E "^(OK|FAILURES|Tests run|[0-9]+\) |Time:)|AssertionError|Exception:" "$TMP/$n" | head -40
+      echo "— ${DEV[$n]}"; grep -E "^(OK|FAILURES|Tests run|[0-9]+\) |Time:)|AssertionError|Exception:|^\s+at ua\.dvoie\.chat\.journeys\." "$TMP/$n" | head -60
       grep -q "^OK (" "$TMP/$n" || ok=1
     done
     rm -r "$TMP"; res "журні інтерфейсу + тест міграцій бази" $ok

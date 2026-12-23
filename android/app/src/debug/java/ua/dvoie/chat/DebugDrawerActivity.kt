@@ -19,6 +19,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 import com.google.firebase.auth.auth
 import ua.dvoie.chat.ui.AppDrawer
@@ -81,6 +82,11 @@ class DebugDrawerActivity : ComponentActivity() {
             android.util.Log.i("SIGTEST", log.toString())
             finish(); return
         }
+        ua.dvoie.chat.ui.GoogleLogin.simulateHang = intent.getBooleanExtra("loginhang", false)   // вхід: система «не відповідає» (Xiaomi, Android 17)
+        // loginghost — за 8 с після старту фокус забирає прозоре вікно, яке нічого не показує й не відповідає; закриває його «Назад»
+        if (intent.getBooleanExtra("loginghost", false)) window.decorView.postDelayed({
+            if (!isFinishing) android.app.Dialog(this, android.R.style.Theme_Translucent_NoTitleBar).apply { setContentView(android.view.View(context)); window?.clearFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND) }.show()
+        }, 8_000)
         if (intent.getBooleanExtra("fake", false)) {
             // Імітуємо увійденого користувача з фото та чатом — як на справжньому телефоні.
             @Suppress("UNCHECKED_CAST")
@@ -150,6 +156,24 @@ class DebugDrawerActivity : ComponentActivity() {
                     }
                 }
             }
+        }
+        // say — у чат saychat (типово «Мама») за 6 с надходить повідомлення: для запису промовідео
+        intent.getStringExtra("say")?.let { say ->
+            val chat = intent.getStringExtra("saychat") ?: "c_mama"
+            intent.getStringExtra("sayname")?.let { nm ->   // окремий чистий чат: ім'я й фото (шлях до файлу)
+                kotlinx.coroutines.runBlocking {
+                    ua.dvoie.chat.data.Repo.dao.upsertChat(ua.dvoie.chat.data.Chat(chat, "u_$chat", nm, chat, intent.getStringExtra("sayphoto") ?: "", "AAAA"))
+                    intent.getStringExtra("sayprev")?.let { pr ->   // моє попереднє повідомлення
+                        ua.dvoie.chat.data.Repo.dao.insert(ua.dvoie.chat.data.Msg("sayprev", chat, true, "text", pr, System.currentTimeMillis() - 1_500_000L, 3, seen = true))
+                    }
+                }
+            }
+            android.os.Handler(mainLooper).postDelayed({
+                kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
+                    ua.dvoie.chat.data.Repo.dao.insert(ua.dvoie.chat.data.Msg("say${System.currentTimeMillis()}", chat, false, "text", say,
+                        System.currentTimeMillis(), 1, seen = true))
+                }
+            }, 6000)
         }
         // Без інтернету: два мої повідомлення йдуть мережею Dvoie (позначка в бульбашці — за файлом конверта)
         if (intent.getBooleanExtra("meshtest", false)) kotlinx.coroutines.runBlocking {
@@ -241,6 +265,7 @@ class DebugDrawerActivity : ComponentActivity() {
         }
         intent.getIntExtra("theme", -1).takeIf { it >= 0 }?.let { ua.dvoie.chat.ui.Prefs.theme.intValue = it }
         intent.getStringExtra("skin")?.let { ua.dvoie.chat.ui.Skins.set(it) }
+        intent.getIntExtra("accent", -1).takeIf { it >= 0 }?.let { ua.dvoie.chat.ui.Looks.accent.intValue = it }   // колір акценту: 0 — свій у стилю
         // перевірка автовидалення: у чаті a_b повідомлення старші за вказані хвилини мають зникнути
         intent.getIntExtra("ttlmin", -1).takeIf { it >= 0 }?.let {
             ua.dvoie.chat.ui.ChatSafety.applyTtl("a_b", it * 60_000L)
@@ -424,6 +449,13 @@ class DebugDrawerActivity : ComponentActivity() {
                     "call" -> {
                         val chat by androidx.compose.runtime.produceState<ua.dvoie.chat.data.Chat?>(null) { value = ua.dvoie.chat.data.Repo.dao.chat("a_b") }
                         ua.dvoie.chat.call.IncomingScreen(ua.dvoie.chat.call.CallManager.Incoming("a_b", "x", "peer", false, ""), chat, {}, {})
+                        return@DvoieTheme
+                    }
+                    "setup" -> { ua.dvoie.chat.ui.SetupScreen(true) { }; return@DvoieTheme }
+                    "callbar" -> {   // кнопки відеодзвінка: малий екран, великий шрифт
+                        androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color(0xFF1B1430))) {
+                            ua.dvoie.chat.call.CallBar(false, true, true, true, false, androidx.compose.ui.Modifier.align(androidx.compose.ui.Alignment.BottomCenter), {}, {}, {}, {}, {})
+                        }
                         return@DvoieTheme
                     }
                     "signin" -> { ua.dvoie.chat.ui.SignInScreen { }; return@DvoieTheme }

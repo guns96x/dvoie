@@ -103,6 +103,21 @@ class MigrationTest {
         }
     }
 
+    /** 15 → 16: утримані повідомлення груп (Groups.holdIfStranger); листування й нотатки на місці. */
+    @Test fun migrate15to16() {
+        helper.createDatabase(db, 15).use { d ->
+            d.execSQL(MSG.format("0", "Лишаюсь"))
+            d.execSQL("INSERT INTO notes (id, kind, ts, data) VALUES ('n1', 'note', 1, '{}')")
+        }
+        helper.runMigrationsAndValidate(db, 16, true, *ALL_MIGRATIONS).use { d ->
+            d.execSQL("INSERT INTO held (id, chatId, sender, ts, data) VALUES ('h1', 'g', 'u', 1, '{}')")
+            d.query("SELECT owner FROM notes").use { c -> c.moveToFirst(); assertEquals("", c.getString(0)) }   // власника допише перший вхід (adoptNotes)
+            d.query("SELECT (SELECT COUNT(*) FROM held), (SELECT COUNT(*) FROM notes), (SELECT text FROM messages)").use { c ->
+                c.moveToFirst(); assertEquals(1, c.getInt(0)); assertEquals(1, c.getInt(1)); assertEquals("Лишаюсь", c.getString(2))
+            }
+        }
+    }
+
     /** Після всіх міграцій застосунок відкриває базу своїм кодом і читає повідомлення. */
     @Test fun appOpensMigratedDb() {
         helper.createDatabase(db, 12).use { d ->

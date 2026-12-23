@@ -18,10 +18,13 @@ import javax.crypto.spec.GCMParameterSpec
  */
 object Sig {
     private const val ALIAS = "dvoie_signal"
-    private const val ROTATE_MS = 30L * 24 * 3600_000
+    private const val ROTATE_MS = 7L * 24 * 3600_000
     private lateinit var file: File
     private lateinit var data: StoreData
     private lateinit var engine: SignalEngine
+    private lateinit var sp: android.content.SharedPreferences
+    /** Росте з кожною зміною сховища — екран із кодом безпеки перечитує ключі. */
+    val rev = androidx.compose.runtime.mutableIntStateOf(0)
     @Volatile var ready = false
         private set
 
@@ -29,8 +32,9 @@ object Sig {
     fun init(ctx: Context) {
         if (ready) return
         file = File(ctx.filesDir, "signal.store")
+        sp = ctx.getSharedPreferences("signal", Context.MODE_PRIVATE)
         data = load() ?: StoreData.create().also { save(it) }
-        engine = SignalEngine(Store(data) { save(data) })
+        engine = SignalEngine(Store(data) { persist(); rev.intValue++ })
         ready = true
     }
 
@@ -43,8 +47,20 @@ object Sig {
         if (!file.exists()) return null
         var last: Throwable? = null
         repeat(3) { i ->
-            try { return StoreData.decode(String(unwrap(file.readBytes()))) }
+            try { return StoreData.decode(String(unwrap(file.readBytes()))).also { if (sp.contains("broken_since")) sp.edit().remove("broken_since").apply() } }
             catch (e: Throwable) { last = e; if (i < 2) Thread.sleep(300L * (i + 1)) }
+        }
+        // Ключ сховища на місці, а відкрити не вдалося через збій самого Keystore — не створюємо нової особи: усі мали б підтверджувати нас наново.
+        // Лишаємось «не готові», спробуємо ще (Repo.processInbound, signalBody).
+        val e0 = last
+        if (e0 !is javax.crypto.AEADBadTagException && e0 !is android.security.keystore.KeyPermanentlyInvalidatedException &&
+            (e0 is java.security.ProviderException || e0 is java.security.GeneralSecurityException || e0 is java.io.IOException) &&
+            runCatching { KeyStore.getInstance("AndroidKeyStore").apply { load(null) }.containsAlias(ALIAS) }.getOrDefault(true)) {
+            // …але не вічно: якщо Keystore не віддає ключ понад добу, людина не отримує нічого й не знає чому. Тоді — нові ключі, і кажемо про це.
+            val since = sp.getLong("broken_since", 0L); val now = System.currentTimeMillis()
+            if (since == 0L) sp.edit().putLong("broken_since", now).apply()
+            if (since == 0L || now - since < 86_400_000L) throw e0
+            sp.edit().remove("broken_since").putBoolean("reset", true).apply()
         }
         runCatching { file.copyTo(File(file.parentFile, "signal.store.broken-" + System.currentTimeMillis()), overwrite = true) }
         runCatching { ua.dvoie.chat.data.Repo.logError("signal_store", last ?: IllegalStateException("signal.store")) }
@@ -71,14 +87,37 @@ object Sig {
         return c.doFinal(b.copyOfRange(12, b.size))
     }
 
+    /** Чи довелось створити ключі наново після довгого збою (раз, для повідомлення людині). */
+    fun takeReset(ctx: Context): Boolean = ctx.getSharedPreferences("signal", Context.MODE_PRIVATE).let { p -> p.getBoolean("reset", false).also { if (it) p.edit().remove("reset").apply() } }
+
+    // Keystore на мить не відповів, коли повідомлення вже розшифровано: воно ціле, тож показуємо його, а запис сховища повторимо.
+    // Для надсилання так не можна: без запису той самий ключ повідомлення використали б двічі.
+    private var reading = false
+    private var unsaved = false
+
+    // Під час розшифрування зсунуті ключі пишемо не одразу, а після того, як сам текст ліг у журнал: процес, убитий між ними,
+    // інакше лишав повідомлення без ключа — воно мовчки зникало.
+    private var hold = false
+    private var dirty = false
+
+    private fun persist() {
+        if (hold) { dirty = true; return }
+        var last: Exception? = null
+        repeat(3) { i -> try { save(data); unsaved = false; return } catch (e: Exception) { last = e; if (i < 2) Thread.sleep(60L * (i + 1)) } }
+        if (!reading) throw last!!
+        unsaved = true
+        runCatching { ua.dvoie.chat.data.Repo.logError("signal_save", last!!) }
+    }
+
     @Synchronized
     private fun save(d: StoreData) {
         val tmp = File(file.parentFile, "signal.store.tmp")
-        tmp.writeBytes(wrap(d.encode().toByteArray()))
+        // на диск — до перейменування: після раптового вимкнення файл інакше бував порожнім, а це нова особа й тривога в усіх контактів
+        java.io.FileOutputStream(tmp).use { it.write(wrap(d.encode().toByteArray())); it.fd.sync() }
         if (!tmp.renameTo(file)) { file.delete(); tmp.renameTo(file) }
     }
 
-    /** Набір ключів для публікації в профілі. Раз на 30 днів — нові підписані ключі. */
+    /** Набір ключів для публікації в профілі. Раз на 7 днів — нові підписані ключі. */
     @Synchronized
     fun bundleMap(): Map<String, Any> {
         check(ready) { L("Signal не готовий") }
@@ -88,14 +127,33 @@ object Sig {
 
     // Якщо сховище не завантажилось — застосунок і далі працює старим способом шифрування.
     @Synchronized fun hasSession(peer: String) = ready && engine.hasSession(peer)
-    @Synchronized fun reset(peer: String) { if (ready) engine.reset(peer) }
+    @Synchronized fun refresh(peer: String) { if (ready) engine.refresh(peer) }
+    /** Новий ключ особи чекає рішення людини: доти нічого не шифруємо й не приймаємо. */
+    @Synchronized fun pending(peer: String): ByteArray? = if (ready) engine.pending(peer) else null
+    @Synchronized fun see(peer: String, id: ByteArray): Boolean = !ready || engine.see(peer, id)
+    @Synchronized fun isRetired(peer: String, id: ByteArray): Boolean = ready && engine.isRetired(peer, id)
+    @Synchronized fun accept(peer: String, id: ByteArray): Boolean = ready && engine.accept(peer, id)
+    @Synchronized fun signBox(me: String, box: ByteArray): ByteArray? = if (ready) engine.signBox(me, box) else null
+    @Synchronized fun checkBox(peer: String, box: ByteArray, sig: ByteArray): Boolean = ready && engine.checkBox(peer, box, sig)
+    @Synchronized fun boxSigned(peer: String): Boolean = ready && engine.boxSigned(peer)
     @Synchronized fun peerIdentity(peer: String): ByteArray? = if (ready) engine.peerIdentity(peer) else null
     @Synchronized fun myIdentity(): ByteArray? = if (ready) engine.myIdentity() else null
     @Synchronized fun encrypt(peer: String, plain: ByteArray, bundle: Bundle?): Pair<Int, ByteArray> {
-        check(ready) { L("Signal не готовий") }; return engine.encrypt(peer, plain, bundle)
+        check(ready) { L("Signal не готовий") }; if (unsaved) persist(); return engine.encrypt(peer, plain, bundle)
     }
-    @Synchronized fun decrypt(peer: String, type: Int, bytes: ByteArray): ByteArray {
-        check(ready) { L("Signal не готовий") }; return engine.decrypt(peer, type, bytes)
+    /** [journal] — зберегти розшифроване ДО того, як ключі зсунуться на диску. Не вдалося (немає місця) — ключі лишаються старими, спробуємо пізніше. */
+    @Synchronized fun decrypt(peer: String, type: Int, bytes: ByteArray, journal: (ByteArray) -> Unit = {}): ByteArray {
+        check(ready) { L("Signal не готовий") }; hold = true; dirty = false
+        try {
+            val plain = try { engine.decrypt(peer, type, bytes) } finally { hold = false }
+            try { journal(plain) } catch (e: Exception) {
+                if (!unsaved) { dirty = false; data = StoreData.decode(String(unwrap(file.readBytes()))); engine = SignalEngine(Store(data) { persist(); rev.intValue++ }) }
+                throw NotSaved(e)
+            }
+            return plain
+        } finally { if (dirty) { reading = true; try { persist() } finally { reading = false } } }
     }
+    /** Розшифрували, а зберегти нікуди: конверт має лишитись на сервері. */
+    class NotSaved(cause: Throwable) : java.io.IOException("not saved", cause)
     @Synchronized fun safetyNumber(me: String, peer: String): String? = if (ready) engine.safetyNumber(me, peer) else null
 }

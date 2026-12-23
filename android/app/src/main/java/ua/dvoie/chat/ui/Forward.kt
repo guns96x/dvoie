@@ -40,7 +40,7 @@ import ua.dvoie.chat.data.Repo
 @Composable
 fun ForwardDialog(fromChatId: String, count: Int, onDismiss: () -> Unit, onPick: (String) -> Unit) {
     val c = LocalChat.current
-    val rows by Repo.dao.chatRows().collectAsState(initial = emptyList())
+    val rows by remember(Repo.dao) { Repo.dao.chatRows() }.collectAsState(initial = emptyList())
     var q by remember { mutableStateOf("") }
     val list = rows.filter { r ->
         ua.dvoie.chat.data.Groups.canSendTo(r.chat) &&

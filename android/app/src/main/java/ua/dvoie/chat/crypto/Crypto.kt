@@ -68,12 +68,16 @@ object Crypto {
     fun privateKey(): ByteArray {
         priv?.let { return it }
         val stored = prefs.getString("id_priv", null)
-        val key = if (stored != null) {
+        // Дані перенесли на новий телефон кабелем: файли переїхали, ключі Keystore — ні, і цей секрет не відкрити вже ніколи.
+        // Тоді — новий (його підпише ключ особи). Просто збій Keystore сюди не потрапляє: він кидає інші помилки.
+        val moved = stored != null && !KeyStore.getInstance("AndroidKeyStore").apply { load(null) }.containsAlias(KS_ALIAS)
+        val opened = if (stored == null || moved) null else try {
             val b = b64d(stored)
             val c = Cipher.getInstance("AES/GCM/NoPadding")
             c.init(Cipher.DECRYPT_MODE, masterKey(), GCMParameterSpec(128, b, 0, 12))
             c.doFinal(b, 12, b.size - 12)
-        } else {
+        } catch (e: javax.crypto.AEADBadTagException) { null }
+        val key = opened ?: run {
             val p = X25519.generatePrivateKey()
             val c = Cipher.getInstance("AES/GCM/NoPadding")
             c.init(Cipher.ENCRYPT_MODE, masterKey())
@@ -200,20 +204,6 @@ object Crypto {
                 }
             }
         }
-    }
-
-    private val SAFETY_EMOJI = listOf(
-        "🐶", "🐱", "🦊", "🐻", "🐼", "🐨", "🐯", "🦁", "🐮", "🐷", "🐸", "🐵", "🐔", "🐧", "🐦", "🦉",
-        "🦄", "🐝", "🦋", "🐢", "🐙", "🐬", "🐳", "🦀", "🌵", "🌲", "🌻", "🌹", "🍀", "🍁", "🍄", "🌙",
-        "⭐", "☀️", "🌈", "⚡", "❄️", "🔥", "💧", "🍎", "🍋", "🍉", "🍇", "🍓", "🍒", "🥑", "🥕", "🌽",
-        "🍕", "🍩", "🎂", "☕", "⚽", "🏀", "🎸", "🎹", "🎈", "🎁", "🔑", "⚓", "🚀", "✈️", "🚲", "⛵",
-    )
-
-    /** Код безпеки з 4 емодзі (як у Telegram): легко звірити очима. Однаковий на обох телефонах. */
-    fun safetyEmoji(a: ByteArray, b: ByteArray): List<String> {
-        val (x, y) = if (b64e(a) < b64e(b)) a to b else b to a
-        val h = MessageDigest.getInstance("SHA-256").digest("dvoie/safety-emoji/v1".toByteArray() + x + y)
-        return (0 until 4).map { SAFETY_EMOJI[(h[it].toInt() and 0xff) % SAFETY_EMOJI.size] }
     }
 
     /** Код безпеки: однаковий на обох телефонах, якщо ключі справжні. 12 груп по 5 цифр. */

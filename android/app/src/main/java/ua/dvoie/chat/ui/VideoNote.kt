@@ -331,14 +331,14 @@ fun VideoNoteOverlay(vc: VideoNoteController, onSend: () -> Unit) {
     val elapsed = (now - vc.startedAt).coerceAtLeast(0)
     val progress = (elapsed / ROUND_MAX_MS.toFloat()).coerceIn(0f, 1f)
     val bg = animateFloatAsState(if (screenFlash) 1f else 0f, label = "flash")
-    val size = 290.dp
-
-    Box(
+    androidx.compose.foundation.layout.BoxWithConstraints(
         Modifier.fillMaxSize()
             .drawBehind { drawRect(if (screenFlash) Color(0xFFFFF4E0) else Color(0xE6000000).copy(alpha = 0.9f - bg.value * 0.9f)) }
             .clickable(enabled = false) {},
         contentAlignment = Alignment.Center
     ) {
+        // лежачи чи на малому екрані коло менше: інакше кнопки камери й спалаху ховались під нижню панель
+        val size = minOf(290.dp, maxWidth - 40.dp, maxHeight - 230.dp).coerceAtLeast(110.dp)
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Box(contentAlignment = Alignment.Center) {
                 // Перемикання камери: кружечок перевертається (як монетка), а поки нова камера
@@ -558,7 +558,7 @@ fun RoundVideo(
                                 }
                                 override fun onSurfaceTextureSizeChanged(st: SurfaceTexture, w: Int, h: Int) {}
                                 override fun onSurfaceTextureDestroyed(st: SurfaceTexture): Boolean {
-                                    if (active) { ua.dvoie.chat.media.RoundPlayer.detach(surf[0]); return true }
+                                    if (active) { ua.dvoie.chat.media.RoundPlayer.detach(surf[0]); surf[0]?.release(); surf[0] = null; return true }
                                     // поверхню звільняємо після плеєра (у його фоновому потоці), щоб декодер не писав у знищену
                                     val p = preview[0]
                                     if (p == null) return true
@@ -678,7 +678,7 @@ class RoundPreview(private val tv: TextureView, private val path: String, privat
     fun release(st: SurfaceTexture?) {
         dead = true
         PreviewPool.h.post {
-            PreviewPool.forget(this); drop()
+            PreviewPool.forget(this); drop(); runCatching { sf.release() }
             st?.let { runCatching { it.release() } }
         }
     }

@@ -474,6 +474,8 @@ object Radio {
             Rtc.onSamples = null
             val t = take ?: return false; take = null
             val dur = t.ms; val by = heardBy; val skipped = missed
+            // згорнули чи вийшли посеред фрази: почуте наживо не відкличеш, але й запису не досилаємо
+            if (!send) { acks.remove(mid); return dur > 0 }
             if (dur < 400) return dur > 0
             scope.launch {
                 // чи дійшло до кінця: співрозмовник підтверджує каналом даних; мовчить — отримає голосовим

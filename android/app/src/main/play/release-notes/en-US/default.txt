@@ -1,4 +1,6 @@
-Smoother: full screen refresh rate (up to 120 Hz), the emoji panel follows your finger, voice recording starts without a freeze.
-Lighter: the download is a third smaller, and the app no longer spends battery on video in the background.
-Unplayed messages play right in the list: “Play all” runs voice and video notes in a row. “Listen” is in the reminder too.
-Little touches: emoji fly into your message, stickers spring under your finger.
+Security update. We recommend it to everyone, and to the people you talk to.
+If someone's security key changes, messages and calls with them stop until you confirm the new one. The security code is now made of digits: please compare it again.
+Google sign-in works on more phones, including Xiaomi with Android 17.
+Ticks are visible in every style. Messages deleted for everyone stay deleted.
+Music pauses during calls.
+More reliable on weak networks. Groups, downloads and location fixed.

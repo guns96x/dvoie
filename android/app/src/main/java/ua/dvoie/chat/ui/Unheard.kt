@@ -122,6 +122,7 @@ object Unheard {
             PeriodicWorkRequestBuilder<UnheardWorker>(h, TimeUnit.HOURS).setInitialDelay(h, TimeUnit.HOURS).build())
     }
 
+    val since get() = videoSince
     fun flow(chatId: String?): Flow<List<Msg>> = if (chatId == null) Repo.dao.unheard(videoSince) else Repo.dao.unheardIn(chatId, videoSince)
 
     /** Запечатана капсула ще не для слухання. */
@@ -255,7 +256,7 @@ fun UnheardScreen(nav: NavController, chatId: String?) {
         Column(Modifier.fillMaxSize()) {
             ScreenHeader(L("Непрослухані"), { nav.back() }) {
                 Act(Lu.BellRing, L("Нагадування")) { Haptic.tick(v); often = true }
-                if (!left.isNullOrEmpty()) Act(Lu.CheckCheck, L("Позначити всі прослуханими")) { Haptic.confirm(v); left.forEach { Repo.markPlayed(it) } }
+                if (!left.isNullOrEmpty()) Act(Lu.CheckCheck, L("Позначити всі прослуханими")) { Haptic.confirm(v); Repo.markAllPlayed(chatId, Unheard.since) }
             }
             // грає щось не з цього списку — керування ним, як у списку чатів
             if (cur != null && shown.none { it.id == cur }) MiniPlayer { nav.navigate("chat/$it") }
@@ -304,11 +305,12 @@ private fun ListenAll(rest: List<Msg>, mine: Boolean, on: Boolean, onClick: () -
 }
 
 /** Рядок «Непрослуханих»: грає просто тут. Поки грає — хвиля чи сам кружечок, швидкість, реакція, відповідь. */
-@OptIn(ExperimentalFoundationApi::class)
+@OptIn(ExperimentalFoundationApi::class, androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 private fun UnheardRow(m: Msg, who: String, active: Boolean, playing: Boolean, waiting: Boolean, gone: Boolean, heard: Boolean, pick: MsgPick, nav: NavController, onPlay: () -> Unit, modifier: Modifier) {
     val c = LocalChat.current
     val v = LocalView.current
+    val ctx = LocalContext.current
     val on = pick.has(m)
     Column(modifier.fillMaxWidth().glass(Rd.m, strong = true, depth = 6.dp).clip(Rd.m).then(if (on || active) Modifier.background(c.accent.copy(alpha = if (on) 0.16f else 0.08f)) else Modifier)
         .combinedClickable(onLongClickLabel = L("Вибрати"), onLongClick = { Haptic.long(v); pick.toggle(m) }) { if (pick.on) { Haptic.tick(v); pick.toggle(m) } else onPlay() }
@@ -347,9 +349,16 @@ private fun UnheardRow(m: Msg, who: String, active: Boolean, playing: Boolean, w
                     Text(if (speed == 1f) "1×" else if (speed == 1.5f) "1,5×" else "2×", color = c.accent, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
                         modifier = Modifier.clip(Rd.s).clickable(onClickLabel = L("Швидкість")) { Haptic.tick(v); AudioPlayer.cycleSpeed() }.padding(horizontal = 10.dp, vertical = 12.dp))
                 } else Spacer(Modifier.weight(1f))
-                TextButton({ Haptic.confirm(v); Repo.react(m, m.reactionMine ?: Prefs.doubleTap.value) }) { Text(m.reactionMine ?: Prefs.doubleTap.value, fontSize = 19.sp, modifier = Modifier.alpha(if (m.reactionMine != null) 1f else 0.45f)) }
                 Act(Lu.Reply, L("Відповісти"), c.accent) { Haptic.tick(v); openInChat(nav, m, reply = true) }
             }
+            // ті самі швидкі реакції, що й у меню повідомлення; ➕ — усі смайлики
+            var all by remember(m.id) { mutableStateOf(false) }
+            fun put(e: String) { Haptic.confirm(v); if (m.reactionMine != e) QuickReactions.used(ctx, e); Repo.react(m, e); all = false }
+            Row(Modifier.fillMaxWidth().padding(top = 2.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                QuickReactionRow(m.reactionMine, ::put) { e -> Haptic.long(v); Prefs.setDoubleTap(e); android.widget.Toast.makeText(ctx, L("Подвійний дотик тепер ставить {0}", e), android.widget.Toast.LENGTH_SHORT).show() }
+                Act(Lu.Plus, L("Усі емодзі"), c.accent) { Haptic.tick(v); all = true }
+            }
+            if (all) GlassSheet(onDismissRequest = { all = false }) { EmojiGrid(380.dp, Modifier.padding(horizontal = 8.dp)) { put(it) } }
         }
     }
 }

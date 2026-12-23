@@ -94,6 +94,18 @@ object Groups {
         return c.addedBy == null && active(c)
     }
 
+    // ---------------- Зміни запису групи — по черзі ----------------
+    // Службові події однієї групи надходять кількома шляхами разом (слухач, пуш, скринька). Без черги дві читали той самий
+    // склад, і друга стирала зміну першої: «ви власник» губилось, коли власник тут же виходив (22.12.2026).
+    private val locks = ConcurrentHashMap<String, kotlinx.coroutines.sync.Mutex>()
+    private suspend fun <T> inTurn(gid: String, f: suspend () -> T): T {
+        val m = locks.getOrPut(gid) { kotlinx.coroutines.sync.Mutex() }
+        m.lock(); try { return f() } finally { m.unlock() }
+    }
+    /** Змінити СВІЖИЙ запис групи (не той, що прочитали до запиту в мережу). Не кликати зсередини [inTurn]. */
+    private suspend fun edit(gid: String, f: (Chat) -> Chat): Chat? =
+        inTurn(gid) { Repo.dao.chat(gid)?.let(f)?.also { Repo.dao.upsertChat(it) } }
+
     // ---------------- Склад і стан із сервера ----------------
 
     /** Локальний запис групи; якщо ще не знаємо — заготовка, поки не прийде `gstate` від того, хто додав. */
@@ -117,7 +129,8 @@ object Groups {
         // Повернули на сервері, а наскрізно ми ще в складі (вилучення бачили лише з сервера, onGone) — знову учасник.
         // Після наскрізного вилучення/видалення (gop) мене в локальному складі немає: роль повертає лише gstate від адміна,
         // а не будь-який снапшот документа між розсилкою й оновленням сервера (ревю 05.12)
-        if (me in members && c.role == "removed" && members(c).any { it.uid == me }) Repo.dao.upsertChat(c.copy(role = "member"))
+        if (me in members && c.role == "removed" && members(c).any { it.uid == me })
+            edit(gid) { if (it.role == "removed" && members(it).any { m -> m.uid == me }) it.copy(role = "member") else it }
         val known = members(c).map { it.uid }.toSet()
         val others = members(c).map { it.uid }.filter { it != me }
         // Привиди: є на сервері, але ніхто з адмінів їх наскрізно не додавав (поки склад порожній — ще не знаємо)
@@ -128,8 +141,7 @@ object Groups {
         val dlv = d.get("dlv") as? Map<*, *>
         val read = d.get("read") as? Map<*, *>
         if (others.isNotEmpty()) {
-            others.minOfOrNull { (dlv?.get(it) as? Number)?.toLong() ?: 0L }?.takeIf { it > 0 }?.let { Repo.dao.markPeerDelivered(gid, it) }
-            others.minOfOrNull { (read?.get(it) as? Number)?.toLong() ?: 0L }?.takeIf { it > 0 }?.let { Repo.dao.markPeerRead(gid, it, System.currentTimeMillis()) }
+            Repo.peerMarks(gid, others.minOf { (dlv?.get(it) as? Number)?.toLong() ?: 0L }, others.minOf { (read?.get(it) as? Number)?.toLong() ?: 0L }, System.currentTimeMillis())
         }
         _reads.value = _reads.value + (gid to others.associateWith { (read?.get(it) as? Number)?.toLong() ?: 0L })
         // Хто друкує / що робить
@@ -153,7 +165,7 @@ object Groups {
         val c = Repo.dao.chat(gid) ?: return
         server.remove(gid)
         if (c.role != "left" && c.role != "removed") {
-            Repo.dao.upsertChat(c.copy(role = "removed"))
+            edit(gid) { it.copy(role = "removed") }
             ua.dvoie.chat.push.Notifier.cancel(Repo.app, gid)   // групи вже немає — і кликати в неї нема куди
             sys(gid, L("Вас вилучили з групи"))
         }
@@ -161,7 +173,7 @@ object Groups {
 
     suspend fun onKeyChanged(gid: String, uid: String) {
         val m = membersOf(gid).firstOrNull { it.uid == uid } ?: return
-        sys(gid, L("Змінився ключ безпеки: {0}", m.name.ifEmpty { m.username }))
+        sys(gid, L("Змінився ключ безпеки: {0}. Доки ви не підтвердите новий (учасники → ця людина), ви не бачите повідомлень одне одного.", m.name.ifEmpty { m.username }))
     }
 
     /** Кому шифрувати: перевірений склад ∩ склад на сервері (без мене). */
@@ -196,27 +208,35 @@ object Groups {
         suspend fun bodyFor(t: String): Map<String, Any>? = try { Repo.signalBody(t, plain) }
             catch (e: kotlinx.coroutines.CancellationException) { throw e }
             catch (e: com.google.firebase.firestore.FirebaseFirestoreException) { lost = e; null }
-            catch (e: Exception) { Repo.logError("group-encrypt", e); null }
+            catch (e: KeyChanged) { if (k == "msg") Trust.owe(docId, t); Trust.alert(gid, t); null }
+            catch (e: Exception) { if (k == "msg") Trust.owe(docId, t); Repo.logError("group-encrypt", e); null }
         // Правила читають документ групи на кожен запис — пачками по 10, щоб не впертися в ліміт
         for (part in targets.chunked(10)) {
             val batch = Repo.fs.batch()
-            var n = 0
+            var n = 0; val docs = ArrayList<com.google.firebase.firestore.DocumentReference>()
             for (t in part) {
                 val body = bodyFor(t) ?: continue
+                docs += coll.document("$docId.$t")
                 batch.set(coll.document("$docId.$t"), mapOf("from" to me, "to" to t, "ts" to FieldValue.serverTimestamp()) + body)
                 n++
             }
             if (n == 0) continue
-            try { kotlinx.coroutines.withTimeoutOrNull(Repo.WRITE_WAIT) { batch.commit().await(); true } ?: throw java.net.SocketTimeoutException("no server ack") }
+            try { Repo.ackOf("${docs[0].path}#$n", docs) { batch.commit() } }
             catch (e: com.google.firebase.firestore.FirebaseFirestoreException) {
                 if (e.code != com.google.firebase.firestore.FirebaseFirestoreException.Code.PERMISSION_DENIED) throw e
                 // Повтор після часткового збою: конверт комусь уже лежить (set на нього — update, правила забороняють).
                 // Пишемо поштучно, пропускаючи наявні; справжня заборона (не учасник) — як і раніше, помилкою.
                 for (t in part) {
                     val ref = coll.document("$docId.$t")
-                    if (runCatching { ref.get(com.google.firebase.firestore.Source.SERVER).await().exists() }.getOrDefault(false)) continue
+                    if (ref.get(com.google.firebase.firestore.Source.SERVER).await().exists()) continue
                     val body = bodyFor(t) ?: continue
-                    ref.set(mapOf("from" to me, "to" to t, "ts" to FieldValue.serverTimestamp()) + body).await()
+                    try { ref.set(mapOf("from" to me, "to" to t, "ts" to FieldValue.serverTimestamp()) + body).await() }
+                    catch (x: com.google.firebase.firestore.FirebaseFirestoreException) {
+                        // Ця людина щойно вийшла, а до нас ще не дійшло: решті має піти все одно (раніше — «!» і мовчання для тих, хто після неї)
+                        if (x.code != com.google.firebase.firestore.FirebaseFirestoreException.Code.PERMISSION_DENIED) throw x
+                        @Suppress("UNCHECKED_CAST") val now = Repo.chatRef(gid).get(com.google.firebase.firestore.Source.SERVER).await().get("members") as? List<String> ?: throw x
+                        if (me !in now || t in now) throw x
+                    }
                 }
             }
         }
@@ -238,6 +258,15 @@ object Groups {
 
     private suspend fun sys(gid: String, text: String) {
         Repo.dao.insert(Msg(Repo.uuid(), gid, false, "sys", text, System.currentTimeMillis(), 1, seen = true))
+    }
+
+    /** Людина з новим ключем (перевстановила застосунок або була непідтверджена) складу груп не має — надсилаємо їй чинний, якщо я там адмін. */
+    internal suspend fun resendState(uid: String) {
+        val me = Repo.uid ?: return
+        Repo.dao.chats().filter { it.isGroup && active(it) }.forEach { c ->
+            val ms = members(c)
+            if (ms.any { it.uid == uid } && ms.any { it.uid == me && it.isAdmin }) fanout(c.chatId, Repo.uuid(), stateJson(c), listOf(uid))
+        }
     }
 
     private suspend fun stateJson(c: Chat) = JSONObject().put("k", "gstate").put("title", c.peerName).put("ts", System.currentTimeMillis())
@@ -275,14 +304,14 @@ object Groups {
         if (fresh.isEmpty()) return
         val ids = fresh.map { it.uid }
         Repo.chatRef(gid).update("members", FieldValue.arrayUnion(*ids.toTypedArray())).await()
-        val next = c.copy(members = toJson(cur + fresh.map { memberOf(it) }))
-        Repo.dao.upsertChat(next)
+        val next = edit(gid) { now -> members(now).let { ms -> now.copy(members = toJson(ms + fresh.filter { p -> ms.none { it.uid == p.uid } }.map { memberOf(it) })) } } ?: return
         server[gid]?.let { server[gid] = it.copy(members = (it.members + ids).distinct()) }
         sys(gid, L("Ви додали: {0}", fresh.joinToString { it.name }))
         warnOld(gid, fresh)
         val op = JSONObject().put("k", "gop").put("op", "add").put("uids", JSONArray(ids))
         runCatching { fanout(gid, Repo.uuid(), op, cur.map { it.uid }.filter { it != me }) }
         runCatching { fanout(gid, Repo.uuid(), stateJson(next), ids) }
+        releaseHeld(gid)   // додав я сам — те, що від цієї людини чекало на «додано», показуємо одразу
     }
 
     suspend fun remove(gid: String, uid: String) {
@@ -292,7 +321,7 @@ object Groups {
         // Спершу повідомляємо (і вилученому — поки він ще в складі й правила дозволяють), потім прибираємо на сервері
         runCatching { fanout(gid, Repo.uuid(), JSONObject().put("k", "gop").put("op", "remove").put("uids", JSONArray(listOf(uid)))) }
         Repo.chatRef(gid).update(mapOf("members" to FieldValue.arrayRemove(uid), "admins" to FieldValue.arrayRemove(uid))).await()
-        Repo.dao.upsertChat(c.copy(members = toJson(cur - who)))
+        edit(gid) { now -> now.copy(members = toJson(members(now).filter { it.uid != uid })) }
         sys(gid, L("Ви вилучили: {0}", who.name))
     }
 
@@ -302,15 +331,14 @@ object Groups {
         val who = cur.firstOrNull { it.uid == uid } ?: return
         if (who.role == "owner") return
         Repo.chatRef(gid).update("admins", if (on) FieldValue.arrayUnion(uid) else FieldValue.arrayRemove(uid)).await()
-        Repo.dao.upsertChat(c.copy(members = toJson(cur.map { if (it.uid == uid) it.copy(role = if (on) "admin" else "member") else it })))
+        edit(gid) { now -> now.copy(members = toJson(members(now).map { if (it.uid == uid && it.role != "owner") it.copy(role = if (on) "admin" else "member") else it })) }
         sys(gid, if (on) L("{0} тепер адмін", who.name) else L("{0} більше не адмін", who.name))
         runCatching { fanout(gid, Repo.uuid(), JSONObject().put("k", "gop").put("op", if (on) "admin" else "unadmin").put("uids", JSONArray(listOf(uid)))) }
     }
 
     suspend fun rename(gid: String, title: String) {
-        val c = Repo.dao.chat(gid) ?: return
         val t = title.trim().take(60).ifEmpty { return }
-        Repo.dao.upsertChat(c.copy(peerName = t))
+        edit(gid) { it.copy(peerName = t) } ?: return
         sys(gid, L("Ви змінили назву на «{0}»", t))
         runCatching { fanout(gid, Repo.uuid(), JSONObject().put("k", "gmeta").put("title", t)) }
     }
@@ -350,10 +378,10 @@ object Groups {
 
     /** Поставити (або прибрати, uri = null) фото групи — лише адмін. */
     suspend fun setPhoto(gid: String, uri: android.net.Uri?) {
-        val c = Repo.dao.chat(gid) ?: return
+        Repo.dao.chat(gid) ?: return
         val bytes = uri?.let { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { squareJpeg(it) } }
         val path = savePhoto(gid, bytes)
-        Repo.dao.upsertChat(c.copy(peerPhoto = path))
+        edit(gid) { it.copy(peerPhoto = path) }
         sys(gid, if (bytes == null) L("Ви прибрали фото групи") else L("Ви змінили фото групи"))
         fanout(gid, Repo.uuid(), JSONObject().put("k", "gmeta").put("photo",
             bytes?.let { android.util.Base64.encodeToString(it, android.util.Base64.NO_WRAP) } ?: ""))
@@ -364,7 +392,7 @@ object Groups {
     suspend fun setAdminsOnly(gid: String, on: Boolean) {
         val c = Repo.dao.chat(gid) ?: return
         if (!active(c) || !isAdmin(gid, Repo.uid ?: return) || c.adminsOnly == on) return
-        Repo.dao.upsertChat(c.copy(adminsOnly = on))
+        edit(gid) { it.copy(adminsOnly = on) }
         sys(gid, if (on) L("Ви дозволили писати лише адмінам") else L("Ви дозволили писати всім"))
         fanout(gid, Repo.uuid(), JSONObject().put("k", "gmeta").put("ao", on))
     }
@@ -389,9 +417,8 @@ object Groups {
     /** Моя мітка в цій групі («Мама», «Тато Ані»). */
     suspend fun setLabel(gid: String, label: String?) {
         val me = Repo.uid ?: return
-        val c = Repo.dao.chat(gid) ?: return
         val l = label?.trim()?.take(30)?.ifEmpty { null }
-        Repo.dao.upsertChat(c.copy(members = toJson(members(c).map { if (it.uid == me) it.copy(label = l) else it })))
+        edit(gid) { now -> now.copy(members = toJson(members(now).map { if (it.uid == me) it.copy(label = l) else it })) } ?: return
         runCatching { fanout(gid, Repo.uuid(), JSONObject().put("k", "gop").put("op", "label").put("l", l ?: "")) }
     }
 
@@ -404,6 +431,8 @@ object Groups {
 
     suspend fun leave(gid: String) {
         val me = Repo.uid ?: return
+        // Спершу — те, що я вже зробив тут (правка, видалення): після «вийшов» від мене його вже не приймуть
+        runCatching { kotlinx.coroutines.withTimeoutOrNull(5_000) { Repo.flushOut(gid) } }
         val c = Repo.dao.chat(gid) ?: return
         val cur = members(c)
         val mine = cur.firstOrNull { it.uid == me }
@@ -423,7 +452,7 @@ object Groups {
         }
         runCatching { fanout(gid, Repo.uuid(), JSONObject().put("k", "gop").put("op", "leave")) }
         // роль — до зміни на сервері: інакше слухач побачить, що нас немає, і напише «Вас вилучили»
-        Repo.dao.upsertChat(c.copy(role = "left", addedBy = null))
+        edit(gid) { it.copy(role = "left", addedBy = null) }
         Reminders.prune(Repo.app, gid)   // спільні нагадування групи більше не для нас
         if (rest.isEmpty()) runCatching { Repo.chatRef(gid).delete().await() }
         else try { Repo.chatRef(gid).update(mapOf("members" to FieldValue.arrayRemove(me), "admins" to FieldValue.arrayRemove(me))).await() }
@@ -432,7 +461,7 @@ object Groups {
             val gone = e is com.google.firebase.firestore.FirebaseFirestoreException &&
                 e.code in setOf(com.google.firebase.firestore.FirebaseFirestoreException.Code.NOT_FOUND,
                     com.google.firebase.firestore.FirebaseFirestoreException.Code.PERMISSION_DENIED)
-            if (!gone) { Repo.dao.upsertChat(c); throw e }
+            if (!gone) { edit(gid) { it.copy(role = c.role, addedBy = c.addedBy) }; throw e }
         }
         sys(gid, L("Ви вийшли з групи"))
     }
@@ -441,40 +470,55 @@ object Groups {
     suspend fun deleteForAll(gid: String) {
         val c = Repo.dao.chat(gid) ?: return
         runCatching { fanout(gid, Repo.uuid(), JSONObject().put("k", "gop").put("op", "delete")) }
-        Repo.dao.upsertChat(c.copy(role = "left"))
-        try { Repo.chatRef(gid).delete().await() } catch (e: Exception) { Repo.dao.upsertChat(c); throw e }
+        edit(gid) { it.copy(role = "left") }
+        try { Repo.chatRef(gid).delete().await() } catch (e: Exception) { edit(gid) { it.copy(role = c.role) }; throw e }
         sys(gid, L("Групу видалено"))
     }
 
     /** «Залишитися» в групі, куди додав незнайомий. */
-    suspend fun accept(gid: String) { Repo.dao.chat(gid)?.let { Repo.dao.upsertChat(it.copy(addedBy = null)) } }
+    suspend fun accept(gid: String) { edit(gid) { it.copy(addedBy = null) } }
 
     // ---------------- Повідомлення від тих, кого ще не додали наскрізно ----------------
     // Привид (є лише на сервері) не має з'являтися в чаті як учасник (§6.3). Але й справжній новий учасник може написати
-    // раніше, ніж до нас дійде «gop add» від адміна, — тому не відкидаємо, а тримаємо в пам'яті до зміни складу.
-    private val held = ConcurrentHashMap<String, MutableList<Triple<String, String, JSONObject>>>()
+    // раніше, ніж до нас дійде «gop add» від адміна, — тому не відкидаємо, а тримаємо до зміни складу. Тримаємо в базі, а не в пам'яті:
+    // якщо новий ключ адміна ще не підтверджено, між ними можуть минути дні, а конверт із сервера вже прибрано (рев'ю 22.12.2026).
 
     suspend fun holdIfStranger(gid: String, docId: String, j: JSONObject, from: String): Boolean {
         val cur = members(Repo.dao.chat(gid) ?: return false)
         if (cur.isEmpty() || cur.any { it.uid == from }) return false   // склад ще невідомий — як раніше, приймаємо
-        val list = held.getOrPut(gid) { java.util.Collections.synchronizedList(mutableListOf()) }
-        if (list.size < 200) list.add(Triple(from, docId, j))
+        // рація — лише «зараз»: через день вона кликала б у порожнечу
+        // Межа — лише від зловмисного сервера, що підселив «учасника»: конверт уже розшифровано, вдруге його не взяти, тож чесне не відкидаємо
+        if (j.optString("k") != "radio") if (Repo.dao.heldCount(gid) >= 5_000) Repo.logError("held-full", IllegalStateException("held")) else Repo.dao.hold(ua.dvoie.chat.data.Held(docId, gid, from, System.currentTimeMillis(), j.toString()))
         Log.d(TAG, "held ${j.optString("k", "msg")} from stranger in $gid")
         return true
     }
 
+    /** Склад уже змінився, а показати утримане не встигли (процес убили). */
+    internal suspend fun releaseAllHeld() = Repo.dao.heldChats().forEach { releaseHeld(it) }
+
     private suspend fun releaseHeld(gid: String) {
-        val list = held[gid] ?: return
+        val list = Repo.dao.held(gid).ifEmpty { return }
         val known = membersOf(gid).map { it.uid }.toSet()
-        val ready = synchronized(list) { list.filter { it.first in known }.also { list.removeAll(it) } }
-        ready.forEach { (f, id, j) -> runCatching { Repo.applyHeld(gid, id, j, f) } }
+        // спершу показати, потім забути: процес можуть убити посередині, а повторний показ відсіє id
+        list.filter { it.sender in known }.forEach { h ->
+            runCatching { Repo.applyHeld(gid, h.id, JSONObject(h.data), h.sender) }.onFailure { Repo.logError("held", it) }
+            Repo.dao.dropHeld(h.id)
+        }
     }
 
     // ---------------- Службові повідомлення від інших ----------------
 
     private val pending = java.util.concurrent.ConcurrentHashMap<String, MutableList<Triple<String, String, JSONObject>>>()
 
+    // Власник, який щойно вийшов: його «передаю власність» могло надійти після «вийшов»
+    private val goneOwner = ConcurrentHashMap<String, String>()
+
     suspend fun onControl(gid: String, from: String, k: String, j: JSONObject) {
+        inTurn(gid) { control(gid, from, k, j) }
+        releaseHeld(gid)   // поза чергою: відкладене саме може бути службовим
+    }
+
+    private suspend fun control(gid: String, from: String, k: String, j: JSONObject) {
         val me = Repo.uid ?: return
         val c = Repo.dao.chat(gid) ?: ensureLocal(gid, from) ?: return
         val cur = members(c)
@@ -501,7 +545,8 @@ object Groups {
                 if (list.none { it.uid == me }) return
                 val myRole = list.first { it.uid == me }.role
                 // Додав незнайомий (немає особистого чату) — показуємо вибір «Залишитися / Вийти»
-                val stranger = bootstrap && Repo.dao.chat(Repo.chatIdWith(from)) == null
+                // чат, створений лише щоб підтвердити ключ (самі службові рядки), — ще не знайомство
+                val stranger = bootstrap && Repo.chatIdWith(from).let { id -> Repo.dao.chat(id) == null || Repo.dao.lastIn(id, 5).let { ms -> ms.isNotEmpty() && ms.all { it.type == "sys" } } }
                 val photo = j.optString("photo").takeIf { it.isNotEmpty() }?.let { decodePhoto(it) }?.let { savePhoto(gid, it) }
                 Repo.dao.upsertChat(c.copy(peerName = j.optString("title").ifEmpty { c.peerName }.take(60), members = toJson(list),
                     role = myRole, addedBy = if (stranger) from else c.addedBy, peerPhoto = photo ?: c.peerPhoto,
@@ -523,7 +568,7 @@ object Groups {
                     Repo.dao.insert(Msg(Repo.uuid(), gid, false, "sys", L("{0} додав(-ла) вас до групи", by), ts, 1, seen = stranger))
                     if (!stranger) ua.dvoie.chat.push.Notifier.showChat(Repo.app, gid)
                 }
-                pending.remove(gid)?.forEach { (f, kk, jj) -> runCatching { onControl(gid, f, kk, jj) } }
+                pending.remove(gid)?.forEach { (f, kk, jj) -> runCatching { control(gid, f, kk, jj) } }
             }
             "gmeta" -> {
                 if (sender == null) return
@@ -581,12 +626,16 @@ object Groups {
                         }
                     }
                     "leave" -> if (sender != null) {
+                        if (sender.role == "owner") goneOwner[gid] = from
                         Repo.dao.upsertChat(c.copy(members = toJson(cur.filter { it.uid != from })))
                         sys(gid, L("{0} вийшов(-ла) з групи", nameOf(from)))
                     }
                     "admin", "unadmin", "owner" -> {
-                        if (!byAdmin) return
-                        if (op == "owner" && sender?.role != "owner") return   // власність передає лише власник
+                        // власність передає лише власник — чинний або той, що вийшов мить тому, поки нового немає
+                        val heirless = op == "owner" && goneOwner[gid] == from && cur.none { it.role == "owner" }
+                        if (!byAdmin && !heirless) return
+                        if (op == "owner" && sender?.role != "owner" && !heirless) return
+                        if (op == "owner") goneOwner.remove(gid)
                         val role = when (op) { "admin" -> "admin"; "owner" -> "owner"; else -> "member" }
                         val next = cur.map {
                             when {
@@ -621,7 +670,6 @@ object Groups {
                 }
             }
         }
-        releaseHeld(gid)
         Log.d(TAG, "control $k in $gid")
     }
 }

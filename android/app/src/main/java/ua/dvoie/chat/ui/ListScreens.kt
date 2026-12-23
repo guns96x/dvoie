@@ -80,6 +80,8 @@ import androidx.navigation.NavController
 import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import ua.dvoie.chat.MainActivity
 import androidx.compose.animation.togetherWith
@@ -138,7 +140,7 @@ internal fun StillTicks(status: Int, tint: Color, size: Int = 16) {
 
 @Composable
 fun ChatListScreen(nav: NavController) {
-    val all by Repo.dao.chatRows().collectAsState(initial = emptyList())
+    val all by remember(Repo.dao) { Repo.dao.chatRows() }.collectAsState(initial = emptyList())
     // закріплені — вгорі, решта за часом
     val pins = Prefs.chatPins.toList()
     val rows = remember(all, pins) { if (pins.isEmpty()) all else all.sortedByDescending { it.chat.chatId in pins } }
@@ -388,13 +390,13 @@ fun AppDock(nav: NavController, current: Int, modifier: Modifier = Modifier, unr
 private fun CallsTab(nav: NavController) {
     val c = LocalChat.current
     val ctx = LocalContext.current
-    val calls by Repo.dao.calls().collectAsState(initial = emptyList())
-    val rows by Repo.dao.chatRows().collectAsState(initial = emptyList())
+    val calls by remember(Repo.dao) { Repo.dao.calls() }.collectAsState(initial = emptyList())
+    val rows by remember(Repo.dao) { Repo.dao.chatRows() }.collectAsState(initial = emptyList())
     val chats = remember(rows) { rows.associateBy { it.chat.chatId } }
     var pending by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
     val perms = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestMultiplePermissions()) { res ->
         val p = pending
-        if (p != null && res.values.all { it }) chats[p.first]?.let { ua.dvoie.chat.call.CallManager.startOutgoing(ctx, p.first, it.chat.peerUid, p.second) }
+        if (p != null && ua.dvoie.chat.call.CallManager.allowed(ctx, p.second)) chats[p.first]?.let { ua.dvoie.chat.call.CallManager.startOutgoing(ctx, p.first, it.chat.peerUid, p.second) }
     }
     fun call(chatId: String, video: Boolean) {
         val peer = chats[chatId]?.chat?.peerUid ?: return
@@ -490,7 +492,7 @@ private fun ChatRowItem(r: ChatRow, typing: Boolean, online: Boolean, onLong: ()
                 }
                 Spacer(Modifier.width(8.dp))
                 if (r.lastFromMe == true && r.lastStatus != null) {
-                    Ticks(r.lastStatus, if (r.lastStatus == 3) (if (c.look != null) c.accent else Color(0xFF14B8B0)) else c.secondary, 17)
+                    Ticks(r.lastStatus, Ink.on(if (r.lastStatus == 3) (if (c.look != null) c.accent else Color(0xFF14B8B0)) else c.secondary, listOf(c.bg, c.list)), 17)
                     Spacer(Modifier.width(4.dp))
                 }
                 r.lastTs?.let {
@@ -547,7 +549,7 @@ fun SearchScreen(nav: NavController) {
         busy = true   // ще до паузи: інакше між літерами блимало «Нікого не знайдено»
         delay(350)
         // скасування (людина друкує далі) — не помилка: інакше під полем лишався текст «…was cancelled»
-        results = try { Repo.search(q) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { error = e.message; emptyList() }
+        results = try { Repo.search(q) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { error = L("Немає зв'язку — спробуйте ще раз"); emptyList() }
         busy = false
     }
 
@@ -999,29 +1001,27 @@ internal fun SettingsItem(
 @Composable
 fun PeerScreen(nav: NavController, chatId: String) {
     val c = LocalChat.current
-    val chat by Repo.dao.chatFlow(chatId).collectAsState(initial = null)
+    val chat by remember(Repo.dao, chatId) { Repo.dao.chatFlow(chatId) }.collectAsState(initial = null)
     val presence by Repo.presence.collectAsState()
     val scope = rememberCoroutineScope()
     val ch = chat ?: return
     val pr = presence[ch.peerUid]
     // Код безпеки: з ключів Signal (номер безпеки Signal, 60 цифр), а поки сесії Signal ще немає — зі старих ключів.
-    val sigPeer = remember(ch.peerKey, ch.keyChanged) { ua.dvoie.chat.signal.Sig.peerIdentity(ch.peerUid) }
-    val sigMine = remember { ua.dvoie.chat.signal.Sig.myIdentity() }
+    val rev = ua.dvoie.chat.signal.Sig.rev.intValue
+    val sigPeer = remember(ch.peerKey, ch.keyChanged, rev) { ua.dvoie.chat.signal.Sig.peerIdentity(ch.peerUid) }
     val myUid = Firebase.auth.currentUser?.uid ?: ""
-    val code = remember(ch.peerKey, sigPeer) {
+    // новий ключ, який чекає рішення: на екрані — саме його код, і підтвердити можна лише його
+    val newKey = remember(ch.peerUid, rev) { ua.dvoie.chat.signal.Sig.pending(ch.peerUid) }
+    val covered = remember(ch.peerUid, rev) { ua.dvoie.chat.signal.Sig.boxSigned(ch.peerUid) }
+    val code = remember(ch.peerKey, sigPeer, newKey, rev) {
         if (sigPeer != null) ua.dvoie.chat.signal.Sig.safetyNumber(myUid, ch.peerUid)?.chunked(5).orEmpty()
         else runCatching { Crypto.safetyCode(Crypto.publicKey(), Crypto.b64d(ch.peerKey)) }.getOrDefault(emptyList())
     }
-    val emoji = remember(ch.peerKey, sigPeer) {
-        if (sigPeer != null && sigMine != null) Crypto.safetyEmoji(sigMine, sigPeer)
-        else runCatching { Crypto.safetyEmoji(Crypto.publicKey(), Crypto.b64d(ch.peerKey)) }.getOrDefault(emptyList())
-    }
-    var showDigits by remember { mutableStateOf(false) }
     var showCode by remember { mutableStateOf(!ch.verified || ch.keyChanged) }
     var tab by remember { mutableStateOf(0) }
     val pick = remember { MsgPick() }
     val ctx = LocalContext.current
-    val all by Repo.dao.messages(chatId).collectAsState(initial = emptyList())
+    val all by remember(Repo.dao, chatId) { Repo.dao.messages(chatId).distinctUntilChanged().flowOn(kotlinx.coroutines.Dispatchers.Default) }.collectAsState(initial = emptyList())
     val media = remember(all) { PeerMediaData.from(all) }
     val peerP by androidx.compose.runtime.produceState<Repo.Profile?>(null, ch.peerUid) { value = runCatching { Repo.fetchProfile(ch.peerUid) }.getOrNull() }
     val ls = androidx.compose.foundation.lazy.rememberLazyListState()
@@ -1048,27 +1048,29 @@ fun PeerScreen(nav: NavController, chatId: String) {
                         Spacer(Modifier.width(10.dp))
                         Column(Modifier.weight(1f)) {
                             Text(if (ch.verified) L("Код безпеки перевірено") else L("Код безпеки"), color = c.text, fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
-                            if (!showCode) Text(emoji.joinToString(" "), fontSize = 16.sp)
+                            if (!showCode) Text(code.take(3).joinToString(" ") + " …", color = c.secondary, fontFamily = FontFamily.Monospace, fontSize = 14.sp)
                         }
                     }
                     if (ch.keyChanged) {
                         Spacer(Modifier.height(8.dp))
-                        Text(L("Ключ співрозмовника змінився (перевстановлення або новий телефон). Звірте код ще раз."), color = Color(0xFFFFA000), fontSize = 13.sp)
+                        Text(L("Ключ змінився. Так буває після перевстановлення чи нового телефона, але так само виглядає й перехоплення. Спитайте людину іншим способом і звірте код."), color = Color(0xFFFFA000), fontSize = 13.sp)
                     }
                     if (showCode) {
                         Spacer(Modifier.height(12.dp))
-                        Text(emoji.joinToString("  "), fontSize = 40.sp, textAlign = TextAlign.Center,
-                            modifier = Modifier.fillMaxWidth().clip(Rd.m).background(c.list).padding(vertical = 12.dp))
-                        Text(if (showDigits) L("Сховати цифровий код") else L("Показати цифровий код"), color = c.accent, fontSize = 13.sp,
-                            modifier = Modifier.clickable { showDigits = !showDigits }.padding(vertical = 8.dp))
-                        if (showDigits) Text(code.chunked(4).joinToString("\n") { it.joinToString("   ") },
-                            fontFamily = FontFamily.Monospace, fontSize = 18.sp, lineHeight = 30.sp, textAlign = TextAlign.Center,
-                            modifier = Modifier.fillMaxWidth().clip(Rd.s).background(c.list).padding(16.dp))
-                        Text(L("Відкрийте цей екран на обох телефонах. Якщо емодзі однакові, розмову захищено від перехоплення."),
+                        SafetyDigits(code)
+                        Text(L("Відкрийте цей екран на обох телефонах. Якщо всі цифри однакові, розмову захищено від перехоплення."),
                             color = c.secondary, fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp))
+                        if (!covered) Text(L("У людини стара версія Dvoie: дзвінки, геопозицію й спільні нотатки цей код ще не охоплює. Попросіть оновити застосунок."),
+                            color = Color(0xFFFFA000), fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp))
+                        fun decide(f: suspend () -> Boolean) = scope.launch {
+                            if (!f()) android.widget.Toast.makeText(ctx, L("Не вдалося підтвердити: немає зв'язку або ключ знову змінився. Звірте код ще раз."), android.widget.Toast.LENGTH_LONG).show()
+                        }
                         if (!ch.verified) {
                             Spacer(Modifier.height(10.dp))
-                            Button({ scope.launch { Repo.setVerified(chatId) } }, modifier = Modifier.fillMaxWidth()) { Text(L("Емодзі збігаються")) }
+                            Button({ decide { Repo.setVerified(chatId, newKey) } }, modifier = Modifier.fillMaxWidth()) { Text(L("Коди збігаються")) }
+                        }
+                        if (ch.keyChanged) androidx.compose.material3.TextButton({ decide { ua.dvoie.chat.data.Trust.accept(ch.peerUid, newKey) } }, modifier = Modifier.fillMaxWidth()) {
+                            Text(L("Довіряю новому ключу без звірки"))
                         }
                     }
                 }
@@ -1160,4 +1162,16 @@ private fun LanguageDialog(onClose: () -> Unit) {
         },
         confirmButton = { TextButton(onClose) { Text(L("Скасувати")) } },
     )
+}
+
+/** Код безпеки рівними стовпцями: по 4, 3 чи 2 групи — скільки вміщається. Рваний перенос заважав звіряти (вузький екран, великий шрифт). */
+@Composable
+private fun SafetyDigits(code: List<String>) {
+    val c = LocalChat.current
+    val m = androidx.compose.ui.text.rememberTextMeasurer()
+    val st = androidx.compose.material3.LocalTextStyle.current.merge(androidx.compose.ui.text.TextStyle(fontFamily = FontFamily.Monospace, fontSize = 18.sp, lineHeight = 30.sp, textAlign = TextAlign.Center))
+    androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth().clip(Rd.s).background(c.list).padding(16.dp)) {
+        val n = listOf(4, 3, 2).firstOrNull { k -> m.measure(code.take(k).joinToString("   "), st, softWrap = false).size.width <= constraints.maxWidth } ?: 1
+        Text(code.chunked(n).joinToString("\n") { it.joinToString("   ") }, style = st, modifier = Modifier.fillMaxWidth())
+    }
 }

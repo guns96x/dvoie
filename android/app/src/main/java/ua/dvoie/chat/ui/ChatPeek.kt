@@ -99,6 +99,7 @@ fun ChatPeek(row: ChatRow, nav: NavController, onDismiss: () -> Unit, onMute: ()
     LaunchedEffect(Unit) { pop.animateTo(1f, spring(0.72f, 420f)) }
     fun open(route: String) { onDismiss(); nav.navigate(route) }
     Dialog(onDismiss, DialogProperties(usePlatformDefaultWidth = false, securePolicy = if (ChatSafety.isSecure(id)) SecureFlagPolicy.SecureOn else SecureFlagPolicy.Inherit)) {
+        HideWhenLocked()
         Column(
             Modifier.fillMaxSize().clickable(remember { MutableInteractionSource() }, null, onClickLabel = L("Закрити")) { onDismiss() }
                 .systemBarsPadding().padding(horizontal = 18.dp, vertical = 16.dp)

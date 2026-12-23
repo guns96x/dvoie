@@ -155,12 +155,13 @@ private fun WishesSpace(nav: NavController, chatId: String?, peerName: String?) 
     val view = LocalView.current
     val uri = LocalUriHandler.current
     val scope = rememberCoroutineScope()
-    var wishes by remember { mutableStateOf<List<Shared.Wish>>(emptyList()) }
+    var loaded by remember { mutableStateOf<List<Shared.Wish>?>(null) }   // null — відповіді ще немає: «список порожній» було б неправдою
+    val wishes = loaded.orEmpty()
     var tab by remember { mutableIntStateOf(0) }
     var edit by remember { mutableStateOf<Pair<Boolean, Shared.Wish?>?>(null) }
     val name = peerName ?: ""
     DisposableEffect(chatId) {
-        val reg = chatId?.let { id -> Shared.listenWishes(id) { wishes = it } }
+        val reg = chatId?.let { id -> Shared.listenWishes(id) { loaded = it } }
         onDispose { reg?.remove() }
     }
     val shown = wishes.filter { if (tab == 0) it.mine else !it.mine }
@@ -183,7 +184,8 @@ private fun WishesSpace(nav: NavController, chatId: String?, peerName: String?) 
                 color = c.secondary, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 16.dp)
             )
             LazyColumn(contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 110.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                if (shown.isEmpty()) item { Text(if (tab == 0) L("Ваш список порожній. Натисніть ＋.") else L("Тут поки порожньо."), color = c.secondary, modifier = Modifier.padding(20.dp)) }
+                if (loaded == null) item { Text(L("Завантаження…"), color = c.secondary, modifier = Modifier.padding(12.dp)) }
+                else if (shown.isEmpty()) item { Text(if (tab == 0) L("Ваш список порожній. Натисніть ＋.") else L("Тут поки порожньо."), color = c.secondary, modifier = Modifier.padding(20.dp)) }
                 items(shown, key = { it.id }) { w ->
                     val d = w.data
                     Column(Modifier.animateItem().fillMaxWidth().glass(Rd.m, strong = true, depth = 10.dp).clickable(enabled = w.mine) { edit = true to w }.padding(14.dp)) {
@@ -203,7 +205,7 @@ private fun WishesSpace(nav: NavController, chatId: String?, peerName: String?) 
                             Text(if (w.reservedByMe) L("✓ Ви подаруєте (таємно)") else L("Я подарую"),
                                 color = if (w.reservedByMe) c.online else Color.White, fontWeight = FontWeight.SemiBold, fontSize = 14.sp,
                                 modifier = Modifier.clip(Rd.s).background(if (w.reservedByMe) SolidColor(c.list) else c.brand)
-                                    .clickable { Haptic.confirm(view); scope.launch { runCatching { Shared.reserve(chatId, w.id, !w.reservedByMe) } } }
+                                    .clickable { Haptic.confirm(view); scope.launch { runCatching { Shared.reserve(chatId, w.id, !w.reservedByMe) }.onFailure { android.widget.Toast.makeText(ctx, L("Не вдалося позначити"), android.widget.Toast.LENGTH_SHORT).show() } } }
                                     .padding(horizontal = 14.dp, vertical = 8.dp))
                         }
                     }

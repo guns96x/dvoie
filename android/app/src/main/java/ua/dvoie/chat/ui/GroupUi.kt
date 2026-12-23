@@ -76,7 +76,7 @@ fun SenderName(uid: String?) {
 @Composable
 private fun PeoplePicker(exclude: Set<String>, picked: SnapshotStateList<Repo.Profile>, modifier: Modifier = Modifier) {
     val c = LocalChat.current
-    val rows by Repo.dao.chatRows().collectAsState(initial = emptyList())
+    val rows by remember(Repo.dao) { Repo.dao.chatRows() }.collectAsState(initial = emptyList())
     val me = Repo.uid
     val contacts = remember(rows, exclude) { rows.map { it.chat }.filter { !it.isGroup && it.peerUid.isNotEmpty() && it.peerUid != me && it.peerUid !in exclude }.map { it.toProfile() } }
     var q by remember { mutableStateOf("") }
@@ -305,6 +305,9 @@ fun GroupInfoScreen(nav: NavController, chatId: String) {
                                 nav.navigate("chat/" + Repo.openChatWith(p))
                             }
                         })
+                        val newKey = ua.dvoie.chat.signal.Sig.rev.intValue.let { ua.dvoie.chat.signal.Sig.pending(m.uid) }
+                        if (newKey != null) DropdownMenuItem(text = { Text(L("Підтвердити новий ключ")) }, leadingIcon = { Icon(Lu.ShieldCheck, null) },
+                            onClick = { memberMenu = null; act { ua.dvoie.chat.data.Trust.accept(m.uid, newKey) } })
                         if (admin && m.role != "owner") {
                             DropdownMenuItem(text = { Text(if (m.role == "admin") L("Зняти адміна") else L("Зробити адміном")) },
                                 leadingIcon = { Icon(Lu.ShieldCheck, null) },
@@ -333,7 +336,7 @@ fun GroupInfoScreen(nav: NavController, chatId: String) {
                         SettingsItem(Lu.TrashTwo, L("Видалити групу для всіх"), "", MaterialTheme.colorScheme.error) { deleteAsk = true }
                     }
                     if (!Groups.active(ch)) SettingsItem(Lu.TrashTwo, L("Прибрати групу з телефона"), "", MaterialTheme.colorScheme.error) {
-                        act { Repo.dao.clearChat(chatId); Repo.dao.deleteChat(chatId); nav.navigate("chats") { popUpTo("chats") { inclusive = true } } }
+                        act { Repo.eraseHistory(chatId); Repo.dao.deleteChat(chatId); nav.navigate("chats") { popUpTo("chats") { inclusive = true } } }
                     }
                 }
             }
@@ -481,7 +484,7 @@ fun GroupReadOnlyBar() {
 @Composable
 fun GroupReadDialog(chatId: String, ts: Long, onDismiss: () -> Unit) {
     val c = LocalChat.current
-    val chat by Repo.dao.chatFlow(chatId).collectAsState(initial = null)
+    val chat by remember(Repo.dao, chatId) { Repo.dao.chatFlow(chatId) }.collectAsState(initial = null)
     val reads by Groups.reads.collectAsState()
     val me = Repo.uid
     val members = Groups.members(chat).filter { it.uid != me }

@@ -7,6 +7,11 @@ import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
+import org.signal.libsignal.protocol.DuplicateMessageException
+import org.signal.libsignal.protocol.InvalidKeyIdException
+import org.signal.libsignal.protocol.InvalidMessageException
+import org.signal.libsignal.protocol.ReusedBaseKeyException
+import org.signal.libsignal.protocol.UntrustedIdentityException
 
 /** Два «телефони» розмовляють через протокол Signal. */
 class SignalCoreTest {
@@ -75,13 +80,27 @@ class SignalCoreTest {
 
     @Test fun reinstallRecoversAfterReset() {
         val a = Phone("pavlo"); val b = Phone("oksana")
+        var now = 1_000_000L
         recv(b, a, send(a, b, "до")); recv(a, b, send(b, a, "до-відповідь"))
         val oldId = a.engine.peerIdentity("oksana")
         b.reinstall()
         // Стара сесія Павла вже не підходить — Оксана не розшифрує.
         try { recv(b, a, send(a, b, "у порожнечу")); fail("не мало розшифруватись") } catch (_: Exception) { }
         // Застосунок бачить новий ключ у профілі → скидає сесію й будує нову.
-        a.engine.reset("oksana")
+        val newId = Bundle.fromMap(b.publish())!!.identity
+        a.engine.refresh("oksana")
+        // Новий ключ без згоди людини не приймається — ні для надсилання, ні для читання (інакше його міг би підставити сервер).
+        try { send(a, b, "секрет чужому"); fail("зашифровано новому ключу без згоди") } catch (_: UntrustedIdentityException) { }
+        try { recv(a, b, send(b, a, "від незнайомого ключа")); fail("прийнято від нового ключа без згоди") } catch (_: UntrustedIdentityException) { }
+        assertArrayEquals(oldId, a.engine.peerIdentity("oksana"))
+        assertArrayEquals(newId, a.engine.pending("oksana"))
+        a.reload(); a.engine = SignalEngine(Store(a.data) { }, clock = { now })   // рішення не минає з перезапуском
+        assertArrayEquals(newId, a.engine.pending("oksana"))
+        assertTrue(!a.engine.accept("oksana", oldId!!))   // підтвердити можна лише той ключ, який показали
+        assertTrue(a.engine.accept("oksana", newId))
+        assertTrue(!a.engine.see("oksana", oldId)); assertTrue(a.engine.pending("oksana") == null)   // запізнілий старий профіль — не нова тривога
+        now += 700_000; assertTrue(!a.engine.see("oksana", oldId)); assertArrayEquals(oldId, a.engine.pending("oksana"))   // повернулась на старий телефон — питаємо
+        assertTrue(a.engine.see("oksana", newId)); assertTrue(a.engine.pending("oksana") == null)
         assertEquals("після перевстановлення", recv(b, a, send(a, b, "після перевстановлення")))
         assertEquals("працює", recv(a, b, send(b, a, "працює")))
         assertNotNull(oldId)
@@ -92,11 +111,56 @@ class SignalCoreTest {
         // Оксана не змогла розшифрувати → скидає сесію й сама пише першою: у Павла нова сесія приймається.
         val a = Phone("pavlo"); val b = Phone("oksana")
         recv(b, a, send(a, b, "1")); recv(a, b, send(b, a, "2"))
-        b.engine.reset("pavlo")
+        b.engine.refresh("pavlo")
         val m = send(b, a, "скидання")
         assertEquals(3, m.first)
         assertEquals("скидання", recv(a, b, m))
         assertEquals("знову разом", recv(b, a, send(a, b, "знову разом")))
+    }
+
+    @Test fun replayedFirstMessageIsRejected() {
+        val a = Phone("pavlo"); val b = Phone("oksana")
+        val m = send(a, b, "секрет")
+        assertEquals("секрет", recv(b, a, m))
+        fun rejected(what: String, vararg why: Class<*>) {
+            val e = runCatching { recv(b, a, m) }.exceptionOrNull()
+            assertTrue("$what: $e", e != null && why.any { it.isInstance(e) })
+        }
+        val dup = DuplicateMessageException::class.java; val used = ReusedBaseKeyException::class.java
+        rejected("одразу", dup)
+        b.engine.refresh("pavlo"); rejected("після оновлення сесії", dup)
+        b.data.sessions.clear(); rejected("сесію стерто", used, InvalidMessageException::class.java)
+        b.reload(); rejected("після перезапуску", used, InvalidMessageException::class.java)
+        b.data.rotate(); b.reload(); rejected("після зміни ключів", used, InvalidMessageException::class.java)
+        assertEquals("нове після повтору", recv(b, a, Phone("pavlo", a.data).let { a.engine.refresh("oksana"); send(a, b, "нове після повтору") }))
+        repeat(6) { b.data.rotate() }; rejected("ключі вже стерто", InvalidKeyIdException::class.java, InvalidMessageException::class.java)
+        assertTrue(b.data.usedBase.isEmpty())   // пам'ять про використане не росте безмежно
+    }
+
+    @Test fun refreshKeepsMessagesInFlight() {
+        val a = Phone("pavlo"); val b = Phone("oksana")
+        recv(b, a, send(a, b, "1")); recv(a, b, send(b, a, "2"))
+        val late = send(a, b, "у дорозі")
+        b.engine.refresh("pavlo")
+        val fresh = send(b, a, "нова сесія")
+        assertEquals(3, fresh.first)
+        assertEquals("у дорозі", recv(b, a, late))
+        assertEquals("нова сесія", recv(a, b, fresh))
+        assertEquals("далі", recv(b, a, send(a, b, "далі")))
+    }
+
+    @Test fun boxKeyIsBoundToIdentity() {
+        val a = Phone("pavlo"); val b = Phone("oksana"); val evil = Phone("server")
+        recv(b, a, send(a, b, "x"))
+        val box = ByteArray(32) { it.toByte() }; val other = ByteArray(32) { 7 }
+        val sig = b.engine.signBox("oksana", box)
+        assertTrue(!a.engine.boxSigned("oksana"))
+        assertTrue(!a.engine.checkBox("oksana", other, sig))                                    // підмінили ключ
+        assertTrue(!a.engine.checkBox("oksana", other, evil.engine.signBox("oksana", other)))   // підписав не той
+        assertTrue(!a.engine.checkBox("oksana", box, b.engine.signBox("cat", box)))             // чужий uid
+        assertTrue(!a.engine.checkBox("oksana", box, ByteArray(0)))
+        assertTrue(a.engine.checkBox("oksana", box, sig))
+        a.reload(); assertTrue(a.engine.boxSigned("oksana"))
     }
 
     @Test fun safetyNumberMatchesOnBothPhones() {

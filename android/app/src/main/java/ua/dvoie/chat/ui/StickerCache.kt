@@ -33,9 +33,17 @@ object StickerCache {
             File(ctx.filesDir, "stickers").deleteRecursively()
             sp.edit().putBoolean("img_cache_v2", true).apply()
         }
+        // Одноразово: до 2.23.1 у спільний кеш картинок потрапляли й GIF KLIPY — їхні умови цього не дозволяють.
+        if (!sp.getBoolean("img_cache_v3", false)) {
+            // до 150 МБ — не на старті: перейменувати миттєво, стерти у фоні
+            val old = File(ctx.cacheDir, "image_cache.old")
+            if (!File(ctx.cacheDir, "image_cache").renameTo(old)) File(ctx.cacheDir, "image_cache").deleteRecursively()
+            sp.edit().putBoolean("img_cache_v3", true).apply()
+            scope.launch { old.deleteRecursively() }
+        }
     }
 
-    fun cacheable(url: String) = url.contains("firebasestorage.googleapis.com") && url.contains("packs%2F")
+    fun cacheable(url: String) = ua.dvoie.chat.data.Trust.mayLoad(url) && url.contains("firebasestorage.googleapis.com") && url.contains("packs%2F")
 
     fun fileFor(url: String): File {
         val h = MessageDigest.getInstance("SHA-1").digest(url.substringBefore("&token=").toByteArray())

@@ -20,6 +20,9 @@ import ua.dvoie.chat.data.Msg
 /** Стрибок до повідомлення в чаті (зі сповіщення чи «Медіа»): чат, відкрившись, гортає до [pending]. */
 object ChatJump {
     var pending by mutableStateOf<String?>(null)
+    /** Куди щойно прийшли. Якщо воно вже грало — дограє й зупиниться: наступне в чаті потягло б екран за собою, геть від показаного. */
+    @Volatile var landed: String? = null
+    fun stopsAfter(id: String) = (landed == id).also { if (it) landed = null }
     /** Не лише показати [pending], а й одразу відповідати на нього. */
     var reply = false
 }

@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
@@ -165,7 +166,7 @@ object AppLock {
         return hash(pin, salt) == sp.getString("hash", null)
     }
 
-    private fun isDuress(pin: String): Boolean {
+    internal fun isDuress(pin: String): Boolean {
         val salt = Crypto.b64d(sp.getString("dsalt", null) ?: return false)
         return hash(pin, salt) == sp.getString("dhash", null)
     }
@@ -280,13 +281,16 @@ fun LockScreen() {
         Modifier.fillMaxSize().nightBackdrop()
             .clickable(enabled = false) {}.statusBarsPadding().navigationBarsPadding()
     ) {
-        Column(Modifier.fillMaxSize().padding(top = 70.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Box(Modifier.size(72.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.18f)), contentAlignment = Alignment.Center) {
+        androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
+        // Лежачи (висота ~360 dp) нижні ряди стискались до нуля: там без замка й з меншими клавішами
+        val low = maxHeight < 620.dp; val key = padKey(maxHeight)
+        Column(Modifier.fillMaxSize().padding(top = if (low) 14.dp else 70.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            if (!low) Box(Modifier.size(72.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.18f)), contentAlignment = Alignment.Center) {
                 Icon(Lu.Lock, null, tint = Color.White, modifier = Modifier.size(34.dp))
             }
-            Spacer(Modifier.height(18.dp))
+            if (!low) Spacer(Modifier.height(18.dp))
             Text(if (waitMs > 0) L("Забагато спроб. Зачекайте {0}", durText(waitMs + 999)) else L("Введіть код"), color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
-            Spacer(Modifier.height(22.dp))
+            Spacer(Modifier.height(if (low) 8.dp else 22.dp))
             Row(Modifier.offset { IntOffset(shake.value.roundToInt(), 0) }, horizontalArrangement = Arrangement.spacedBy(18.dp)) {
                 repeat(4) { i ->
                     Box(
@@ -298,10 +302,10 @@ fun LockScreen() {
             Spacer(Modifier.weight(1f))
             val rows = listOf(listOf("1", "2", "3"), listOf("4", "5", "6"), listOf("7", "8", "9"), listOf("bio", "0", "del"))
             rows.forEach { row ->
-                Row(Modifier.fillMaxWidth().padding(horizontal = 40.dp, vertical = 8.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                Row(Modifier.widthIn(max = 420.dp).fillMaxWidth().padding(horizontal = 40.dp, vertical = if (low) 3.dp else 8.dp), horizontalArrangement = Arrangement.SpaceBetween) {
                     row.forEach { k ->
                         Box(
-                            Modifier.size(76.dp).clip(CircleShape)
+                            Modifier.size(key).clip(CircleShape)
                                 .background(if (k.length == 1) Color.White.copy(alpha = 0.16f) else Color.Transparent)
                                 .clickable(enabled = k != "bio" || canBio) {
                                     when (k) {
@@ -321,10 +325,14 @@ fun LockScreen() {
                     }
                 }
             }
-            Spacer(Modifier.height(30.dp))
+            Spacer(Modifier.height(if (low) 8.dp else 30.dp))
+        }
         }
     }
 }
+
+/** Клавіша коду: чотири ряди мають уміститися в будь-яку висоту. */
+private fun padKey(h: androidx.compose.ui.unit.Dp) = ((h - 110.dp) / 4 - 6.dp).coerceIn(40.dp, 76.dp)
 
 /** Налаштування безпеки: код-пароль, відбиток, автоблокування, скріншоти. */
 @Composable
@@ -335,6 +343,10 @@ fun SecurityScreen(nav: NavController) {
     var setting by remember { mutableStateOf(false) }
     var settingDuress by remember { mutableStateOf(false) }
     var settingWipe by remember { mutableStateOf(false) }
+    var shownDuress by remember { mutableStateOf(false) }   // у «порожньому» застосунку: лише видимість перемикачів
+    var shownWipe by remember { mutableStateOf(false) }
+    // Там само: код приймаємо, але справжні не чіпаємо й не підказуємо, що вони є; відмова — лише для щойно введеного, він там «основний»
+    fun pretend(p: String, done: () -> Unit): Boolean { if (AppLock.isDuress(p)) return false; done(); return true }
     var wipeAsk by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     if (setting) {
@@ -345,7 +357,8 @@ fun SecurityScreen(nav: NavController) {
         PinSetup(
             title = L("Код під примусом"),
             onPin = { p ->
-                if (AppLock.isTaken(p)) { android.widget.Toast.makeText(ctx, L("Має відрізнятися від інших кодів"), android.widget.Toast.LENGTH_LONG).show(); false }
+                if (ua.dvoie.chat.data.Repo.inDecoy) pretend(p) { shownDuress = true }
+                else if (AppLock.isTaken(p)) { android.widget.Toast.makeText(ctx, L("Має відрізнятися від інших кодів"), android.widget.Toast.LENGTH_LONG).show(); false }
                 else { AppLock.setDuress(p); true }
             },
             onDone = { settingDuress = false }, onCancel = { settingDuress = false })
@@ -355,7 +368,8 @@ fun SecurityScreen(nav: NavController) {
         PinSetup(
             title = L("Код стирання"),
             onPin = { p ->
-                if (AppLock.isTaken(p)) { android.widget.Toast.makeText(ctx, L("Має відрізнятися від інших кодів"), android.widget.Toast.LENGTH_LONG).show(); false }
+                if (ua.dvoie.chat.data.Repo.inDecoy) pretend(p) { shownWipe = true }
+                else if (AppLock.isTaken(p)) { android.widget.Toast.makeText(ctx, L("Має відрізнятися від інших кодів"), android.widget.Toast.LENGTH_LONG).show(); false }
                 else { AppLock.setWipe(p); true }
             },
             onDone = { settingWipe = false }, onCancel = { settingWipe = false })
@@ -398,13 +412,17 @@ fun SecurityScreen(nav: NavController) {
                 }
             }
             Text(L("Змінити код"), color = c.accent, fontSize = 16.sp, modifier = Modifier.clickable { setting = true }.padding(20.dp))
-            SecRow(L("Код під примусом"), if (AppLock.duress.value) L("Задано. Якщо ввести його замість основного, застосунок відкриється без листування; основний код відновлює доступ")
-                else L("Для розблокування під примусом: цей код відкриває застосунок без листування"), AppLock.duress.value) { on ->
-                Haptic.tick(view); if (on) settingDuress = true else AppLock.clearDuress()
+            // У «порожньому» застосунку обидва коди виглядають незаданими, а заданий тут — лише видимість: справжні не змінюються
+            val decoy = ua.dvoie.chat.data.Repo.inDecoy
+            val duress = if (decoy) shownDuress else AppLock.duress.value
+            val wipe = if (decoy) shownWipe else AppLock.wipe.value
+            SecRow(L("Код під примусом"), if (duress) L("Задано. Якщо ввести його замість основного, застосунок відкриється без листування; основний код відновлює доступ")
+                else L("Для розблокування під примусом: цей код відкриває застосунок без листування"), duress) { on ->
+                Haptic.tick(view); if (on) settingDuress = true else if (decoy) shownDuress = false else AppLock.clearDuress()
             }
-            SecRow(L("Код стирання"), if (AppLock.wipe.value) L("Задано. Якщо ввести його замість основного, з телефона буде стерто листування, контакти та дані входу. Застосунок повернеться до початкового стану")
-                else L("Третій код: стерти всі дані без попередження й можливості відновлення"), AppLock.wipe.value) { on ->
-                Haptic.tick(view); if (on) settingWipe = true else AppLock.clearWipe()
+            SecRow(L("Код стирання"), if (wipe) L("Задано. Якщо ввести його замість основного, з телефона буде стерто листування, контакти та дані входу. Застосунок повернеться до початкового стану")
+                else L("Третій код: стерти всі дані без попередження й можливості відновлення"), wipe) { on ->
+                Haptic.tick(view); if (on) settingWipe = true else if (decoy) shownWipe = false else AppLock.clearWipe()
             }
         }
         SecRow(L("Заборонити скріншоти"), L("Скріншоти й запис екрана Dvoie буде заблоковано"), AppLock.noScreenshots.value) {
@@ -445,7 +463,9 @@ private fun PinSetup(
     val scope = rememberCoroutineScope()
     Box(Modifier.fillMaxSize().nightBackdrop().statusBarsPadding().navigationBarsPadding()) {
         IconButton(onCancel, Modifier.padding(4.dp)) { Icon(Lu.ChevronLeft, L("Назад"), tint = Color.White) }
-        Column(Modifier.fillMaxSize().padding(top = 90.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
+        val low = maxHeight < 620.dp; val key = padKey(maxHeight)
+        Column(Modifier.fillMaxSize().padding(top = if (low) 14.dp else 90.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Text(if (first == null) title else L("Повторіть код"), color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
             if (err) Text(L("Коди не збігаються, ще раз"), color = Color(0xFFFFD2D2), fontSize = 14.sp, textAlign = TextAlign.Center)
             Spacer(Modifier.height(22.dp))
@@ -454,10 +474,10 @@ private fun PinSetup(
             }
             Spacer(Modifier.weight(1f))
             listOf(listOf("1", "2", "3"), listOf("4", "5", "6"), listOf("7", "8", "9"), listOf("", "0", "del")).forEach { row ->
-                Row(Modifier.fillMaxWidth().padding(horizontal = 40.dp, vertical = 8.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                Row(Modifier.widthIn(max = 420.dp).fillMaxWidth().padding(horizontal = 40.dp, vertical = if (low) 3.dp else 8.dp), horizontalArrangement = Arrangement.SpaceBetween) {
                     row.forEach { k ->
                         Box(
-                            Modifier.size(76.dp).clip(CircleShape).background(if (k.length == 1) Color.White.copy(alpha = 0.16f) else Color.Transparent)
+                            Modifier.size(key).clip(CircleShape).background(if (k.length == 1) Color.White.copy(alpha = 0.16f) else Color.Transparent)
                                 .clickable(enabled = k.isNotEmpty()) {
                                     if (k == "del") { if (pin.isNotEmpty()) pin = pin.dropLast(1); return@clickable }
                                     if (pin.length >= 4) return@clickable
@@ -481,7 +501,8 @@ private fun PinSetup(
                     }
                 }
             }
-            Spacer(Modifier.height(30.dp))
+            Spacer(Modifier.height(if (low) 8.dp else 30.dp))
+        }
         }
     }
 }

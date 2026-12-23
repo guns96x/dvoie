@@ -258,6 +258,7 @@ fun OnceViewer(m: Msg, onClose: () -> Unit) {
     }
     Dialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false,
         securePolicy = androidx.compose.ui.window.SecureFlagPolicy.SecureOn)) {
+        HideWhenLocked()
         // + на саме вікно (LocalView діалогу — і є DialogWindowProvider; .parent тут давав null — 05.12 знімок не блокувався)
         val v = LocalView.current
         val window = ((v as? DialogWindowProvider) ?: (v.parent as? DialogWindowProvider))?.window

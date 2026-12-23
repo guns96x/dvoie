@@ -276,7 +276,9 @@ fun MetaRow(m: Msg, color: Color) {
             Spacer(Modifier.width(3.dp))
             // ✓ — надіслано, ✓✓ — доставлено на телефон, ✓✓ яскраві — прочитано. Бірюзові на фіолетовій бульбашці
             // ледь читались (аудит 07.12): прочитане — повний колір підпису, решта — приглушено.
-            Ticks(m.status, if (m.status == 3) color.copy(alpha = 1f) else color.copy(alpha = color.alpha * 0.6f), 17)
+            // На самій бульбашці колір — за її фоном (Ink); поверх фото й кружечків підкладка темна, там вистачає прозорості.
+            val c = LocalChat.current
+            Ticks(m.status, if (color == c.metaOut) (if (m.status == 3) c.marks.read else c.marks.sent) else if (m.status == 3) color.copy(alpha = 1f) else color.copy(alpha = color.alpha * 0.7f), 17)
         }
     }
 }
@@ -694,7 +696,7 @@ private fun VoiceContent(m: Msg, out: Boolean, title: String = "") {
             )
             Spacer(Modifier.height(1.dp))
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text(durText(if (mine && st.posMs > 0) st.posMs else m.durationMs), color = if (out) c.metaOut else c.metaIn, fontSize = 11.5.sp, lineHeight = 13.sp)
+                Text(durText(if (mine && st.posMs > 0) st.posMs else m.durationMs), color = if (out) c.subOut else c.metaIn, fontSize = 11.5.sp, lineHeight = 13.sp)
                 // Не прослухано: вхідне — мною, вихідне — співрозмовником.
                 if (!m.played) {
                     Spacer(Modifier.width(5.dp))
@@ -796,7 +798,7 @@ private fun FileContent(m: Msg, out: Boolean) {
         Spacer(Modifier.width(10.dp))
         Column(Modifier.widthIn(max = 200.dp)) {
             Text(m.fileName ?: L("Файл"), color = if (out) c.textOut else c.text, fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Text(sizeText(m.fileSize), color = if (out) c.metaOut else c.metaIn, fontSize = 13.sp)
+            Text(sizeText(m.fileSize), color = if (out) c.subOut else c.metaIn, fontSize = 13.sp)
         }
     }
 }
@@ -827,7 +829,7 @@ private fun CallLogContent(m: Msg, out: Boolean) {
         Spacer(Modifier.width(10.dp))
         Column {
             Text(title, color = if (missed) Color(0xFFFF4D67) else if (out) c.textOut else c.text, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
-            if (answered) Text(durText(secs * 1000), color = if (out) c.metaOut else c.metaIn, fontSize = 13.sp)
+            if (answered) Text(durText(secs * 1000), color = if (out) c.subOut else c.metaIn, fontSize = 13.sp)
         }
     }
 }
@@ -939,7 +941,7 @@ internal fun DownloadRetry(id: String) {
             contentAlignment = Alignment.Center
         ) { Icon(Lu.RefreshCw, L("Повторити"), tint = Color.White) }
         if (id in lost) Text(
-            L("Файл пошкоджено.\nПопросіть надіслати ще раз"), color = Color.White, fontSize = 12.sp,
+            L("Файл недоступний.\nПопросіть надіслати ще раз"), color = Color.White, fontSize = 12.sp,
             textAlign = androidx.compose.ui.text.style.TextAlign.Center,
             modifier = Modifier.padding(top = 6.dp).clip(Rd.s).background(LocalChat.current.scrim)
                 .padding(horizontal = 8.dp, vertical = 3.dp)

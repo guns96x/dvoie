@@ -91,6 +91,14 @@ class DvoieApp : Application(), SingletonImageLoader.Factory {
     override fun newImageLoader(context: PlatformContext): ImageLoader =
         ImageLoader.Builder(context)
             .components {
+                // GIF KLIPY — лише з мережі й у пам'яті, не на диск (умови KLIPY); решта картинок — у кеші
+                add(coil3.intercept.Interceptor { chain ->
+                    val r = chain.request
+                    if (!ua.dvoie.chat.data.Trust.mayLoad(r.data)) return@Interceptor coil3.request.ErrorResult(null, r, java.io.IOException("blocked image host"))
+                    if (ua.dvoie.chat.ui.Klipy.media(r.data.toString()))
+                        chain.withRequest(r.newBuilder().diskCachePolicy(coil3.request.CachePolicy.DISABLED).build()).proceed()
+                    else chain.proceed()
+                })
                 add(VideoFrameDecoder.Factory())
                 if (android.os.Build.VERSION.SDK_INT >= 28) add(coil3.gif.AnimatedImageDecoder.Factory()) else add(coil3.gif.GifDecoder.Factory())
             }

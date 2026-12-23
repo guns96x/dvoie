@@ -96,7 +96,7 @@ class Journeys {
     @Test fun ownNote() {
         val ctx = InstrumentationRegistry.getInstrumentation().targetContext
         val dao = ua.dvoie.chat.data.Repo.dao
-        fun notes() = kotlinx.coroutines.runBlocking { dao.notes() }
+        fun notes() = kotlinx.coroutines.runBlocking { dao.allNotes() }
         fun wipe() = notes().forEach { n -> ua.dvoie.chat.data.Reminders.cancel(ctx, n.id); kotlinx.coroutines.runBlocking { dao.deleteNote(n.id) } }
         wipe()
         try {
@@ -701,6 +701,42 @@ class Journeys {
         } finally {
             InstrumentationRegistry.getInstrumentation().runOnMainSync { ap.stop(); rp.stop() }
             kotlinx.coroutines.runBlocking { listOf("UP1", "UP2", "UP3", "UP4").forEach { id -> dao.msg(id)?.let { dao.update(it.copy(deleted = true, ts = 1)) } } }
+        }
+    }
+
+    /** «Показати в чаті» з «Непрослуханих»: далеке повідомлення в чаті з непрочитаним — одразу на екрані, з сусідами; реакція зі списку. */
+    @Test fun unheardJump() {
+        val dao = ua.dvoie.chat.data.Repo.dao; val now = System.currentTimeMillis(); val k = "UJ$now"; val rp = ua.dvoie.chat.media.RoundPlayer
+        fun <T> db(f: suspend () -> T): T = kotlinx.coroutines.runBlocking { f() }
+        db { dao.unheardList(ua.dvoie.chat.ui.Unheard.videoSince).forEach { dao.markPlayed(it.id) } }
+        val texts = (0 until 160).map { ua.dvoie.chat.data.Msg("$k-$it", "a_b", it % 3 == 0, "text", "Рядок №$it.", now - (200 - it) * 600_000L, if (it % 3 == 0) 3 else 1, seen = it < 154) }
+        try {
+            J.launchFake("roundtest" to true, "start" to "unheard/a_b").use {
+                rule.waitUntil("немає тестового кружечка", 30_000) { db { dao.msg("RT1") != null && dao.msg("RT2") != null } }
+                val clip = db { dao.markPlayed("RT1"); dao.markPlayed("RT2"); dao.msg("RT1")!! }
+                put(*texts.toTypedArray())
+                // цільовий кружечок і ще один далі: сам він тепер не вмикається й екрана за собою не тягне
+                put(clip.copy(id = "$k-R", fromMe = false, ts = texts[60].ts + 60_000, played = false, seen = true), clip.copy(id = "$k-N", fromMe = false, ts = texts[90].ts + 60_000, played = true, seen = true))
+                rule.waitDesc(t("Дивитися")).performClick()
+                rule.waitUntil("не грає", J.WAIT) { rp.state.value.id == "$k-R" }
+                rule.waitText("👍").performClick()
+                rule.waitUntil("реакція", J.WAIT) { db { dao.msg("$k-R")!!.reactionMine } == "👍" }
+                J.shot("unheard_react")
+                rule.waitDesc(t("Показати в чаті")).performClick()
+                val t0 = System.currentTimeMillis()
+                while (ua.dvoie.chat.ui.ChatJump.pending != null && System.currentTimeMillis() - t0 < J.WAIT) Thread.sleep(20)
+                val ms = System.currentTimeMillis() - t0
+                fun seen(s: String) = rule.onAllNodes(androidx.compose.ui.test.hasText(s, substring = true)).fetchSemanticsNodes().any { n -> n.boundsInWindow.let { it.height > 0 && it.top >= 0 } }
+                rule.waitUntil("не там", J.WAIT) { seen("№60.") && seen("№61.") }
+                android.util.Log.i("DvoieJump", "перехід $ms мс"); J.shot("unheard_jump")
+                rule.waitUntil("кружечок не дограв", 30_000) { rp.state.value.id != "$k-R" }
+                Thread.sleep(1_500)
+                assertTrue("увімкнувся наступний", rp.state.value.id == null)
+                assertTrue("поїхало далі", seen("№60.") && seen("№61.")); J.shot("unheard_jump2")
+            }
+        } finally {
+            InstrumentationRegistry.getInstrumentation().runOnMainSync { rp.stop() }
+            db { (listOf("$k-R", "$k-N") + texts.map { it.id }).forEach { id -> dao.msg(id)?.let { dao.update(it.copy(deleted = true, ts = 1)) } } }
         }
     }
 

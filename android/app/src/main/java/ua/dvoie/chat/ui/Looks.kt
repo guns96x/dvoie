@@ -176,7 +176,7 @@ object Looks {
             c = c.copy(wallpaper = if (d) listOf(lerp(x, Color.Black, 0.82f), lerp(x, Color.Black, 0.72f), lerp(x, Color.Black, 0.86f))
                 else listOf(lerp(x, Color.White, 0.86f), lerp(x, Color.White, 0.78f), lerp(x, Color.White, 0.9f)))
         }
-        return c
+        return c.copy(metaOut = c.marks.time)
     }
 }
 

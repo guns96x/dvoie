@@ -47,6 +47,8 @@ object ChatHtml {
             "<div><b>${esc(title)}</b><small>${esc(span)} · ${esc(L("Повідомлень: {0}", msgs.size))}</small></div></header>")
         w.write("<div id=warn>${esc(L("Цей файл розташовано в папці поруч зі сторінкою, до якої браузер телефона не має доступу. Відкрийте його у «Файлах». На комп'ютері скопіюйте всю папку, і файли відкриватимуться з цієї сторінки."))}</div><main>")
         val ids = msgs.mapTo(HashSet()) { it.id }
+        // друге й наступні фото альбому — усередині спільного блоку, їхній якір — «m<id>-»
+        val inner = HashSet<String>().also { s -> Albums.group(msgs).forEach { run -> run.drop(1).forEach { s += it.id } } }
         var lastDay = ""
         var at = 0
         Albums.group(msgs).forEach { run ->
@@ -57,7 +59,7 @@ object ChatHtml {
             if (m.type == "sys") { w.write("<div class=day><span>${esc(m.text ?: "")}</span></div>"); return@forEach }
             val prev = msgs.getOrNull(i - 1); val next = msgs.getOrNull(end + 1)
             fun same(a: Msg?) = a != null && a.fromMe == m.fromMe && a.sender == m.sender && a.type != "sys" && kotlin.math.abs(a.ts - m.ts) <= 5 * 60_000
-            bubble(w, m, run, refs, m.replyTo?.let { all[it] }, m.replyTo in ids, if (group) names else null, title,
+            bubble(w, m, run, refs, m.replyTo?.let { all[it] }, m.replyTo in ids, m.replyTo in inner, if (group) names else null, title,
                 first = newDay || !same(prev), tail = !same(next) || day(next!!.ts) != d)
         }
         w.write("</main><footer>${esc(L("Збережено з Dvoie"))} · ${esc(day(System.currentTimeMillis()))}</footer><div id=box><img alt=\"\"></div><script>$JS</script></body></html>")
@@ -66,7 +68,7 @@ object ChatHtml {
     private fun initials(s: String) = s.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }.take(2).joinToString("") { it.substring(0, it.offsetByCodePoints(0, 1)).uppercase() }.ifEmpty { "?" }
 
     /** [run] — саме повідомлення або весь альбом (фото поспіль), тоді [m] — перше з нього. */
-    private fun bubble(w: Writer, m: Msg, run: List<Msg>, refs: Map<String, ChatExport.Ref>, reply: Msg?, replyHere: Boolean, names: Map<String, String>?, peer: String, first: Boolean, tail: Boolean) {
+    private fun bubble(w: Writer, m: Msg, run: List<Msg>, refs: Map<String, ChatExport.Ref>, reply: Msg?, replyHere: Boolean, replyInner: Boolean, names: Map<String, String>?, peer: String, first: Boolean, tail: Boolean) {
         fun nameOf(x: Msg) = if (x.fromMe) L("Ви") else names?.get(x.sender) ?: (if (names != null) L("Учасник") else peer)
         val ref = refs[m.id]
         val src = ref?.let { url(it.path) }
@@ -77,7 +79,7 @@ object ChatHtml {
         w.write("<div class=b>")
         if (m.fwd) w.write("<div class=fwd>${esc(L("Переслано"))}</div>")
         // на одноразове й запечатане відповідь видно, а вміст — ні
-        if (reply != null && !reply.deleted) w.write((if (replyHere) "<a class=q href=\"#m${esc(reply.id)}\">" else "<div class=q>") +
+        if (reply != null && !reply.deleted) w.write((if (replyHere) "<a class=q href=\"#m${esc(reply.id)}${if (replyInner) "-" else ""}\">" else "<div class=q>") +
             "<b>${esc(nameOf(reply))}</b><span>${esc(Notifier.preview(reply))}</span>" + (if (replyHere) "</a>" else "</div>"))
         val gone = "<div class=gone>${esc(Notifier.preview(m.copy(text = null)))}<small>${esc(L("файлу немає на телефоні"))}</small></div>"
         val ratio = if (m.width > 0 && m.height > 0) " style=\"aspect-ratio:${m.width}/${m.height}\"" else ""

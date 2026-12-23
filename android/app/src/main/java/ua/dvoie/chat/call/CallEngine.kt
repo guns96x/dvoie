@@ -295,6 +295,8 @@ class CallSession(
     private fun openCamera(f: PeerConnectionFactory): VideoTrack? {
         // Debug на локальному сервері: замість камери емулятора — кліп files/cam.y4m (docs/TESTING.md → «Два емулятори»)
         val clip = java.io.File(ctx.filesDir, "cam.y4m").takeIf { ua.dvoie.chat.BuildConfig.DEBUG && ua.dvoie.chat.DvoieApp.emu && it.exists() }
+        // на відеодзвінок відповіли без дозволу на камеру — говоримо голосом
+        if (clip == null && androidx.core.content.ContextCompat.checkSelfPermission(ctx, android.Manifest.permission.CAMERA) != android.content.pm.PackageManager.PERMISSION_GRANTED) return null
         val cap: VideoCapturer = if (clip != null) FileVideoCapturer(clip.path) else {
             val en = Camera2Enumerator(ctx)
             val name = en.deviceNames.firstOrNull { en.isFrontFacing(it) } ?: en.deviceNames.firstOrNull() ?: return null
@@ -430,8 +432,15 @@ class CallSession(
         override fun onAudioDevicesRemoved(removed: Array<out AudioDeviceInfo>?) { applySpeaker(speaker.value, headsetChanged = true) }
     }
 
+    private var focus: android.media.AudioFocusRequest? = null
     private fun setupAudio() {
         am.mode = AudioManager.MODE_IN_COMMUNICATION
+        // Режим зв'язку чужу музику не спиняє — лише аудіофокус; своє голосове чи кружечок спиняємо самі
+        runCatching { ua.dvoie.chat.media.AudioPlayer.pause() }; runCatching { ua.dvoie.chat.media.RoundPlayer.stop() }
+        focus = android.media.AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
+            .setAudioAttributes(android.media.AudioAttributes.Builder().setUsage(android.media.AudioAttributes.USAGE_VOICE_COMMUNICATION)
+                .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SPEECH).build())
+            .setOnAudioFocusChangeListener { }.build().also { runCatching { am.requestAudioFocus(it) } }
         runCatching { am.registerAudioDeviceCallback(deviceCb, android.os.Handler(android.os.Looper.getMainLooper())) }
         // Є навушники — за замовчуванням говоримо в них, навіть у відеодзвінку
         if (findHeadset() != null) speaker.value = false
@@ -573,6 +582,7 @@ class CallSession(
             // гудок «завершено» ще звучить — режим зв'язку знімаємо трохи пізніше
             Repo.scope.launch(Dispatchers.Main) {
                 kotlinx.coroutines.delay(700)
+                focus?.let { runCatching { am.abandonAudioFocusRequest(it) } }; focus = null   // музика грає далі
                 if (CallManager.session.value == null && !Radio.live) {
                     runCatching { am.mode = AudioManager.MODE_NORMAL }
                     if (Build.VERSION.SDK_INT >= 31) runCatching { am.clearCommunicationDevice() }
@@ -612,6 +622,7 @@ object CallManager {
     suspend fun send(chatId: String, peer: String, kind: String, callId: String, video: Boolean, payload: JSONObject) {
         val me = Repo.uid ?: return
         val chat = Repo.dao.chat(chatId) ?: return
+        if (ua.dvoie.chat.data.Trust.blocked(peer)) return   // новий ключ ще не підтверджено
         val ref = Firebase.firestore.collection("chats").document(chatId).collection("signals").document()
         val s = Crypto.seal(payload.toString().toByteArray(), Crypto.b64d(chat.peerKey), aad(chatId, me, peer, ref.id))
         runCatching {
@@ -670,6 +681,7 @@ object CallManager {
         if (!handled.add(d.id)) return
         try {
             val from = d.getString("from") ?: return
+            if (ua.dvoie.chat.data.Trust.blocked(from)) return   // відповісти однаково не можна; про новий ключ уже сказано
             val kind = d.getString("kind") ?: return
             val callId = d.getString("callId") ?: return
             val video = d.getBoolean("video") ?: false
@@ -680,16 +692,26 @@ object CallManager {
             withContext(Dispatchers.Main) { dispatch(chatId, from, kind, callId, video, ts, j) }
         } catch (e: Exception) {
             Repo.logError("signal", e)
+            // не відкрилось — можливо, людина перевстановила застосунок: звіряємо ключ із профілем і кажемо про зміну
+            d.getString("from")?.let { u -> runCatching { Repo.fetchProfile(u)?.let { Repo.onPeerProfile(chatId, it) } } }
         } finally {
             runCatching { d.reference.delete() }
         }
     }
+
+    /** Дзвінки, про які вже сказано «кінець». */
+    private val over: MutableSet<String> = java.util.Collections.synchronizedSet(LinkedHashSet<String>())
+
+    /** Чи є дозволи для розмови — за системою, а не за відповіддю вікна: перерваний запит повертає порожню відповідь. */
+    fun allowed(ctx: Context, video: Boolean = false) = (listOf(android.Manifest.permission.RECORD_AUDIO) + if (video) listOf(android.Manifest.permission.CAMERA) else emptyList())
+        .all { androidx.core.content.ContextCompat.checkSelfPermission(ctx, it) == android.content.pm.PackageManager.PERMISSION_GRANTED }
 
     private suspend fun dispatch(chatId: String, from: String, kind: String, callId: String, video: Boolean, ts: Long, j: JSONObject) {
         val s = _session.value
         when (kind) {
             "offer" -> {
                 if (System.currentTimeMillis() - ts > 50_000) return // застарілий дзвінок
+                if (callId in over) return   // «поклав слухавку» обігнало сам дзвінок (зв'язок повернувся, усе прийшло разом)
                 if (ua.dvoie.chat.data.Blocks.isBlocked(from)) return   // заблокований — не дзвонить
                 // «завислі» стани з минулих дзвінків не мають блокувати новий
                 if (s != null && s.phase.value == CallSession.Phase.Ended) _session.value = null
@@ -721,6 +743,7 @@ object CallManager {
                 }
             }
             "hangup", "decline", "busy" -> {
+                synchronized(over) { over += callId; if (over.size > 50) over.remove(over.first()) }
                 synchronized(earlyIce) { earlyIce.remove(callId) }
                 if (s?.callId == callId) s.hangup(if (kind == "busy") "busy_remote" else if (kind == "decline") "declined_remote" else "remote")
                 if (_incoming.value?.callId == callId) {
@@ -755,6 +778,10 @@ object CallManager {
 
     fun startOutgoing(ctx: Context, chatId: String, peerUid: String, video: Boolean) {
         _session.value?.let { old -> if (old.phase.value == CallSession.Phase.Ended) _session.value = null else return }
+        if (ua.dvoie.chat.data.Trust.blocked(peerUid)) {
+            android.widget.Toast.makeText(ctx, L("Спершу підтвердьте новий ключ безпеки співрозмовника"), android.widget.Toast.LENGTH_LONG).show(); return
+        }
+        if (!allowed(ctx)) { android.widget.Toast.makeText(ctx, L("Для дзвінка потрібен доступ до мікрофона"), android.widget.Toast.LENGTH_LONG).show(); return }
         Radio.stop()   // мікрофон і звук — дзвінку
         val sess = CallSession(ctx.applicationContext, chatId, peerUid, Repo.uuid(), video, outgoing = true)
         _session.value = sess
@@ -768,6 +795,7 @@ object CallManager {
 
     fun accept(ctx: Context) {
         val inc = _incoming.value ?: return
+        if (!allowed(ctx)) return   // дзвінок ще дзвонить: людина може дати дозвіл і прийняти
         _incoming.value = null
         IncomingUi.cancel(ctx)
         Radio.stop()

@@ -1,0 +1,5 @@
+expect alice Стан @R
+healtest alice
+oncecap alice
+send alice Готово @R
+delcrash alice

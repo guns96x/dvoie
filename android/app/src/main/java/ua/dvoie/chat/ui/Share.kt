@@ -29,6 +29,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -105,7 +106,20 @@ object Shortcuts {
     /** Оновити ярлики (викликається, коли завантажився список чатів). */
     suspend fun publish(ctx: Context, chats: List<Chat>) {
         // Перші — найсвіжіші: саме їх система показує в рядку контактів меню «Поділитися»
-        chats.take(5).forEachIndexed { i, c -> runCatching { ShortcutManagerCompat.pushDynamicShortcut(ctx, info(ctx, c, i)) } }
+        // чат перевіряємо щоразу: поки малювали значок, могли ввести код під примусом — справжнього контакта вже не показуємо
+        chats.take(5).forEachIndexed { i, c -> runCatching { val s = info(ctx, c, i); if (Repo.dao.chat(c.chatId) != null) ShortcutManagerCompat.pushDynamicShortcut(ctx, s) } }
+    }
+
+    /**
+     * Прибрати імена й фото контактів із системи (код під примусом, стирання). Закріплене на робочому столі застосунок прибрати не може:
+     * [pinned] — зробити його недійсним (лише після стирання; під примусом сірий значок лише привернув би увагу).
+     */
+    fun forget(ctx: Context, pinned: Boolean) {
+        val all = ShortcutManagerCompat.getShortcuts(ctx, ShortcutManagerCompat.FLAG_MATCH_DYNAMIC or ShortcutManagerCompat.FLAG_MATCH_CACHED or ShortcutManagerCompat.FLAG_MATCH_PINNED).map { it.id }
+        runCatching { ShortcutManagerCompat.removeAllDynamicShortcuts(ctx) }
+        if (all.isEmpty()) return
+        runCatching { ShortcutManagerCompat.removeLongLivedShortcuts(ctx, all) }
+        if (pinned) runCatching { ShortcutManagerCompat.disableShortcuts(ctx, all, L("Чат")) }
     }
 
     /**
@@ -165,7 +179,7 @@ fun ShareDialog(nav: NavController) {
     val s = MainActivity.pendingShare.value ?: return
     val ctx = LocalContext.current
     val c = LocalChat.current
-    val all by Repo.dao.chatRows().collectAsState(initial = emptyList())
+    val all by remember(Repo.dao) { Repo.dao.chatRows() }.collectAsState(initial = emptyList())
     val rows = all.filter { ua.dvoie.chat.data.Groups.canSendTo(it.chat) }
     fun go(chatId: String) {
         MainActivity.pendingShare.value = null

@@ -101,6 +101,13 @@ object Sounds {
         return id
     }
 
+    /** Канали зі своїм звуком названо іменами контактів — прибрати їх із налаштувань системи. Потрібний створиться знову з тим самим id, і система поверне його налаштування. */
+    fun forgetChannels(ctx: Context) {
+        val nm = ctx.getSystemService(NotificationManager::class.java)
+        val personal = Regex("($MSG|$CALL)_.{16,}_[0-9a-f]{1,8}")   // «msg_<чат>_<звук>»; спільні (msg_all_…, call_ongoing) лишаються
+        nm.notificationChannels.filter { personal.matches(it.id) }.forEach { runCatching { nm.deleteNotificationChannel(it.id) } }
+    }
+
     private fun chatName(ctx: Context, chatId: String?): String =
         chatId?.let { id -> ctx.getSharedPreferences("sounds", Context.MODE_PRIVATE).getString("name_$id", null) } ?: L("чат")
 

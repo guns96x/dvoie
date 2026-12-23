@@ -129,16 +129,17 @@ class RoundScrollTest {
             val y = wait(L("Прикріпити")).centerY(); val x = (dm.widthPixels - 37 * dp).toInt()
             fun hold(ms: Int, dx: Int = 0) { sh("input swipe $x $y ${x + dx} $y $ms"); Thread.sleep(700) }
             try {
-                hold(1_500); until("голосове не пішло") { mine().size == 1 }
-                hold(1_500); until("друге голосове не пішло") { mine().size == 2 }
+                // відлік іде від увімкненого мікрофона, а на емуляторі без звуку він вмикається до секунди — тож утримуємо із запасом
+                hold(3_000); until("голосове не пішло") { mine().size == 1 }
+                hold(3_000); until("друге голосове не пішло") { mine().size == 2 }
                 hold(450)
-                hold(1_500, -600)
+                hold(3_000, -600)
                 val all = mine()
                 assertEquals("скасоване надіслано", 2, all.size)
                 assertEquals("той самий файл двічі", 2, all.mapNotNull { it.localPath }.toSet().size)
                 all.forEach { m ->
                     assertTrue("файл порожній", java.io.File(m.localPath!!).length() > 500)
-                    assertTrue("тривалість ${m.durationMs}", (m.durationMs ?: 0) in 900..2_600)
+                    assertTrue("тривалість ${m.durationMs}", (m.durationMs ?: 0) in 900..4_100)
                 }
             } finally { runBlocking { mine().forEach { Repo.dao.update(it.copy(deleted = true, ts = 1)) } } }
         }

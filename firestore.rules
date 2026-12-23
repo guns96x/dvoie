@@ -14,6 +14,13 @@ service cloud.firestore {
         && x.ct is string && x.ct.size() < max;
     }
 
+    // Конверт: лише відомі поля, лише Signal (v = 2), час — серверний (з чужим часом конверт обминув би прибирання за 30 днів
+    // або став би поза чергою).
+    function mailOk(x) {
+      return x.keys().hasOnly(['from', 'to', 'ts', 'v', 'st', 'ct']) && x.v == 2 && x.st is int
+        && x.ts == request.time && x.ct is string && x.ct.size() < 900000;
+    }
+
     // Публічний профіль: ім'я, нікнейм, публічний ключ шифрування.
     match /users/{uid} {
       allow get: if signedIn();
@@ -103,9 +110,8 @@ service cloud.firestore {
           && request.resource.data.to in grp(gid).members
           && request.resource.data.to != me()
           && msgId.matches('^[0-9a-f]{32}[.]' + request.resource.data.to + '$')
-          && request.resource.data.ct is string
-          && request.resource.data.ct.size() < 900000;
-        allow delete: if signedIn() && (resource.data.to == me() || resource.data.from == me());
+          && mailOk(request.resource.data);
+        allow delete: if signedIn() && (resource == null || resource.data.to == me() || resource.data.from == me());   // уже забрано — не відмова (23.12: кожна гальмувала чергу)
         allow update: if false;
       }
 
@@ -150,8 +156,7 @@ service cloud.firestore {
           && request.resource.data.from == me()
           && request.resource.data.to in chat(chatId).members
           && request.resource.data.to != me()
-          && request.resource.data.ct is string
-          && request.resource.data.ct.size() < 900000;
+          && mailOk(request.resource.data);
         allow update: if false;
       }
 
@@ -187,6 +192,7 @@ service cloud.firestore {
         allow create: if isMember(chatId) && request.resource.data.from == me()
           && request.resource.data.to in chat(chatId).members   // інакше «дзвінок» полетів би пушем сторонній людині
           && request.resource.data.keys().hasOnly(['from', 'to', 'kind', 'callId', 'video', 'ts', 'eph', 'iv', 'ct'])
+          && request.resource.data.ts == request.time
           && request.resource.data.ct is string && request.resource.data.ct.size() < 200000;   // SDP з кандидатами — кілька КБ
         allow update: if false;
       }

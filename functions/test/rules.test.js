@@ -13,8 +13,11 @@ const val = (v) => v === null ? { nullValue: null } : Array.isArray(v) ? { array
 const fields = (o) => ({ fields: Object.fromEntries(Object.entries(o).map(([k, v]) => [k, val(v)])) });
 const req = async (t, method, path, body) => (await fetch(base + path, { method, headers: { Authorization: `Bearer ${t}`, "Content-Type": "application/json" }, body: body && JSON.stringify(body) })).status;
 const set = (t, path, o, mask = "") => req(t, "PATCH", path + mask, fields(o));
+// запис із серверним часом у полі ts (як FieldValue.serverTimestamp у застосунку)
+const mail = (t, path, o, pre = { currentDocument: { exists: false } }) => req(t, "POST", ":commit", { writes: [{ update: { name: `projects/${P}/databases/(default)/documents${path}`, ...fields(o) },
+  updateTransforms: [{ fieldPath: "ts", setToServerValue: "REQUEST_TIME" }], ...pre }] });
 let bad = 0;
-const check = async (name, want, p) => { const s = await p; const ok = (s === 200) === want; if (!ok) bad++; console.log(ok ? "OK  " : "FAIL", name, s); };
+const check = async (name, want, p) => { const s = await p; const ok = s === (want ? 200 : 403); /* відмова — саме правил, а не помилка формату */ if (!ok) bad++; console.log(ok ? "OK  " : "FAIL", name, s); };
 const sha = (s) => crypto.createHash("sha256").update(s).digest("hex");
 
 (async () => {
@@ -39,12 +42,16 @@ const sha = (s) => crypto.createHash("sha256").update(s).digest("hex");
   await check("непідтверджена пошта — ні", false, set(token(B, `c${r}@x.ua`, false), `/emails/${sha(`c${r}@x.ua`)}`, { uid: B }));
   await check("знайти за відбитком", true, req(b, "GET", `/emails/${sha(ea)}`));
   await check("перелічити пошти — ні", false, req(b, "GET", "/emails"));
-  const id = [A, B].sort().join("_"), env = { from: A, to: B, ct: "x" };
+  const id = [A, B].sort().join("_"), env = { from: A, to: B, v: 2, st: 2, ct: "x" };
   await check("чат", true, set(a, `/chats/${id}`, { members: [A, B].sort() }));
-  await check("конверт", true, set(a, `/chats/${id}/messages/m1`, env));
-  await check("повтор того самого конверта — відмова (застосунок має впізнати свій)", false, set(a, `/chats/${id}/messages/m1`, env));
+  await check("конверт", true, mail(a, `/chats/${id}/messages/m1`, env));
+  await check("конверт без серверного часу — ні", false, set(a, `/chats/${id}/messages/m3`, env));
+  await check("конверт із вигаданим часом — ні", false, set(a, `/chats/${id}/messages/m3`, { ...env, ts: 4102444800 }));
+  await check("старий формат без Signal — ні", false, mail(a, `/chats/${id}/messages/m3`, { from: A, to: B, eph: "e", iv: "i", ct: "x" }));
+  await check("конверт із зайвим полем — ні", false, mail(a, `/chats/${id}/messages/m3`, { ...env, mesh: true }));
+  await check("повтор того самого конверта — відмова (застосунок має впізнати свій)", false, mail(a, `/chats/${id}/messages/m1`, env, {}));
   await check("відправник бачить, що конверт уже там", true, req(a, "GET", `/chats/${id}/messages/m1`));
-  await check("конверт від чужого імені — ні", false, set(b, `/chats/${id}/messages/m2`, env));
+  await check("конверт від чужого імені — ні", false, mail(b, `/chats/${id}/messages/m2`, env));
   // читання й видалення — без перевірки складу чату, лише за «кому»/«від кого»; скринька — один запит на всі чати
   const C = "rc" + r, c = token(C, `c${r}@x.ua`);
   const inbox = (to, group = true) => ({ structuredQuery: { from: [{ collectionId: "messages", allDescendants: group }],
@@ -54,7 +61,7 @@ const sha = (s) => crypto.createHash("sha256").update(s).digest("hex");
   const eq = async (name, want, p) => { const s = await p; if (s !== want) bad++; console.log(s === want ? "OK  " : "FAIL", name, s); };
   const gid = "g" + crypto.randomBytes(16).toString("hex"), mid = crypto.randomBytes(16).toString("hex");
   await check("група", true, set(a, `/groups/${gid}`, { members: [A, B], admins: [A], owner: A }));
-  await check("конверт у групі", true, set(a, `/groups/${gid}/messages/${mid}.${B}`, env));
+  await check("конверт у групі", true, mail(a, `/groups/${gid}/messages/${mid}.${B}`, env));
   await eq("скринька Боба: особистий чат і група разом", 2, count(b, inbox(B)));
   await check("скринька Боба чужими руками — ні", false, req(c, "POST", ":runQuery", inbox(B)));
   await check("усі конверти без «кому» — ні", false, req(b, "POST", ":runQuery", inbox(null)));
@@ -64,8 +71,9 @@ const sha = (s) => crypto.createHash("sha256").update(s).digest("hex");
   await check("отримувач видаляє", true, req(b, "DELETE", `/chats/${id}/messages/m1`));
   await check("…і вдруге — не помилка", true, req(b, "DELETE", `/chats/${id}/messages/m1`));
   const sig = { from: A, to: B, kind: "offer", callId: "1", ct: "x", eph: "e", iv: "i" };
-  await check("сигнал дзвінка", true, set(a, `/chats/${id}/signals/s1`, sig));
-  await check("сигнал не учаснику чату — ні", false, set(a, `/chats/${id}/signals/s2`, { ...sig, to: C }));
+  await check("сигнал із вигаданим часом — ні", false, set(a, `/chats/${id}/signals/s0`, { ...sig, ts: 1 }));
+  await check("сигнал дзвінка", true, mail(a, `/chats/${id}/signals/s1`, sig));
+  await check("сигнал не учаснику чату — ні", false, mail(a, `/chats/${id}/signals/s2`, { ...sig, to: C }));
   await check("чужий сигнал читати — ні", false, req(c, "GET", `/chats/${id}/signals/s1`));
   await check("чужий сигнал видалити — ні", false, req(c, "DELETE", `/chats/${id}/signals/s1`));
   await check("сигнал читає отримувач", true, req(b, "GET", `/chats/${id}/signals/s1`));

@@ -83,6 +83,12 @@ object Klipy {
 
     val enabled get() = BuildConfig.KLIPY_KEY.isNotBlank()
 
+    /** Картинка з серверів KLIPY. Їхні умови (docs.klipy.com/integration-requirements) забороняють зберігати медіа, тож на диск їх не кладемо. */
+    fun media(url: String): Boolean {
+        val host = url.substringAfter("://", "").substringBefore('/').substringBefore(':').lowercase()
+        return listOf("klipy.com", "klipy.co").any { host == it || host.endsWith(".$it") }
+    }
+
     /** Кеш першої сторінки на 15 хв — щоб гортання пакетів не з'їдало ліміт запитів. */
     private val cache = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, Pair<List<Item>, Boolean>>>()
 
@@ -253,6 +259,7 @@ fun StickerImage(url: String?, modifier: Modifier) {
         }
         AsyncImage(java.io.File(url), null, modifier = modifier, contentScale = ContentScale.Fit); return
     }
+    if (!ua.dvoie.chat.data.Trust.mayLoad(url)) return   // адреса не з довірених місць (стара історія, копія)
     // Спершу — локальна копія (миттєво й без інтернету); якщо її немає — вантажимо й кладемо в кеш.
     val local = remember(url) { if (StickerCache.cacheable(url)) StickerCache.fileFor(url) else null }
     var ready by remember(url) { mutableStateOf(local?.exists() == true) }

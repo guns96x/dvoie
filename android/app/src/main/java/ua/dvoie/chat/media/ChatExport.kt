@@ -51,7 +51,7 @@ object ChatExport {
     /** Прибрати готові архіви: це незашифрована копія переписки. [olderThan] — не чіпати свіжі (їх ще може читати інший застосунок). */
     fun cleanup(ctx: Context, olderThan: Long = 0) {
         val edge = System.currentTimeMillis() - olderThan
-        File(ctx.cacheDir, "export").listFiles()?.forEach { if (it.lastModified() <= edge) it.delete() }
+        File(ctx.cacheDir, "export").listFiles()?.forEach { if (it.lastModified() <= edge) it.deleteRecursively() }
     }
 
     fun shareUri(ctx: Context, f: File): Uri = FileProvider.getUriForFile(ctx, ctx.packageName + ".files", f)
@@ -76,7 +76,11 @@ object ChatExport {
     /** Назва папки за замовчуванням: «Оксана 2026-12-12». */
     fun defaultName(chat: Chat?) = safeName(chat?.peerName ?: "").ifBlank { L("Чат") } + " " + SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
 
-    fun zipFile(ctx: Context, name: String): File { cleanup(ctx); return File(dir(ctx), "Dvoie " + safeName(name).ifBlank { L("Чат") } + ".zip") }
+    /** Кожен архів — у своїй теці: попередній ще може читати інший застосунок, а за тією ж адресою він отримав би вже новий. */
+    fun zipFile(ctx: Context, name: String): File {
+        cleanup(ctx, 3_600_000L)
+        return File(File(dir(ctx), System.nanoTime().toString(36)).apply { mkdirs() }, "Dvoie " + safeName(name).ifBlank { L("Чат") } + ".zip")
+    }
 
     /** [msgs] — від старого до нового; [all] — уся стрічка (щоб показати, на що відповідали). [progress] — 0..1. */
     suspend fun build(ctx: Context, sink: ExportSink, chat: Chat?, msgs: List<Msg>, all: Map<String, Msg>, theme: ChatHtml.Theme, html: Boolean,

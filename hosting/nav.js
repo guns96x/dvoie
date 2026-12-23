@@ -69,7 +69,7 @@
     main.map(function (m) {
       return '<a class="dv-i" data-tab="' + m[0] + '" href="' + m[1] + '"' + (curTab === m[0] ? ' aria-current="page"' : '') + '><i>' + m[2] + '</i>' + t(m[3], m[4]) + '</a>';
     }).join('') +
-    '<a class="dv-cta" href="/test/">🧪 ' + t('Приєднатися до бета-тесту', 'Join the beta') + '</a>' +
+    '<a class="dv-cta" href="https://play.google.com/store/apps/details?id=ua.dvoie.chat" target="_blank" rel="noopener">⬇️ ' + t('Встановити з Google Play', 'Get it on Google Play') + '</a>' +
     '<h4>' + t('Документи', 'Documents') + '</h4>' +
     docs.map(function (d) {
       return '<a class="dv-i sm" href="' + d[0] + '"' + (path === d[0] ? ' aria-current="page"' : '') + '>' + t(d[1], d[2]) + '</a>';

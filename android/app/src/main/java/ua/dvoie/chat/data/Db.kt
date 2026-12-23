@@ -19,7 +19,7 @@ import kotlinx.coroutines.flow.Flow
 
 /** Повідомлення зберігаються лише тут, на телефоні. */
 // (chatId, ts): стрічка чату й «останнє повідомлення» в списку чатів — без сортування всього чату (окремий індекс chatId зайвий)
-@Entity(tableName = "messages", indices = [Index(value = ["chatId", "ts"]), Index("ts")])
+@Entity(tableName = "messages", indices = [Index(value = ["chatId", "ts"]), Index("ts"), Index(value = ["chatId", "seen", "fromMe", "deleted"])])
 data class Msg(
     @PrimaryKey val id: String,
     val chatId: String,
@@ -79,7 +79,20 @@ data class Msg(
 
 /** Особиста нотатка, список чи нагадування — лише на цьому телефоні ([data] — той самий JSON, що й у спільних, `Shared.Item`). */
 @Entity(tableName = "notes")
-data class Note(@PrimaryKey val id: String, val kind: String, val ts: Long, val data: String)
+data class Note(@PrimaryKey val id: String, val kind: String, val ts: Long, val data: String,
+    /** Чия нотатка (uid): на одному телефоні можуть входити різні люди. Порожньо — ще зі старої версії ([MsgDao.adoptNotes]). */
+    @ColumnInfo(defaultValue = "") val owner: String = "")
+
+/**
+ * Повідомлення групи від того, кого адмін ще не додав наскрізно: чекає на зміну складу (Groups.holdIfStranger). Конверта на сервері вже немає.
+ * Тут же дві короткі черги, що мають пережити смерть процесу ([chatId] — не чат, а назва черги): [IN] — розшифроване, але ще не записане
+ * (ключ Signal уже зсунуто, вдруге не розшифрувати); [OUT] — правка, реакція, видалення, які в себе вже зроблено, а співрозмовникові ще не пішли
+ * ([sender] — чат). Знайдено «хаосом» 22.12.2026 (tools/e2e/chaos.sh).
+ */
+@Entity(tableName = "held")
+data class Held(@PrimaryKey val id: String, val chatId: String, val sender: String, val ts: Long, val data: String) {
+    companion object { const val IN = "#in"; const val OUT = "#out" }
+}
 
 @Entity(tableName = "chats")
 data class Chat(
@@ -122,11 +135,32 @@ data class ChatRow(
 @Dao
 interface MsgDao {
     // ---- особисті нотатки ----
-    @Query("SELECT * FROM notes ORDER BY ts DESC") fun notesFlow(): Flow<List<Note>>
-    @Query("SELECT * FROM notes") suspend fun notes(): List<Note>
+    @Query("SELECT * FROM notes WHERE owner = :owner ORDER BY ts DESC") fun notesFlow(owner: String): Flow<List<Note>>
+    @Query("SELECT * FROM notes WHERE owner = :owner") suspend fun notes(owner: String): List<Note>
+    @Query("SELECT * FROM notes") suspend fun allNotes(): List<Note>
+    @Query("UPDATE notes SET owner = :owner WHERE owner = ''") suspend fun adoptNotes(owner: String)
+    @Query("DELETE FROM notes WHERE owner = :owner") suspend fun deleteNotesOf(owner: String)
     @Query("SELECT * FROM notes WHERE id = :id") suspend fun note(id: String): Note?
     @androidx.room.Upsert suspend fun saveNote(n: Note)
     @Query("DELETE FROM notes WHERE id = :id") suspend fun deleteNote(id: String)
+
+    // ---- утримані повідомлення груп ----
+    @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun hold(h: Held): Long
+    /** Без корутини: пишеться під замком Signal, до запису зсунутих ключів. */
+    @Insert(onConflict = OnConflictStrategy.REPLACE) fun journal(h: Held)
+    @Query("SELECT * FROM held WHERE id = :id AND chatId = '#in'") suspend fun journaled(id: String): Held?
+    @Query("SELECT DISTINCT sender FROM held WHERE chatId = '#out'") suspend fun outChats(): List<String>
+    @Query("SELECT * FROM held WHERE chatId = '#out' AND sender = :chat ORDER BY rowid") suspend fun outOf(chat: String): List<Held>
+    @Query("DELETE FROM held WHERE chatId = '#out' AND sender = :chat") suspend fun dropOut(chat: String)
+    @Query("SELECT * FROM held WHERE chatId = :chatId ORDER BY ts, rowid") suspend fun held(chatId: String): List<Held>
+    @Query("SELECT COUNT(*) FROM held WHERE chatId = :chatId") suspend fun heldCount(chatId: String): Int
+    @Query("SELECT DISTINCT chatId FROM held WHERE chatId NOT LIKE '#%'") suspend fun heldChats(): List<String>
+    @Query("DELETE FROM held WHERE id = :id") suspend fun dropHeld(id: String)
+    @Query("DELETE FROM held") suspend fun clearHeld()
+    @Query("DELETE FROM held WHERE ts < :before") suspend fun dropHeldBefore(before: Long)
+
+    /** «Надгробок»: «видалити для обох» прийшло раніше за саме повідомлення (Repo.TOMB). */
+    @Query("DELETE FROM messages WHERE id = :id AND type = 'tomb'") suspend fun dropTomb(id: String)
 
     @Query(
         """
@@ -159,7 +193,7 @@ interface MsgDao {
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertChat(c: Chat): Long
 
-    @Query("SELECT * FROM messages WHERE chatId = :chatId AND deleted = 0 ORDER BY ts DESC")
+    @Query("SELECT * FROM messages WHERE chatId = :chatId AND deleted = 0 ORDER BY ts DESC, id DESC")
     fun messages(chatId: String): Flow<List<Msg>>
 
     @Query("SELECT * FROM messages WHERE id = :id")
@@ -203,6 +237,12 @@ interface MsgDao {
     @Query("SELECT * FROM messages WHERE chatId = :chatId AND fromMe = 0 AND seen = 0 AND deleted = 0 ORDER BY ts DESC LIMIT 7")
     suspend fun unseen(chatId: String): List<Msg>
 
+    /** Непрочитані поза переліком [ids]. */
+    @Query("SELECT COUNT(*) FROM messages WHERE chatId = :chatId AND fromMe = 0 AND seen = 0 AND deleted = 0 AND id NOT IN (:ids)")
+    suspend fun unseenExcept(chatId: String, ids: List<String>): Int
+    @Query("UPDATE messages SET seen = 1 WHERE chatId = :chatId AND fromMe = 0 AND seen = 0 AND ts <= :upTo")
+    suspend fun markSeenUpTo(chatId: String, upTo: Long)
+
     /** Скільки всього непрочитаних (у сповіщенні показуємо лише останні 7). */
     @Query("SELECT COUNT(*) FROM messages WHERE chatId = :chatId AND fromMe = 0 AND seen = 0 AND deleted = 0")
     suspend fun unseenCount(chatId: String): Int
@@ -240,6 +280,11 @@ interface MsgDao {
     @Query("SELECT * FROM messages WHERE fromMe = 0 AND deleted = 0 AND once = 0 AND played = 0 AND (type IN ('voice','round') OR type = 'video' AND ts > :since) ORDER BY ts DESC LIMIT 500")
     suspend fun unheardList(since: Long): List<Msg>
 
+    /** Черговий шматок непрослуханого до миті [upTo] (усі чати — chatId = null). */
+    @Query("SELECT * FROM messages WHERE (:chatId IS NULL OR chatId = :chatId) AND fromMe = 0 AND deleted = 0 AND once = 0 AND played = 0 AND ts <= :upTo AND (type IN ('voice','round') OR type = 'video' AND ts > :since) ORDER BY ts DESC LIMIT 500")
+    suspend fun unheardPage(chatId: String?, since: Long, upTo: Long): List<Msg>
+    @Query("UPDATE messages SET played = 1 WHERE id IN (:ids)") suspend fun markPlayedAll(ids: List<String>)
+
     @Query("SELECT * FROM messages WHERE id IN (:ids) AND deleted = 0 ORDER BY ts DESC")
     fun msgsFlow(ids: List<String>): Flow<List<Msg>>
 
@@ -247,7 +292,7 @@ interface MsgDao {
     @Query("SELECT * FROM messages WHERE chatId = :chatId AND type = 'voice' AND deleted = 0 AND once = 0 AND ts > :after AND localPath IS NOT NULL AND dl = 0 ORDER BY ts ASC LIMIT 1")
     suspend fun nextVoice(chatId: String, after: Long): Msg?
 
-    @Query("SELECT * FROM messages WHERE chatId = :chatId AND deleted = 0 ORDER BY ts DESC LIMIT :limit")
+    @Query("SELECT * FROM messages WHERE chatId = :chatId AND deleted = 0 ORDER BY ts DESC, id DESC LIMIT :limit")
     suspend fun lastIn(chatId: String, limit: Int): List<Msg>
 
     /** Пошук по всіх чатах без одноразових (ним наскрізний сценарій перевіряє, що одноразове не знайти). */
@@ -262,23 +307,62 @@ interface MsgDao {
     @Query("SELECT * FROM messages WHERE chatId = :chatId AND type IN ('image', 'video') AND deleted = 0 AND once = 0 AND localPath IS NOT NULL AND dl = 0 ORDER BY ts ASC")
     suspend fun mediaOf(chatId: String): List<Msg>
 
-    @Query("UPDATE messages SET deleted = 1 WHERE chatId = :chatId")
+    /** «Очистити історію»: разом із вмістом (файли — [pathsOf], Repo.clearHistory). */
+    @Query("UPDATE messages SET deleted = 1, text = NULL, localPath = NULL, thumb = NULL, waveform = NULL, preview = NULL, fileName = NULL, remotePath = NULL, mediaKey = NULL, transcript = NULL, translation = NULL WHERE chatId = :chatId")
     suspend fun clearChat(chatId: String)
+
+    /** «Очистити для обох» від співрозмовника: лише те, що було на ту мить. Написане пізніше й моє ще не надіслане лишається — воно до нього дійде. */
+    @Query("SELECT id FROM messages WHERE chatId = :chatId AND ts <= :upTo AND NOT (fromMe = 1 AND status < 1)") suspend fun idsUpTo(chatId: String, upTo: Long): List<String>
+    @Query("SELECT MAX(ts) FROM messages WHERE chatId = :chatId") suspend fun newestTs(chatId: String): Long?
 
     @Query("DELETE FROM messages")
     suspend fun clearMessages()
 
+    // Автовидалення не чіпає того, що ще не пішло (відкладене, «коли буде в мережі», офлайн, «!»), і запечатаних капсул:
+    // інакше повідомлення зникало, а співрозмовник його так і не отримував (рев'ю 22.12.2026).
     /** Файли повідомлень, що мають зникнути (автовидалення). */
-    @Query("SELECT localPath FROM messages WHERE chatId = :chatId AND ts < :before AND deleted = 0 AND localPath IS NOT NULL")
+    @Query("SELECT localPath FROM messages WHERE chatId = :chatId AND ts < :before AND deleted = 0 AND localPath IS NOT NULL AND openAt <= 0 AND NOT (fromMe = 1 AND status IN (-1, 0))")
     suspend fun expiringPaths(chatId: String, before: Long): List<String>
 
     /** Автовидалення: вміст стираємо, а «надгробок» з id лишаємо — щоб повторна доставка не повернула повідомлення. */
-    @Query("UPDATE messages SET deleted = 1, text = NULL, localPath = NULL, thumb = NULL, waveform = NULL, preview = NULL, fileName = NULL, remotePath = NULL, mediaKey = NULL, transcript = NULL, translation = NULL WHERE chatId = :chatId AND ts < :before AND deleted = 0")
+    @Query("UPDATE messages SET deleted = 1, text = NULL, localPath = NULL, thumb = NULL, waveform = NULL, preview = NULL, fileName = NULL, remotePath = NULL, mediaKey = NULL, transcript = NULL, translation = NULL WHERE chatId = :chatId AND ts < :before AND deleted = 0 AND openAt <= 0 AND NOT (fromMe = 1 AND status IN (-1, 0))")
     suspend fun expire(chatId: String, before: Long): Int
+
+    // ---- точкові зміни: запис цілого рядка, прочитаного раніше, повертав назад чужу правку, видалення чи шлях до файлу ----
+    /** Стерти повідомлення: вміст геть, id лишається. */
+    @Query("UPDATE messages SET deleted = 1, text = NULL, localPath = NULL, thumb = NULL, waveform = NULL, preview = NULL, fileName = NULL, remotePath = NULL, mediaKey = NULL, transcript = NULL, translation = NULL WHERE id = :id") suspend fun forget(id: String)
+    @Query("SELECT localPath FROM messages WHERE chatId = :chatId AND localPath IS NOT NULL") suspend fun pathsOf(chatId: String): List<String>
+    @Query("SELECT id FROM messages WHERE deleted = 0") suspend fun liveIds(): List<String>
+    @Query("SELECT localPath FROM messages WHERE deleted = 0 AND localPath IS NOT NULL") suspend fun livePaths(): List<String>
+    @Query("UPDATE messages SET text = :text, edited = 1 WHERE id = :id AND deleted = 0") suspend fun setText(id: String, text: String)
+    @Query("UPDATE messages SET reactionMine = :e WHERE id = :id AND deleted = 0") suspend fun setReactionMine(id: String, e: String?)
+    @Query("UPDATE messages SET reactionPeer = :e WHERE id = :id AND deleted = 0") suspend fun setReactionPeer(id: String, e: String?)
+    @Query("UPDATE messages SET rx = :rx WHERE id = :id AND deleted = 0") suspend fun setRx(id: String, rx: String?)
+    @Query("UPDATE messages SET sealMine = :h WHERE id = :id AND deleted = 0") suspend fun setSealMine(id: String, h: String?)
+    @Query("UPDATE messages SET sealPeer = :h WHERE id = :id AND deleted = 0") suspend fun setSealPeer(id: String, h: String?)
+    @Query("UPDATE messages SET dl = :dl WHERE id = :id AND deleted = 0") suspend fun setDl(id: String, dl: Int)
+    /** Файл завантажено чи відновлено; 0 — повідомлення тим часом видалили, файл не потрібен. */
+    @Query("UPDATE messages SET localPath = :path, dl = 0 WHERE id = :id AND deleted = 0") suspend fun setLocal(id: String, path: String): Int
+    /** Файл вивантажено; 0 — повідомлення тим часом видалили. */
+    @Query("UPDATE messages SET remotePath = :path, mediaKey = :key WHERE id = :id AND deleted = 0") suspend fun setRemote(id: String, path: String, key: String): Int
+    /** Відео стиснуто; 0 — повідомлення тим часом видалили. */
+    @Query("UPDATE messages SET localPath = :path, mime = :mime, fileSize = :size, width = :w, height = :h WHERE id = :id AND deleted = 0")
+    suspend fun setFile(id: String, path: String, mime: String, size: Long, w: Int, h: Int): Int
+    @Query("UPDATE messages SET ts = :ts WHERE id = :id AND deleted = 0 AND status IN (-1, 0)") suspend fun setTs(id: String, ts: Long): Int
+    /** Відкладене [was] → надсилаємо зараз. 0 — його скасували чи вже надіслали. */
+    @Query("UPDATE messages SET ts = :ts, sendAt = 0 WHERE id = :id AND deleted = 0 AND status = 0 AND sendAt = :was") suspend fun release(id: String, ts: Long, was: Long): Int
+    /** Скасувати відкладене; 0 — уже пішло. */
+    @Query("UPDATE messages SET deleted = 1 WHERE id = :id AND deleted = 0 AND status <= 0") suspend fun cancelHeld(id: String): Int
+    /** Одноразове переглянуто: вміст геть. */
+    @Query("UPDATE messages SET text = NULL, localPath = NULL, thumb = NULL, waveform = NULL, preview = NULL, fileName = NULL, remotePath = NULL, mediaKey = NULL, transcript = NULL, translation = NULL, played = 1, dl = 0 WHERE id = :id") suspend fun wipeOnce(id: String)
 
     /** Для резервної копії: повідомлення сторінками (щоб не тримати всю історію в пам'яті). */
     @Query("SELECT * FROM messages WHERE deleted = 0 ORDER BY ts ASC LIMIT :limit OFFSET :offset")
     suspend fun page(limit: Int, offset: Int): List<Msg>
+
+    /** Те саме для копії, але «далі від останнього», а не зі зсувом: видалення посеред копіювання зсувало рядки, і повідомлення пропускались. */
+    @Query("SELECT * FROM messages WHERE deleted = 0 AND (ts > :ts OR ts = :ts AND id > :id) ORDER BY ts, id LIMIT :limit")
+    suspend fun pageAfter(ts: Long, id: String, limit: Int): List<Msg>
 
     @Query("SELECT COUNT(*) FROM messages WHERE deleted = 0")
     suspend fun countAll(): Int
@@ -293,6 +377,10 @@ interface MsgDao {
 
     @Query("SELECT MIN(openAt) FROM messages WHERE openAt > :now AND deleted = 0")
     suspend fun nextCapsule(now: Long): Long?
+
+    // лише одне поле: запис цілим стер би склад групи, що змінився тим часом
+    @Query("UPDATE chats SET draft = :text WHERE chatId = :id")
+    suspend fun setDraft(id: String, text: String?)
 
     @Query("UPDATE chats SET draft = NULL")
     suspend fun clearDrafts()
@@ -399,12 +487,21 @@ val MIGRATION_14_15 = object : Migration(14, 15) {
     }
 }
 
+val MIGRATION_15_16 = object : Migration(15, 16) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("CREATE TABLE IF NOT EXISTS `held` (`id` TEXT NOT NULL, `chatId` TEXT NOT NULL, `sender` TEXT NOT NULL, `ts` INTEGER NOT NULL, `data` TEXT NOT NULL, PRIMARY KEY(`id`))")
+        db.execSQL("ALTER TABLE notes ADD COLUMN owner TEXT NOT NULL DEFAULT ''")
+        // лічильник непрочитаних у списку чатів перебирав усі повідомлення кожного чату
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_messages_chatId_seen_fromMe_deleted` ON `messages` (`chatId`, `seen`, `fromMe`, `deleted`)")
+    }
+}
+
 /** Усі міграції по порядку (Repo.buildDb і тест міграцій MigrationTest). Нова версія бази → сюди ж. */
 val ALL_MIGRATIONS = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8,
-    MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15)
+    MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13, MIGRATION_13_14, MIGRATION_14_15, MIGRATION_15_16)
 
 // Схема кожної версії — у android/app/schemas (комітити!): за нею тест перевіряє, що міграція дає точно ту саму базу.
-@Database(entities = [Msg::class, Chat::class, Note::class], version = 15, exportSchema = true)
+@Database(entities = [Msg::class, Chat::class, Note::class, Held::class], version = 16, exportSchema = true)
 abstract class AppDb : RoomDatabase() {
     abstract fun dao(): MsgDao
 }

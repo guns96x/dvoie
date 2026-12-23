@@ -6,6 +6,8 @@ import org.signal.libsignal.protocol.IdentityKey
 import org.signal.libsignal.protocol.IdentityKeyPair
 import org.signal.libsignal.protocol.InvalidKeyIdException
 import org.signal.libsignal.protocol.NoSessionException
+import org.signal.libsignal.protocol.ReusedBaseKeyException
+import org.signal.libsignal.protocol.UntrustedIdentityException
 import org.signal.libsignal.protocol.SessionBuilder
 import org.signal.libsignal.protocol.SessionCipher
 import org.signal.libsignal.protocol.SignalProtocolAddress
@@ -49,6 +51,12 @@ class StoreData(
     var curSigned: Int = 0,
     var curKyber: Int = 0,
     var rotatedAt: Long = 0,
+    /** Новий ключ особи, який хтось (сервер або сама людина) показав замість відомого: чекає рішення людини, сам не приймається. */
+    val pending: MutableMap<String, ByteArray> = LinkedHashMap(),
+    /** Уже використані перші повідомлення («kyber|spk|ключ») — щоб те саме не прийнялось удруге після скидання сесії. */
+    val usedBase: MutableSet<String> = LinkedHashSet(),
+    /** Чий ключ для дзвінків, геопозиції й нотаток підтверджено підписом особи Signal: без підпису від них уже не приймаємо. */
+    val boxSigned: MutableSet<String> = LinkedHashSet(),
 ) {
     fun encode(): String {
         val b = Base64.getEncoder()
@@ -60,6 +68,9 @@ class StoreData(
         kyber.forEach { (k, v) -> sb.append("K|").append(k).append('|').append(b.encodeToString(v)).append('\n') }
         sessions.forEach { (k, v) -> sb.append("X|").append(k).append('|').append(b.encodeToString(v)).append('\n') }
         identities.forEach { (k, v) -> sb.append("D|").append(k).append('|').append(b.encodeToString(v)).append('\n') }
+        pending.forEach { (k, v) -> sb.append("N|").append(k).append('|').append(b.encodeToString(v)).append('\n') }
+        usedBase.forEach { sb.append("U|").append(it).append('\n') }
+        boxSigned.forEach { sb.append("B|").append(it).append('\n') }
         return sb.toString()
     }
 
@@ -82,6 +93,9 @@ class StoreData(
                     "K" -> r.kyber[p[1].toInt()] = d.decode(p[2])
                     "X" -> r.sessions[p[1]] = d.decode(p[2])
                     "D" -> r.identities[p[1]] = d.decode(p[2])
+                    "N" -> r.pending[p[1]] = d.decode(p[2])
+                    "U" -> r.usedBase += l.substringAfter('|')
+                    "B" -> r.boxSigned += p[1]
                 }
             }
             return r
@@ -95,6 +109,7 @@ class StoreData(
     }
 
     private val rnd = SecureRandom()
+    private val KEEP get() = 6
     private fun newId() = rnd.nextInt(0x7FFFFF) + 1
 
     /** Нові підписані ключі (класичний і постквантовий). Старі лишаються на випадок запізнілих повідомлень. */
@@ -106,11 +121,13 @@ class StoreData(
         val kId = newId()
         val kkp = KEMKeyPair.generate(KEMKeyType.KYBER_1024)
         kyber[kId] = KyberPreKeyRecord(kId, now, kkp, id.privateKey.calculateSignature(kkp.publicKey.serialize())).serialize()
-        // Один «багаторазовий» одноразовий ключ — для повного X3DH (його не видаляємо після використання).
-        if (preKeys.isEmpty()) { val pid = newId(); preKeys[pid] = PreKeyRecord(pid, ECKeyPair.generate()).serialize() }
+        // «Одноразовий» ключ для повного X3DH у нас спільний для всіх (сервер не вміє видавати по одному), тож міняємо його разом з іншими:
+        // раніше він був один назавжди.
+        val pid = newId(); preKeys[pid] = PreKeyRecord(pid, ECKeyPair.generate()).serialize()
         curSigned = spkId; curKyber = kId; rotatedAt = now
-        while (signed.size > 3) signed.remove(signed.keys.first())
-        while (kyber.size > 3) kyber.remove(kyber.keys.first())
+        // Зміна раз на 7 днів, зберігаємо 6: конверт може чекати на сервері 30 днів. Далі старі перші повідомлення не відкрити навіть із цього телефона.
+        for (m in listOf(signed, kyber, preKeys)) while (m.size > KEEP) m.remove(m.keys.first())
+        usedBase.removeAll { it.substringBefore('|').toIntOrNull() !in kyber }
     }
 }
 
@@ -150,6 +167,7 @@ class Bundle(
 
 /** Сховище для libsignal поверх [StoreData]; [onChange] — зберегти на диск. */
 class Store(val d: StoreData, private val onChange: () -> Unit) : SignalProtocolStore {
+    fun changed() = onChange()
     private fun key(a: SignalProtocolAddress) = "${a.name}.${a.deviceId}"
     private val senderKeys = HashMap<String, ByteArray>()
 
@@ -158,18 +176,20 @@ class Store(val d: StoreData, private val onChange: () -> Unit) : SignalProtocol
     override fun saveIdentity(address: SignalProtocolAddress, identityKey: IdentityKey): IdentityKeyStore.IdentityChange {
         val old = d.identities[key(address)]
         val new = identityKey.serialize()
-        d.identities[key(address)] = new; onChange()
+        // той самий ключ — нічого писати: libsignal кличе це на кожне повідомлення, і файл сховища переписувався двічі
+        if (old == null || !old.contentEquals(new)) { d.identities[key(address)] = new; onChange() }
         return if (old != null && !old.contentEquals(new)) IdentityKeyStore.IdentityChange.REPLACED_EXISTING
         else IdentityKeyStore.IdentityChange.NEW_OR_UNCHANGED
     }
-    // Довіряємо з першого разу (як Signal); зміну ключа застосунок показує попередженням і кодом безпеки.
-    override fun isTrustedIdentity(address: SignalProtocolAddress, identityKey: IdentityKey, direction: IdentityKeyStore.Direction) = true
+    // Довіряємо з першого разу (як Signal). Інший ключ для вже відомої людини — ні: доки людина не підтвердить, ним не шифруємо й від нього не приймаємо.
+    override fun isTrustedIdentity(address: SignalProtocolAddress, identityKey: IdentityKey, direction: IdentityKeyStore.Direction) =
+        d.identities[key(address)]?.contentEquals(identityKey.serialize()) ?: true
     override fun getIdentity(address: SignalProtocolAddress): IdentityKey? = d.identities[key(address)]?.let { IdentityKey(it) }
 
     override fun loadPreKey(preKeyId: Int) = PreKeyRecord(d.preKeys[preKeyId] ?: throw InvalidKeyIdException(L("Немає ключа {0}", preKeyId)))
     override fun storePreKey(preKeyId: Int, record: PreKeyRecord) { d.preKeys[preKeyId] = record.serialize(); onChange() }
     override fun containsPreKey(preKeyId: Int) = d.preKeys.containsKey(preKeyId)
-    override fun removePreKey(preKeyId: Int) { /* багаторазовий — не видаляємо */ }
+    override fun removePreKey(preKeyId: Int) { /* спільний для всіх — живе до зміни (rotate) */ }
 
     override fun loadSession(address: SignalProtocolAddress) = d.sessions[key(address)]?.let { SessionRecord(it) } ?: SessionRecord()
     override fun loadExistingSessions(addresses: List<SignalProtocolAddress>): List<SessionRecord> =
@@ -190,7 +210,12 @@ class Store(val d: StoreData, private val onChange: () -> Unit) : SignalProtocol
     override fun loadKyberPreKeys() = d.kyber.values.map { KyberPreKeyRecord(it) }
     override fun storeKyberPreKey(kyberPreKeyId: Int, record: KyberPreKeyRecord) { d.kyber[kyberPreKeyId] = record.serialize(); onChange() }
     override fun containsKyberPreKey(kyberPreKeyId: Int) = d.kyber.containsKey(kyberPreKeyId)
-    override fun markKyberPreKeyUsed(kyberPreKeyId: Int, signedPreKeyId: Int, baseKey: ECPublicKey) { /* «останній резерв» — багаторазовий */ }
+    /** Ключ багаторазовий, але кожне перше повідомлення — ні: те саме вдруге (сервер повторив його після скидання сесії) відкидаємо. */
+    override fun markKyberPreKeyUsed(kyberPreKeyId: Int, signedPreKeyId: Int, baseKey: ECPublicKey) {
+        val k = "$kyberPreKeyId|$signedPreKeyId|" + Base64.getEncoder().encodeToString(baseKey.serialize())
+        if (!d.usedBase.add(k)) throw ReusedBaseKeyException("reused base key")
+        onChange()
+    }
 
     override fun storeSenderKey(sender: SignalProtocolAddress, distributionId: UUID, record: SenderKeyRecord) { senderKeys["${key(sender)}/$distributionId"] = record.serialize() }
     override fun loadSenderKey(sender: SignalProtocolAddress, distributionId: UUID): SenderKeyRecord? =
@@ -198,7 +223,7 @@ class Store(val d: StoreData, private val onChange: () -> Unit) : SignalProtocol
 }
 
 /** Шифрування/розшифрування повідомлень між двома людьми. */
-class SignalEngine(val store: Store) {
+class SignalEngine(val store: Store, private val clock: () -> Long = System::currentTimeMillis) {
     private fun addr(uid: String) = SignalProtocolAddress(uid, 1)
 
     fun bundle(): Bundle {
@@ -206,22 +231,68 @@ class SignalEngine(val store: Store) {
         val id = IdentityKeyPair(d.identity)
         val spk = SignedPreKeyRecord(d.signed[d.curSigned]!!)
         val k = KyberPreKeyRecord(d.kyber[d.curKyber]!!)
-        val (pkId, pkBytes) = d.preKeys.entries.first()
+        val (pkId, pkBytes) = d.preKeys.entries.last()
         return Bundle(d.regId, id.publicKey.serialize(), pkId, PreKeyRecord(pkBytes).keyPair.publicKey.serialize(),
             spk.id, spk.keyPair.publicKey.serialize(), spk.signature, k.id, k.keyPair.publicKey.serialize(), k.signature)
     }
 
-    fun hasSession(peer: String) = store.containsSession(addr(peer))
-    fun reset(peer: String) = store.deleteSession(addr(peer))
+    /** Розмова розійшлась: наступне наше повідомлення почне нову сесію, а стара лишається — нею ще читаємо те, що в дорозі. */
+    private val stale = HashSet<String>()
+    fun hasSession(peer: String) = peer !in stale && store.containsSession(addr(peer))
+    fun refresh(peer: String) { stale += peer }
+
+    // ---- Довіра до ключа особи ----
+    fun pending(peer: String): ByteArray? = store.d.pending["$peer.1"]
+    /** Показали ключ [id]: true — той самий (або перший, і його запам'ятали), false — інший, чекає рішення людини. */
+    fun see(peer: String, id: ByteArray): Boolean {
+        val k = "$peer.1"
+        val known = store.d.identities[k]
+        if (known == null) { store.d.identities[k] = id; store.changed(); return true }
+        val same = known.contentEquals(id)
+        if (!same && isRetired(peer, id)) return false
+        if (same) { if (store.d.pending.remove(k) != null) store.changed() }
+        else if (store.d.pending[k]?.contentEquals(id) != true) { store.d.pending[k] = id; store.changed() }
+        return same
+    }
+    /**
+     * Попередній ключ людини одразу після підтвердження нового: запізнілий старий профіль — не «ще одна зміна ключа».
+     * Лише 10 хвилин: якщо людина справді повернулась на старий телефон, далі про це спитаємо, як про будь-яку зміну.
+     */
+    private val retired = HashMap<String, Pair<ByteArray, Long>>()
+    fun isRetired(peer: String, id: ByteArray) = retired["$peer.1"]?.let { (k, at) -> clock() - at < 600_000 && k.contentEquals(id) } == true
+    /** Людина підтвердила новий ключ [id] — саме той, який бачила на екрані. */
+    fun accept(peer: String, id: ByteArray): Boolean {
+        val k = "$peer.1"
+        if (store.d.pending[k]?.contentEquals(id) != true) return false
+        store.d.identities[k]?.let { retired[k] = it to clock() }
+        store.d.identities[k] = id; store.d.pending.remove(k); store.d.boxSigned.remove(peer); stale.remove(peer)
+        store.deleteSession(addr(peer))
+        return true
+    }
+
+    // ---- Підпис ключа X25519 (дзвінки, геопозиція, нотатки): без нього код безпеки його не охоплював ----
+    private fun boxMsg(uid: String, box: ByteArray) = "dvoie/box-key/v1|$uid|".toByteArray() + box
+    fun signBox(me: String, box: ByteArray): ByteArray = IdentityKeyPair(store.d.identity).privateKey.calculateSignature(boxMsg(me, box))
+    /** Чи ключ [box] справді підписала відома нам особа. */
+    fun checkBox(peer: String, box: ByteArray, sig: ByteArray): Boolean {
+        val id = store.d.identities["$peer.1"] ?: return false
+        val good = runCatching { IdentityKey(id).publicKey.verifySignature(boxMsg(peer, box), sig) }.getOrDefault(false)
+        if (good && store.d.boxSigned.add(peer)) store.changed()
+        return good
+    }
+    fun boxSigned(peer: String) = peer in store.d.boxSigned
     fun peerIdentity(peer: String): ByteArray? = store.d.identities["$peer.1"]
     fun myIdentity(): ByteArray = IdentityKeyPair(store.d.identity).publicKey.serialize()
 
     /** Повертає (тип, байти). Якщо сесії ще немає — будує її з набору ключів співрозмовника. */
     fun encrypt(peer: String, plain: ByteArray, bundle: Bundle?): Pair<Int, ByteArray> {
         val a = addr(peer)
-        if (!store.containsSession(a)) {
+        pending(peer)?.let { throw UntrustedIdentityException(peer, IdentityKey(it)) }   // тут, а не лише до виклику: ключ міг змінитися щойно
+        if (!hasSession(peer)) {
             val b = bundle ?: throw NoSessionException(L("Немає ключів співрозмовника"))
+            if (!see(peer, b.identity)) throw UntrustedIdentityException(peer, IdentityKey(b.identity))
             SessionBuilder(store, a).process(b.toPreKeyBundle())
+            stale -= peer
         }
         val m = SessionCipher(store, a).encrypt(plain)
         return m.type to m.serialize()
@@ -229,12 +300,16 @@ class SignalEngine(val store: Store) {
 
     fun decrypt(peer: String, type: Int, bytes: ByteArray): ByteArray {
         val c = SessionCipher(store, addr(peer))
-        return if (type == CiphertextMessage.PREKEY_TYPE) c.decrypt(PreKeySignalMessage(bytes)) else c.decrypt(SignalMessage(bytes))
+        if (type != CiphertextMessage.PREKEY_TYPE) return c.decrypt(SignalMessage(bytes))
+        val m = PreKeySignalMessage(bytes)
+        // незнайомий ключ від знайомої людини: не розшифровуємо й не приймаємо, доки людина не вирішить
+        if (peerIdentity(peer)?.contentEquals(m.identityKey.serialize()) == false && !see(peer, m.identityKey.serialize())) throw UntrustedIdentityException(peer, m.identityKey)
+        return c.decrypt(m)
     }
 
-    /** Номер безпеки Signal (60 цифр) — однаковий на обох телефонах. */
+    /** Номер безпеки Signal (60 цифр) — однаковий на обох телефонах. Коли ключ змінився — для нового, саме його й звіряють. */
     fun safetyNumber(me: String, peer: String): String? {
-        val pid = peerIdentity(peer) ?: return null
+        val pid = pending(peer) ?: peerIdentity(peer) ?: return null
         return NumericFingerprintGenerator(5200).createFor(1, me.toByteArray(), IdentityKey(myIdentity()), peer.toByteArray(), IdentityKey(pid))
             .displayableFingerprint.displayText
     }

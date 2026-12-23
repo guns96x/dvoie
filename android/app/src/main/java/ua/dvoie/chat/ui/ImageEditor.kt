@@ -82,15 +82,22 @@ object ImageEdit {
     class Stroke(val pts: MutableList<Offset>, val color: Int, val width: Float, val mosaic: Boolean) : Op
     class Label(var text: String, val color: Int, var x: Float, var y: Float, val size: Float) : Op
 
+    private const val MAX_SIDE = 2048
+    /** Скільки кроків «назад» тримаємо цілими картинками (кожна — до 16 МБ). */
+    const val HISTORY = 6
+
     /** Робоча копія: не більше 2048 px по довшій стороні, з урахуванням повороту з EXIF. */
     fun load(ctx: android.content.Context, src: Any): Bitmap? = runCatching {
         val open = { when (src) { is File -> src.inputStream(); is Uri -> ctx.contentResolver.openInputStream(src)!!; else -> error("src") } }
         val b = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         open().use { BitmapFactory.decodeStream(it, null, b) }
         var sample = 1
-        while (max(b.outWidth, b.outHeight) / (sample * 2) >= 2048) sample *= 2
+        while (max(b.outWidth, b.outHeight) / (sample * 2) >= MAX_SIDE) sample *= 2
         var bmp = open().use { BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = sample; inMutable = true }) }!!
         val rot = runCatching { open().use { androidx.exifinterface.media.ExifInterface(it).rotationDegrees } }.getOrDefault(0)
+        // степінь двійки зменшує грубо: 4000 px лишались 4000 (46 МБ на кожен поворот) — доводимо до межі точно
+        val k = MAX_SIDE.toFloat() / max(bmp.width, bmp.height)
+        if (k < 1f) bmp = Bitmap.createScaledBitmap(bmp, (bmp.width * k).toInt().coerceAtLeast(1), (bmp.height * k).toInt().coerceAtLeast(1), true)
         if (rot != 0) bmp = Bitmap.createBitmap(bmp, 0, 0, bmp.width, bmp.height, Matrix().apply { postRotate(rot.toFloat()) }, true)
         if (!bmp.isMutable) bmp = bmp.copy(Bitmap.Config.ARGB_8888, true)
         bmp
@@ -195,23 +202,36 @@ fun ImageEditor(src: Any, onCancel: () -> Unit, onDone: (File) -> Unit) {
     }
     LaunchedEffect(base) { base?.let { b -> mosaic = withContext(Dispatchers.Default) { ImageEdit.mosaicOf(b) } } }
 
-    fun flatten(): Bitmap {
-        val b = base!!
-        val out = Bitmap.createBitmap(b.width, b.height, Bitmap.Config.ARGB_8888)
-        ImageEdit.draw(android.graphics.Canvas(out), RectF(0f, 0f, b.width.toFloat(), b.height.toFloat()), b, mosaic, ops)
-        return out
-    }
-    fun heavy(next: Bitmap) {
-        history.add(base!! to ops.toList())
-        ops.clear(); base = next; crop = RectF(0f, 0f, 1f, 1f)
+    /** Поворот чи обрізання: малюємо у фоні; поки картинка не готова чи йде інша дія — нічого (раніше тут падало). */
+    fun heavy(make: (Bitmap) -> Bitmap) {
+        val b = base ?: return
+        if (busy) return
+        busy = true
+        val list = ops.toList(); val mos = mosaic
+        scope.launch {
+            val next = runCatching {
+                withContext(Dispatchers.Default) {
+                    val out = Bitmap.createBitmap(b.width, b.height, Bitmap.Config.ARGB_8888)
+                    ImageEdit.draw(android.graphics.Canvas(out), RectF(0f, 0f, b.width.toFloat(), b.height.toFloat()), b, mos, list)
+                    make(out)
+                }
+            }.getOrNull()
+            if (next != null) {
+                history.add(b to list); if (history.size > ImageEdit.HISTORY) history.removeAt(0)
+                ops.clear(); base = next; crop = RectF(0f, 0f, 1f, 1f)
+            }
+            busy = false
+        }
     }
     fun undo() {
+        if (busy) return
         Haptic.tick(view)
         if (ops.isNotEmpty()) { ops.removeAt(ops.lastIndex); redraw++ }
         else if (history.isNotEmpty()) { val (b, o) = history.removeAt(history.lastIndex); base = b; ops.clear(); ops.addAll(o) }
     }
 
     Dialog(close, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+        HideWhenLocked()
         Box(Modifier.fillMaxSize().background(Color.Black)) {
             val b = base
             if (b == null) CircularProgressIndicator(Modifier.align(Alignment.Center), color = Color.White)
@@ -329,11 +349,12 @@ fun ImageEditor(src: Any, onCancel: () -> Unit, onDone: (File) -> Unit) {
                         TextButton({ crop = RectF(0f, 0f, 1f, 1f); tool = Tool.NONE }) { Text(L("Скасувати"), color = Color.White) }
                         Spacer(Modifier.weight(1f))
                         TextButton({
-                            val full = flatten()
-                            val r = crop
-                            val x = (r.left * full.width).toInt(); val y = (r.top * full.height).toInt()
-                            val cw = ((r.right - r.left) * full.width).toInt().coerceAtLeast(1); val ch = ((r.bottom - r.top) * full.height).toInt().coerceAtLeast(1)
-                            heavy(Bitmap.createBitmap(full, x, y, min(cw, full.width - x), min(ch, full.height - y)))
+                            val r = RectF(crop)
+                            heavy { full ->
+                                val x = (r.left * full.width).toInt().coerceAtMost(full.width - 1); val y = (r.top * full.height).toInt().coerceAtMost(full.height - 1)
+                                val cw = ((r.right - r.left) * full.width).toInt().coerceAtLeast(1); val ch = ((r.bottom - r.top) * full.height).toInt().coerceAtLeast(1)
+                                Bitmap.createBitmap(full, x, y, min(cw, full.width - x), min(ch, full.height - y))
+                            }
                             tool = Tool.NONE; Haptic.confirm(view)
                         }) { Text(L("Обрізати"), color = Color(0xFF3D8BFF), fontWeight = FontWeight.SemiBold) }
                     }
@@ -346,8 +367,7 @@ fun ImageEditor(src: Any, onCancel: () -> Unit, onDone: (File) -> Unit) {
                     EditTool(Lu.Type, L("Текст"), false) { textAsk = true }
                     EditTool(Lu.Crop, L("Обрізати"), tool == Tool.CROP) { tool = if (tool == Tool.CROP) Tool.NONE else Tool.CROP }
                     EditTool(Lu.RotateCw, L("Повернути"), false) {
-                        val full = flatten()
-                        heavy(Bitmap.createBitmap(full, 0, 0, full.width, full.height, Matrix().apply { postRotate(90f) }, true))
+                        heavy { full -> Bitmap.createBitmap(full, 0, 0, full.width, full.height, Matrix().apply { postRotate(90f) }, true) }
                     }
                 }
             }

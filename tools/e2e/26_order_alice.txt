@@ -1,0 +1,14 @@
+# «Видалити для обох» не губиться, коли повідомлення й видалення приходять одним знімком (bob був без слухачів)
+expect bob Глухий @R
+sleep 3
+send bob Зайве-1 @R
+del bob Зайве-1 @R
+send bob Зайве-2 @R
+del bob Зайве-2 @R
+send bob Стара-1 @R
+edit bob Стара-1 @R=>Нова-1 @R
+send bob Зайве-3 @R
+del bob Зайве-3 @R
+send bob Зайве-4 @R
+del bob Зайве-4 @R
+send bob Кінець @R

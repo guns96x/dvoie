@@ -167,6 +167,8 @@ class LiveLocationService : Service() {
             android.app.PendingIntent.FLAG_IMMUTABLE)
         // «Зупинити» в сповіщенні — у всіх чатах
         if (intent.action == "stop") { Repo.myLive.value.keys.forEach { Repo.stopLive(it) }; stopSelf(); return START_NOT_STICKY }
+        // будильник «час вийшов»: нерухомому телефону нові координати не приходять, і служба жила б до ранку
+        if (intent.action == "tick") { expire(); return START_NOT_STICKY }
         until = intent.getLongExtra("until", 0L)
         val n = NotificationCompat.Builder(this, ua.dvoie.chat.call.CallService.CH_ONGOING)
             .setSmallIcon(R.drawable.ic_notif).setColor(0xFF7C5CFF.toInt())
@@ -182,10 +184,7 @@ class LiveLocationService : Service() {
         val c = object : LocationCallback() {
             override fun onLocationResult(r: LocationResult) {
                 val l = r.lastLocation ?: return
-                val now = System.currentTimeMillis()
-                val (live, over) = Repo.myLive.value.entries.partition { it.value > now }
-                over.forEach { Repo.stopLive(it.key) }   // час вийшов — прибираємо позицію з документа чату
-                if (live.isEmpty()) { stopSelf(); return }
+                val live = expire()
                 live.forEach { (id, end) -> Repo.scope.launch { Repo.pushLive(id, l.latitude, l.longitude, l.accuracy, end) } }
             }
         }
@@ -195,10 +194,27 @@ class LiveLocationService : Service() {
             LocationRequest.Builder(Priority.PRIORITY_HIGH_ACCURACY, 20_000).setMinUpdateIntervalMillis(15_000).setMinUpdateDistanceMeters(15f).build(),
             c, Looper.getMainLooper()
         )
+        armEnd()
         return START_NOT_STICKY
     }
 
+    /** Чати, де час вийшов, — закриваємо (позицію з документа чату прибрано); нікого не лишилось — служба не потрібна. Повертає чинні. */
+    private fun expire(): List<Map.Entry<String, Long>> {
+        val now = System.currentTimeMillis()
+        val (live, over) = Repo.myLive.value.entries.partition { it.value > now }
+        over.forEach { Repo.stopLive(it.key) }
+        if (live.isEmpty()) stopSelf() else if (over.isNotEmpty()) armEnd()
+        return live
+    }
+
+    private fun tick() = android.app.PendingIntent.getService(this, 32, Intent(this, LiveLocationService::class.java).setAction("tick"), android.app.PendingIntent.FLAG_IMMUTABLE)
+    private fun armEnd() {
+        val end = Repo.myLive.value.values.filter { it > System.currentTimeMillis() }.minOrNull() ?: until
+        getSystemService(android.app.AlarmManager::class.java).setAndAllowWhileIdle(android.app.AlarmManager.RTC_WAKEUP, end + 500, tick())
+    }
+
     override fun onDestroy() {
+        getSystemService(android.app.AlarmManager::class.java).cancel(tick())
         cb?.let { LocationServices.getFusedLocationProviderClient(this).removeLocationUpdates(it) }
         cb = null
         super.onDestroy()

@@ -189,9 +189,12 @@ fun NotesScreen(nav: NavController, chatArg: String? = null) {
     val mine by own.collectAsState(null)
     val shared = remember { mutableStateMapOf<String, List<Shared.Item>>() }
     val spaces = remember(chats, chatArg) { if (chatArg != null) listOf(chatArg) else chats?.map { it.chatId } }
-    DisposableEffect(spaces) {
-        val regs = spaces.orEmpty().map { id -> Shared.listenNotes(id) { shared[id] = it } }
-        onDispose { regs.forEach { it.remove() } }
+    var who by rememberSaveable { mutableStateOf("") }          // "" — усі, "me" — лише мої, інакше чат
+    // Слухаємо лише те, що показуємо, і лише поки екран видно: для ста чатів «Лише мої» тримали сто платних підписок
+    val live = if (chatArg != null || who.isEmpty()) spaces else if (who == "me") emptyList() else listOf(who)
+    androidx.lifecycle.compose.LifecycleStartEffect(live) {
+        val regs = live.orEmpty().map { id -> Shared.listenNotes(id) { shared[id] = it } }
+        onStopOrDispose { regs.forEach { it.remove() } }
     }
     // Автори в групах — на імена учасників
     val names by produceState(emptyMap<String, String>(), chats) {
@@ -205,7 +208,6 @@ fun NotesScreen(nav: NavController, chatArg: String? = null) {
     var late by remember { mutableStateOf(!Reminders.exact(ctx)) }
     androidx.lifecycle.compose.LifecycleResumeEffect(Unit) { late = !Reminders.exact(ctx); onPauseOrDispose { } }
 
-    var who by rememberSaveable { mutableStateOf("") }          // "" — усі, "me" — лише мої, інакше чат
     var find by remember { mutableStateOf(false) }
     var q by remember { mutableStateOf("") }
     var past by rememberSaveable { mutableStateOf(false) }
@@ -357,7 +359,7 @@ private fun NotesEmpty(shared: Boolean, onTry: (String) -> Unit) {
         Text(if (shared) L("Те, що запишете тут, бачитимуть усі в цьому чаті.") else L("Записи бачите лише ви. Будь-яким можна поділитися з близькими."), color = c.secondary, fontSize = 14.sp)
         Spacer(Modifier.height(4.dp))
         listOf(Lu.AlarmClock to L("Завтра о 9 купити квіти"), Lu.RefreshCw to L("Щодня о 20:00 полити вазони"), Lu.ListChecks to L("Молоко, хліб, яйця")).forEach { (i, t) ->
-            Row(Modifier.clip(CircleShape).background(c.card).clickable { Haptic.tick(view); onTry(t) }.padding(horizontal = 14.dp).height(42.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.clip(RoundedCornerShape(21.dp)).background(c.card).clickable { Haptic.tick(view); onTry(t) }.heightIn(min = 42.dp).padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Icon(i, null, tint = c.accent, modifier = Modifier.size(17.dp)); Spacer(Modifier.width(10.dp))
                 Text(t, color = c.text, fontSize = 15.sp)
             }

@@ -1,0 +1,71 @@
+package ua.dvoie.chat.journeys
+
+import android.graphics.Bitmap
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextReplacement
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import ua.dvoie.chat.data.Repo
+import ua.dvoie.chat.journeys.J.t
+import ua.dvoie.chat.journeys.J.waitDesc
+import ua.dvoie.chat.journeys.J.waitText
+import java.io.File
+
+/** Рев'ю 22.12.2026: редактор фото не падає, якщо повернути до завантаження, і не накопичує повнорозмірні картинки. */
+@RunWith(AndroidJUnit4::class)
+class EditorTest {
+    @get:Rule val rule = createComposeRule()
+
+    @Test fun rotateBeforeAndAfterLoad() {
+        val f = File(InstrumentationRegistry.getInstrumentation().targetContext.cacheDir, "editor.jpg")
+        f.outputStream().use { Bitmap.createBitmap(4000, 3000, Bitmap.Config.ARGB_8888).compress(Bitmap.CompressFormat.JPEG, 90, it) }
+        var out: File? = null
+        rule.setContent { ua.dvoie.chat.ui.DvoieTheme { ua.dvoie.chat.ui.ImageEditor(f, {}, { out = it }) } }
+        repeat(3) { rule.waitText(t("Повернути")).performClick() }          // картинка ще вантажиться
+        repeat(9) { rule.waitText(t("Повернути")).performClick(); rule.waitForIdle(); Thread.sleep(250) }
+        rule.waitDesc(t("Скасувати крок")).performClick()
+        rule.waitUntil(J.WAIT) { rule.waitDesc(t("Надіслати")).performClick(); out != null }
+        val o = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        android.graphics.BitmapFactory.decodeFile(out!!.path, o)
+        assertTrue("${o.outWidth}×${o.outHeight}", maxOf(o.outWidth, o.outHeight) in 1000..2048)
+    }
+}
+
+/** Поворот екрана посеред правки: надсилання змінює те саме повідомлення, а не створює нове. */
+@RunWith(AndroidJUnit4::class)
+class RotateEditTest {
+    @get:Rule val rule = createEmptyComposeRule()
+
+    @Test fun editSurvivesRecreate() {
+        val dao = Repo.dao; val n = System.currentTimeMillis() % 100_000
+        val id = "rot$n"; val was = "Поворот $n"; val now = "Після повороту $n"
+        fun mine() = runBlocking { dao.lastIn("a_b", 200) }.filter { it.fromMe && it.type == "text" }
+        J.launchFake().use { s ->   // у чат — дотиком: «start» після повороту відкрив би його вдруге
+            runBlocking { dao.insert(ua.dvoie.chat.data.Msg(id, "a_b", true, "text", was, System.currentTimeMillis(), 2, seen = true)) }   // своє: репліки з прикладу в довгому прогоні виїжджають з екрана
+            rule.waitText("Оксана").performClick()
+            rule.waitText(was).performClick()
+            rule.waitText(t("Редагувати")).performClick()
+            rule.waitUntil(J.WAIT) { rule.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().isNotEmpty() }
+            rule.onAllNodes(hasSetTextAction())[0].performTextReplacement(now)
+            val before = mine().size
+            s.recreate()
+            rule.waitText(now); Thread.sleep(800)
+            rule.waitDesc(t("Зберегти")).performClick()   // саме «Зберегти»: режим правки пережив поворот
+            runCatching { rule.waitUntil(J.WAIT) { runBlocking { dao.msg(id) }?.text == now } }
+                .onFailure { J.shot("rotate_edit"); throw AssertionError("правка не дійшла: ${mine().take(3).map { it.id + "=" + it.text }}", it) }
+            assertEquals("нового повідомлення немає", before, mine().size)
+            runBlocking { dao.forget(id) }
+        }
+    }
+}

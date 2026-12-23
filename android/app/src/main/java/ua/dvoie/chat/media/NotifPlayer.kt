@@ -145,7 +145,9 @@ class NotifPlayer : Service() {
                 if (jump >= 0) { at = jump; jump = -1; continue }
                 if (at + 1 < ids.size) { at++; continue }
                 // додивились усе, що було непрочитане, — чат прочитано й сповіщення прибираємо; є ще текст — лишаємо
-                ids.mapNotNull { Repo.dao.msg(it)?.chatId }.distinct().forEach { c -> if (Repo.dao.unseen(c).all { it.id in ids }) Repo.markRead(c) }
+                ids.mapNotNull { Repo.dao.msg(it)?.chatId }.distinct().forEach { c ->
+                    // unseen() віддає лише сім останніх: старіший непрочитаний текст за ними не видно, а він ставав «прочитаним»
+                    if (Repo.dao.unseenExcept(c, ids) == 0) Repo.markRead(c, upTo = ids.mapNotNull { Repo.dao.msg(it) }.filter { it.chatId == c }.maxOf { it.ts }) }
                 ended = true; refresh()
                 withTimeoutOrNull(REST) { while (jump < 0) delay(100) } ?: return
                 at = jump; jump = -1; ended = false

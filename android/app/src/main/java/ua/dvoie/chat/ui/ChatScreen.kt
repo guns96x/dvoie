@@ -109,6 +109,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -158,6 +160,8 @@ import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.navigation.NavController
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import ua.dvoie.chat.data.Msg
 import ua.dvoie.chat.data.Repo
@@ -248,7 +252,7 @@ private fun UnreadDivider() {
 
 @Composable
 fun ChatScreen(nav: NavController, chatId: String) {
-    val chat by Repo.dao.chatFlow(chatId).collectAsState(initial = Repo.chatSeen[chatId])
+    val chat by remember(Repo.dao, chatId) { Repo.dao.chatFlow(chatId) }.collectAsState(initial = Repo.chatSeen[chatId])
     // Чату вже немає (видалили, вийшли з групи, старе сповіщення чи ярлик) — не показуємо порожню шапку з «?»
     val ctx = LocalContext.current
     LaunchedEffect(chatId) {
@@ -274,9 +278,11 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
     val ctx = LocalContext.current
     val c = LocalChat.current
     // перший кадр — з того, що вже показав список чатів (інакше шапка порожня й аватар «перелітає» знаком питання)
-    val chat by Repo.dao.chatFlow(chatId).collectAsState(initial = Repo.chatSeen[chatId])
+    val chat by remember(Repo.dao, chatId) { Repo.dao.chatFlow(chatId) }.collectAsState(initial = Repo.chatSeen[chatId])
     // null — ще вантажиться (інакше на мить видно картку «Привітайтесь першими» у чаті з перепискою)
-    val rawMsgsOrNull by Repo.dao.messages(chatId).collectAsState(initial = null)
+    // Запит — один на чат: без remember кожне перемальовування (і кожна літера в полі) читало всю історію наново. Однаковий результат
+    // (змінилось щось в іншому чаті) далі не пускаємо, а порівнюємо не в потоці екрана.
+    val rawMsgsOrNull by remember(Repo.dao, chatId) { Repo.dao.messages(chatId).distinctUntilChanged().flowOn(kotlinx.coroutines.Dispatchers.Default) }.collectAsState(initial = null)
     val rawMsgs = rawMsgsOrNull.orEmpty()
     // Капсули часу: поки не настала дата, вхідна капсула — без вмісту; щойно відкрилась — перерахунок
     var capTick by remember { mutableLongStateOf(System.currentTimeMillis()) }
@@ -297,9 +303,22 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
     var replyTo by remember { mutableStateOf<Msg?>(null) }
     var editing by remember { mutableStateOf<Msg?>(null) }
     // Що було в полі до «Редагувати»: після правки чи скасування повертаємо, а не губимо недописане
-    var preEdit by remember { mutableStateOf<String?>(null) }
+    var preEdit by rememberSaveable { mutableStateOf<String?>(null) }
+    // Поворот екрана перестворює його: текст у полі зберігався, а те, ЩО з ним робили (правка, відповідь), — ні, і правка йшла новим повідомленням
+    var editingId by rememberSaveable { mutableStateOf<String?>(null) }
+    var replyId by rememberSaveable { mutableStateOf<String?>(null) }
+    var restored by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        replyId?.let { id -> replyTo = Repo.dao.msg(id)?.takeIf { !it.deleted } }
+        editingId?.let { id ->
+            editing = Repo.dao.msg(id)?.takeIf { !it.deleted }
+            if (editing == null) Toast.makeText(ctx, L("Повідомлення, яке ви правили, вже видалено"), Toast.LENGTH_LONG).show()
+        }
+        restored = true
+    }
+    androidx.compose.runtime.SideEffect { if (restored) { editingId = editing?.id; replyId = replyTo?.id } }
     // «Пізніше» (📎): наступне повідомлення будь-якого типу піде в цей час (>0) або коли співрозмовник буде в мережі (-1)
-    var armedAt by remember(chatId) { androidx.compose.runtime.mutableLongStateOf(0L) }
+    var armedAt by rememberSaveable(chatId) { androidx.compose.runtime.mutableLongStateOf(0L) }
     var laterOpen by remember { mutableStateOf(false) }
     fun laterToast(at: Long) {
         Toast.makeText(ctx, if (at == -1L) L("Буде надіслано, щойно {0} з'явиться в мережі", chat?.peerName ?: L("співрозмовник"))
@@ -313,15 +332,18 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     val byId = remember(msgs) { msgs.associateBy { it.id } }
 
-    LaunchedEffect(chat?.chatId) { chat?.draft?.let { if (input.isEmpty()) input = it } }
+    // чернетка — з бази, а не з першого кадру: він буває зі старого списку, і вже надіслане поверталося в поле
+    LaunchedEffect(chatId) { Repo.dao.chat(chatId)?.draft?.let { if (input.isEmpty()) input = it } }
     DisposableEffect(chatId) {
         AudioPlayer.onStart = { id -> Repo.markPlayed(id) }
         // рація сама грає лише те, що щойно сказали: інакше після чужого заговорило б моє власне
-        AudioPlayer.next = { id -> if (ua.dvoie.chat.call.Radio.on(chatId)) null else Repo.dao.msg(id)?.let { cur -> Repo.dao.nextVoice(chatId, cur.ts) }?.let { it.id to it.localPath!! } }
+        AudioPlayer.next = { id -> if (ChatJump.stopsAfter(id)) null
+            // наступне — з того чату, де почали слухати, навіть якщо відкрили інший
+            else Repo.dao.msg(id)?.takeIf { !ua.dvoie.chat.call.Radio.on(it.chatId) }?.let { cur -> Repo.dao.nextVoice(cur.chatId, cur.ts) }?.let { it.id to it.localPath!! } }
         ua.dvoie.chat.media.RoundPlayer.next = { id ->
-            Repo.dao.msg(id)?.let { cur -> Repo.dao.nextRound(chatId, cur.ts) }?.let { n ->
+            if (ChatJump.stopsAfter(id)) null else Repo.dao.msg(id)?.let { cur -> Repo.dao.nextRound(cur.chatId, cur.ts) }?.let { n ->
                 if (!n.fromMe) Repo.markPlayed(n.id)
-                Triple(n.id, n.localPath!!, if (n.fromMe) L("Ви") else (chat?.peerName ?: L("Кружечок")))
+                Triple(n.id, n.localPath!!, if (n.fromMe) L("Ви") else ((if (n.chatId == chatId) chat else Repo.dao.chat(n.chatId))?.peerName ?: L("Кружечок")))
             }
         }
         Repo.activeChat = chatId
@@ -377,8 +399,10 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
 
     LaunchedEffect(anchorReady, msgs.isNotEmpty()) {
         if (!anchorReady || initialDone || msgs.isEmpty()) return@LaunchedEffect
-        val idx = unreadAnchor?.let { feed.indexOf(it) } ?: -1
-        if (idx > 2) listState.scrollToItem(idx + typingOffset)
+        // Просили конкретне повідомлення («Показати в чаті», сповіщення) — чат відразу відкривається на ньому, а не гортає з кінця
+        val asked = ChatJump.pending?.takeIf { id -> msgs.any { it.id == id } }
+        if (asked != null) listState.showRow(feed.indexOf(asked) + typingOffset)
+        else (unreadAnchor?.let { feed.indexOf(it) } ?: -1).let { if (it > 2) listState.scrollToItem(it + typingOffset) }
         initialDone = true
     }
     // «Прочитано» — лише коли чат справді перед очима: екран увімкнено (RESUMED), немає блокування кодом,
@@ -449,9 +473,7 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
         val idx = feed.indexOf(id)
         if (idx < 0) { Toast.makeText(ctx, L("Повідомлення недоступне"), Toast.LENGTH_SHORT).show(); return }
         scope.launch {
-            // далекий перехід — миттєво (анімація через тисячі повідомлень повільна й вантажить усе підряд)
-            if (kotlin.math.abs(idx + typingOffset - listState.firstVisibleItemIndex) > 40) listState.scrollToItem(idx + typingOffset)
-            else listState.animateScrollToItem(idx + typingOffset)
+            listState.showRow(idx + typingOffset)
             highlightId = id
             delay(1600)
             if (highlightId == id) highlightId = null
@@ -462,7 +484,7 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
     // Чекаємо початкового позиціювання, інакше воно відкине чат назад до останнього повідомлення.
     LaunchedEffect(msgs.isNotEmpty(), initialDone, ChatJump.pending) {
         val target = ChatJump.pending
-        if (initialDone && target != null && msgs.any { it.id == target }) { ChatJump.pending = null; if (ChatJump.reply) { ChatJump.reply = false; replyTo = msgs.firstOrNull { it.id == target } }; delay(250); jumpTo(target) }
+        if (initialDone && target != null && msgs.any { it.id == target }) { ChatJump.pending = null; ChatJump.landed = target.takeIf { it == AudioPlayer.state.value.id || it == ua.dvoie.chat.media.RoundPlayer.state.value.id }; if (ChatJump.reply) { ChatJump.reply = false; replyTo = msgs.firstOrNull { it.id == target } }; jumpTo(target) }
     }
 
     var datePick by remember { mutableStateOf(false) }
@@ -572,7 +594,7 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
 
     fun sendCurrent(silent: Boolean, at0: Long, openAt: Long = 0L, urgent: Boolean = false, once: Boolean = false, onceSec: Int = 0) {
         val t = input.trim()
-        if (t.isEmpty()) return
+        if (t.isEmpty() || !restored) return
         val e = editing
         // звичайне «Надіслати» при взведеному «Пізніше» — теж у той час (тост покаже гілка нижче)
         val at = if (at0 == 0L && openAt == 0L && !urgent && e == null && armedAt != 0L) armedAt.also { armedAt = 0L } else at0
@@ -583,7 +605,8 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
             return
         } else {
             val card = linkCard?.takeIf { it.url == ua.dvoie.chat.data.LinkPreview.firstUrl(t) }
-            Repo.sendText(chatId, t, replyTo?.id, preview = card?.toJson(), silent = silent, sendAt = at, openAt = openAt, urgent = urgent, once = once, onceSec = onceSec)
+            Repo.sendText(chatId, t, replyTo?.id, preview = card?.toJson(), silent = silent, sendAt = at, openAt = openAt, urgent = urgent, once = once, onceSec = onceSec,
+                onLost = { if (input.isBlank()) input = t })
             if (openAt > 0) Toast.makeText(ctx, L("Капсулу запечатано — відкриється {0}", Capsules.dateLabel(openAt)), Toast.LENGTH_LONG).show()
             else if (at != 0L) laterToast(at)
         }
@@ -615,7 +638,8 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
     // Дзвінки: спершу дозволи (мікрофон, для відео — камера).
     var pendingVideo by remember { mutableStateOf(false) }
     val callPerms = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { res ->
-        if (res.values.all { it }) chat?.let { ua.dvoie.chat.call.CallManager.startOutgoing(ctx, chatId, it.peerUid, pendingVideo) }
+        // порожня відповідь (запит перервали) — теж «усі дозволені», тож питаємо систему, а не відповідь
+        if (ua.dvoie.chat.call.CallManager.allowed(ctx, pendingVideo)) chat?.let { ua.dvoie.chat.call.CallManager.startOutgoing(ctx, chatId, it.peerUid, pendingVideo) }
         else Toast.makeText(ctx, L("Для дзвінка потрібен доступ до мікрофона") + if (pendingVideo) L(" і камери") else "", Toast.LENGTH_LONG).show()
     }
     val joinRadio = rememberRadioJoin(chatId)
@@ -1086,7 +1110,7 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
             ) {
                 Icon(Lu.TriangleAlert, null, tint = Color(0xFF9A6B00))
                 Spacer(Modifier.width(10.dp))
-                Text(L("Ключ шифрування співрозмовника змінився. Натисніть, щоб звірити код безпеки."),
+                Text(L("Ключ безпеки співрозмовника змінився. Натисніть, щоб звірити код і підтвердити."),
                     color = Color(0xFF5C4300), fontSize = 13.sp)
             }
         }
@@ -1094,8 +1118,11 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
         }
         }
         VideoNoteOverlay(vc, onSend = {
-            SoundFx.recStop()
-            vc.finish(true) { f, dur -> if (f != null) { Repo.sendRound(chatId, f.nameWithoutExtension, f, dur, replyTo?.id, sendAt = takeArmed()); replyTo = null } }
+            // хвилина спливла, а палець саме на «Відпустіть — скасувати»: слухаємо палець, а не таймер
+            val send = vc.locked || vc.cancelDrag >= -160f
+            if (send) SoundFx.recStop() else SoundFx.trash()
+            val once = Repo.onceFor(chatId)
+            vc.finish(send) { f, dur -> if (f != null) { Repo.sendRound(chatId, f.nameWithoutExtension, f, dur, replyTo?.id, sendAt = takeArmed(), once = once); replyTo = null } }
         })
         OwnIn {
         Column(
@@ -1218,9 +1245,9 @@ private fun ChatScreenInner(nav: NavController, chatId: String) {
                 if (uris.size > MAX_FILES) Toast.makeText(ctx, L("Надіслано перші {0} файлів — більше за раз не можна", MAX_FILES), Toast.LENGTH_LONG).show()
                 replyTo = null
             },
-            onVoice = { id, f, dur, wf -> Repo.sendVoice(chatId, id, f, dur, wf, replyTo?.id, sendAt = takeArmed()); replyTo = null },
+            onVoice = { id, f, dur, wf, once -> Repo.sendVoice(chatId, id, f, dur, wf, replyTo?.id, sendAt = takeArmed(), once = once); replyTo = null },
             vc = vc,
-            onRound = { f, dur -> Repo.sendRound(chatId, f.nameWithoutExtension, f, dur, replyTo?.id, sendAt = takeArmed()); replyTo = null },
+            onRound = { f, dur, once -> Repo.sendRound(chatId, f.nameWithoutExtension, f, dur, replyTo?.id, sendAt = takeArmed(), once = once); replyTo = null },
             onGif = { g, sticker -> Repo.sendGif(chatId, g.url, g.w, g.h, sticker, replyTo?.id, g.pack, sendAt = takeArmed()); replyTo = null },
             onLater = { laterOpen = true },
             topH = topH,
@@ -1638,9 +1665,9 @@ private fun InputBar(
     onSendOnce: (Int) -> Unit = {},
     onPickMedia: (List<android.net.Uri>) -> Unit,
     onPickFile: (List<android.net.Uri>) -> Unit,
-    onVoice: (String, File, Long, String?) -> Unit,
+    onVoice: (String, File, Long, String?, Boolean) -> Unit,   // останнє — одноразове: режим у мить, коли відпустили
     vc: VideoNoteController,
-    onRound: (File, Long) -> Unit,
+    onRound: (File, Long, Boolean) -> Unit,
     onGif: (Klipy.Item, Boolean) -> Unit,
     onActivity: (String) -> Unit = {},
     onLocation: () -> Unit = {},
@@ -1745,7 +1772,7 @@ private fun InputBar(
         if (AudioPlayer.state.value.id == "pv_" + p.id) AudioPlayer.stop()
         preview = null
         Haptic.confirm(view)
-        onVoice(p.id, p.file, p.dur, p.wf)
+        onVoice(p.id, p.file, p.dur, p.wf, Repo.onceFor(chatId))
     }
 
     fun dropPreview() {
@@ -1766,12 +1793,12 @@ private fun InputBar(
             Haptic.reject(view)
             if (send) hint = true else SoundFx.trash()
         } else {
-            val id = recId.value; val wf = encodeWaveform(samples.toList())
+            val id = recId.value; val wf = encodeWaveform(samples.toList()); val once = Repo.onceFor(chatId)
             recorder.finish { dur, f ->
                 if (dur > 0 && f != null) {
                     Haptic.confirm(view)
                     SoundFx.recStop()
-                    onVoice(id, f, dur, wf)
+                    onVoice(id, f, dur, wf, once)
                 }
             }
         }
@@ -2064,7 +2091,8 @@ private fun InputBar(
                                         awaitFirstDown()
                                         if (vc.active && vc.locked) {
                                             SoundFx.recStop()
-                                            vc.finish(true) { f, dur -> if (f != null) { Haptic.confirm(view); onRound(f, dur) } }
+                                            val once = Repo.onceFor(chatId)
+                                            vc.finish(true) { f, dur -> if (f != null) { Haptic.confirm(view); onRound(f, dur, once) } }
                                             return@awaitEachGesture
                                         }
                                         if (locked.value) { finishRecording(true); return@awaitEachGesture }
@@ -2105,7 +2133,8 @@ private fun InputBar(
                                             val send = vc.cancelDrag >= -160f
                                             if (!send) Haptic.reject(view)
                                             if (send) SoundFx.recStop() else SoundFx.trash()
-                                            vc.finish(send) { f, dur -> if (f != null) { Haptic.confirm(view); onRound(f, dur) } }
+                                            val once = Repo.onceFor(chatId)
+                                            vc.finish(send) { f, dur -> if (f != null) { Haptic.confirm(view); onRound(f, dur, once) } }
                                             return@awaitEachGesture
                                         }
                                         if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
@@ -2219,7 +2248,8 @@ private fun LaterSheet(peerName: String, onDismiss: () -> Unit, onPick: (Long) -
     val who = peerName.ifBlank { L("співрозмовник") }
     if (!schedule) GlassSheet(onDismissRequest = onDismiss, containerColor = c.card) {
         SendOption(Lu.Clock, L("У свій час"), L("Сьогодні ввечері, завтра вранці або у вибраний час")) { schedule = true }
-        SendOption(Lu.Radio, L("Коли {0} буде в мережі", who), L("Буде надіслано, щойно {0} з'явиться в мережі", who)) { onPick(-1L) }
+        // у групі «в мережі» — хто? Такі повідомлення чекали б вічно
+        if (LocalGroup.current == null) SendOption(Lu.Radio, L("Коли {0} буде в мережі", who), L("Буде надіслано, щойно {0} з'явиться в мережі", who)) { onPick(-1L) }
         Spacer(Modifier.height(28.dp))
     }
     else ScheduleDialog(onDismiss = onDismiss) { at -> onPick(at) }
@@ -2392,5 +2422,28 @@ private fun FloatingDate(day: () -> String?, show: () -> Boolean, modifier: Modi
                 .glass(Rd.s, strong = true, depth = 8.dp)
                 .padding(horizontal = 12.dp, vertical = 4.dp)
         )
+    }
+}
+
+/**
+ * Показати рядок посередині екрана. Уже видно весь — не рухаємось; поруч — плавно; далеко — миттєво: анімація повз десятки кружечків
+ * і відео тривала секунди. Висота рядків уточнюється після появи (кадри, відео), тож доводимо до середини ще двічі.
+ */
+internal suspend fun androidx.compose.foundation.lazy.LazyListState.showRow(index: Int) {
+    if (index < 0) return
+    fun row() = layoutInfo.visibleItemsInfo.firstOrNull { it.index == index }
+    fun off(): Float? = row()?.let { r ->
+        val l = layoutInfo
+        val from = l.viewportStartOffset + l.beforeContentPadding; val to = l.viewportEndOffset - l.afterContentPadding
+        if (r.size >= to - from) (r.offset - from).toFloat() else r.offset + r.size / 2f - (from + to) / 2f
+    }
+    row()?.let { r -> val l = layoutInfo; if (r.offset >= l.viewportStartOffset + l.beforeContentPadding && r.offset + r.size <= l.viewportEndOffset - l.afterContentPadding) return }
+    val near = row() != null
+    if (!near) scrollToItem(index)
+    off()?.let { d -> if (near) animateScrollBy(d) else scrollBy(d) }
+    if (!near) repeat(2) {
+        delay(120)
+        if (isScrollInProgress) return   // людина вже гортає сама
+        off()?.let { d -> if (kotlin.math.abs(d) > 2f) scrollBy(d) }
     }
 }

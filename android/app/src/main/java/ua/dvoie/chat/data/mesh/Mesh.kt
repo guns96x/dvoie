@@ -116,6 +116,8 @@ object Mesh {
     fun onPeerReinstalled(chatId: String) {
         if (!::ctx.isInitialized) return
         sp().edit().remove("sent_$chatId").remove("peer_$chatId").apply()
+        // готові конверти зашифровано старому телефону — новий їх не прочитає; повідомлення підуть наново
+        ownDir.listFiles().orEmpty().filter { f -> runCatching { JSONObject(f.readText()).optString("chat") == chatId }.getOrDefault(false) }.forEach { it.delete() }
         tagCache = -1L to emptyMap()
     }
 

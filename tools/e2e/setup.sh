@@ -4,12 +4,22 @@
 # Використання: tools/e2e/setup.sh [--no-build]
 set -e
 export MSYS_NO_PATHCONV=1
+# Два прогони на одному емуляторі псують один одного (22.12.2026: провалений ще добігав, коли пішов новий)
+if [ -z "${E2E_LOCK:-}" ]; then
+  export E2E_LOCK="${TMPDIR:-/tmp}/dvoie-e2e-${ANDROID_SERIAL:-one}.lock"
+  if [ -f "$E2E_LOCK" ] && kill -0 "$(cat "$E2E_LOCK")" 2>/dev/null; then echo "на ${ANDROID_SERIAL:-емуляторі} вже йде прогін (процес $(cat "$E2E_LOCK"))"; exit 3; fi
+  echo $$ > "$E2E_LOCK"; trap 'rm -f "$E2E_LOCK"' EXIT
+fi
+[ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ] || { echo "емулятор ще не завантажився"; exit 1; }
 cd "$(dirname "$0")/../../android"
 PKG=ua.dvoie.chat
 if [ "$1" != "--no-build" ]; then
   export JAVA_HOME="${JAVA_HOME_21:-C:/Program Files/Microsoft/jdk-21.0.13.21-hotspot}"
   ./gradlew.bat :app:installDebug -q
 fi
+# Сервер — з чистого аркуша: старий профіль на ньому + новий вхід = для решти «людина перевстановила застосунок»,
+# захист чекає на згоду, і листування стоїть (22.12.2026 так пішло 17 хв)
+curl -sf --retry 4 --retry-delay 2 --retry-all-errors -X DELETE "http://127.0.0.1:${FS_PORT:-8080}/emulator/v1/projects/dvoie-chat-1611/databases/(default)/documents" || { echo "локальний сервер не відповідає"; exit 1; }
 declare -A NAME=([0]=alice [10]=bob [11]=cat)
 # Заснулий емулятор (екран вимкнено) — Doze блокує мережу застосункам: «Failed to connect to /10.0.2.2:9099»
 adb shell svc power stayon true; adb shell input keyevent KEYCODE_WAKEUP; adb shell dumpsys deviceidle disable >/dev/null

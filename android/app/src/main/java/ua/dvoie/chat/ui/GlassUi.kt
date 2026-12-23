@@ -50,6 +50,24 @@ private fun glassBorder(): BorderStroke {
     return BorderStroke(0.8.dp, c.look?.glassLine ?: if (c.dark) Color.White.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.06f))
 }
 
+/**
+ * Діалоги й панелі — окремі вікна НАД екраном коду: без цього після автоблокування меню чи підглядання чату лишалось видимим і натискалось.
+ * Ховаємо саме вікно, а не вміст: недописане в ньому не губиться й повертається після коду.
+ */
+@Composable
+internal fun HideWhenLocked() {
+    val v = androidx.compose.ui.platform.LocalView.current   // у діалозі постачальник вікна — сам LocalView, у нижній панелі — його батько
+    val w = (v as? androidx.compose.ui.window.DialogWindowProvider ?: v.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window ?: return
+    val locked = AppLock.locked.value
+    val dim = androidx.compose.runtime.remember { w.attributes.flags and android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND }
+    androidx.compose.runtime.DisposableEffect(locked) {
+        val off = android.view.WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+        if (locked) { w.addFlags(off); w.clearFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND); w.decorView.visibility = android.view.View.INVISIBLE }
+        else if (w.decorView.visibility != android.view.View.VISIBLE) { w.clearFlags(off); w.addFlags(dim); w.decorView.visibility = android.view.View.VISIBLE }
+        onDispose { }
+    }
+}
+
 /** Діалог у склі стилю. containerColor лишено для сумісності з викликами AlertDialog — фон завжди скло стилю. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -66,6 +84,7 @@ fun GlassDialog(
 ) {
     val c = LocalChat.current
     Dialog(onDismissRequest, properties) {
+        HideWhenLocked()
         // Діалог — окреме вікно: розмиття Haze з-під нього не дістане, тож скло тут суцільне (opaque)
         CompositionLocalProvider(LocalHaze provides null) {
             Column(
@@ -114,7 +133,7 @@ fun GlassMenu(
 ) {
     val c = LocalChat.current
     DropdownMenu(
-        expanded, onDismissRequest, modifier, offset = offset,
+        expanded && !AppLock.locked.value, onDismissRequest, modifier, offset = offset,
         shape = Rd.l, containerColor = c.card, tonalElevation = 0.dp, shadowElevation = 18.dp, border = glassBorder(),
     ) {
         ProvideTextStyle(MaterialTheme.typography.labelLarge.copy(fontSize = 15.sp, color = c.text)) { content() }
@@ -141,6 +160,7 @@ fun GlassSheet(
                 .background(c.secondary.copy(alpha = 0.35f)))
         },
     ) {
+        HideWhenLocked()
         content()
     }
 }

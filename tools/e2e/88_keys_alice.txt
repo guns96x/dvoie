@@ -1,0 +1,26 @@
+# Зловмисний сервер підміняє ключі bob: нічого не йде новому ключу, доки власник не повернеться
+send bob Привіт до підміни @R
+expect bob Відповідь до підміни @R
+expectcovered bob
+verify bob
+keepkey bob
+evilbox bob
+expectsamekey bob
+expectkeychanged bob
+status bob 1 Привіт до підміни @R
+group Щит-@R bob
+send g:Щит-@R Група до @R
+status g:Щит-@R 2 Група до @R
+evilid bob
+expectkeychanged bob
+expectblocked bob on
+send bob Секрет @R
+expectstuck bob Секрет @R
+send bob Готово-мітка @R
+send g:Щит-@R Група під час @R
+sleep 25
+expectunblocked bob
+status bob 1 Секрет @R
+expect bob Секрет отримано @R
+status g:Щит-@R 1 Група під час @R
+expectsamekey bob

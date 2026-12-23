@@ -127,6 +127,7 @@ private val licenses = listOf(
     "Firebase Android SDK" to "Apache-2.0 · Google",
     "AndroidX, Jetpack Compose, CameraX, Media3, Room, WorkManager" to "Apache-2.0 · Google",
     "Google Tink" to "Apache-2.0", "Guava" to "Apache-2.0",
+    "Kotlin, kotlinx, gRPC, Gson, Dagger" to "Apache-2.0", "Protocol Buffers, RE2/J" to "BSD-3-Clause · Google",
     "Coil" to "Apache-2.0", "Lottie" to "Apache-2.0 · Airbnb", "Haze" to "Apache-2.0 · Chris Banes",
     "SQLCipher" to "BSD-3-Clause · © ZETETIC LLC",
     "MapLibre Native" to "BSD-2-Clause · MapLibre contributors", "OkHttp, Okio" to "Apache-2.0 · Square",

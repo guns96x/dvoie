@@ -5,6 +5,7 @@ import android.net.Uri
 import android.util.Log
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.tasks.await
@@ -65,6 +66,12 @@ object E2E {
     }
 
     private val sentOnce = HashMap<String, String>()
+    private val boxes = HashMap<String, String>()
+    private fun evil(uid: String, field: String, v: org.json.JSONObject) {
+        val r = radioReq("PATCH", "http://10.0.2.2:${DvoieApp.emuDb}/v1/projects/dvoie-chat-1611/databases/(default)/documents/users/$uid?updateMask.fieldPaths=$field",
+            org.json.JSONObject().put("fields", org.json.JSONObject().put(field, v)).toString())
+        check("\"error\"" !in r) { r.take(200) }
+    }
 
     private suspend fun profile(u: String) = Repo.search(u).firstOrNull { it.username.equals(u, true) } ?: error("немає користувача $u")
 
@@ -74,14 +81,16 @@ object E2E {
     /** Чекати, поки умова стане true (за замовчуванням до 60 с). */
     /** Поточні нотатки чату (один знімок слухача). */
     private suspend fun notesOf(c: String): List<ua.dvoie.chat.data.Shared.Item> {
-        val d = kotlinx.coroutines.CompletableDeferred<List<ua.dvoie.chat.data.Shared.Item>>()
-        val reg = ua.dvoie.chat.data.Shared.listenNotes(c) { if (!d.isCompleted) d.complete(it) }
-        return try { withTimeoutOrNull(15_000) { d.await() } ?: emptyList() } finally { reg.remove() }
+        val d = kotlinx.coroutines.CompletableDeferred<Unit>(); var last = emptyList<ua.dvoie.chat.data.Shared.Item>()
+        val reg = ua.dvoie.chat.data.Shared.listenNotes(c) { last = it; d.complete(Unit) }
+        // перший знімок буває з кешу (порожній, якщо спитали раніше, ніж записали) — даємо серверу відповісти, як в екрані, де слухач живе
+        return try { withTimeoutOrNull(15_000) { d.await(); delay(800) }; last } finally { reg.remove() }
     }
     private suspend fun wishesOf(c: String): List<ua.dvoie.chat.data.Shared.Wish> {
-        val d = kotlinx.coroutines.CompletableDeferred<List<ua.dvoie.chat.data.Shared.Wish>>()
-        val reg = ua.dvoie.chat.data.Shared.listenWishes(c) { if (!d.isCompleted) d.complete(it) }
-        return try { withTimeoutOrNull(15_000) { d.await() } ?: emptyList() } finally { reg.remove() }
+        val d = kotlinx.coroutines.CompletableDeferred<Unit>(); var last = emptyList<ua.dvoie.chat.data.Shared.Wish>()
+        val reg = ua.dvoie.chat.data.Shared.listenWishes(c) { last = it; d.complete(Unit) }
+        // перший знімок буває з кешу (порожній, якщо спитали раніше, ніж записали) — даємо серверу відповісти, як в екрані, де слухач живе
+        return try { withTimeoutOrNull(15_000) { d.await(); delay(800) }; last } finally { reg.remove() }
     }
     /** Запис має бути відхилений правилами сервера (PERMISSION_DENIED). */
     private suspend fun denied(what: String, f: suspend () -> Unit) {
@@ -137,7 +146,166 @@ object E2E {
         if (m.localPath != null) append(" файл=").append(File(m.localPath!!).let { if (it.exists()) it.length() else -1 })
     }
 
+    /** Команди про ключі; окремо від [step] — той уже на межі розміру методу JVM. false — команда не звідси. */
+    /** Окремо від [step] з тієї ж причини, що й [keyStep]: порядок і цілість груп, «надгробки», утримане, другий телефон. */
+    private suspend fun stateStep(l: String): Boolean {
+        val a = l.split(' ')
+        val rest = { i: Int -> a.drop(i).joinToString(" ") }
+        when (a[0]) {
+            "bgstart" -> { Repo.app.getSharedPreferences("app", 0).edit().remove("keys_day").commit(); Repo.pauseSync(); Repo.stopSync(); Repo.startBackground(); delay(8000); log("     процес у фоні") }
+            "expectdisplaced" -> ok(Repo.app.getSharedPreferences("app", 0).getBoolean("displaced", false) == (a[1] == "on"), "акаунт на іншому телефоні: ${a[1]}")
+            "tombtest" -> {   // «видалити для обох» раніше за повідомлення: особисто, у групі, і чуже видалення не глушить
+                val g = ua.dvoie.chat.data.Groups; val me = Repo.uid!!; val gid = "gtomb${System.nanoTime()}"
+                Repo.dao.upsertChat(ua.dvoie.chat.data.Chat(gid, "", "Надгробок", "", null, "", kind = 1, role = "member",
+                    members = g.toJson(listOf(ua.dvoie.chat.data.Groups.Member(me), ua.dvoie.chat.data.Groups.Member("ax"), ua.dvoie.chat.data.Groups.Member("bx")))))
+                val c = chatOf(a[1]); val peer = Repo.dao.chat(c)!!.peerUid
+                fun m(t: String) = org.json.JSONObject().put("k", "msg").put("t", "text").put("x", t).put("ts", System.currentTimeMillis())
+                fun d(id: String) = org.json.JSONObject().put("k", "del").put("target", id)
+                val i = List(3) { Repo.uuid() }
+                Repo.applyHeld(c, Repo.uuid(), d(i[0]), peer); Repo.applyHeld(c, i[0], m("Особисте"), peer)
+                ok(Repo.dao.msg(i[0])?.deleted == true && find(c, "Особисте", false) == null, "особисте не з'явилось")
+                Repo.applyHeld(gid, Repo.uuid(), d(i[1]), "ax"); Repo.applyHeld(gid, i[1], m("Своє"), "ax")
+                ok(Repo.dao.msg(i[1])?.deleted == true, "групове не з'явилось")
+                Repo.applyHeld(gid, Repo.uuid(), d(i[2]), "bx"); Repo.applyHeld(gid, i[2], m("Чуже"), "ax")
+                ok(Repo.dao.msg(i[2])?.let { !it.deleted && it.text == "Чуже" } == true, "чуже видалення не глушить")
+                Repo.dao.deleteChat(gid)
+            }
+            "heldput" -> {   // новачок пише в групу раніше, ніж до нас дійшло «додано»; далі застосунок убивають
+                val g = ua.dvoie.chat.data.Groups; val me = Repo.uid!!; val gid = "gheld" + a[1]
+                Repo.dao.upsertChat(ua.dvoie.chat.data.Chat(gid, "", "Утримане", "", null, "", kind = 1, role = "member",
+                    members = g.toJson(listOf(ua.dvoie.chat.data.Groups.Member(me), ua.dvoie.chat.data.Groups.Member("ax", role = "owner")))))
+                Repo.applyHeld(gid, "held1_" + a[1], org.json.JSONObject().put("k", "msg").put("t", "text").put("x", "Від новачка").put("ts", System.currentTimeMillis()), "newbie")
+                ok(Repo.dao.heldCount(gid) == 1 && find(gid, "Від новачка", false) == null, "утримано й не показано")
+            }
+            "heldget" -> {
+                val gid = "gheld" + a[1]
+                ok(Repo.dao.heldCount(gid) == 1, "утримане пережило перезапуск")
+                ua.dvoie.chat.data.Groups.onControl(gid, "ax", "gop", org.json.JSONObject().put("k", "gop").put("op", "add").put("uids", org.json.JSONArray(listOf("newbie"))))
+                ok(Repo.dao.msg("held1_" + a[1])?.let { it.text == "Від новачка" && it.sender == "newbie" && !it.deleted } == true && Repo.dao.heldCount(gid) == 0, "після «додано» показано раз і забуто")
+                Repo.dao.deleteChat(gid)
+            }
+            "oncecap" -> {   // режим вимкнули, поки фото готується: усе має лишитись одноразовим
+                val c = chatOf(a[1]); val u = android.net.Uri.fromFile(File(Repo.app.cacheDir, "cap.jpg").also { f ->
+                    f.outputStream().use { android.graphics.Bitmap.createBitmap(2400, 1800, android.graphics.Bitmap.Config.ARGB_8888).compress(android.graphics.Bitmap.CompressFormat.JPEG, 90, it) } })
+                val t0 = System.currentTimeMillis()
+                Repo.setOnce(c, true); val job = Repo.sendAlbum(c, listOf(u, u, u), null); Repo.setOnce(c, false); job.join()
+                val sent = Repo.dao.lastIn(c, 30).filter { it.fromMe && it.ts >= t0 && it.type == "image" }
+                ok(sent.size == 3 && sent.all { it.once }, "альбом одноразовий увесь (${sent.count { it.once }} із ${sent.size})")
+            }
+            "delcrash" -> {   // «видалити» прийшло, конверт прибрано, а процес убили посеред «пилу»
+                val c = chatOf(a[1]); val peer = Repo.dao.chat(c)!!.peerUid; val id = Repo.uuid(); Repo.app.getSharedPreferences("e2e", 0).edit().putString("crash", id).commit()
+                Repo.dao.insert(ua.dvoie.chat.data.Msg(id, c, false, "text", "Має зникнути", System.currentTimeMillis(), 1))
+                Repo.applyHeld(c, Repo.uuid(), org.json.JSONObject().put("k", "del").put("target", id), peer)
+                ok(Repo.dao.msg(id)?.deleted == false, "пил ще сиплеться"); log("== кінець, помилок: 0"); delay(150)
+                android.os.Process.killProcess(android.os.Process.myPid())
+            }
+            "decryptcrash" -> {   // вбивство рівно між розшифруванням (ключ Signal зсунуто) і записом повідомлення в базу
+                val c = chatOf(a[1]); val me = Repo.uid!!; var d: com.google.firebase.firestore.DocumentSnapshot? = null
+                ok(waitFor { d = Repo.chatRef(c).collection("messages").whereEqualTo("to", me).get(com.google.firebase.firestore.Source.SERVER).await().documents.firstOrNull(); d != null }, "конверт на сервері")
+                val e = d!!; val from = e.getString("from")!!
+                ua.dvoie.chat.signal.Sig.decrypt(from, e.getLong("st")!!.toInt(), ua.dvoie.chat.crypto.Crypto.b64d(e.getString("ct")!!)) {
+                    Repo.dao.journal(ua.dvoie.chat.data.Held(e.id, ua.dvoie.chat.data.Held.IN, from, System.currentTimeMillis(), String(it))) }
+                log("== кінець, помилок: $fails"); delay(150); android.os.Process.killProcess(android.os.Process.myPid())
+            }
+            "expectcrashed" -> ok(waitFor(15) { Repo.dao.msg(Repo.app.getSharedPreferences("e2e", 0).getString("crash", "")!!)?.let { it.deleted && it.text == null } == true }, "видалення пережило смерть процесу")
+            "healtest" -> {   // файл на телефоні, а запис про це загублено; на сервері його вже немає
+                val c = chatOf(a[1]); val id = Repo.uuid(); val f = File(ua.dvoie.chat.media.Media.dir(Repo.app), "$id.jpg").apply { writeBytes(ByteArray(2000) { 7 }) }
+                Repo.dao.insert(ua.dvoie.chat.data.Msg(id, c, false, "image", null, System.currentTimeMillis(), 1, mime = "image/jpeg", remotePath = "media/$c/nema_$id", mediaKey = ua.dvoie.chat.crypto.Crypto.b64e(ByteArray(32)), dl = 1, fileSize = 2000))
+                Repo.downloadPending()
+                ok(Repo.dao.msg(id)?.let { it.localPath == f.path && it.dl == 0 } == true && id !in Repo.lostMedia.value, "наявний файл повернуто, а не «втрачено»"); Repo.dao.forget(id); f.delete()
+            }
+            "chaos" -> Chaos.run(Repo.app, a, chatOf(a[3]), ::log)
+            "sharelive" -> { Repo.startLive(chatOf(a[1]), a[2].toInt()); log("     наживо ${a[2]} хв") }
+            "expectsharing" -> ok(waitFor(a.getOrNull(2)?.toInt() ?: 10) { Repo.myLive.value.values.any { it > 0 } == (a[1] == "on") }, "ділюся наживо: ${a[1]}")
+            "expectnocall" -> { var rang = false; repeat(20) { if (ua.dvoie.chat.call.CallManager.incoming.value != null) rang = true; delay(300) }; ok(!rang, "скасований дзвінок не дзвонив") }
+            "ghostcall" -> {   // «поклав слухавку» обробилось раніше за сам дзвінок
+                val cm = ua.dvoie.chat.call.CallManager; val c = chatOf(a[1]); val peer = Repo.dao.chat(c)!!.peerUid
+                val m = cm.javaClass.declaredMethods.first { it.name.startsWith("dispatch") }.apply { isAccessible = true }
+                suspend fun d(k: String) = withContext(Dispatchers.Main) { kotlin.coroutines.intrinsics.suspendCoroutineUninterceptedOrReturn<Any?> { co -> m.invoke(cm, c, peer, k, "ghost1", false, System.currentTimeMillis(), org.json.JSONObject().put("sdp", "x"), co) } }
+                d("hangup"); d("offer")
+                ok(cm.incoming.value == null, "скасований дзвінок не дзвонить")
+            }
+            "losekey" -> {   // дані перенесли кабелем: файли є, ключа Keystore немає
+                java.security.KeyStore.getInstance("AndroidKeyStore").apply { load(null) }.deleteEntry("dvoie_master"); log("     ключ стерто"); log("== кінець, помилок: 0"); delay(150)
+                android.os.Process.killProcess(android.os.Process.myPid())
+            }
+            "expectkeyok" -> { val r = runCatching { Repo.ensureKeyPublished() }; delay(1500)
+                ok(r.isSuccess && Repo.fetchProfile(Repo.uid!!, server = true)?.key == ua.dvoie.chat.crypto.Crypto.publicKeyB64(), "новий ключ створено й опубліковано (${r.exceptionOrNull()?.javaClass?.simpleName})") }
+            "backuptwice" -> {   // відновлення обірвалось до файлів: повторне повертає вкладення
+                val c = chatOf(a[1]); val id = Repo.uuid(); val f = File(ua.dvoie.chat.media.Media.dir(Repo.app), "$id.jpg").apply { writeBytes(ByteArray(5000) { 3 }) }
+                Repo.dao.insert(ua.dvoie.chat.data.Msg(id, c, false, "image", null, System.currentTimeMillis(), 1, mime = "image/jpeg", localPath = f.path, fileSize = 5000))
+                val b = File(Repo.app.cacheDir, "e2e.dvb"); ua.dvoie.chat.data.Backup.exportFile(Repo.app, b, "пароль-1234", true)
+                f.writeBytes(ByteArray(100)); Repo.dao.update(Repo.dao.msg(id)!!.copy(localPath = null, dl = 3))   // «розпаковано» лише початок
+                ua.dvoie.chat.data.Backup.restore(Repo.app, b.inputStream(), "пароль-1234")
+                val partial = f.length() == 5000L
+                f.delete(); Repo.dao.setDl(id, 3); ua.dvoie.chat.data.Backup.restore(Repo.app, b.inputStream(), "пароль-1234")
+                ok(partial && f.length() == 5000L && Repo.dao.msg(id)?.let { it.dl == 0 && it.localPath == f.path } == true, "вкладення повернуто (обірване: $partial, відсутнє: ${f.length()})"); Repo.dao.forget(id); f.delete(); b.delete()
+            }
+            "mynote" -> { ua.dvoie.chat.data.Notes.save(null, "reminder", org.json.JSONObject().put("text", rest(1)).put("at", System.currentTimeMillis() + 3_600_000)); log("     mynote") }
+            "expectnotes" -> { delay(1500); val n = Repo.dao.notes(Repo.uid!!).size; val r = Repo.app.getSharedPreferences("reminders", 0).all.size; ok(n == a[1].toInt() && r == n, "моїх нотаток і нагадувань ${a[1]} (є $n і $r)") }
+            "signout" -> { Repo.signOut(); log("     вийшли") }
+            "opstorm" -> {   // opstorm <n> — n груп: «ви власник», «власниця вийшла» й чужа мітка надходять разом, а далі — у зворотному порядку
+                val g = ua.dvoie.chat.data.Groups; val me = Repo.uid!!; val n = a[1].toInt()
+                fun op(o: String, f: org.json.JSONObject.() -> Unit = {}) = org.json.JSONObject().put("k", "gop").put("op", o).apply(f)
+                var bad = 0
+                for (i in 0 until 2 * n) {
+                    val gid = "gstorm${System.nanoTime()}"
+                    Repo.dao.upsertChat(ua.dvoie.chat.data.Chat(gid, "", "Шторм", "", null, "", kind = 1, role = "admin",
+                        members = g.toJson(listOf(ua.dvoie.chat.data.Groups.Member(me, "Я", role = "admin"), ua.dvoie.chat.data.Groups.Member("x_owner", "Власниця", role = "owner"), ua.dvoie.chat.data.Groups.Member("y", "Третій")))))
+                    val ops = listOf<suspend () -> Unit>(
+                        { g.onControl(gid, "x_owner", "gop", op("owner") { put("uids", org.json.JSONArray(listOf(me))) }) },
+                        { g.onControl(gid, "x_owner", "gop", op("leave")) },
+                        { g.onControl(gid, "y", "gop", op("label") { put("l", "Мітка") }) })
+                    if (i < n) kotlinx.coroutines.coroutineScope { ops.forEach { o -> this.launch(Dispatchers.IO) { o() } } } else ops.reversed().forEach { it() }
+                    val c = Repo.dao.chat(gid)!!; val ms = g.members(c)
+                    if (c.role != "owner" || ms.size != 2 || ms.first { it.uid == me }.role != "owner" || ms.first { it.uid == "y" }.label != "Мітка") bad++
+                    Repo.dao.deleteChat(gid)
+                }
+                ok(bad == 0, "склад груп після одночасних змін цілий (зіпсовано $bad із ${2 * n})")
+            }
+            else -> return false
+        }
+        return true
+    }
+
+    private suspend fun keyStep(l: String): Boolean {
+        val a = l.split(' ')
+        val rest = { i: Int -> a.drop(i).joinToString(" ") }
+        when (a[0]) {
+            // ---- зловмисний сервер: міняє чужий профіль у базі напряму (обходить правила, лише емулятор) ----
+            "evilid" -> {   // evilid <user> — підсунути інший ключ особи Signal
+                val p = profile(a[1])
+                val b = ua.dvoie.chat.signal.SignalEngine(ua.dvoie.chat.signal.Store(ua.dvoie.chat.signal.StoreData.create()) {}).bundle().toMap()
+                val f = org.json.JSONObject(); b.forEach { (k, v) -> f.put(k, if (v is Number) org.json.JSONObject().put("integerValue", v.toString()) else org.json.JSONObject().put("stringValue", v)) }
+                evil(p.uid, "sig", org.json.JSONObject().put("mapValue", org.json.JSONObject().put("fields", f))); log("     evilid ${a[1]}")
+            }
+            "evilbox" -> {   // evilbox <user> — підмінити ключ дзвінків і геопозиції
+                evil(profile(a[1]).uid, "key", org.json.JSONObject().put("stringValue", ua.dvoie.chat.crypto.Crypto.b64e(ua.dvoie.chat.crypto.Crypto.random(32)))); log("     evilbox ${a[1]}")
+            }
+            "expectkeychanged" -> { val c = chatOf(a[1]); ok(waitFor { Repo.dao.chat(c)?.let { it.keyChanged && !it.verified } == true }, "зміну ключа ${a[1]} помічено, «перевірено» знято") }
+            "expectblocked" -> { val u = profile(a[1]).uid; ok(waitFor { ua.dvoie.chat.data.Trust.blocked(u) } == (a[2] == "on"), "надсилання до ${a[1]} зупинено: ${a[2]}") }
+            "expectunblocked" -> { val u = profile(a[1]).uid; ok(waitFor { !ua.dvoie.chat.data.Trust.blocked(u) }, "до ${a[1]} знову можна надсилати") }
+            "expectstuck" -> { val c = chatOf(a[1]); val t = rest(2); delay(8000); ok(find(c, t, true)?.status == 0, "не пішло до ${a[1]}: $t (є ${find(c, t, true)?.status})") }
+            "expectcovered" -> { val u = profile(a[1]).uid; ok(waitFor { ua.dvoie.chat.signal.Sig.boxSigned(u) }, "ключ дзвінків ${a[1]} підписано") }
+            "keepkey" -> { boxes[a[1]] = Repo.dao.chat(chatOf(a[1]))!!.peerKey; log("     keepkey") }
+            "expectsamekey" -> { delay(3000); ok(Repo.dao.chat(chatOf(a[1]))!!.peerKey == boxes[a[1]], "ключ дзвінків ${a[1]} не підмінено") }
+            "verify" -> { ok(Repo.setVerified(chatOf(a[1])), "звірено ${a[1]}") }
+            "accept" -> {   // accept <user> — людина натиснула «довіряю новому ключу»
+                val u = profile(a[1]).uid; ok(waitFor { ua.dvoie.chat.data.Trust.blocked(u) }, "новий ключ ${a[1]} чекає рішення")
+                ok(ua.dvoie.chat.data.Trust.accept(u, ua.dvoie.chat.signal.Sig.pending(u)), "ключ ${a[1]} підтверджено")
+            }
+            "expectonly" -> { val c = chatOf(a[1]); delay(3000); val n = Repo.dao.lastIn(c, 200).count { it.text == rest(2) && !it.fromMe }; ok(n == 1, "рівно одне «${rest(2)}» у ${a[1]} (є $n)") }
+            "expectlast" -> { val c = chatOf(a[1]); val since = System.currentTimeMillis() - 180_000   // рівно одне нове, що так починається
+                suspend fun n() = Repo.dao.lastIn(c, 50).count { !it.fromMe && it.ts > since && it.text?.startsWith(rest(2)) == true }
+                waitFor(40) { n() > 0 }; delay(2000); ok(n() == 1, "рівно одне «${rest(2)}…» (є ${n()})") }
+            "republish" -> { Repo.ensureKeyPublished(); log("     republish") }
+            else -> return false
+        }
+        return true
+    }
+
     private suspend fun step(ctx: Context, l: String) {
+        if (keyStep(l) || stateStep(l)) return
         val a = l.split(' ')
         val rest = { i: Int -> a.drop(i).joinToString(" ") }
         when (a[0]) {
@@ -473,7 +641,7 @@ object E2E {
             }
             "ownnote" -> {   // ownnote <ціль> <текст> — своя нотатка → поділитися → забрати назад → знову поділитися
                 val c = chatOf(a[1]); val dao = Repo.dao; val N = ua.dvoie.chat.data.Notes
-                val own: suspend () -> ua.dvoie.chat.data.Note? = { dao.notes().firstOrNull { rest(2) in it.data } }
+                val own: suspend () -> ua.dvoie.chat.data.Note? = { dao.notes(Repo.uid ?: "?").firstOrNull { rest(2) in it.data } }
                 val shared: suspend () -> ua.dvoie.chat.data.Shared.Item? = { notesOf(c).firstOrNull { it.data.optString("text") == rest(2) } }
                 val data = org.json.JSONObject().put("text", rest(2)).put("at", System.currentTimeMillis() + 3_600_000).put("rep", "d")
                 N.save(null, "reminder", data)
@@ -523,7 +691,7 @@ object E2E {
                 denied("нотатка з чужим полем") { col("notes").document().set(note(100) + ("junk" to "x")).await() }
                 denied("бажання 60 тис. знаків") { col("wishes").document().set(mapOf("p" to env(60_000), "m" to env(60_000), "owner" to me, "ts" to 1L)).await() }
                 val peer = Repo.dao.chat(c)!!.peerUid
-                val sig = { n: Int -> mapOf("from" to me, "to" to peer, "kind" to "e2e", "callId" to "e2e", "video" to false, "ts" to 1L,
+                val sig = { n: Int -> mapOf("from" to me, "to" to peer, "kind" to "e2e", "callId" to "e2e", "video" to false, "ts" to com.google.firebase.firestore.FieldValue.serverTimestamp(),
                     "eph" to "e".repeat(44), "iv" to "i".repeat(16), "ct" to "c".repeat(n)) }
                 denied("сигнал 250 тис. знаків") { col("signals").document().set(sig(250_000)).await() }
                 denied("сигнал з чужим полем") { col("signals").document().set(sig(100) + ("junk" to "x")).await() }
@@ -699,14 +867,17 @@ object E2E {
 
 /** Запуск сценарію для будь-якого користувача Android (і фонового): adb shell am start-foreground-service --user N -n ua.dvoie.chat/.E2EService */
 class E2EService : android.app.Service() {
+    companion object { private val busy = java.util.concurrent.atomic.AtomicBoolean() }
     override fun onBind(i: android.content.Intent?) = null
     override fun onStartCommand(i: android.content.Intent?, flags: Int, id: Int): Int {
         val nm = getSystemService(android.app.NotificationManager::class.java)
         nm.createNotificationChannel(android.app.NotificationChannel("e2e", "E2E", android.app.NotificationManager.IMPORTANCE_LOW))
         val n = android.app.Notification.Builder(this, "e2e").setContentTitle("E2E").setSmallIcon(android.R.drawable.ic_popup_sync).build()
         startForeground(77, n, android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
+        if (!busy.compareAndSet(false, true)) return START_NOT_STICKY   // chaos.sh будить службу щокілька секунд: раптом процес убито
         Thread {
             kotlinx.coroutines.runBlocking { runCatching { E2E.run(this@E2EService) }.onFailure { Log.e("E2E", "збій", it) } }
+            busy.set(false)
             stopForeground(STOP_FOREGROUND_REMOVE); stopSelf()
         }.start()
         return START_NOT_STICKY

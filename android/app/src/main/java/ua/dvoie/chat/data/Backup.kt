@@ -215,10 +215,11 @@ object Backup {
                 zip.write(JSONArray(chats.map { chatJson(it) }).toString().toByteArray())
                 zip.putNextEntry(ZipEntry("messages.jsonl"))
                 val files = ArrayList<File>()
-                var off = 0
+                var off = 0; var last = Long.MIN_VALUE to ""
                 while (true) {
-                    val page = dao.page(1000, off)
+                    val page = dao.pageAfter(last.first, last.second, 1000)
                     if (page.isEmpty()) break
+                    last = page.last().let { it.ts to it.id }
                     // одноразові в копію не йдуть: їх мають побачити один раз, а не відновити з архіву
                     page.filter { !it.once }.forEach { m ->
                         zip.write(msgJson(m).toString().toByteArray()); zip.write('\n'.code)
@@ -228,7 +229,7 @@ object Backup {
                     _state.value = State.Working(L("Збираю листування…"), off.toFloat() / total * (if (media) 0.3f else 1f))
                 }
                 // Особисті нотатки: на сервері їх немає, тож копія — єдине місце, звідки їх можна повернути
-                val notes = dao.notes()
+                val notes = dao.notes(Repo.uid.orEmpty())
                 if (notes.isNotEmpty()) {
                     zip.putNextEntry(ZipEntry("notes.json"))
                     zip.write(JSONArray(notes.map { JSONObject().put("id", it.id).put("kind", it.kind).put("ts", it.ts).put("data", it.data) }).toString().toByteArray())
@@ -269,6 +270,7 @@ object Backup {
             require(String(magic) == MAGIC) { L("Це не файл резервної копії Dvoie") }
             val salt = ByteArray(16).also { din.readFully(it) }
             val iter = din.readInt()
+            require(iter in 100_000..5_000_000) { L("Це не файл резервної копії Dvoie") }
             val header = magic + salt + ByteBuffer.allocate(4).putInt(iter).array()
             val key = derive(pw, salt, iter)
             val dao = Repo.dao
@@ -300,9 +302,13 @@ object Backup {
                                     localPath = null,
                                     // файл буде в копії — підставимо нижче; немає — спробуємо завантажити заново, якщо є звідки
                                     dl = if (fname == null) m.dl else if (m.remotePath != null) 1 else 3,
-                                    status = if (m.fromMe && m.status <= 0) 1 else m.status, sendAt = 0,
+                                    status = if (m.fromMe && m.status <= 0) 1 else m.status, sendAt = 0,   // -1 чи 0 пішли б самі: старе з копії не розсилаємо
                                 )
-                                if (dao.insert(m) != -1L) { msgs++; if (fname != null) byFile.getOrPut(fname) { mutableListOf() } += m.id }
+                                val new = dao.insert(m) != -1L
+                                if (new) msgs++
+                                // попереднє відновлення могли перервати до файлів: наявному повідомленню без файлу теж повертаємо його
+                                val wants = new || dao.msg(m.id)?.let { !it.deleted && !it.once && (it.localPath == null || !File(it.localPath).exists()) } == true
+                                if (wants && fname != null) byFile.getOrPut(fname) { mutableListOf() } += m.id
                                 if (msgs % 500 == 0) _state.value = State.Working(L("Відновлюю повідомлення… {0}", msgs), null)
                             }
                         }
@@ -323,8 +329,13 @@ object Backup {
                             val ids = byFile[name]
                             if (!ids.isNullOrEmpty() && name.isNotBlank() && !name.contains("..")) {
                                 val f = File(Media.dir(ctx), name)
-                                if (!f.exists()) f.outputStream().use { zip.copyTo(it) }
-                                ids.forEach { id -> dao.msg(id)?.let { dao.update(it.copy(localPath = f.path, dl = 0)) } }
+                                // спершу поруч, потім перейменовуємо: обірване розпакування не має виглядати готовим файлом
+                                if (!f.exists() || e.size > 0 && f.length() != e.size) {
+                                    val part = File(f.path + ".part")
+                                    part.outputStream().use { zip.copyTo(it) }
+                                    if (!part.renameTo(f)) { f.delete(); part.renameTo(f) }
+                                }
+                                ids.forEach { id -> dao.setLocal(id, f.path) }
                                 files++
                                 _state.value = State.Working(L("Відновлюю файли… {0}", files), null)
                             }
@@ -373,7 +384,8 @@ object Backup {
 
     private fun chatFrom(j: JSONObject) = Chat(j.getString("chatId"), j.getString("peerUid"), j.optString("peerName"),
         j.optString("peerUsername"), j.optString("peerPhoto").takeIf { it.isNotEmpty() && it != "null" }, j.optString("peerKey"),
-        verified = j.optBoolean("verified"), kind = j.optInt("kind", 0), members = j.s("members"), role = j.s("role"), addedBy = j.s("addedBy"))
+        verified = false,   // звіряли ключ, якого на цьому телефоні ще немає, — звірити треба наново
+        kind = j.optInt("kind", 0), members = j.s("members"), role = j.s("role"), addedBy = j.s("addedBy"))
 
     private fun msgJson(m: Msg): JSONObject = JSONObject().apply {
         put("id", m.id); put("chatId", m.chatId); put("fromMe", m.fromMe); put("type", m.type); put("ts", m.ts); put("status", m.status)
