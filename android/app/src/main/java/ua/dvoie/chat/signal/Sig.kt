@@ -28,6 +28,16 @@ object Sig {
     @Volatile var ready = false
         private set
 
+    /**
+     * Відкрити ключі в окремому потоці: апаратне сховище відповідає десятки мілісекунд, і потік екрана на нього не чекає. Повертаємось, щойно замок уже
+     * взято: інакше той, хто прийшов у цю мить, побачив би «не готово» й вирішив, що нового ключа співрозмовника чи сесії немає.
+     */
+    fun open(ctx: Context) {
+        val held = java.util.concurrent.CountDownLatch(1)
+        kotlin.concurrent.thread(name = "keys") { synchronized(this) { held.countDown(); runCatching { init(ctx) } } }
+        held.await()
+    }
+
     @Synchronized
     fun init(ctx: Context) {
         if (ready) return
@@ -67,7 +77,7 @@ object Sig {
         return null
     }
 
-    private fun ksKey(): SecretKey {
+    internal fun ksKey(): SecretKey {
         val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
         (ks.getKey(ALIAS, null) as? SecretKey)?.let { return it }
         val g = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
@@ -76,15 +86,29 @@ object Sig {
         return g.generateKey()
     }
 
-    private fun wrap(b: ByteArray): ByteArray {
-        val c = Cipher.getInstance("AES/GCM/NoPadding"); c.init(Cipher.ENCRYPT_MODE, ksKey())
-        return c.iv + c.doFinal(b)
+    // Файл шифрує звичайний ключ AES, а сам він загорнутий ключем Keystore (як у DbCrypt). Раніше Keystore шифрував увесь файл на КОЖНЕ повідомлення:
+    // апаратний ключ повільний на великих даних, і сотні повідомлень після дня без мережі розбирались десятками секунд.
+    // Вигляд: «DVS2» · довжина · загорнутий ключ · iv · шифротекст. Старий файл (iv · шифротекст прямо під Keystore) читаємо, як і раніше.
+    private val MAGIC = "DVS2".toByteArray()
+    private var fileKey: SecretKey? = null
+    private var sealedKey = ByteArray(0)
+    private fun gcm(mode: Int, key: SecretKey, iv: GCMParameterSpec? = null) = Cipher.getInstance("AES/GCM/NoPadding").apply { if (iv == null) init(mode, key) else init(mode, key, iv) }
+
+    internal fun wrap(b: ByteArray): ByteArray {
+        val k = fileKey ?: javax.crypto.spec.SecretKeySpec(ua.dvoie.chat.crypto.Crypto.random(32), "AES").also { n ->
+            val c = gcm(Cipher.ENCRYPT_MODE, ksKey()); sealedKey = c.iv + c.doFinal(n.encoded); fileKey = n
+        }
+        val c = gcm(Cipher.ENCRYPT_MODE, k)
+        return MAGIC + byteArrayOf(sealedKey.size.toByte()) + sealedKey + c.iv + c.doFinal(b)
     }
 
-    private fun unwrap(b: ByteArray): ByteArray {
-        val c = Cipher.getInstance("AES/GCM/NoPadding")
-        c.init(Cipher.DECRYPT_MODE, ksKey(), GCMParameterSpec(128, b.copyOfRange(0, 12)))
-        return c.doFinal(b.copyOfRange(12, b.size))
+    internal fun unwrap(b: ByteArray): ByteArray {
+        if (b.size > 5 && b.copyOf(4).contentEquals(MAGIC)) {
+            val at = 5 + b[4].toInt(); val sealed = b.copyOfRange(5, at)
+            val k = javax.crypto.spec.SecretKeySpec(gcm(Cipher.DECRYPT_MODE, ksKey(), GCMParameterSpec(128, sealed, 0, 12)).doFinal(sealed, 12, sealed.size - 12), "AES")
+            return gcm(Cipher.DECRYPT_MODE, k, GCMParameterSpec(128, b, at, 12)).doFinal(b, at + 12, b.size - at - 12).also { fileKey = k; sealedKey = sealed }
+        }
+        return gcm(Cipher.DECRYPT_MODE, ksKey(), GCMParameterSpec(128, b, 0, 12)).doFinal(b, 12, b.size - 12)
     }
 
     /** Чи довелось створити ключі наново після довгого збою (раз, для повідомлення людині). */
@@ -121,7 +145,8 @@ object Sig {
     @Synchronized
     fun bundleMap(): Map<String, Any> {
         check(ready) { L("Signal не готовий") }
-        if (System.currentTimeMillis() - data.rotatedAt > ROTATE_MS) { data.rotate(); save(data) }
+        if (System.currentTimeMillis() - data.rotatedAt > ROTATE_MS) { data.rotate(); unsaved = true }
+        if (unsaved) persist()   // ключі, яких немає на диску, не публікуємо: після смерті процесу перші повідомлення до нас було б нічим відкрити
         return engine.bundle().toMap()
     }
 
@@ -141,13 +166,26 @@ object Sig {
     @Synchronized fun encrypt(peer: String, plain: ByteArray, bundle: Bundle?): Pair<Int, ByteArray> {
         check(ready) { L("Signal не готовий") }; if (unsaved) persist(); return engine.encrypt(peer, plain, bundle)
     }
+    /**
+     * Те саме повідомлення кільком людям (група): ключі зсуваються в усіх, а на диск — один раз, перед надсиланням.
+     * [each] — що робити з готовим; виняток одного (немає ключів, ключ змінився) решті не заважає — його повертаємо за людиною.
+     */
+    @Synchronized fun <T> batch(work: () -> T): T {
+        check(ready) { L("Signal не готовий") }; if (unsaved) persist()
+        if (hold) return work()
+        hold = true; dirty = false
+        try { return work() } finally { hold = false; if (dirty) persist() }
+    }
     /** [journal] — зберегти розшифроване ДО того, як ключі зсунуться на диску. Не вдалося (немає місця) — ключі лишаються старими, спробуємо пізніше. */
     @Synchronized fun decrypt(peer: String, type: Int, bytes: ByteArray, journal: (ByteArray) -> Unit = {}): ByteArray {
-        check(ready) { L("Signal не готовий") }; hold = true; dirty = false
+        check(ready) { L("Signal не готовий") }
+        // минулий зсув ключів ще не на диску: якби не зберігся й цей текст, відкотитись було б нікуди, і повідомлення мовчки зникло б
+        if (unsaved) try { persist() } catch (e: Exception) { throw NotSaved(e) }
+        hold = true; dirty = false
         try {
             val plain = try { engine.decrypt(peer, type, bytes) } finally { hold = false }
             try { journal(plain) } catch (e: Exception) {
-                if (!unsaved) { dirty = false; data = StoreData.decode(String(unwrap(file.readBytes()))); engine = SignalEngine(Store(data) { persist(); rev.intValue++ }) }
+                if (!unsaved) { dirty = false; val was = engine; data = StoreData.decode(String(unwrap(file.readBytes()))); engine = SignalEngine(Store(data) { persist(); rev.intValue++ }).also { it.retired += was.retired } }
                 throw NotSaved(e)
             }
             return plain

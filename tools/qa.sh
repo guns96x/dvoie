@@ -36,13 +36,15 @@ if [ $FAST = 0 ] && [ $rc = 0 ]; then
     shard() {   # shard <пристрій> <номер>
       local d="adb -s $1"
       $d shell input keyevent KEYCODE_WAKEUP >/dev/null; $d shell wm dismiss-keyguard >/dev/null 2>&1
-      $d install -r -t "$O/debug/app-debug.apk" >/dev/null && $d install -r -t "$O/androidTest/debug/app-debug-androidTest.apk" >/dev/null
+      # Не стала нова збірка — не ганяємо стару: 23.12.2026 так вийшло «зелене» з 36 тестами старої версії (у образі емулятора — застосунок з іншим підписом)
+      put() { $d install -r -t "$O/debug/app-debug.apk" >/dev/null 2>&1 && $d install -r -t "$O/androidTest/debug/app-debug-androidTest.apk" >/dev/null 2>&1; }
+      put || { case "$1" in emulator-*) $d uninstall ua.dvoie.chat.test >/dev/null 2>&1; $d uninstall ua.dvoie.chat >/dev/null 2>&1; put;; *) false;; esac; } || { echo "FAILURES!!! збірка не встановилась на $1" > "$TMP/$2"; return; }
       # сліди серверних сценаріїв (чужі нотатки, десятки кружечків) ламають і сповільнюють журні; лише емулятор — на телефоні там справжні дані
       case "$1" in emulator-*) $d shell pm clear --user 0 ua.dvoie.chat >/dev/null;; esac
       for perm in POST_NOTIFICATIONS CAMERA RECORD_AUDIO; do $d shell pm grant ua.dvoie.chat android.permission.$perm 2>/dev/null; done
       # мова застосунку — як у системи: частину підписів (меню «Поділитися») показує сама система
       $d shell "cmd locale set-app-locales ua.dvoie.chat --locales ''" >/dev/null 2>&1
-      $d shell am instrument -w --user 0 -e package ua.dvoie.chat.journeys -e numShards ${#DEV[@]} -e shardIndex $2 \
+      $d shell am instrument -w --user 0 -e timeout_msec 300000 -e package ua.dvoie.chat.journeys -e numShards ${#DEV[@]} -e shardIndex $2 \
         ua.dvoie.chat.test/androidx.test.runner.AndroidJUnitRunner 2>&1 | tr -d '\r' > "$TMP/$2"
     }
     for n in "${!DEV[@]}"; do shard "${DEV[$n]}" "$n" & done; wait

@@ -4,7 +4,6 @@ import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
-import android.util.Log
 import androidx.sqlite.db.SupportSQLiteOpenHelper
 import androidx.sqlite.db.framework.FrameworkSQLiteOpenHelperFactory
 import net.zetetic.database.sqlcipher.SQLiteDatabase
@@ -93,6 +92,9 @@ object DbCrypt {
      * Ключ бази у форматі сирого ключа SQLCipher `x'…'` (64 hex): без повільного виведення ключа з пароля
      * при кожному відкритті (важливо для пушів у фоні).
      */
+    /** Наперед, окремим потоком: бібліотека на 2 МБ і ключ з апаратного сховища — десятки мілісекунд, які раніше чекав головний потік до першого кадру. */
+    fun warm(ctx: Context) { load(); key(ctx) }
+
     @Synchronized
     fun key(ctx: Context): String {
         key?.let { return it }

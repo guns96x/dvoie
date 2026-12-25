@@ -43,9 +43,7 @@ object Buzz {
 
     /** Вібрація ритмом: кожен тап — короткий імпульс, паузи як у відправника. */
     fun play(ctx: Context, gaps: List<Long>) {
-        val v: Vibrator = if (Build.VERSION.SDK_INT >= 31)
-            ctx.getSystemService(VibratorManager::class.java).defaultVibrator
-        else @Suppress("DEPRECATION") ctx.getSystemService(Vibrator::class.java)
+        val v = vibrator(ctx)
         if (!v.hasVibrator()) return
         val timings = ArrayList<Long>(); val amps = ArrayList<Int>()
         timings += 0L; amps += 0
@@ -58,6 +56,9 @@ object Buzz {
             else v.vibrate(VibrationEffect.createWaveform(timings.toLongArray(), -1))
         }
     }
+
+    internal fun vibrator(ctx: Context): Vibrator = if (Build.VERSION.SDK_INT >= 31) ctx.getSystemService(VibratorManager::class.java).defaultVibrator
+        else @Suppress("DEPRECATION") ctx.getSystemService(Vibrator::class.java)
 
     /** Прийшов «дотик» від співрозмовника. */
     fun onReceived(ctx: Context, chatId: String, name: String, gaps: List<Long>, foreground: Boolean) {
@@ -72,7 +73,9 @@ object Buzz {
         val open = PendingIntent.getActivity(ctx, 79, Intent(ctx, ua.dvoie.chat.MainActivity::class.java).putExtra("chatId", chatId)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val n = NotificationCompat.Builder(ctx, CH).setSmallIcon(R.drawable.ic_notif).setColor(0xFFE06BC8.toInt())
-            .setContentTitle(L("💓 {0} надсилає вам дотик", name)).setContentText(L("Відкрийте чат і торкніться аватара, щоб відповісти"))
+            .setContentTitle(L("💓 {0} надсилає вам дотик", Prefs.shown(name))).setContentText(L("Відкрийте чат і торкніться аватара, щоб відповісти"))
+            .addAction(0, L("Відповісти дотиком"), PendingIntent.getBroadcast(ctx, ("buzz$chatId").hashCode(), Intent(ctx, ua.dvoie.chat.push.NotifActionReceiver::class.java).setAction(ua.dvoie.chat.push.Notifier.ACTION_BUZZ).putExtra("chatId", chatId),
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
             .setSilent(true).setAutoCancel(true).setTimeoutAfter(60_000).setContentIntent(open).build()
         try { NotificationManagerCompat.from(ctx).notify(("buzz$chatId").hashCode(), n) } catch (_: SecurityException) {}
     }

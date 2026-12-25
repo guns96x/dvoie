@@ -38,8 +38,8 @@ object Memories {
 
     fun init(ctx: Context) {
         on.value = sp(ctx).getBoolean("on", true)
-        schedule(ctx)
     }
+    fun plan(ctx: Context) = schedule(ctx, fresh = false)
 
     fun set(ctx: Context, v: Boolean) {
         on.value = v
@@ -47,14 +47,15 @@ object Memories {
         if (v) schedule(ctx) else WorkManager.getInstance(ctx).cancelUniqueWork(WORK)
     }
 
-    fun schedule(ctx: Context) {
+    /** [fresh] — переставити час. На старті — ні: процес запускає й кожен пуш, і завдання щоразу переписувалось. */
+    fun schedule(ctx: Context, fresh: Boolean = true) {
         if (!on.value) return
         val now = System.currentTimeMillis()
         val next = Calendar.getInstance().apply {
             set(Calendar.HOUR_OF_DAY, 10); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
             if (timeInMillis <= now + 60_000) add(Calendar.DAY_OF_YEAR, 1)
         }.timeInMillis
-        WorkManager.getInstance(ctx).enqueueUniqueWork(WORK, ExistingWorkPolicy.REPLACE,
+        WorkManager.getInstance(ctx).enqueueUniqueWork(WORK, if (fresh) ExistingWorkPolicy.REPLACE else ExistingWorkPolicy.KEEP,
             OneTimeWorkRequestBuilder<MemoriesWorker>().setInitialDelay(next - now, TimeUnit.MILLISECONDS).build())
     }
 
@@ -108,7 +109,7 @@ object Memories {
         }.apply()
 
         val m = mem.m
-        val locked = AppLock.enabled.value
+        val locked = AppLock.enabled.value || Prefs.notifLevel() > 0   // «лише ім'я» чи «нічого» — ні тексту, ні фото
         val what = when (m.type) {
             "image" -> L("Фото з того дня")
             "voice" -> L("Голосове з того дня")
@@ -124,13 +125,13 @@ object Memories {
             description = L("Що було цього дня рік тому — раз на день, лише з листування на телефоні")
         })
         val open = PendingIntent.getActivity(ctx, 7301,
-            Intent(ctx, ua.dvoie.chat.MainActivity::class.java).putExtra("chatId", m.chatId).putExtra("jump", m.id)
+            Intent(ctx, ua.dvoie.chat.MainActivity::class.java).putExtra("chatId", m.chatId).putExtra("jump", m.id).putExtra("memory", m.ts)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val quiet = Quiet.active()
         val b = NotificationCompat.Builder(ctx, if (quiet) Quiet.channel(ctx) else CH)
             .setSmallIcon(R.drawable.ic_notif).setColor(0xFFE0A84A.toInt())
-            .setContentTitle("📅 ${mem.label} · ${mem.peer}")
+            .setContentTitle("📅 ${mem.label}" + if (Prefs.notifLevel() > 1) "" else " · " + Prefs.shown(mem.peer))
             .setContentText(text)
             .setStyle(NotificationCompat.BigTextStyle().bigText(text))
             .setContentIntent(open).setAutoCancel(true).setSilent(true)

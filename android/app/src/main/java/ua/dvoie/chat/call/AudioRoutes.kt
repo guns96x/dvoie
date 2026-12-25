@@ -88,7 +88,7 @@ object AudioRoutes {
     fun off() {
         if (!active) return
         active = false
-        if (CallManager.session.value != null) return   // далі звуком керує дзвінок
+        if (CallManager.session.value != null) { sco = false; return }   // далі звуком керує дзвінок (і гарнітуру вимкне він): наступного разу вмикаємо її наново
         @Suppress("DEPRECATION")
         runCatching {
             if (Build.VERSION.SDK_INT >= 31) am.clearCommunicationDevice()

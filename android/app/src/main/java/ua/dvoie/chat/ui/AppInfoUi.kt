@@ -21,6 +21,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -45,12 +46,12 @@ const val SITE = "https://dvoie-chat-1611.web.app"
 const val SOURCE_URL = "https://github.com/guns96x/dvoie"
 
 /**
- * «Розповісти про Dvoie»: системне «Поділитися» з коротким запрошенням. Посилання — на сайт, а не в Play: поки тестування
- * закрите, сторінка магазину чужим не відкривається, а сайт веде куди треба завжди. [username] — щоб вас одразу знайшли.
+ * Запрошення системним «Поділитися». Посилання — особисте (data/Invite.kt): одним дотиком відкриває чат із вами, а в кого Dvoie немає — веде в Google Play
+ * і відкриває чат після встановлення. [username] ще не знаємо (немає зв'язку) — просто сайт.
  */
 fun inviteToDvoie(ctx: android.content.Context, username: String?) {
-    val text = L("Запрошую до Dvoie — приватного месенджера для близьких: наскрізне шифрування, без реклами.") +
-        (if (username.isNullOrEmpty()) "" else "\n" + L("Мій нікнейм: {0}", "@$username")) + "\n" + SITE
+    val text = if (username.isNullOrEmpty()) L("Запрошую до Dvoie — приватного месенджера для близьких: наскрізне шифрування, без реклами.") + "\n" + SITE
+        else L("Пишіть мені в Dvoie — приватному месенджері для близьких. Натисніть, і чат відкриється:") + "\n" + ua.dvoie.chat.data.Invite.link(username)
     val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)
     runCatching {
         ctx.startActivity(Intent.createChooser(send, null)
@@ -72,9 +73,10 @@ fun FeedbackSettings() {
     val c = LocalChat.current
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
-    var kind by remember { mutableStateOf(Feedback.Kind.IDEA) }
-    var text by remember { mutableStateOf("") }
-    var tech by remember { mutableStateOf(true) }
+    var kind by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(Feedback.open ?: Feedback.Kind.IDEA) }
+    LaunchedEffect(Unit) { Feedback.open = null }
+    var text by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }   // поворот екрана стирав написане
+    var tech by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(true) }
     var busy by remember { mutableStateOf(false) }
     var sent by remember { mutableStateOf(false) }
 
@@ -108,8 +110,9 @@ fun FeedbackSettings() {
             busy = true
             scope.launch {
                 runCatching { Feedback.send(kind, text, tech) }
-                    .onSuccess { sent = true; text = ""; Toast.makeText(ctx, L("Дякуємо! Отримали"), Toast.LENGTH_SHORT).show() }
-                    .onFailure { Toast.makeText(ctx, it.message ?: L("Не вдалося надіслати"), Toast.LENGTH_LONG).show() }
+                    .onSuccess { got -> sent = true; text = ""
+                        Toast.makeText(ctx, if (got) L("Дякуємо! Повідомлення отримано") else L("Збережено. Надішлемо, щойно з'явиться інтернет"), Toast.LENGTH_LONG).show() }
+                    .onFailure { ua.dvoie.chat.data.Repo.logError("feedback", it); Toast.makeText(ctx, L("Не вдалося надіслати. Спробуйте ще раз трохи згодом"), Toast.LENGTH_LONG).show() }
                 busy = false
             }
         }.padding(vertical = 14.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {

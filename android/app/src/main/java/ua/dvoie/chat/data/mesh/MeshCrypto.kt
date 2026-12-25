@@ -17,7 +17,8 @@ import javax.crypto.spec.SecretKeySpec
  */
 object MeshCrypto {
     const val DAY = 86_400_000L
-    const val MAX_HOPS = 16
+    /** Конверт і так не ходить колами (кожен бере його раз), тож межа — лише від зіпсованих. До 2.23.2 було 16: такі телефони довшого ланцюжка не приймуть. */
+    const val MAX_HOPS = 200
     private val rnd = SecureRandom()
     private val b64e = Base64.getEncoder()
     private val b64d = Base64.getDecoder()
@@ -50,11 +51,14 @@ object MeshCrypto {
         return enc(m.doFinal("dvoie-mesh-tag|$day".toByteArray()).copyOf(8))
     }
 
-    /** Токен підтвердження доставки: знають лише сервер і адресат (ті, хто розгорнув CK). */
-    fun ackToken(ck: ByteArray): String {
+    /** Токен «нести далі не треба»: знають лише сервер і адресат (ті, хто розгорнув CK). */
+    fun ackToken(ck: ByteArray): String = token(ck, "dvoie-mesh-ack")
+    /** Токен «адресат отримав» (з 2.23.2): сервер його не видає, тож ✓✓ не з'явиться від того, що конверт лише дійшов до інтернету. */
+    fun gotToken(ck: ByteArray): String = token(ck, "dvoie-mesh-got")
+    private fun token(ck: ByteArray, what: String): String {
         val m = Mac.getInstance("HmacSHA256")
         m.init(SecretKeySpec(ck, "HmacSHA256"))
-        return enc(m.doFinal("dvoie-mesh-ack".toByteArray()).copyOf(16))
+        return enc(m.doFinal(what.toByteArray()).copyOf(16))
     }
 
     /** «Зобов'язання» в конверті: носій перевіряє ним підтвердження, але сам підробити його не може. */
@@ -69,7 +73,7 @@ object MeshCrypto {
      */
     fun build(id: String, exp: Long, kid: String, relayKey: ByteArray, pairKey: ByteArray?, header: JSONObject, now: Long): JSONObject {
         val ck = random(32)
-        return JSONObject().put("i", id).put("e", exp).put("h", 0).put("k", kid).put("a", commit(ackToken(ck)))
+        return JSONObject().put("i", id).put("e", exp).put("h", 0).put("k", kid).put("a", commit(ackToken(ck))).put("g", commit(gotToken(ck)))
             .put("ws", seal(relayKey, ck, "dvoie-mesh-ws|$id"))
             .put("c", seal(ck, header.toString().toByteArray(), "dvoie-mesh-c|$id"))
             .apply {
@@ -80,13 +84,13 @@ object MeshCrypto {
             }
     }
 
-    class Opened(val header: JSONObject, val ack: String)
+    class Opened(val header: JSONObject, val ack: String, val got: String)
 
     /** Розгорнути конверт ключем пари (я — адресат). Не мій або зіпсований — null. */
     fun openDirect(env: JSONObject, pairKey: ByteArray): Opened? = runCatching {
         val id = env.getString("i")
         val ck = open(pairKey, env.getString("wp"), "dvoie-mesh-wp|$id")
-        Opened(JSONObject(String(open(ck, env.getString("c"), "dvoie-mesh-c|$id"))), ackToken(ck))
+        Opened(JSONObject(String(open(ck, env.getString("c"), "dvoie-mesh-c|$id"))), ackToken(ck), gotToken(ck))
     }.getOrNull()
 
     /** Мітки цього ключа за весь можливий строк життя конверта (сьогодні й 8 днів назад). */

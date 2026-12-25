@@ -5,3 +5,4 @@ meshon
 meshdirect 1
 expect alice Напряму @R
 meshair
+meshbroken alice

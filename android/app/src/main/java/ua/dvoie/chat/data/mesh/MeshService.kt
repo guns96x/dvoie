@@ -13,6 +13,7 @@ import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -56,21 +57,38 @@ class MeshService : Service() {
         runCatching { ServiceCompat.startForeground(this, ID, note(), ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE) }
             .onFailure { Repo.logError("mesh-fgs", it); stopSelf(); return START_NOT_STICKY }
         runCatching { MeshLink.start(this) }.onFailure { Repo.logError("mesh-link", it) }
+        if (!watching) {
+            watching = true
+            // Bluetooth увімкнули пізніше за мережу — радіо треба почати наново
+            ContextCompat.registerReceiver(this, bt, android.content.IntentFilter(android.bluetooth.BluetoothAdapter.ACTION_STATE_CHANGED), ContextCompat.RECEIVER_NOT_EXPORTED)
+            // інтернет з'явився — чуже одразу на сервер, а не через пів хвилини; зник — шукаємо сусідів
+            scope.launch { Net.online.collect { if (it) { runCatching { Mesh.flush(fresh = true) }; runCatching { Mesh.shareAll() } }; MeshLink.kick() } }
+        }
         if (loop?.isActive != true) loop = scope.launch {
             var tick = 0
             while (isActive) {
                 // ключ для сервера — заздалегідь, поки є інтернет: без нього конверт не скласти
-                if (Net.online.value) { runCatching { Mesh.relayKey() }; runCatching { Mesh.flush() } }
+                if (Net.online.value) { if (Mesh.needsKey()) runCatching { Mesh.relayKey() }; runCatching { Mesh.flush() } }
+                if (tick % 480 == 479) runCatching { Mesh.sweep() }   // раз на 4 години
                 MeshLink.kick(duty = tick++ % 4 == 0)   // чужі — 30 с пошуку з кожних 2 хв
-                runCatching { getSystemService(NotificationManager::class.java).notify(ID, note()) }
+                // сповіщення оновлюємо, лише коли в ньому щось нове: раніше — кожні 30 с, увесь час
+                val s = state(); if (s != said) { said = s; runCatching { getSystemService(NotificationManager::class.java).notify(ID, note()) } }
                 delay(30_000)
             }
         }
         return START_STICKY
     }
 
+    private var said = ""
+    private fun state() = "${Mesh.waiting.intValue}|${Mesh.carrying.intValue}|${Mesh.near.intValue}"
+    private var watching = false
+    private val bt = object : android.content.BroadcastReceiver() {
+        override fun onReceive(c: Context, i: Intent) { if (i.getIntExtra(android.bluetooth.BluetoothAdapter.EXTRA_STATE, 0) == android.bluetooth.BluetoothAdapter.STATE_ON) MeshLink.again() }
+    }
+
     override fun onDestroy() {
-        loop?.cancel()
+        if (watching) { watching = false; runCatching { unregisterReceiver(bt) } }
+        loop?.cancel(); scope.coroutineContext[Job]?.cancelChildren()
         MeshLink.stop()
         super.onDestroy()
     }
@@ -111,11 +129,16 @@ object MeshPerms {
         if (v >= 31) l += listOf(android.Manifest.permission.BLUETOOTH_SCAN, android.Manifest.permission.BLUETOOTH_ADVERTISE,
             android.Manifest.permission.BLUETOOTH_CONNECT)
         if (v >= 33) l += android.Manifest.permission.NEARBY_WIFI_DEVICES
-        if (v <= 32) l += android.Manifest.permission.ACCESS_FINE_LOCATION
+        // точну питаємо разом із приблизною: саму точну Android 12 мовчки пропускає
+        if (v <= 32) l += listOf(android.Manifest.permission.ACCESS_FINE_LOCATION, android.Manifest.permission.ACCESS_COARSE_LOCATION)
         return l.toTypedArray()
     }
 
-    fun granted(ctx: Context) = list().all {
+    /** До Android 13 Google шукає сусідів лише з точною геопозицією — кажемо саме про неї. */
+    fun needsPlace(ctx: Context) = android.os.Build.VERSION.SDK_INT <= 32 &&
+        ContextCompat.checkSelfPermission(ctx, android.Manifest.permission.ACCESS_FINE_LOCATION) != android.content.pm.PackageManager.PERMISSION_GRANTED
+
+    fun granted(ctx: Context) = list().filter { it != android.Manifest.permission.ACCESS_COARSE_LOCATION }.all {
         ContextCompat.checkSelfPermission(ctx, it) == android.content.pm.PackageManager.PERMISSION_GRANTED
     }
 }

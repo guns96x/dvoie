@@ -1,0 +1,5 @@
+# Сторона bob: файл, дописаний після обриву, — байт у байт
+expect alice Готуюсь до великого @R
+send alice Готовий до великого @R
+expecthalf alice
+send alice Велике ціле @R

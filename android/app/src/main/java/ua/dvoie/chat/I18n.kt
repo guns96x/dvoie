@@ -29,7 +29,9 @@ object I18n {
     /** Вибір людини: "" — як у системі. */
     val choice = mutableStateOf("")
 
-    @Volatile private var dict: Map<String, String> = emptyMap()
+    @Volatile private var dict: Map<String, String>? = emptyMap()
+    @Volatile private var reading: java.util.concurrent.FutureTask<Map<String, String>>? = null
+    private fun words(): Map<String, String> = dict ?: runCatching { reading!!.get() }.getOrDefault(emptyMap()).also { dict = it }
 
     /** Мови, для яких є словник (і вихідна українська). */
     fun available(ctx: Context): List<String> =
@@ -47,7 +49,9 @@ object I18n {
             "en" in avail -> "en"                           // решта світу — англійська
             else -> BASE
         }
-        dict = if (lang == BASE) emptyMap() else runCatching { load(ctx, lang) }.getOrDefault(emptyMap())
+        // дві тисячі рядків розбираються довше, ніж решта запуску встигає про них спитати: читаємо окремим потоком, перший же [tr] дочекається
+        if (lang == BASE) dict = emptyMap() else { val t = java.util.concurrent.FutureTask { runCatching { load(ctx, lang) }.getOrDefault(emptyMap()) }
+            reading = t; dict = null; kotlin.concurrent.thread(name = "i18n") { t.run() } }
     }
 
     private fun load(ctx: Context, code: String): Map<String, String> {
@@ -63,7 +67,7 @@ object I18n {
     }
 
     /** Ключ може мати підказку контексту після «@@» (той самий український рядок, різний переклад) — її не показуємо. */
-    fun tr(s: String): String = dict[s] ?: s.substringBefore("@@")
+    fun tr(s: String): String = words()[s] ?: s.substringBefore("@@")
 }
 
 /** Рядок інтерфейсу мовою людини. */

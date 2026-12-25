@@ -107,8 +107,8 @@ object Unheard {
         every.intValue = p.getInt("every", 4)
         videoSince = p.getLong("videoSince", 0L)
         if (videoSince == 0L) { videoSince = System.currentTimeMillis(); p.edit().putLong("videoSince", videoSince).apply() }
-        schedule(ctx, ExistingPeriodicWorkPolicy.KEEP)
     }
+    fun plan(ctx: Context) = schedule(ctx, ExistingPeriodicWorkPolicy.KEEP)
 
     fun set(ctx: Context, h: Int) {
         every.intValue = h; sp(ctx).edit().putInt("every", h).apply()
@@ -166,7 +166,7 @@ object Unheard {
         val hush = PendingIntent.getBroadcast(ctx, NOTIF, Intent(ctx, UnheardHush::class.java).putExtra("ts", l.maxOf { it.ts }),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val n = NotificationCompat.Builder(ctx, CH).setSmallIcon(R.drawable.ic_notif).setColor(0xFF7C5CFF.toInt())
-            .setContentTitle(if (who.isEmpty()) L("Є непрослухані повідомлення") else L("Ще не прослухано: {0}", who))
+            .setContentTitle(if (who.isEmpty()) L("Є непрослухані повідомлення") else L("Ще не прослухано: {0}", Prefs.shown(who)))
             .setContentText(text(l)).setNumber(l.size)
             .setContentIntent(open).setAutoCancel(true).setOnlyAlertOnce(false).setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .apply { if (listen != null) addAction(0, L("Слухати"), listen) }
@@ -233,7 +233,7 @@ fun UnheardScreen(nav: NavController, chatId: String?) {
             m.type != "video" -> play(m)
             ListenQueue.ready(m) -> openMedia(ctx, nav, m)
             wantVideo == m.id -> wantVideo = null
-            ListenQueue.gone(m, lost) && (m.remotePath == null || m.mediaKey == null) -> android.widget.Toast.makeText(ctx, L("Файл уже недоступний"), android.widget.Toast.LENGTH_SHORT).show()
+            ListenQueue.gone(m, lost) && (m.dl == ua.dvoie.chat.data.Space.GONE || m.remotePath == null || m.mediaKey == null) -> android.widget.Toast.makeText(ctx, L("Файл уже недоступний"), android.widget.Toast.LENGTH_SHORT).show()
             else -> { wantVideo = m.id; Repo.downloadNow(m.id) }
         }
     }
@@ -339,11 +339,12 @@ private fun UnheardRow(m: Msg, who: String, active: Boolean, playing: Boolean, w
             if (m.type == "round") Box(Modifier.fillMaxWidth().padding(top = 10.dp), contentAlignment = Alignment.Center) { RoundVideo(m.id, m.chatId, who, m.localPath, 232.dp, c.accent, null) }
             Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (m.type == "voice") {
-                    val st by AudioPlayer.state.collectAsState()
+                    val st = AudioPlayer.state.collectAsState()
+                    val at by remember { androidx.compose.runtime.derivedStateOf { durText(st.value.posMs) + " / " + durText(st.value.durMs) } }
                     val speed by AudioPlayer.speed.collectAsState()
                     Column(Modifier.padding(start = 4.dp)) {
-                        Waveform(m.waveform, m.id, st.progress, c.accent, c.accent.copy(alpha = 0.35f), m.durationMs) { f -> m.localPath?.let { AudioPlayer.seek(m.id, it, f, st.title, m.chatId) } }
-                        Text(durText(st.posMs) + " / " + durText(st.durMs), color = c.secondary, fontSize = 11.5.sp)
+                        Waveform(m.waveform, m.id, { st.value.progress }, c.accent, c.accent.copy(alpha = 0.35f), m.durationMs) { f -> m.localPath?.let { AudioPlayer.seek(m.id, it, f, st.value.title, m.chatId) } }
+                        Text(at, color = c.secondary, fontSize = 11.5.sp)
                     }
                     Spacer(Modifier.weight(1f))
                     Text(if (speed == 1f) "1×" else if (speed == 1.5f) "1,5×" else "2×", color = c.accent, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,

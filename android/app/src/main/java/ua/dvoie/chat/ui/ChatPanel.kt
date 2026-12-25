@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -65,26 +66,27 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import ua.dvoie.chat.L
+import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
 /** Що вміє панель чату. Порядок тут — порядок за замовчуванням; перші [PanelPrefs.QUICK] — одразу, решта — другим свайпом. */
 enum class PanelFn(val icon: ImageVector) {
     CALL(Lu.Phone), VIDEO(Lu.Video), SEARCH(Lu.Search), MUTE(Lu.Bell), NOTES(Lu.NotebookPen),
     RADIO(Lu.Radio), UNHEARD(Lu.Headphones), INFO(Lu.Lock), WISHES(Lu.Gift), DATE(Lu.CalendarSearch), TTL(Lu.Timer), SECURE(Lu.EyeOff),
-    SOUNDS(Lu.BellRing), MUSIC(Lu.MusicTwo), HOME(Lu.HousePlus), CLEAR(Lu.TrashTwo);
+    SOUNDS(Lu.BellRing), DUO(Lu.Sparkles), ASK(Lu.Speech), WALL(Lu.Image), MUSIC(Lu.MusicTwo), HOME(Lu.HousePlus), CLEAR(Lu.TrashTwo);
 
     val title get() = when (this) {
         CALL -> L("Дзвінок"); VIDEO -> L("Відеодзвінок"); SEARCH -> L("Пошук у чаті"); MUTE -> L("Сповіщення чату")
         NOTES -> L("Спільні нотатки"); INFO -> L("Шифрування і код безпеки"); WISHES -> L("Список бажань"); DATE -> L("Перейти до дати")
         TTL -> L("Автовидалення"); SECURE -> L("Заборонити скріншоти"); SOUNDS -> L("Звуки чату"); MUSIC -> L("Попросити ділитися музикою")
         HOME -> L("Додати на робочий стіл"); CLEAR -> L("Очистити історію"); RADIO -> L("Рація: тримай і говори")
-        UNHEARD -> L("Непрослухані й непереглянуті")
+        UNHEARD -> L("Непрослухані й непереглянуті"); DUO -> L("Удвох: чотири гри"); ASK -> L("Спитати: відповідь одним дотиком"); WALL -> L("Фон чату: своє фото")
     }
     /** Короткий підпис під кнопкою — в один рядок. */
     val short get() = when (this) {
         CALL -> L("Дзвінок"); VIDEO -> L("Відео"); SEARCH -> L("Пошук"); MUTE -> L("Тихо"); NOTES -> L("Нотатки"); INFO -> L("Безпека")
         WISHES -> L("Бажання"); DATE -> L("Дата"); TTL -> L("Зникання"); SECURE -> L("Скріншоти"); SOUNDS -> L("Звуки"); MUSIC -> L("Музика")
-        HOME -> L("Ярлик"); CLEAR -> L("Очистити"); RADIO -> L("Рація"); UNHEARD -> L("Не слухали")
+        HOME -> L("Ярлик"); CLEAR -> L("Очистити"); RADIO -> L("Рація"); UNHEARD -> L("Не слухали"); DUO -> L("Удвох"); ASK -> L("Спитати"); WALL -> L("Фон")
     }
 }
 
@@ -138,19 +140,98 @@ object PanelPrefs {
 
 /**
  * Свайпи шторки: униз — перший рівень, ще раз униз (чи той самий свайп далі) — другий; угору — у зворотному порядку.
- * [level] — 0 закрито, 1, 2.
+ * Рівні: 0 закрито, 1, 2.
  */
-fun Modifier.panelDrag(level: () -> Int, set: (Int) -> Unit): Modifier = pointerInput(Unit) {
-    var acc = 0f; var stepped = false
-    detectVerticalDragGestures(onDragStart = { acc = 0f; stepped = false }) { ch, dy ->
-        ch.consume(); acc += dy
-        val l = level()
-        // другий крок тим самим рухом — лише якщо справді тягнуть далі
-        val need = if (stepped) 110.dp.toPx() else 18.dp.toPx()
-        if (acc > need && l < 2) { set(l + 1); acc = 0f; stepped = true }
-        else if (acc < -need && l > 0) { set(l - 1); acc = 0f; stepped = true }
+fun Modifier.panelDrag(p: ChatPull, set: (Int) -> Unit): Modifier = pointerInput(p) {
+    var at = 0f; val speed = androidx.compose.ui.input.pointer.util.VelocityTracker()
+    fun drop(fling: Boolean) { val l = p.near(at, if (fling) speed.calculateVelocity().y / density else 0f); p.byHand = true; set(l); p.held = false }
+    detectVerticalDragGestures(
+        onDragStart = { at = p.h.value.coerceAtLeast(0f); speed.resetTracking(); p.held = true },
+        onDragEnd = { drop(true) }, onDragCancel = { drop(false) },
+    ) { ch, dy ->
+        ch.consume(); speed.addPosition(ch.uptimeMillis, ch.position)
+        at = (at + dy).coerceIn(0f, if (p.two > 0f) p.two else size.height + 300f * density); p.follow(at)
     }
 }
+
+/** Шторка чату в руці: видима висота [h] точно за пальцем; відпустили — сідає на найближчий рівень ([one] — перші кнопки, [two] — усі). */
+class ChatPull(private val scope: kotlinx.coroutines.CoroutineScope) {
+    val h = androidx.compose.animation.core.Animatable(0f)
+    var one by mutableFloatStateOf(0f); var two by mutableFloatStateOf(0f)
+    var held by mutableStateOf(false)
+    /** Рівень змінили рукою — у мить, коли шторка сіла, один поштовх. */
+    var byHand = false
+    val open by androidx.compose.runtime.derivedStateOf { held || h.value > 0.5f }
+    /** Наскільки відкрито перший рівень, 0..1: затемнення, стрілка. */
+    val k get() = if (one > 0f) (h.value / one).coerceIn(0f, 1f) else 0f
+    fun follow(v: Float) { scope.launch { h.snapTo(v) } }
+    fun near(v: Float, dpPerSec: Float): Int {
+        val far = two > one + 1f
+        val l = when { dpPerSec > 900f -> if (v < one) 1 else 2; dpPerSec < -900f -> if (v > one + 1f) 1 else 0; v < one / 2 -> 0; v < (one + two) / 2 -> 1; else -> 2 }
+        return if (far) l else l.coerceAtMost(1)
+    }
+    suspend fun settle(level: Int, onLand: () -> Unit) {
+        val goal = when (level) { 0 -> 0f; 1 -> one; else -> two }
+        if (level > 0 && goal <= 0f) { h.snapTo(1f); return }   // ще не міряли: показати й дочекатися висоти
+        var told = !byHand; byHand = false
+        h.animateTo(goal, spring(if (level == 0) 1f else 0.78f, 480f)) { if (!told && kotlin.math.abs(value - goal) < 3f) { told = true; onLand() } }
+    }
+}
+
+/** Вміст шторки за висотою [p]: перший рівень, під ним решта, ручка завжди на нижньому краї. */
+@Composable
+fun PullPanel(p: ChatPull, all: List<PanelButton>, deep: Boolean, onDeep: (Boolean) -> Unit, modifier: Modifier = Modifier, head: @Composable () -> Unit) {
+    // низьке вікно (телефон боком, розділений екран): два рівні не вмістяться — усе одним списком, що гортається
+    val screen = LocalConfiguration.current.screenHeightDp; val low = screen < 480
+    val (quick, more) = PanelPrefs.split(all).let { (q, m) -> if (low) (q + m) to emptyList() else q to m }
+    val bar = androidx.compose.foundation.layout.WindowInsets.navigationBars.getBottom(androidx.compose.ui.platform.LocalDensity.current)
+    // другий рівень існує, лише коли до нього дійшли: інакше його читав би TalkBack і він забирав би дотики
+    val deeper by remember(p) { androidx.compose.runtime.derivedStateOf { p.held || p.h.value > p.one + 1f } }
+    androidx.compose.ui.layout.Layout(contents = listOf(
+        { val sc = rememberScrollState()
+            Column(Modifier.verticalScroll(sc, enabled = sc.maxValue in 1 until Int.MAX_VALUE).fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 16.dp)) { head(); PanelButtons(quick) } },
+        { if (more.isNotEmpty() && (deep || deeper)) {
+            val sc = rememberScrollState()
+            // гортається лише те, що не влізло: інакше список забирав би свайп угору, яким шторку згортають
+            Column(Modifier.heightIn(max = (screen * 0.55f).dp).verticalScroll(sc, enabled = deep && sc.maxValue > 0).padding(horizontal = 16.dp)) {
+                Spacer(Modifier.height(if (PanelPrefs.view.intValue == PanelPrefs.TEXT) 0.dp else 12.dp)); PanelButtons(more)
+            }
+        } },
+        { if (more.isNotEmpty()) PanelHandle(deep, onDeep) else Spacer(Modifier.height(14.dp)) },
+    ), modifier = modifier) { (a, b, c), cs ->
+        val free = cs.copy(minHeight = 0, maxHeight = androidx.compose.ui.unit.Constraints.Infinity)
+        val grip = c.map { it.measure(free) }; val gh = grip.sumOf { it.height }
+        // уся шторка — в межах вікна: спершу перші кнопки (решті лишаємо третину), далі решта — скільки є
+        val room = if (cs.hasBoundedHeight) cs.maxHeight - bar - gh else 100_000
+        val top = a.map { it.measure(free.copy(maxHeight = (if (more.isEmpty()) room else room - room * 3 / 10).coerceAtLeast(96.dp.roundToPx()))) }; val th = top.sumOf { it.height }
+        val rest = b.map { it.measure(free.copy(maxHeight = (room - th).coerceAtLeast(72.dp.roundToPx()))) }; val rh = rest.sumOf { it.height }
+        val one = (th + gh).toFloat(); val two = one + rh
+        if (p.one != one) p.one = one
+        if (p.two != two) p.two = two
+        val h = p.h.value.roundToInt().coerceAtLeast(0)
+        layout(cs.maxWidth, h) {
+            val floor = (h - gh).coerceAtLeast(0)   // ручка зверху нічого не перекриває: кнопки видно лише до неї
+            top.forEach { it.placeWithLayer(0, 0) { clip = true; shape = CutTo(floor) } }
+            if (h > one) rest.forEach { it.placeWithLayer(0, th) { clip = true; shape = CutTo(floor - th); alpha = ((h - one) / rh.coerceAtLeast(1) * 1.8f).coerceIn(0f, 1f) } }
+            grip.forEach { it.place(0, h - gh) }
+        }
+    }
+}
+
+private class CutTo(private val h: Int) : androidx.compose.ui.graphics.Shape {
+    override fun createOutline(size: androidx.compose.ui.geometry.Size, layoutDirection: androidx.compose.ui.unit.LayoutDirection, density: androidx.compose.ui.unit.Density) =
+        androidx.compose.ui.graphics.Outline.Rectangle(androidx.compose.ui.geometry.Rect(0f, 0f, size.width, h.coerceAtLeast(0).toFloat()))
+}
+
+@Composable
+private fun PanelHandle(deep: Boolean, onDeep: (Boolean) -> Unit) = Box(
+    Modifier.fillMaxWidth().height(40.dp).clickable(remember { MutableInteractionSource() }, null) { onDeep(!deep) }
+        .semantics { contentDescription = if (deep) L("Менше функцій") else L("Усі функції чату") },
+    contentAlignment = Alignment.BottomCenter
+) { Column(horizontalAlignment = Alignment.CenterHorizontally) {   // сама риска не казала, що за нею ще тринадцять функцій
+    Text(if (deep) L("Менше функцій") else L("Усі функції"), color = LocalChat.current.secondary, fontSize = 12.sp, maxLines = 1)
+    Box(Modifier.padding(top = 4.dp, bottom = 6.dp).size(width = 38.dp, height = 4.dp).clip(CircleShape).background(LocalChat.current.secondary.copy(alpha = 0.5f)))
+} }
 
 /** Кнопки обох рівнів у вибраному вигляді й ручка внизу. */
 @Composable
@@ -168,11 +249,7 @@ fun PanelBody(all: List<PanelButton>, deep: Boolean, onDeep: (Boolean) -> Unit) 
             PanelButtons(more)
         }
     }
-    if (more.isNotEmpty()) Box(
-        Modifier.fillMaxWidth().height(30.dp).clickable(remember { MutableInteractionSource() }, null) { onDeep(!deep) }
-            .semantics { contentDescription = if (deep) L("Менше функцій") else L("Усі функції чату") },
-        contentAlignment = Alignment.BottomCenter
-    ) { Box(Modifier.padding(bottom = 6.dp).size(width = 38.dp, height = 4.dp).clip(CircleShape).background(c.secondary.copy(alpha = 0.5f))) }
+    if (more.isNotEmpty()) PanelHandle(deep, onDeep)
 }
 
 @Composable
@@ -225,8 +302,7 @@ private fun PanelTile(b: PanelButton, label: Boolean) {
         }
         if (label) {
             Spacer(Modifier.height(5.dp))
-            Text(b.short, fontSize = 11.sp, color = if (danger) MaterialTheme.colorScheme.error else c.text.copy(alpha = 0.85f), maxLines = 1, overflow = TextOverflow.Ellipsis,
-                textAlign = TextAlign.Center)
+            FitText(b.short, 11f, 8.5f, 1.25f, androidx.compose.material3.LocalTextStyle.current.copy(color = if (danger) MaterialTheme.colorScheme.error else c.text.copy(alpha = 0.85f), textAlign = TextAlign.Center))
         }
     }
 }

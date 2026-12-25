@@ -65,7 +65,7 @@ class GoogleLogin(
         }
         val (step, next) = walk(paths, start) { name, s ->
             val why = if (s is Step.Failed) s.why else null
-            android.util.Log.w("DvoieLogin", "шлях входу $name: ${why ?: "закрито"}", why)
+            ua.dvoie.chat.data.Log.w("DvoieLogin", "шлях входу $name: ${why ?: "закрито"}", why)
             keep(activity, "$name: ${why?.let(::brief) ?: "закрито"}")
         }
         nextPath = next
@@ -119,15 +119,15 @@ class GoogleLogin(
             client.getSignInIntent(GetSignInIntentRequest.builder().setServerClientId(clientId).build()).await()
         } ?: return Step.Failed(Miss("play services: немає відповіді"))
         val t = SystemClock.elapsedRealtime()
-        val res = watched { openSender(IntentSenderRequest.Builder(pending.intentSender).build()) } ?: return Step.Failed(Miss("play window: не з'явилось"))
+        val res = watched { openSender(IntentSenderRequest.Builder(pending.intentSender).build()) } ?: return Step.Failed(Miss("play window: never shown"))
         if (res.resultCode != Activity.RESULT_OK) {
             // причина лежить у даних і за RESULT_CANCELED; без даних — просто закрилось
             val e = res.data?.let { d -> runCatching { client.getSignInCredentialFromIntent(d) }.exceptionOrNull() as? ApiException }
             return if (byHuman(e?.statusCode, SystemClock.elapsedRealtime() - t)) Step.Cancelled
-                else Step.Failed(e ?: Miss("play window: закрилось одразу"))
+                else Step.Failed(e ?: Miss("play window: closed at once"))
         }
         val token = client.getSignInCredentialFromIntent(res.data).googleIdToken
-        return if (token != null) Step.Token(token) else Step.Failed(Miss("play window: без токена"))
+        return if (token != null) Step.Token(token) else Step.Failed(Miss("play window: no token"))
     }
 
     @Suppress("DEPRECATION")
@@ -141,7 +141,7 @@ class GoogleLogin(
         } catch (e: ApiException) {
             return if (byHuman(e.statusCode, SystemClock.elapsedRealtime() - t)) Step.Cancelled else Step.Failed(e)
         }
-        return if (token != null) Step.Token(token) else Step.Failed(Miss("legacy: без токена"))
+        return if (token != null) Step.Token(token) else Step.Failed(Miss("legacy: no token"))
     }
 
     /**
@@ -219,7 +219,7 @@ class GoogleLogin(
             val sp = ctx.getSharedPreferences(SP, android.content.Context.MODE_PRIVATE)
             val all = sp.getString("miss", null) ?: return
             sp.edit().remove("miss").apply()
-            Repo.logError("login-path", IllegalStateException(all.replace("\n", " → ")))
+            Repo.logError("login-path", ua.dvoie.chat.data.Tech(all.replace("\n", " → ")))
         }
 
         /** Лише для перевірки (DebugDrawerActivity --ez loginhang true): система «не відповідає». */

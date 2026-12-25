@@ -290,9 +290,11 @@ object Skins {
         current.value = all.firstOrNull { it.id == sp.getString("skin", "aurora") } ?: all[0]
         disguise.value = sp.getBoolean("disguise", false)
         Looks.reload()
+        Textures.warm(current.value.colors)
     }
 
     fun set(id: String) {
+        ua.dvoie.chat.data.Metrics.count("skin_" + id.filter { it in 'a'..'z' })
         current.value = all.firstOrNull { it.id == id } ?: all[0]
         sp.edit().putString("skin", current.value.id).apply()
         Looks.reload()   // у кожного стилю свої кольори й фон

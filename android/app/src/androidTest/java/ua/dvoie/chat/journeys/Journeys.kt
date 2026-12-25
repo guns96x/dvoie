@@ -137,8 +137,12 @@ class Journeys {
             rule.onNode(hasSetTextAction()).performTextInput(msg)
             rule.waitDesc(t("Надіслати")).performClick()
             rule.waitText(msg)
-            rule.waitUntil(J.WAIT) { rule.onAllNodes(hasSetTextAction()).fetchSemanticsNodes()
-                .all { n -> n.config.getOrNull(SemanticsProperties.EditableText)?.text.isNullOrEmpty() } }
+            fun left() = rule.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().mapNotNull { n -> n.config.getOrNull(SemanticsProperties.EditableText)?.text?.ifEmpty { null } }
+            // 24.12.2026 раз упав, і було не видно чому: дотик не влучив чи поле не очистилось. Тепер скаже сам
+            runCatching { rule.waitUntil(J.WAIT) { left().isEmpty() } }.onFailure {
+                J.shot("open_send"); val sent = kotlinx.coroutines.runBlocking { ua.dvoie.chat.data.Repo.dao.lastIn("a_b", 20) }.count { it.text == msg }
+                throw AssertionError("у полі лишилось ${left()}, у чаті таких повідомлень: $sent", it)
+            }
         }
     }
 
@@ -182,7 +186,7 @@ class Journeys {
                 assertTrue(rule.onAllNodesWithText("Мама").fetchSemanticsNodes().isEmpty())
                 // нічого не знайдено — напис видно, а введене переходить у пошук людей
                 rule.onAllNodes(hasSetTextAction())[0].performTextInput("zz")
-                rule.waitText(t("Чатів не знайдено")).assertIsDisplayed()
+                rule.waitText(t("Нічого не знайдено")).assertIsDisplayed()
                 rule.waitText(t("Нова людина — за нікнеймом або поштою")).assertIsDisplayed()
                 rule.waitDesc(t("Закрити")).performClick()
                 rule.waitText("Оксана").performClick()
@@ -640,7 +644,7 @@ class Journeys {
     /** Ще не завантажене в «Непрослуханих»: дотик чекає на файл і вмикає сам, у чат не перекидає; рядок бачить, що файл уже є. */
     @Test fun unheardWaits() {
         val dao = ua.dvoie.chat.data.Repo.dao; val now = System.currentTimeMillis(); val ap = ua.dvoie.chat.media.AudioPlayer; val q = ua.dvoie.chat.media.ListenQueue
-        fun net(on: Boolean) = listOf("wifi", "data").forEach { InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand("svc $it ${if (on) "enable" else "disable"}").close() }
+        fun net(on: Boolean) = listOf("wifi", "data").forEach { J.sh("svc $it ${if (on) "enable" else "disable"}") }
         kotlinx.coroutines.runBlocking { dao.unheardList(ua.dvoie.chat.ui.Unheard.videoSince).forEach { dao.markPlayed(it.id) } }
         net(false)   // без мережі завантаження чекає, а не падає одразу
         try {
@@ -688,9 +692,9 @@ class Journeys {
                 rule.waitUntil("голосове не грає", J.WAIT) { ap.state.value.let { s -> s.id == "UP1" && s.playing && s.posMs > 0 } }
                 J.shot("unheard_voice")
                 rule.waitUntil("кружечок не ввімкнувся сам", J.WAIT) { rp.state.value.let { s -> s.id == "UP3" && s.posMs > 300 } }
-                assertTrue(played("UP1") && !played("UP2")); J.shot("unheard_round")
-                rule.waitText(t("Пауза")).performClick()
+                rule.waitText(t("Пауза")).performClick()   // одразу: кружечок — 6 с, а знімок і база на забитому комп'ютері з'їдали їх усі (25.12.2026)
                 rule.waitUntil("пауза", J.WAIT) { rp.state.value.let { s -> s.id == "UP3" && !s.playing } }
+                assertTrue(played("UP1") && !played("UP2")); J.shot("unheard_round")
                 rule.waitText("1:05").performClick()
                 rule.waitUntil("дотик по рядку не грає", J.WAIT) { ap.state.value.let { s -> s.id == "UP4" && s.playing } && rp.state.value.id == null }
                 rule.waitUntil("не прослухано", J.WAIT) { played("UP4") }

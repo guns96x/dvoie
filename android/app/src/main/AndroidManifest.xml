@@ -27,10 +27,11 @@
     <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
     <!-- Мережа Dvoie (docs/MESH.md): повідомлення без інтернету через телефони поруч (Nearby Connections) -->
     <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" android:maxSdkVersion="30" />
-    <uses-permission android:name="android.permission.BLUETOOTH_SCAN" />
+    <!-- neverForLocation обов'язковий: без нього Google вважає пошук сусідів визначенням місця й відмовляє (8034, 23.12.2026) -->
+    <uses-permission android:name="android.permission.BLUETOOTH_SCAN" android:usesPermissionFlags="neverForLocation" tools:targetApi="s" />
     <uses-permission android:name="android.permission.BLUETOOTH_ADVERTISE" />
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
-    <uses-permission android:name="android.permission.NEARBY_WIFI_DEVICES" />
+    <uses-permission android:name="android.permission.NEARBY_WIFI_DEVICES" android:usesPermissionFlags="neverForLocation" tools:targetApi="s" />
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
     <uses-permission android:name="android.permission.CHANGE_WIFI_STATE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
@@ -74,6 +75,20 @@
                 <action android:name="android.intent.action.SEND_MULTIPLE" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="*/*" />
+            </intent-filter>
+            <!-- Запрошення: https://…/u/нік (і QR-код із ним). Адресу підтверджує hosting/.well-known/assetlinks.json -->
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" android:host="dvoie-chat-1611.web.app" android:pathPrefix="/u/" />
+            </intent-filter>
+            <!-- …і кнопка «Уже маю Dvoie» на сторінці запрошення, якщо телефон адреси не підтвердив -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="dvoie" android:host="u" />
             </intent-filter>
         </activity>
 
@@ -216,6 +231,14 @@
             </intent-filter>
         </service>
 
+        <!-- Застосунок падає на кожному запуску: пояснення замість «відкрив — зник» (ui/RecoveryActivity.kt) -->
+        <activity
+            android:name=".ui.RecoveryActivity"
+            android:exported="false"
+            android:process=":recovery"
+            android:excludeFromRecents="true"
+            android:theme="@android:style/Theme.Material.NoActionBar" />
+
         <activity
             android:name=".call.CallActivity"
             android:exported="false"
@@ -244,6 +267,27 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="${dropboxScheme}" />
+            </intent-filter>
+        </activity>
+
+        <!-- «Вікно» — віджет із фото близької людини (ui/Window.kt). Закриті для інших застосунків: систему це не спиняє -->
+        <receiver
+            android:name=".ui.WindowWidget"
+            android:exported="false"
+            android:label="@string/window_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/window" />
+        </receiver>
+        <activity
+            android:name=".ui.WindowSetupActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:taskAffinity=""
+            android:theme="@style/Theme.Dvoie">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
             </intent-filter>
         </activity>
 
@@ -343,5 +387,9 @@
         <meta-data
             android:name="com.google.firebase.messaging.default_notification_channel_id"
             android:value="messages_v2" />
+        <!-- WorkManager піднімається за потреби (DvoieApp.workManagerConfiguration), а не перед першим кадром кожного запуску -->
+        <provider android:name="androidx.startup.InitializationProvider" android:authorities="${applicationId}.androidx-startup" android:exported="false" tools:node="merge">
+            <meta-data android:name="androidx.work.WorkManagerInitializer" android:value="androidx.startup" tools:node="remove" />
+        </provider>
     </application>
 </manifest>

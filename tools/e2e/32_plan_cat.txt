@@ -1,0 +1,11 @@
+# Сторона cat: відповідає, а потім передумує — «не можу» й без реакції
+expectgroup План-@R 3
+plananswer g:План-@R ff00 Коли @R
+react g:План-@R 🍕 Коли @R
+expectplan g:План-@R 3 8-9 Коли @R
+expect g:План-@R Передумай @R
+plananswer g:План-@R 0 Коли @R
+react g:План-@R 🍕 Коли @R
+expectplan g:План-@R 3 - Коли @R
+expectnamed g:План-@R 1 🍣 Коли @R
+expectmask g:План-@R alice 1 Коли @R

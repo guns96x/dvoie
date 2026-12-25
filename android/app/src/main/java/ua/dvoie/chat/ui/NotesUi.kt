@@ -180,20 +180,20 @@ internal fun listNote(title: String, rows: List<Pair<String, Boolean>>, at: Long
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
-fun NotesScreen(nav: NavController, chatArg: String? = null) {
+fun NotesScreen(nav: NavController, chatArg: String? = null, /** Лише для тестів: спільні записи без сервера. */ test: Map<String, List<Shared.Item>>? = null) {
     val c = LocalChat.current
     val ctx = LocalContext.current
     val view = LocalView.current
     val chats = rememberSharedChats(groups = true)
     val own: Flow<List<Shared.Item>?> = remember(chatArg) { if (chatArg == null) Notes.mine() else flowOf(emptyList()) }
     val mine by own.collectAsState(null)
-    val shared = remember { mutableStateMapOf<String, List<Shared.Item>>() }
+    val shared = remember { mutableStateMapOf<String, List<Shared.Item>>().apply { test?.let(::putAll) } }
     val spaces = remember(chats, chatArg) { if (chatArg != null) listOf(chatArg) else chats?.map { it.chatId } }
     var who by rememberSaveable { mutableStateOf("") }          // "" — усі, "me" — лише мої, інакше чат
     // Слухаємо лише те, що показуємо, і лише поки екран видно: для ста чатів «Лише мої» тримали сто платних підписок
     val live = if (chatArg != null || who.isEmpty()) spaces else if (who == "me") emptyList() else listOf(who)
     androidx.lifecycle.compose.LifecycleStartEffect(live) {
-        val regs = live.orEmpty().map { id -> Shared.listenNotes(id) { shared[id] = it } }
+        val regs = if (test != null) emptyList() else live.orEmpty().map { id -> Shared.listenNotes(id) { shared[id] = it } }
         onStopOrDispose { regs.forEach { it.remove() } }
     }
     // Автори в групах — на імена учасників
@@ -222,7 +222,8 @@ fun NotesScreen(nav: NavController, chatArg: String? = null) {
             (q.isBlank() || i.full().contains(q.trim(), true) || i.data.rows.objects().any { it.optString("t").contains(q.trim(), true) })
     }
     val sections = remember(shown, now) { noteSections(shown, now) }
-    val withNotes = chats.orEmpty().filter { !shared[it.chatId].isNullOrEmpty() }
+    // вибраний лишається в рядку, навіть коли його записів (ще) не видно: інакше після повороту екрана не було чим повернутись до «Усі» (24.12.2026)
+    val withNotes = chats.orEmpty().filter { !shared[it.chatId].isNullOrEmpty() || it.chatId == who }
 
     // запис не має обірватися, якщо вийти з екрана (без мережі переїзд у спільне чекає сервера)
     fun act(err: String, f: suspend () -> Unit) {
@@ -254,7 +255,7 @@ fun NotesScreen(nav: NavController, chatArg: String? = null) {
                 Box(Modifier.padding(horizontal = 6.dp, vertical = 4.dp)) { SearchField(q, L("Знайти в нотатках"), focus) { q = it } }
             }
             // З ким: з’являється, щойно є що розрізняти
-            if (chatArg == null && withNotes.isNotEmpty()) LazyRow(contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (chatArg == null && (withNotes.isNotEmpty() || who.isNotEmpty())) LazyRow(contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 item { WhoPill(L("Усі"), who == "") { who = "" } }
                 item {
                     WhoPill(L("Лише мої"), who == "me", { Icon(Lu.Lock, null, tint = if (who == "me") Color.White else c.secondary, modifier = Modifier.size(14.dp)) }) {
@@ -306,7 +307,7 @@ fun NotesScreen(nav: NavController, chatArg: String? = null) {
         }
     }
 
-    if (kinds) GlassSheet({ kinds = false }) {
+    if (kinds) GlassSheet({ kinds = false }, scroll = true) {
         AddRow(Lu.StickyNote, L("Нотатка"), L("Записати думку, адресу, розміри"), listOf(Color(0xFFFFB86B), Color(0xFFFF7A59))) { kinds = false; editing = NoteDraft("note", space = space) }
         AddRow(Lu.ListChecks, L("Список"), L("Покупки чи справи: відмічайте зроблене"), listOf(Color(0xFF6EE7A8), Color(0xFF2BB673))) { kinds = false; editing = NoteDraft("list", space = space) }
         AddRow(Lu.AlarmClock, L("Нагадування"), L("Сповіщення у вибраний час, можна з повтором"), listOf(Color(0xFF6FD6FF), Color(0xFF3A8DFF))) { kinds = false; editing = NoteDraft("reminder", space = space) }
@@ -427,7 +428,7 @@ internal fun QuickNote(space: String?, chats: List<Chat>, fixed: Boolean, seed: 
 }
 
 @Composable
-internal fun NoteChip(icon: ImageVector, text: String, on: Boolean, onX: (() -> Unit)? = null, onClick: () -> Unit) {
+internal fun NoteChip(icon: ImageVector, text: String, on: Boolean, onX: (() -> Unit)? = null, offLabel: String = L("Без нагадування"), onClick: () -> Unit) {
     val c = LocalChat.current
     val view = LocalView.current
     Row(Modifier.clip(CircleShape).background(if (on) c.accent.copy(alpha = if (c.dark) 0.22f else 0.13f) else c.text.copy(alpha = 0.06f))
@@ -435,7 +436,7 @@ internal fun NoteChip(icon: ImageVector, text: String, on: Boolean, onX: (() -> 
         Icon(icon, null, tint = if (on) c.accent else c.secondary, modifier = Modifier.size(15.dp)); Spacer(Modifier.width(6.dp))
         Text(text, color = if (on) c.text else c.secondary, fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 1)
         if (onX != null) Box(Modifier.size(28.dp).clip(CircleShape).clickable { Haptic.tick(view); onX() }, contentAlignment = Alignment.Center) {
-            Icon(Lu.X, L("Без нагадування"), tint = c.secondary, modifier = Modifier.size(13.dp))
+            Icon(Lu.X, offLabel, tint = c.secondary, modifier = Modifier.size(13.dp))
         }
     }
 }

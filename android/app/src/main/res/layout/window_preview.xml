@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Зразок у переліку віджетів, Android 12+ -->
+<ImageView xmlns:android="http://schemas.android.com/apk/res/android" android:layout_width="match_parent" android:layout_height="match_parent"
+    android:contentDescription="@string/window_label" android:scaleType="fitXY" android:src="@drawable/window_preview" />

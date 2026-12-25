@@ -44,7 +44,7 @@ class RadioService : Service() {
         @Volatile private var started = false
 
         fun start(ctx: Context) {
-            title = ""
+            title = ""; ua.dvoie.chat.ui.SoundFx.warm(ctx)
             runCatching { ContextCompat.startForegroundService(ctx, Intent(ctx, RadioService::class.java)) }.onFailure { Repo.logError("radio-fgs", it) }
         }
         /** Ще не запустилась — зупинити не можна: Android звалить застосунок («did not then call startForeground»); вона зупиниться сама. */
@@ -122,7 +122,7 @@ object RadioNotif {
         val low = if (!hidden && inv.battery in 0..Radio.LOW) " " + L("Заряд телефона: {0} %.", inv.battery) else ""
         val text = L("Приєднайтеся, щоб чути наживо. Доти сказане надходить голосовими повідомленнями.") + low
         val n = NotificationCompat.Builder(ctx, if (quiet) Quiet.channel(ctx) else CH_CALL).setSmallIcon(R.drawable.ic_notif).setColor(0xFF7C5CFF.toInt())
-            .setContentTitle(if (hidden) L("Вас кличуть на рацію") else L("{0} кличе на рацію", chat.peerName))
+            .setContentTitle(if (hidden) L("Вас кличуть на рацію") else L("{0} кличе на рацію", Prefs.shown(chat.peerName)))
             .setContentText(text).setStyle(NotificationCompat.BigTextStyle().bigText(text))
             .setContentIntent(open(ctx, chatId, code + 11, false))
             .addAction(0, L("Приєднатися"), open(ctx, chatId, code + 12, true))

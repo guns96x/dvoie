@@ -94,6 +94,18 @@ function call(fn, uid, body) {
   assert.deepStrictEqual(r.j.ok.map((x) => x.i), [later.i]);
   assert.ok((await db.doc(`chats/${chat}/messages/${later.i}`).get()).exists, "друга спроба доставила");
 
+  // група: кожному учасникові свій конверт; чужий, не учасник, не та назва й не та група — відхилено
+  const gid = "g" + crypto.randomBytes(16).toString("hex"), msg = crypto.randomBytes(16).toString("hex");
+  await db.doc(`groups/${gid}`).set({ members: [A, B] });
+  const g = { chat: gid, from: A, to: B, v: 2, st: 1, ct: "Z3JvdXA=" };
+  const gGood = env(`${msg}_${B}`, kA, g);
+  const gBad = [env(`${msg}_${C}`, kA, { ...g, to: C }), env(`${msg}_${B}`, kC, { ...g, from: C }), env(`${msg}_${A}`, kA, g), env(`${msg}`, kA, g), env(`${msg}_${B}`, kA, { ...g, chat: "g" + "0".repeat(32) }), env(`${msg}_${B}`, kA, { ...g, chat: gid + "/x" })];
+  for (const e of gBad) { r = await call(mesh.meshRelay, C, { env: [e] }); assert.deepStrictEqual([r.j.ok, r.j.bad], [[], [e.i]]); }
+  r = await call(mesh.meshRelay, C, { env: [gGood] });
+  assert.deepStrictEqual(r.j.ok.map((x) => x.i), [gGood.i]);
+  const gd = (await db.doc(`groups/${gid}/messages/${msg}.${B}`).get()).data();
+  assert.deepStrictEqual([gd.from, gd.to, gd.ct, gd.mesh], [A, B, g.ct, true]);
+
   console.log("mesh: OK");
   process.exit(0);
 })().catch((e) => { console.error(e); process.exit(1); });

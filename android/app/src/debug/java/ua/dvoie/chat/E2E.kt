@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import android.util.Log
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -26,6 +27,12 @@ object E2E {
     private var fails = 0
 
     private var outFile: File? = null
+    /** Збірка -Pcov: що з коду виконалось у цьому процесі. Без неї — нічого. */
+    private fun saveCoverage(ctx: Context) { runCatching {
+        val agent = Class.forName("org.jacoco.agent.rt.RT").getMethod("getAgent").invoke(null)
+        val b = agent.javaClass.getMethod("getExecutionData", Boolean::class.javaPrimitiveType).apply { isAccessible = true }.invoke(agent, false) as ByteArray
+        File(ctx.filesDir, "cov").apply { mkdirs() }.let { File(it, "${android.os.Process.myPid()}.ec").writeBytes(b) }
+    } }
     private fun log(s: String) { Log.i("E2E", s); out.append(s).append('\n'); outFile?.writeText(out.toString()) }
     private fun ok(cond: Boolean, what: String) { if (!cond) fails++; log((if (cond) "OK   " else "FAIL ") + what) }
 
@@ -48,6 +55,8 @@ object E2E {
             val r = runCatching { step(ctx, l) }
             r.exceptionOrNull()?.let { fails++; log("FAIL $l → $it") }
         }
+        ua.dvoie.chat.data.mesh.Mesh.saveAcks()   // процес зараз скінчиться
+        saveCoverage(ctx)
         log("== кінець, помилок: $fails")
         File(ctx.filesDir, "e2e.out").writeText(out.toString())
     }
@@ -78,6 +87,7 @@ object E2E {
     private suspend fun find(chatId: String, text: String, mine: Boolean? = null): Msg? =
         Repo.dao.lastIn(chatId, 200).firstOrNull { it.text == text && (mine == null || it.fromMe == mine) }
 
+    private suspend fun askOf(c: String, q: String): Msg? = Repo.dao.lastIn(c, 200).firstOrNull { m -> ua.dvoie.chat.ui.Ask.of(m)?.let { ua.dvoie.chat.ui.Ask.question(m, it, false) == q } == true }
     /** Чекати, поки умова стане true (за замовчуванням до 60 с). */
     /** Поточні нотатки чату (один знімок слухача). */
     private suspend fun notesOf(c: String): List<ua.dvoie.chat.data.Shared.Item> {
@@ -298,16 +308,151 @@ object E2E {
             "expectlast" -> { val c = chatOf(a[1]); val since = System.currentTimeMillis() - 180_000   // рівно одне нове, що так починається
                 suspend fun n() = Repo.dao.lastIn(c, 50).count { !it.fromMe && it.ts > since && it.text?.startsWith(rest(2)) == true }
                 waitFor(40) { n() > 0 }; delay(2000); ok(n() == 1, "рівно одне «${rest(2)}…» (є ${n()})") }
-            "republish" -> { Repo.ensureKeyPublished(); log("     republish") }
+            // людина знову відкрила Dvoie: телефон, що побачив у профілі чужий ключ, у фоні мовчить саме до цього (Repo.standDown)
+            "republish" -> { Repo.startSync(); Repo.ensureKeyPublished(); log("     republish") }
             else -> return false
         }
         return true
     }
 
+    private fun lastOf(l: List<Msg>, type: String) = l.firstOrNull { !it.fromMe && it.type == type }
+    private suspend fun main(f: () -> Unit) = withContext(Dispatchers.Main) { f() }
+    /** Етапи 2.23.2: слабкий інтернет, меш для груп і медіа, файли груп від учасників, ігри «Удвох». */
+    private suspend fun stages(ctx: Context, a: List<String>, rest: (Int) -> String) {
+        val duo = ua.dvoie.chat.ui.Duo
+        when (a[0]) {
+            "slow" -> { ua.dvoie.chat.data.Net.testSlow = if (a[1] == "on") true else if (a[1] == "off") false else null; log("     інтернет повільний: ${a[1]}") }
+            "talk" -> {   // talk <ціль> — чотири секунди справжнього звуку голосовим
+                val c = chatOf(a[1]); val id = Repo.uuid(); val pcm = duo.mix(List(12) { it % 4 to it * 300 }, List(12) { (it + 1) % 4 to it * 310 }); val f = File(ua.dvoie.chat.media.Media.dir(ctx), "$id.m4a")
+                f.writeBytes(java.nio.ByteBuffer.allocate(44 + pcm.size * 2).order(java.nio.ByteOrder.LITTLE_ENDIAN).apply { put("RIFF".toByteArray()); putInt(36 + pcm.size * 2); put("WAVEfmt ".toByteArray()); putInt(16); putShort(1); putShort(1); putInt(duo.RATE); putInt(duo.RATE * 2); putShort(2); putShort(16); put("data".toByteArray()); putInt(pcm.size * 2); pcm.forEach { putShort(it) } }.array())
+                Repo.sendVoice(c, id, f, 5000, null, null).join(); log("     talk ${a[1]} (${f.length()} Б)")
+            }
+            "bigimage" -> {   // велике строкате фото: через сховище, а стиснене — в рази менше
+                val c = chatOf(a[1]); val b = android.graphics.Bitmap.createBitmap(1400, 1000, android.graphics.Bitmap.Config.ARGB_8888); val cv = android.graphics.Canvas(b); val p = android.graphics.Paint(); val r = java.util.Random(7)
+                repeat(9000) { p.color = r.nextInt() or 0xFF000000.toInt(); cv.drawCircle(r.nextFloat() * 1400, r.nextFloat() * 1000, 4f + r.nextFloat() * 26, p) }
+                val f = File(ctx.cacheDir, "big_${System.currentTimeMillis()}.jpg"); f.outputStream().use { b.compress(android.graphics.Bitmap.CompressFormat.JPEG, 92, it) }
+                Repo.sendMedia(c, Uri.fromFile(f), "image", null).join(); log("     bigimage ${a[1]} (${f.length()} Б)")
+            }
+            "expectlite" -> {   // expectlite <ціль> <тип> — дійшло стиснутим, і файл уже тут
+                val c = chatOf(a[1]); ok(waitFor(90) { if (ua.dvoie.chat.data.mesh.Mesh.on.value) radioPull(); lastOf(Repo.dao.lastIn(c, 20), a[2])?.let { it.lite && it.localPath?.let { p -> File(p).length() in 500..170_000 } == true } == true }, "стиснуте ${a[2]} у ${a[1]} (${lastOf(Repo.dao.lastIn(c, 20), a[2])?.localPath?.let { File(it).length() }} Б)")
+                val m = lastOf(Repo.dao.lastIn(c, 20), a[2]); if (a[2] == "voice" && m?.localPath != null) ok(runCatching { android.media.MediaPlayer().run { setDataSource(m.localPath); prepare(); val d = duration; release(); d in 4000..6500 } }.getOrDefault(false), "стиснуте голосове грає й тієї ж довжини")
+            }
+            "clearnow" -> { Repo.sendClear(); log("     чітке надіслано") }
+            "expectclear" -> { val c = chatOf(a[1]); suspend fun m() = lastOf(Repo.dao.lastIn(c, 20), a[2])
+                ok(waitFor(90) { Repo.downloadPending(); m()?.let { !it.lite && it.hq == null && it.fileHash != null && it.localPath?.let { p -> File(p).exists() && ua.dvoie.chat.crypto.Crypto.sha256(File(p)) == it.fileHash } == true } == true }, "чітке ${a[2]} у ${a[1]} (${m()?.localPath?.let { File(it).length() }} Б)") }
+            "losefile" -> {   // файла вже немає ні тут, ні на сервері (минуло 14 днів)
+                val c = chatOf(a[1]); val m = lastOf(Repo.dao.lastIn(c, 20), "image")!!; m.localPath?.let { File(it).delete() }; Repo.dao.update(m.copy(localPath = null, dl = 1, remotePath = "gmedia/$c/nema_0")); Repo.downloadPending(); log("     файл зник") }
+            "expectfound" -> { val c = chatOf(a[1]); suspend fun m() = lastOf(Repo.dao.lastIn(c, 20), "image")
+                ok(waitFor(120) { m()?.let { it.dl == 0 && it.localPath?.let { p -> File(p).exists() && ua.dvoie.chat.crypto.Crypto.sha256(File(p)) == it.fileHash } == true } == true }, "файл віддав хтось з учасників"); ok(m()?.let { !ua.dvoie.chat.data.Passing.asking(it.id) && it.id !in Repo.lostMedia.value } == true, "більше не питаємо") }
+            "meshown" -> ok(waitFor(30) { ua.dvoie.chat.data.mesh.Mesh.waiting.intValue == a[1].toInt() }, "моїх конвертів готово: ${a[1]} (є ${ua.dvoie.chat.data.mesh.Mesh.waiting.intValue})")
+            "meshoff" -> { val x = ua.dvoie.chat.data.mesh.Mesh; x.testNoServer = false; x.on.value = false; x.direct = 0; log("     мережу вимкнено") }
+            "meshkeys" -> { ua.dvoie.chat.data.mesh.Mesh.shareAll(); delay(6000); log("     ключі мережі роздано") }
+            "duo" -> { val c = chatOf(a[1]); main { duo.start(c, ua.dvoie.chat.ui.Duo.Kind.WAVE, org.json.JSONObject().put("w", rest(2))) }; ok(waitFor { duo.game.value?.on == true }, "запрошення прийнято") }
+            "duoaccept" -> { val c = chatOf(a[1]); ok(waitFor { duo.invite.value?.chatId == c }, "кличе зіграти"); main { duo.accept() } }
+            "duomove" -> { main { duo.move(a[1].toInt(), org.json.JSONObject().put("w", rest(2))) }; log("     хід ${a[1]}: ${rest(2)}") }
+            "expectduo" -> ok(waitFor { duo.game.value?.theirs?.get(a[1].toInt())?.optString("w") == rest(2) }, "хід ${a[1]} співрозмовника: ${rest(2)}")
+            "duoend" -> { main { duo.close() }; log("     гру закрито") }
+            "expectduoover" -> ok(waitFor { duo.game.value?.over != null }, "гру завершено й тут")
+        }
+    }
+
+    private val PLANS = setOf("decoydl", "bynick", "nonick", "albumcap", "expectcap", "expectnamed", "plan", "plananswer", "expectplan", "expectnoplan", "meshagain", "meshbroken", "revivetest", "gmiss", "expectmask",
+        "askq", "answerq", "expectanswer", "expectasked", "nameit", "expectnoname", "carenote", "expectcare", "didnote", "expectdid", "micfail")
+    private val STAGES = setOf("slow", "meshown", "meshoff", "talk", "bigimage", "expectlite", "clearnow", "expectclear", "losefile", "expectfound", "meshkeys", "duo", "duoaccept", "duomove", "expectduo", "duoend", "expectduoover")
+    private suspend fun moreStep(ctx: Context, l: String): Boolean {
+        val a = l.split(' '); val rest = { i: Int -> a.drop(i).joinToString(" ") }
+        when (a[0]) { in PLANS -> plans(a, rest); in STAGES -> stages(ctx, a, rest); else -> return false }
+        return true
+    }
+
+    /** Окремо від [step]: той уже на межі розміру методу JVM (64 КБ). */
+    private suspend fun plans(a: List<String>, rest: (Int) -> String) {
+        when (a[0]) {
+            "expectnamed" -> {   // expectnamed <ціль> <скільки> <емодзі> <текст> — у групі названо авторів реакції
+                val c = chatOf(a[1]); val t = rest(4); fun n(m: Msg?) = m?.let { Groups.reactions(it.rx).filterValues { e -> e == a[3] }.keys.count { u -> u in Groups.named(it.rx) } }
+                ok(waitFor { n(find(c, t)) == a[2].toInt() }, "названо ${a[2]} з реакцією ${a[3]} на «$t» (є ${n(find(c, t))})")
+            }
+            // ---- знахідки Astra 23.12 ----
+            "meshagain" -> {   // meshagain <ціль> <текст> — уже доставлене не стає новим конвертом, коли звичайна відправка дочекалась відмови
+                val c = chatOf(a[1]); val m = find(c, rest(2), true)!!; val mesh = ua.dvoie.chat.data.mesh.Mesh; val n = mesh.waiting.intValue
+                mesh.offerOwn(c, m.id, Repo.uid!!, Repo.dao.chat(c)!!.peerUid, mapOf("v" to 2, "st" to 2, "ct" to "AAAA"))
+                ok(!mesh.isOffered(m.id) && mesh.waiting.intValue == n, "доставлене не пішло в ефір удруге: ${rest(2)}")
+            }
+            "meshbroken" -> {   // meshbroken <ціль> — конверт, якого не розшифрувати, — не «отримано» (і вдруге теж)
+                val c = chatOf(a[1]); val id = Repo.uuid(); val h = org.json.JSONObject().put("chat", c).put("from", Repo.dao.chat(c)!!.peerUid).put("to", Repo.uid).put("v", 2).put("st", 2).put("ct", "AAAAAAAAAAAAAAAAAAAAAAAAAAAA")
+                val r = listOf(Repo.receiveMesh(c, id, h), Repo.receiveMesh(c, id, h)); ok(r.none { it }, "зіпсований конверт не дає ✓✓ $r"); Repo.dao.msg(id)?.let { Repo.dao.update(it.copy(deleted = true)) }
+            }
+            // ---- 24.12.2026: рев'ю й новинки ----
+            "decoydl" -> {   // decoydl <від кого> — код під примусом посеред завантаження великого файлу, основний — коли вже докачано: файл має бути на місці
+                val c = chatOf(a[1]); var m: Msg? = null
+                ok(waitFor(60) { m = Repo.dao.lastIn(c, 20).firstOrNull { !it.fromMe && it.type == "file" && it.dl != 0 && it.remotePath != null }; m != null }, "файл прийшов і ще не завантажений")
+                val id = m!!.id; Repo.scope.launch { Repo.downloadPending() }
+                ok(waitFor(40) { (Repo.progress.value[id] ?: 0f) > 0f }, "завантаження почалось"); Repo.enterDecoy(); val path = m!!.remotePath!!
+                delay(9_000); waitFor(60) { Repo.progress.value[id] == null }; delay(3_000); Repo.leaveDecoy()
+                ok(waitFor(60) { Repo.downloadPending(); m = Repo.dao.msg(id); m?.localPath?.let { File(it).exists() } == true && m?.dl == 0 }, "файл на місці після основного коду ($path)")
+                ok(m?.localPath != null && ua.dvoie.chat.crypto.Crypto.sha256(File(m!!.localPath!!)) == m!!.fileHash, "байт у байт")
+            }
+            "bynick" -> { val p = Repo.byNick(a[1]); ok(p?.username.equals(a[1], true), "за посиланням-запрошенням знайдено ${p?.username}") }
+            "nonick" -> { val r = runCatching { Repo.byNick(a[1]) }; ok(r.isSuccess && r.getOrNull() == null, "такого нікнейма немає — і це не збій") }
+            "albumcap" -> {   // albumcap <ціль> <підпис> — двоє фото з одним підписом
+                val c = chatOf(a[1]); val t = a.drop(2).joinToString(" ")
+                val f = (1..2).map { i -> File(Repo.app.cacheDir, "cap$i.jpg").also { f -> val b = android.graphics.Bitmap.createBitmap(900, 700, android.graphics.Bitmap.Config.ARGB_8888); b.eraseColor(0xFF000000.toInt() or i * 0x334455); f.outputStream().use { b.compress(android.graphics.Bitmap.CompressFormat.JPEG, 90, it) } } }
+                Repo.sendAlbum(c, f.map { Uri.fromFile(it) }, null, caption = t).join(); log("     albumcap ${a[1]}: $t")
+            }
+            "expectcap" -> {   // expectcap <від кого> <підпис> — підпис прийшов саме з фото, а не окремим повідомленням
+                val c = chatOf(a[1]); val t = a.drop(2).joinToString(" "); var m: Msg? = null
+                ok(waitFor(60) { m = Repo.dao.lastIn(c, 20).firstOrNull { !it.fromMe && it.text == t }; m != null }, "підпис дійшов: $t"); ok(m?.type == "image", "…разом із фото (${m?.type})")
+                ok(Repo.dao.lastIn(c, 4).count { !it.fromMe && it.type == "image" } >= 2, "обидва фото поруч")
+            }
+            "gmiss" -> { Groups.testMiss = if (a[1] == "off") null else profile(a[2]).uid; log("     конверт не складається: ${a.drop(1)}") }
+            "revivetest" -> {   // revivetest <ціль> — недоступний файл після повернення в групу знову в черзі, а не «крутиться» вічно
+                val c = chatOf(a[1]); val id = Repo.uuid()
+                Repo.dao.insert(Msg(id, c, false, "image", null, System.currentTimeMillis(), 1, remotePath = "gmedia/$c/$id", mediaKey = "AAAA", dl = 3, sender = "x")); Repo.markLost(id)
+                Repo.revive(c, System.currentTimeMillis() - 60_000); ok(id !in Repo.lostMedia.value && Repo.dao.msg(id)?.dl != 3, "файл знову в черзі"); Repo.dao.msg(id)?.let { Repo.dao.update(it.copy(deleted = true)) }
+            }
+            // мікрофон «обірвався» посеред розмови: застосунок має взяти його знову сам
+            "micfail" -> { ok(ua.dvoie.chat.call.Rtc.onMic != null, "за мікрофоном стежать"); ua.dvoie.chat.call.Rtc.onMic?.invoke(false); delay(1_500) }
+            // ---- «Коли можемо всі» ----
+            // «Спитати», своє ім'я, нагадування з підтвердженням (24.12.2026)
+            "askq" -> { val A = ua.dvoie.chat.ui.Ask.YES; Repo.sendText(chatOf(a[1]), A.text(false, rest(2)), null, preview = A.json, mode = false).join(); log("     питання ${a[1]}: ${rest(2)}") }
+            "answerq" -> {   // answerq <ціль> <емодзі> <питання>
+                val c = chatOf(a[1]); var m: Msg? = null; ok(waitFor { m = askOf(c, rest(3)); m != null }, "питання «${rest(3)}» від ${a[1]} — з кнопками"); m?.let { Repo.answer(it.id, a[2]).join() } }
+            "expectanswer" -> {   // expectanswer <ціль> <скільки> <емодзі> <питання>
+                val c = chatOf(a[1]); suspend fun now() = askOf(c, rest(4))?.let { m -> ua.dvoie.chat.ui.Ask.answers(m, ua.dvoie.chat.ui.Ask.YES, Groups.isGroupId(c)).values.count { it == a[3] } } ?: -1
+                ok(waitFor { now() == a[2].toInt() }, "на «${rest(4)}» відповіли ${a[3]}: ${a[2]} (є ${now()})") }
+            "expectasked" -> ok(waitFor(30) { Repo.app.getSystemService(android.app.NotificationManager::class.java).activeNotifications.any { it.tag == "ask" && rest(1) in it.notification.extras.getCharSequence("android.text").toString() } }, "сповіщення про відповідь: ${rest(1)}")
+            "nameit" -> { val c = chatOf(a[1]); Repo.rename(c, rest(2)).join(); ok(Repo.dao.chat(c)?.peerName == rest(2), "у мене ${a[1]} — «${rest(2)}»") }
+            "expectnoname" -> { val c = chatOf(a[1]); val n = rest(2); delay(2_000); val l = Groups.membersOf(c).map { it.name } + Repo.dao.lastIn(c, 50).mapNotNull { it.text }; ok(l.none { n in it }, "чуже «$n» сюди не потрапило: ${Groups.membersOf(c).map { it.name }}") }
+            "carenote" -> { val c = chatOf(a[1]); val u = profile(a[2]).uid   // carenote <ціль> <хто робить> <текст>
+                ok(runCatching { ua.dvoie.chat.data.Shared.saveNote(c, "reminder", org.json.JSONObject().put("text", rest(3)).put("at", System.currentTimeMillis() + 3_600_000L).put("rep", "d").put("who", u)) }.isSuccess, "нагадування з підтвердженням: ${rest(3)}") }
+            "expectcare" -> {   // expectcare <ціль> <do|watch> <текст> — що робитиме саме цей телефон
+                val c = chatOf(a[1]); var r = ""; ok(waitFor { val i = notesOf(c).firstOrNull { it.data.optString("text") == rest(3) } ?: return@waitFor false; ua.dvoie.chat.data.Reminders.schedule(Repo.app, i); r = ua.dvoie.chat.data.Reminders.saved(Repo.app, i.id)?.optString("role").orEmpty(); r == a[2] }, "«${rest(3)}»: мій телефон — ${a[2]} (є $r)") }
+            "didnote" -> { val c = chatOf(a[1]); val i = notesOf(c).firstOrNull { it.data.optString("text") == rest(2) } ?: error("немає нагадування"); ua.dvoie.chat.data.Care.confirm(Repo.app, c, i.id, rest(2)); log("     зроблено: ${rest(2)}") }
+            "expectdid" -> { val c = chatOf(a[1]); val i = notesOf(c).firstOrNull { it.data.optString("text") == rest(2) } ?: error("немає нагадування"); val t0 = System.currentTimeMillis()
+                ok(waitFor { Repo.dao.lastDid(c, ua.dvoie.chat.data.Care.like(i.id)) != null }, "підтвердження «${rest(2)}» прийшло"); val j = ua.dvoie.chat.data.Reminders.saved(Repo.app, i.id)!!; ok(!ua.dvoie.chat.data.Care.check(Repo.app, i.id, j, t0), "і турбувати нема про що") }
+            "plan" -> { Repo.sendText(chatOf(a[1]), rest(2), null, preview = ua.dvoie.chat.ui.Plan.json(1_900_000_000_000L, 16), mode = false).join(); log("     plan ${a[1]}: ${rest(2)}") }
+            "plananswer" -> { val c = chatOf(a[1]); val t = rest(3); ok(waitFor { find(c, t) != null }, "запит «$t» у ${a[1]}"); find(c, t)?.let { Repo.planAnswer(it, a[2]).join() }; log("     зручно ${a[2]} → $t") }
+            "expectplan" -> {   // expectplan <ціль> <відповіли> <спільне, як 2-5 чи -> <текст>
+                val c = chatOf(a[1]); val t = rest(4); suspend fun now() = ua.dvoie.chat.ui.Plan.parse(find(c, t)?.preview)?.let { "${it.ans.size} " + it.common().joinToString(",") { r -> "${r.first}-${r.last}" }.ifEmpty { "-" } }
+                ok(waitFor { now() == "${a[2]} ${a[3]}" }, "«$t» у ${a[1]}: відповіли й спільне ${a[2]} ${a[3]} (є ${now()})")
+            }
+            "expectmask" -> {   // expectmask <ціль> <хто> <маска> <текст> — саме ця відповідь людини, а не попередня
+                val c = chatOf(a[1]); val t = rest(4); val u = profile(a[2]).uid; suspend fun now() = ua.dvoie.chat.ui.Plan.parse(find(c, t)?.preview)?.ans?.get(u)?.toString(16)
+                ok(waitFor(120) { now() == a[3] }, "відповідь ${a[2]} на «$t» — ${a[3]} (є ${now()})")
+            }
+            "expectnoplan" -> { val c = chatOf(a[1]); val t = rest(2); ok(waitFor { find(c, t) != null } && ua.dvoie.chat.ui.Plan.parse(find(c, t)?.preview) == null, "переслане «$t» — без смужки й чужих відповідей") }
+        }
+    }
+
     private suspend fun step(ctx: Context, l: String) {
-        if (keyStep(l) || stateStep(l)) return
+        if (keyStep(l) || stateStep(l) || moreStep(ctx, l)) return
         val a = l.split(' ')
         val rest = { i: Int -> a.drop(i).joinToString(" ") }
+        if (!early(ctx, l, a, rest)) late(ctx, l, a, rest)
+    }
+
+    /** Команди двома половинами: одним методом вони не влазять у межу JVM (64 КБ), надто з обліком покриття. */
+    private suspend fun early(ctx: Context, l: String, a: List<String>, rest: (Int) -> String): Boolean {
         when (a[0]) {
             "sleep" -> delay(a[1].toLong() * 1000)
             // «оглухнути» — живих слухачів немає, як коли система приспала застосунок, а пуш не дійшов; inbox — страховка (InboxWorker)
@@ -330,9 +475,12 @@ object E2E {
             "expectactive" -> {   // розмова триває, рацію вимкнено, мікрофон пише
                 ok(waitFor(40) { ua.dvoie.chat.call.CallManager.session.value?.phase?.value == ua.dvoie.chat.call.CallSession.Phase.Active }, "розмова триває")
                 ok(ua.dvoie.chat.call.Radio.chat == null, "рацію на час дзвінка вимкнено")
-                val n = java.util.concurrent.atomic.AtomicInteger(); ua.dvoie.chat.call.Rtc.onSamples = { n.incrementAndGet() }
-                delay(2000); ua.dvoie.chat.call.Rtc.onSamples = null
-                if (a.getOrNull(2) != "nomic") ok(n.get() > 50, "мікрофон у дзвінку працює: ${n.get()} порцій за 2 с")   // nomic: мікрофон на емуляторі один, дістається тому, хто приймає
+                if (a.getOrNull(2) == "nomic") ua.dvoie.chat.call.CallManager.session.value?.quietMic()   // мікрофон на емуляторі один — тому, кого перевіряємо
+                else {
+                    val n = java.util.concurrent.atomic.AtomicInteger(); ua.dvoie.chat.call.Rtc.onSamples = { n.incrementAndGet() }
+                    // відмовили на старті — застосунок має взяти його сам, тож чекаємо, а не рівно 2 с
+                    ok(waitFor(12) { n.get() > 50 }, "мікрофон у дзвінку працює: ${n.get()} порцій"); ua.dvoie.chat.call.Rtc.onSamples = null
+                }
             }
             "expectended" -> ok(waitFor(30) { !ua.dvoie.chat.call.CallManager.busy || ua.dvoie.chat.call.CallManager.session.value?.phase?.value == ua.dvoie.chat.call.CallSession.Phase.Ended }, "дзвінок завершено")
             "expectcall" -> { val on = a[1] == "on"; ok(waitFor(30) { (ua.dvoie.chat.call.CallManager.incoming.value != null) == on }, if (on) "дзвонить" else "дзвінок прибрано") }
@@ -575,6 +723,23 @@ object E2E {
                 val f = File(ctx.cacheDir, "e2e_${System.currentTimeMillis()}.bin").apply { writeBytes(kotlin.random.Random.nextBytes(a[2].toInt() * 1024)) }
                 Repo.sendMedia(c, Uri.fromFile(f), "file", null).join(); log("     bigfile ${a[1]} ${a[2]} КБ")
             }
+            "halfup" -> {   // halfup <ціль> <МБ> — передачу обривають посередині; друга спроба продовжує, а не починає спочатку
+                val c = chatOf(a[1]); val id = Repo.uuid(); val f = File(ua.dvoie.chat.media.Media.dir(ctx), "$id.bin")
+                f.outputStream().use { o -> repeat(a[2].toInt()) { o.write(kotlin.random.Random.nextBytes(1_048_576)) } }
+                Repo.dao.insert(Msg(id, c, true, "file", null, System.currentTimeMillis(), 0, localPath = f.path, mime = "application/octet-stream", fileName = "половина.bin", fileSize = f.length()))
+                val seen = java.util.Collections.synchronizedList(ArrayList<Float>())
+                suspend fun go(stopAt: Float?): Boolean = kotlinx.coroutines.coroutineScope {
+                    seen.clear(); val watch = launch(Dispatchers.Default) { Repo.progress.collect { it[id]?.let { p -> seen += p } } }
+                    val j = async(Dispatchers.IO) { Repo.deliverOnce(Repo.dao.msg(id)!!) }
+                    if (stopAt != null) { while ((seen.lastOrNull() ?: 0f) < stopAt && !j.isCompleted) delay(5); j.cancel() }
+                    runCatching { j.await() }.getOrDefault(false).also { watch.cancel() }
+                }
+                ok(!go(0.2f), "передачу обірвано на ${seen.lastOrNull()}"); ok(ua.dvoie.chat.data.Halves.get(ctx, id, f) != null, "почате запам'ятали"); delay(1_500)
+                ok(go(null), "дослано"); val from = seen.firstOrNull { it > 0f } ?: 0f; ok(from >= 0.1f, "продовжили з місця обриву, а не з нуля: $from"); ok(ua.dvoie.chat.data.Halves.get(ctx, id, f) == null, "початого більше немає")
+            }
+            "expecthalf" -> { val c = chatOf(a[1]); var v: Msg? = null
+                ok(waitFor(150) { v = Repo.dao.lastIn(c, 20).firstOrNull { !it.fromMe && it.type == "file" && it.fileName == "половина.bin" }; v?.localPath != null && v?.dl == 0 }, "великий файл дійшов")
+                ok(v?.localPath != null && ua.dvoie.chat.crypto.Crypto.sha256(File(v!!.localPath!!)) == v!!.fileHash, "байт у байт") }
             // ---- свої стікери ----
             "mysticker" -> {   // mysticker <ціль> — свій набір із згенерованої картинки (прозорий фон) і стікер із нього в чат
                 val c = chatOf(a[1])
@@ -588,6 +753,13 @@ object E2E {
                 ok(s.w <= ua.dvoie.chat.ui.MyStickers.SIDE && s.h <= ua.dvoie.chat.ui.MyStickers.SIDE, "стікер зменшено до 512 (${s.w}×${s.h})")
                 Repo.sendGif(c, s.url, s.w, s.h, true, null).join(); log("     mysticker ${a[1]}")
             }
+            else -> return false
+        }
+        return true
+    }
+
+    private suspend fun late(ctx: Context, l: String, a: List<String>, rest: (Int) -> String) {
+        when (a[0]) {
             "expectmysticker" -> {   // expectmysticker <ціль> — вхідний свій стікер розшифровано, і його можна додати собі в набір
                 val c = chatOf(a[1])
                 var m: Msg? = null
@@ -744,6 +916,10 @@ object E2E {
             "gttl" -> { Groups.setTtl(chatOf("g:" + a[1]), a[2].toLong() * 1000); log("     gttl ${a[2]} с") }   // gttl <група> <секунд>
             "purge" -> { Repo.purgeExpired(); log("     purge") }   // стерти прострочене зараз (інакше — раз на хвилину)
             "gleave" -> { Groups.leave(chatOf("g:" + a[1])); log("     gleave") }
+            "gleavecrash" -> {   // натиснули «Вийти», на телефоні вже «вийшов», а процес убили до сервера
+                val g = chatOf("g:" + a[1]); Repo.app.getSharedPreferences("leaving", 0).edit().putBoolean(g, true).commit(); Repo.dao.upsertChat(Repo.dao.chat(g)!!.copy(role = "left"))
+                log("== кінець, помилок: $fails"); delay(150); android.os.Process.killProcess(android.os.Process.myPid())
+            }
             "gdelete" -> { Groups.deleteForAll(chatOf("g:" + a[1])); log("     gdelete") }
             "decoy" -> { if (a[1] == "on") Repo.enterDecoy() else Repo.leaveDecoy(); log("     decoy ${a[1]}") }
             "expectnochat" -> {   // expectnochat <user> — у списку немає чату з ним (не створює чат, на відміну від інших команд)
@@ -826,19 +1002,22 @@ object E2E {
                 ok(first?.text?.contains(t) == true, "першим у ${a[1]}: …$t… (є «${first?.text}»)")
             }
             // ---- мережа Dvoie (docs/MESH.md) без радіо: «ефір» — колекція _radio на локальному Firestore (REST з правами власника) ----
-            "meshon" -> { ua.dvoie.chat.data.mesh.Mesh.on.value = true; log("     мережа ввімкнена (без радіо)") }
+            "meshon" -> { ua.dvoie.chat.data.mesh.Mesh.on.value = true; log("     мережа ввімкнена (без радіо; несу ${ua.dvoie.chat.data.mesh.Mesh.carrying.intValue}, допоміг ${ua.dvoie.chat.data.mesh.Mesh.helped.intValue})") }
+            "meshradio" -> { ua.dvoie.chat.data.mesh.Mesh.setOn(Repo.app, a[1] == "on"); delay(1500); log("     справжнє радіо: ${a[1]}, біда: ${ua.dvoie.chat.data.mesh.Mesh.trouble.value}") }
+            "meshtook" -> {   // meshtook <ціль> <n> <текст> — моє повідомлення взяли щонайменше n телефонів
+                val c = chatOf(a[1]); val t = rest(3); ok(waitFor(150) { find(c, t, true)?.let { m -> m.status >= 1 || ua.dvoie.chat.data.mesh.Mesh.took(m.id) >= a[2].toInt() } == true }, "узяли щонайменше ${a[2]} (чи вже доставлено): $t") }
             "meshonly" -> { ua.dvoie.chat.data.mesh.Mesh.testNoServer = a[1] == "on"; log("     лише мережа: ${a[1]}") }
             "meshclear" -> { radioClear(); log("     ефір очищено") }
             "meshair" -> {   // віддати в «ефір» усе, що маю (свої й чужі конверти) і підтвердження
-                val envs = ua.dvoie.chat.data.mesh.Mesh.toSend(emptySet())
+                val envs = ua.dvoie.chat.data.mesh.Mesh.toSend(emptySet()).toList()
                 envs.forEach { radioPut(it.getString("i"), it.toString()) }
                 radioPut("acks_" + Repo.uid, org.json.JSONObject().put("acks", ua.dvoie.chat.data.mesh.Mesh.ackList()).toString())
                 log("     в ефір: конвертів ${envs.size}")
             }
             "meshlisten" -> {   // meshlisten <n> — почути з ефіру щонайменше n нових конвертів (понести чи отримати напряму)
                 val m = ua.dvoie.chat.data.mesh.Mesh
-                val before = m.carrying.intValue + m.direct
-                ok(waitFor(90) { radioPull(); m.carrying.intValue + m.direct - before >= a[1].toInt() }, "з ефіру: ${a[1]} (несу ${m.carrying.intValue}, напряму ${m.direct})")
+                val before = m.carrying.intValue + m.direct + m.helped.intValue   // зі зв'язком ніс мить: уже віддав — теж почув
+                ok(waitFor(90) { radioPull(); m.carrying.intValue + m.direct + m.helped.intValue - before >= a[1].toInt() }, "з ефіру: ${a[1]} (несу ${m.carrying.intValue}, напряму ${m.direct}, допоміг ${m.helped.intValue}; було $before)")
             }
             "meshflush" -> {   // віддати чуже серверу (я — шлюз)
                 val m = ua.dvoie.chat.data.mesh.Mesh

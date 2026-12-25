@@ -274,7 +274,7 @@ fun OnceViewer(m: Msg, onClose: () -> Unit) {
             Box(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(top = 56.dp), contentAlignment = Alignment.Center) {
                 when (m.type) {
                     "image" -> m.localPath?.let { p ->
-                        coil3.compose.AsyncImage(File(p), null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
+                        ZoomPhoto(File(p), rememberZoom(p), L("Фото"))
                     }
                     "gif" -> coil3.compose.AsyncImage(m.localPath?.let { File(it) } ?: m.remotePath, null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
                     "sticker" -> StickerImage(m.stickerSrc(), Modifier.size(260.dp))

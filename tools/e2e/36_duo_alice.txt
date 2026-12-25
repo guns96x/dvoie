@@ -1,0 +1,9 @@
+# «Удвох»: запрошення, ходи з обох боків, завершення. Сторона alice
+send bob Граймо @R
+expect bob Чекаю @R
+duo bob Наше літо
+duomove 0 море
+expectduo 0 потяг
+duomove 1 Одеса
+expectduo 1 одеса
+duoend

@@ -338,7 +338,7 @@ private fun PanelTabs(tab: Int, modifier: Modifier, onTab: (Int) -> Unit) {
             listOf(L("Смайли"), "GIF", L("Стікери")).forEachIndexed { i, t ->
                 Box(Modifier.weight(1f).fillMaxSize().selectable(tab == i, remember { MutableInteractionSource() }, null, role = Role.Tab) { onTab(i) },
                     contentAlignment = Alignment.Center) {
-                    Text(t, fontSize = 13.sp, maxLines = 1, textAlign = TextAlign.Center, color = if (tab == i) c.text else c.secondary,
+                    Text(t, fontSize = spUpTo(13f, 1.3f), maxLines = 1, textAlign = TextAlign.Center, color = if (tab == i) c.text else c.secondary,
                         fontWeight = if (tab == i) FontWeight.SemiBold else FontWeight.Medium)
                 }
             }

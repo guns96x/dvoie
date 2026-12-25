@@ -4,4 +4,6 @@
     <string name="save_to_folder">Вибрати папку</string>
     <string name="quiet_tile">Тихий режим</string>
     <string name="now_playing_label">Dvoie — зараз грає</string>
+    <string name="window_label">Вікно</string>
+    <string name="window_about">Останнє фото від близької людини на головному екрані. Сердечко — «дотик», не відкриваючи застосунку.</string>
 </resources>

@@ -21,7 +21,7 @@ object StickerCache {
     private lateinit var dir: File
     private val scope = ua.dvoie.chat.data.safeScope("stickers", Dispatchers.IO)
     private val gate = Semaphore(4)
-    private val inFlight = mutableSetOf<String>()
+    private val inFlight = mutableSetOf<String>()   // guard:race-map лише під synchronized(inFlight)
 
     fun init(ctx: Context) {
         dir = File(ctx.filesDir, "stickers_v2").apply { mkdirs() }
@@ -61,7 +61,7 @@ object StickerCache {
             runCatching {
                 val c = URL(url).openConnection() as HttpURLConnection
                 c.connectTimeout = 10000; c.readTimeout = 20000
-                val tmp = File(dir, f.name + ".part")
+                val tmp = File(dir, f.name + "." + System.nanoTime() + ".part")   // свій на кожну спробу: той самий стікер одночасно просять чат і панель
                 c.inputStream.use { i -> tmp.outputStream().use { i.copyTo(it) } }
                 tmp.renameTo(f)
                 f

@@ -120,7 +120,6 @@ private fun SharedTopBar(title: String, onBack: () -> Unit) {
     ScreenHeader(title, onBack)
 }
 
-private fun money(v: Double) = if (v % 1.0 == 0.0) String.format("%,.0f", v).replace(',', ' ') else String.format("%,.2f", v).replace(',', ' ')
 
 @Composable
 internal fun AddRow(icon: ImageVector, title: String, sub: String, g: List<Color>, onClick: () -> Unit) {
@@ -165,6 +164,11 @@ private fun WishesSpace(nav: NavController, chatId: String?, peerName: String?) 
         onDispose { reg?.remove() }
     }
     val shown = wishes.filter { if (tab == 0) it.mine else !it.mine }
+    // не в межах екрана: вийшли одразу після «Зберегти» — запис однаково збережеться; а не вийшло — людина про це дізнається
+    fun act(err: String, f: suspend () -> Unit) {
+        val app = ctx.applicationContext
+        Repo.scope.launch(kotlinx.coroutines.Dispatchers.Main) { runCatching { f() }.onFailure { Toast.makeText(app, err, Toast.LENGTH_SHORT).show() } }
+    }
 
     Box(Modifier.fillMaxSize().auroraStatic(c)) {
         Column(Modifier.fillMaxSize()) {
@@ -226,7 +230,7 @@ private fun WishesSpace(nav: NavController, chatId: String?, peerName: String?) 
         var pr by remember { mutableStateOf(d?.optString("pr") ?: "") }
         var star by remember { mutableStateOf(d?.optBoolean("star") ?: false) }
         GlassDialog(
-            onDismissRequest = { edit = null }, containerColor = c.card,
+            onDismissRequest = { edit = null }, containerColor = c.card, scroll = false,
             title = { Text(if (w == null) L("Нове бажання") else L("Бажання")) },
             text = {
                 Column(Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -243,14 +247,14 @@ private fun WishesSpace(nav: NavController, chatId: String?, peerName: String?) 
                 TextButton({
                     if (t.isNotBlank() && chatId != null) {
                         val j = JSONObject().put("t", t.trim()).put("n", n.trim()).put("l", l.trim()).put("pr", pr.trim()).put("star", star)
-                        scope.launch { runCatching { Shared.saveWish(chatId, j, w?.id) }.onFailure { Toast.makeText(ctx, L("Не вдалося зберегти"), Toast.LENGTH_SHORT).show() } }
+                        act(L("Не вдалося зберегти")) { Shared.saveWish(chatId, j, w?.id) }
                     }
                     edit = null
                 }) { Text(L("Зберегти")) }
             },
             dismissButton = {
                 Row {
-                    if (w != null && chatId != null) TextButton({ scope.launch { runCatching { Shared.deleteWish(chatId, w.id) } }; edit = null }) { Text(L("Видалити"), color = MaterialTheme.colorScheme.error) }
+                    if (w != null && chatId != null) TextButton({ act(L("Не вдалося видалити")) { Shared.deleteWish(chatId, w.id) }; edit = null }) { Text(L("Видалити"), color = MaterialTheme.colorScheme.error) }
                     TextButton({ edit = null }) { Text(L("Скасувати")) }
                 }
             }

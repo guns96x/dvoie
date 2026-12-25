@@ -1,10 +1,13 @@
 package ua.dvoie.chat.ui
+// guard-file:material тут самі скляні обгортки над Material
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.FlowRow
@@ -58,7 +61,7 @@ private fun glassBorder(): BorderStroke {
 internal fun HideWhenLocked() {
     val v = androidx.compose.ui.platform.LocalView.current   // у діалозі постачальник вікна — сам LocalView, у нижній панелі — його батько
     val w = (v as? androidx.compose.ui.window.DialogWindowProvider ?: v.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window ?: return
-    val locked = AppLock.locked.value
+    val locked = AppLock.covered
     val dim = androidx.compose.runtime.remember { w.attributes.flags and android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND }
     androidx.compose.runtime.DisposableEffect(locked) {
         val off = android.view.WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
@@ -81,6 +84,8 @@ fun GlassDialog(
     text: (@Composable () -> Unit)? = null,
     @Suppress("UNUSED_PARAMETER") containerColor: Color = Color.Unspecified,
     properties: DialogProperties = DialogProperties(),
+    /** Довгий текст, великий шрифт чи малий екран: вміст гортається, а кнопки лишаються на місці. false — усередині вже є свій список, що гортається. */
+    scroll: Boolean = true,
 ) {
     val c = LocalChat.current
     Dialog(onDismissRequest, properties) {
@@ -106,7 +111,7 @@ fun GlassDialog(
                 if (text != null) {
                     CompositionLocalProvider(LocalContentColor provides c.secondary) {
                         ProvideTextStyle(MaterialTheme.typography.bodyMedium.copy(color = c.secondary, fontSize = 15.sp, lineHeight = 21.sp)) {
-                            Box(Modifier.weight(1f, fill = false).padding(bottom = 18.dp)) { text() }
+                            Box(Modifier.weight(1f, fill = false).then(if (scroll) Modifier.verticalScroll(rememberScrollState()) else Modifier).padding(bottom = 18.dp)) { text() }
                         }
                     }
                 }
@@ -133,7 +138,7 @@ fun GlassMenu(
 ) {
     val c = LocalChat.current
     DropdownMenu(
-        expanded && !AppLock.locked.value, onDismissRequest, modifier, offset = offset,
+        expanded && !AppLock.covered, onDismissRequest, modifier, offset = offset,
         shape = Rd.l, containerColor = c.card, tonalElevation = 0.dp, shadowElevation = 18.dp, border = glassBorder(),
     ) {
         ProvideTextStyle(MaterialTheme.typography.labelLarge.copy(fontSize = 15.sp, color = c.text)) { content() }
@@ -148,6 +153,8 @@ fun GlassSheet(
     modifier: Modifier = Modifier,
     sheetState: SheetState = rememberModalBottomSheetState(),
     @Suppress("UNUSED_PARAMETER") containerColor: Color = Color.Unspecified,
+    /** Вміст може не вміститись (малий екран, великий шрифт, телефон боком) — тоді він гортається, а не ховає нижні пункти. Не для вмісту з власним списком без висоти. */
+    scroll: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val c = LocalChat.current
@@ -161,6 +168,6 @@ fun GlassSheet(
         },
     ) {
         HideWhenLocked()
-        content()
+        if (scroll) Column(Modifier.verticalScroll(rememberScrollState())) { content() } else content()
     }
 }

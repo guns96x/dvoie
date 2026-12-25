@@ -57,6 +57,8 @@ class StoreData(
     val usedBase: MutableSet<String> = LinkedHashSet(),
     /** Чий ключ для дзвінків, геопозиції й нотаток підтверджено підписом особи Signal: без підпису від них уже не приймаємо. */
     val boxSigned: MutableSet<String> = LinkedHashSet(),
+    /** З ким розмова розійшлась: наступне повідомлення почне нову сесію. На диску — інакше процес, убитий до нього, лишав розмову на зламаній сесії. */
+    val stale: MutableSet<String> = LinkedHashSet(),
 ) {
     fun encode(): String {
         val b = Base64.getEncoder()
@@ -71,6 +73,7 @@ class StoreData(
         pending.forEach { (k, v) -> sb.append("N|").append(k).append('|').append(b.encodeToString(v)).append('\n') }
         usedBase.forEach { sb.append("U|").append(it).append('\n') }
         boxSigned.forEach { sb.append("B|").append(it).append('\n') }
+        stale.forEach { sb.append("R|").append(it).append('\n') }
         return sb.toString()
     }
 
@@ -96,6 +99,7 @@ class StoreData(
                     "N" -> r.pending[p[1]] = d.decode(p[2])
                     "U" -> r.usedBase += l.substringAfter('|')
                     "B" -> r.boxSigned += p[1]
+                    "R" -> r.stale += p[1]
                 }
             }
             return r
@@ -237,9 +241,9 @@ class SignalEngine(val store: Store, private val clock: () -> Long = System::cur
     }
 
     /** Розмова розійшлась: наступне наше повідомлення почне нову сесію, а стара лишається — нею ще читаємо те, що в дорозі. */
-    private val stale = HashSet<String>()
+    private val stale get() = store.d.stale
     fun hasSession(peer: String) = peer !in stale && store.containsSession(addr(peer))
-    fun refresh(peer: String) { stale += peer }
+    fun refresh(peer: String) { if (stale.add(peer)) store.changed() }
 
     // ---- Довіра до ключа особи ----
     fun pending(peer: String): ByteArray? = store.d.pending["$peer.1"]
@@ -258,7 +262,7 @@ class SignalEngine(val store: Store, private val clock: () -> Long = System::cur
      * Попередній ключ людини одразу після підтвердження нового: запізнілий старий профіль — не «ще одна зміна ключа».
      * Лише 10 хвилин: якщо людина справді повернулась на старий телефон, далі про це спитаємо, як про будь-яку зміну.
      */
-    private val retired = HashMap<String, Pair<ByteArray, Long>>()
+    internal val retired = HashMap<String, Pair<ByteArray, Long>>()
     fun isRetired(peer: String, id: ByteArray) = retired["$peer.1"]?.let { (k, at) -> clock() - at < 600_000 && k.contentEquals(id) } == true
     /** Людина підтвердила новий ключ [id] — саме той, який бачила на екрані. */
     fun accept(peer: String, id: ByteArray): Boolean {

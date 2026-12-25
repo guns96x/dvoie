@@ -6,6 +6,7 @@ expectlive bob
 radiotalk bob 2
 callout bob
 expectactive bob nomic
+expect bob Мене чути @R
 callend bob
 sleep 2
 radio bob on

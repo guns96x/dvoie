@@ -13,7 +13,9 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.mutableStateOf
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.NavHost
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.statusBars
 import ua.dvoie.chat.ui.screen
 import androidx.navigation.compose.rememberNavController
 import com.google.firebase.Firebase
@@ -31,25 +33,40 @@ import ua.dvoie.chat.ui.SettingsScreen
 import ua.dvoie.chat.ui.SetupScreen
 import ua.dvoie.chat.ui.SignInScreen
 
+/** Куди вести зі сповіщення, ярлика чи чужого застосунку: [id] приходить ззовні. null — такого місця немає. */
+internal fun routeOf(id: String): String? = when {
+    id == "@notes" -> "notes"
+    id == "@unheard" -> "unheard"
+    id.startsWith("@unheard:") -> id.removePrefix("@unheard:").takeIf(CHAT_ID::matches)?.let { "unheard/$it" }
+    id.startsWith("@notes:") -> id.removePrefix("@notes:").takeIf(CHAT_ID::matches)?.let { "notes/$it" }
+    else -> id.takeIf(CHAT_ID::matches)?.let { "chat/$it" }
+}
+// коса риска чи «?» у номері — маршруту немає, і навігація валила застосунок: будь-яка програма на телефоні могла це зробити (24.12.2026)
+private val CHAT_ID = Regex("[A-Za-z0-9_-]{1,300}")
+
 class MainActivity : androidx.fragment.app.FragmentActivity() {
     companion object {
         /** Чат, який треба відкрити після натискання на сповіщення. */
         val pendingChat = mutableStateOf<String?>(null)
-        /** Відкрито зі сповіщення про оновлення — одразу почати завантаження. */
+        /** Про сповіщення вже спитали. На весь процес: поворот екрана інакше питав би вдруге, а друге «ні» Android запам'ятовує назавжди. */
+        private var askedNotif = false
         /** Поділились з іншого застосунку — показати «Надіслати в…». */
         val pendingShare = mutableStateOf<ua.dvoie.chat.ui.ShareData?>(null)
     }
 
     private val notifPerm = registerForActivityResult(ActivityResultContracts.RequestPermission()) {}
+    override fun onDestroy() { ua.dvoie.chat.ui.Frames.stop(this); super.onDestroy() }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        ua.dvoie.chat.ui.Frames.opening(savedInstanceState != null)
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+        ua.dvoie.chat.ui.Frames.watch(this)
+        if (ua.dvoie.chat.data.Reports.looping) { startActivity(Intent(this, ua.dvoie.chat.ui.RecoveryActivity::class.java)); finish(); return }
         // Після перестворення (тема, поворот) чи з «Останніх» той самий інтент приходить ще раз —
         // не відкриваємо чат зі сповіщення повторно, інакше «Назад» повертає в нього знову.
         val fromHistory = intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0
         if (savedInstanceState == null && !fromHistory) handleIntent(intent)
-        if (Build.VERSION.SDK_INT >= 33) notifPerm.launch(Manifest.permission.POST_NOTIFICATIONS)
         // «Зупинити» в налаштуваннях телефона стирає будильники — ставимо знову й нагадуємо пропущене
         if (savedInstanceState == null) Repo.scope.launch { runCatching { ua.dvoie.chat.data.Reminders.restore(applicationContext) } }
 
@@ -63,6 +80,10 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
                 androidx.compose.runtime.LaunchedEffect(ua.dvoie.chat.ui.AppLock.enabled.value, ua.dvoie.chat.ui.AppLock.noScreenshots.value) { ua.dvoie.chat.ui.AppLock.applyWindow(this@MainActivity) }
                 androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.fillMaxSize()) {
                 val nav = rememberNavController()
+                androidx.compose.foundation.layout.Column(androidx.compose.ui.Modifier.fillMaxSize()) {
+                // Розмова триває, а екран інший — смужка вгорі; відступ під рядок стану тоді вже її, а не екрана
+                val talking = ua.dvoie.chat.call.CallStrip()
+                androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.weight(1f).then(if (talking) androidx.compose.ui.Modifier.consumeWindowInsets(androidx.compose.foundation.layout.WindowInsets.statusBars) else androidx.compose.ui.Modifier)) {
                 // Переходи — коротке згасання (NavFx у Feel.kt); «перелітання» аватара прибрано 08.12 на прохання власника.
                 // Прогнозований «назад» вимкнено (10.12, власник): анімація повернення до списку заважала; «назад» — те саме згасання.
                 NavHost(nav, startDestination = start,
@@ -93,35 +114,41 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
                     screen("notes") { ua.dvoie.chat.ui.NotesScreen(nav) }
                     screen("notes/{chat}") { ua.dvoie.chat.ui.NotesScreen(nav, it.arguments?.getString("chat")) }
                     screen("appearance") { ua.dvoie.chat.ui.AppearanceScreen(nav) }
+                    screen("space") { ua.dvoie.chat.ui.SpaceScreen(nav) }
                     screen("seal") { ua.dvoie.chat.ui.SealScreen(nav) }
                     screen("wishes") { ua.dvoie.chat.ui.WishesScreen(nav) }
                     screen("wishes/{chat}") { ua.dvoie.chat.ui.WishesScreen(nav, it.arguments?.getString("chat")) }
                     screen("map/{id}") { ua.dvoie.chat.geo.MapScreen(nav, it.arguments!!.getString("id")!!) }
                 }
+                } }
                 // Код під примусом / основний код перемкнули базу — заново відкриваємо список, щоб усе перечиталось з неї
-                val gen by Repo.dbGen.collectAsState()
-                androidx.compose.runtime.LaunchedEffect(gen) { if (gen > 0) runCatching { nav.navigate("chats") { popUpTo(0) } } }
+                ua.dvoie.chat.ui.FollowBase(nav)
+                // Вийшли, а екран тим часом перебудувався (поворот) — сам він до входу вже не поведе
+                val outs by Repo.outs.collectAsState()
+                androidx.compose.runtime.LaunchedEffect(outs) { if (outs > 0 && Firebase.auth.currentUser == null && nav.currentDestination?.route != "signin") runCatching { nav.navigate("signin") { popUpTo(0) } } }
                 // Відкрити чат зі сповіщення / ярлика — тут, а не в списку чатів: інакше, якщо чат уже був відкритий,
                 // перехід спрацьовував пізніше, коли людина натискала «Назад», і чат відкривався знову.
                 val pc = pendingChat.value
                 val cur by nav.currentBackStackEntryAsState()
                 val route = cur?.destination?.route
+                androidx.compose.runtime.LaunchedEffect(route) { if (route != null) { ua.dvoie.chat.data.Trail.add("screen $route"); ua.dvoie.chat.ui.Frames.at(route) } }
+                // Дозвіл на сповіщення — коли людина вже ввійшла й бачить чати: раніше вікно вискакувало поверх угоди, ще до знайомства, і «ні» лишалось назавжди
+                val invited = ua.dvoie.chat.data.Invite.asked.value != null   // спершу «Почати чат?», тоді системне вікно: разом вони накладались, і «ні» натискали не читаючи
+                androidx.compose.runtime.LaunchedEffect(route == "chats", ua.dvoie.chat.ui.AppLock.locked.value, invited) {
+                    if (route != "chats" || invited || ua.dvoie.chat.ui.AppLock.locked.value || Build.VERSION.SDK_INT < 33 || askedNotif) return@LaunchedEffect
+                    kotlinx.coroutines.delay(900); askedNotif = true
+                    if (androidx.core.content.ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) notifPerm.launch(Manifest.permission.POST_NOTIFICATIONS)
+                }
                 androidx.compose.runtime.LaunchedEffect(pc, route) {
                     val id = pc ?: return@LaunchedEffect
                     if (route == null || route in setOf("signin", "boot", "setup")) return@LaunchedEffect   // дочекаємось входу
                     pendingChat.value = null
                     if (route == "chat/{id}" && cur?.arguments?.getString("id") == id) return@LaunchedEffect   // уже тут
                     // над списком чатів рівно один екран: «Назад» одразу повертає до списку
-                    nav.navigate(when {
-                        id == "@notes" -> "notes"
-                        id == "@unheard" -> "unheard"
-                        id.startsWith("@unheard:") -> "unheard/" + id.removePrefix("@unheard:")
-                        id.startsWith("@notes:") -> "notes/" + id.removePrefix("@notes:")
-                        else -> "chat/$id"
-                    }) { popUpTo("chats"); launchSingleTop = true }
+                    nav.navigate(routeOf(id) ?: return@LaunchedEffect) { popUpTo("chats"); launchSingleTop = true }
                 }
-                if (!ua.dvoie.chat.ui.AppLock.locked.value) { ua.dvoie.chat.ui.ShareDialog(nav); with(ua.dvoie.chat.ui.SavedHint) { Overlay() } }
-                if (ua.dvoie.chat.ui.AppLock.locked.value) ua.dvoie.chat.ui.LockScreen()
+                if (!ua.dvoie.chat.ui.AppLock.covered) { ua.dvoie.chat.ui.ShareDialog(nav); ua.dvoie.chat.ui.InviteDialog(nav, route); with(ua.dvoie.chat.ui.SavedHint) { Overlay() } }
+                if (ua.dvoie.chat.ui.AppLock.covered) ua.dvoie.chat.ui.LockScreen()
                 // угода користувача — при першому вході (і при новій версії угоди)
                 if (!ua.dvoie.chat.ui.Agreement.ok()) ua.dvoie.chat.ui.AgreementScreen()
                 }
@@ -133,6 +160,7 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
         super.onStop()
         // Іконку стилю міняємо, коли застосунок іде у фон — лаунчер не закриє його посеред вибору
         if (!isChangingConfigurations && reallyLeft()) ua.dvoie.chat.ui.AppIcon.sync(this)
+        ua.dvoie.chat.ui.Window.refresh()
     }
 
     /**
@@ -150,10 +178,13 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
     }
 
     private fun handleIntent(i: Intent?) {
-        i?.getStringExtra("jump")?.let { ua.dvoie.chat.ui.ChatJump.pending = it }
+        if (i?.action == Intent.ACTION_VIEW) ua.dvoie.chat.data.Invite.nickOf(i.dataString)?.let { ua.dvoie.chat.data.Invite.keep(applicationContext, it) }
+        i?.getStringExtra("jump")?.let { ua.dvoie.chat.ui.ChatJump.pending = it; ua.dvoie.chat.ui.ChatJump.memory = i.getLongExtra("memory", 0L) }
         i?.getStringExtra("play")?.let { ua.dvoie.chat.media.PlaySoon.fromNotification(it, i.getBooleanExtra("ask", false)) }
         i?.getStringExtra("chatId")?.let { id ->
             pendingChat.value = id
+            if (i.hasExtra("call")) ua.dvoie.chat.ui.CallSoon.wanted = id to i.getBooleanExtra("call", false)
+            i.getStringExtra("sos")?.let { ua.dvoie.chat.ui.CallSoon.sos = id to it }   // саме нічого не надсилає — лише питає
             // «Приєднатися» в сповіщенні рації — лише якщо справді кликали
             if (i.getBooleanExtra("radio", false) && id in ua.dvoie.chat.call.Radio.invites) ua.dvoie.chat.call.Radio.joinAsked = id
         }

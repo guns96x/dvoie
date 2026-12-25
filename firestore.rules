@@ -78,11 +78,21 @@ service cloud.firestore {
       function d() { return request.resource.data; }
       function o() { return resource.data; }
       function changed() { return d().diff(o()).affectedKeys(); }
+      // «прочитано», «дійшло», «друкує…» — кожен лише за себе й лише такими, якими вони бувають (число; дія — коротке слово й число): інакше
+      // учасник малював би чужі галочки або роздув документ, який тягнуть телефони всіх. Прибрати чужу позначку може адмін
+      function was(f) { return o().get(f, {}); }
+      function now(f) { return d().get(f, {}); }
+      function swept(f) { return me() in o().admins && now(f).diff(was(f)).addedKeys().size() == 0 && now(f).diff(was(f)).changedKeys().size() == 0; }
+      function mine(f) { return now(f).diff(was(f)).affectedKeys().hasOnly([me()]); }
+      function own(f) { return !changed().hasAny([f]) || swept(f) || mine(f) && (!(me() in now(f)) || now(f)[me()] is number); }
+      function deed() { return !changed().hasAny(['act']) || swept('act') || mine('act') && (!(me() in now('act'))
+        || now('act')[me()].keys().hasOnly(['k', 't']) && now('act')[me()].k is string && now('act')[me()].k.size() <= 16 && now('act')[me()].t is number); }
       allow read: if signedIn() && me() in o().members;
       allow create: if signedIn() && gid.matches('^g[0-9a-f]{32}$')
+        && d().keys().hasOnly(['members', 'admins', 'owner', 'addAll', 'ts'])
         && d().owner == me() && me() in d().members && d().admins == [me()]
         && d().members.size() >= 2 && d().members.size() <= 50;
-      allow update: if signedIn() && me() in o().members && d().members.size() <= 50 && (
+      allow update: if signedIn() && me() in o().members && d().members.size() <= 50 && own('read') && own('readAt') && own('dlv') && own('typing') && deed() && (
         // адміни: склад, адміни, власник, налаштування (власника не може вилучити ніхто, крім нього самого)
         (me() in o().admins && changed().hasOnly(['members', 'admins', 'owner', 'addAll', 'read', 'readAt', 'dlv', 'typing', 'act'])
           && (o().owner in d().members || o().owner == me())
@@ -119,7 +129,7 @@ service cloud.firestore {
       // Перебрати конверти правила не можуть — розмір стримує межа документа Firestore (1 МБ).
       match /notes/{noteId} {
         function gnoteOk(d) {
-          return d.keys().hasOnly(['k', 'author', 'kind', 'ts', 'upd'])
+          return d.keys().hasOnly(['k', 'author', 'kind', 'ts', 'upd', 'al']) && d.get('al', false) is bool   // al — у списку є час: пуш терміновий
             && d.kind is string && d.kind.size() <= 16
             && d.k is map && d.k.size() <= 51 && me() in d.k;
         }
@@ -137,13 +147,27 @@ service cloud.firestore {
     match /chats/{chatId} {
       allow read: if signedIn() && me() in resource.data.members;
       allow create: if signedIn()
+        && request.resource.data.keys().hasOnly(['members'])
         && request.resource.data.members.size() == 2
         && me() in request.resource.data.members
         && chatId == request.resource.data.members[0] + '_' + request.resource.data.members[1]
         && request.resource.data.members[0] < request.resource.data.members[1];
-      // Учасники оновлюють лише службові поля (прочитано, доставлено, друкує, дзвінок).
+      // Учасники оновлюють лише службові поля, і кожен — лише своє: інакше співрозмовник міг би поставити «прочитано» за вас
+      // або роздути документ до мегабайта, який ваш телефон тягнув би при кожній зміні. Перелік — за всіма версіями з 2.12.1.
+      function d() { return request.resource.data; }
+      function changed() { return d().diff(resource.data).affectedKeys(); }
+      function quiet(f) { return !changed().hasAny([f]); }
+      function mine(f) { return d().get(f, {}).diff(resource.data.get(f, {})).affectedKeys().hasOnly([me()]); }
+      function gone(f) { return !(me() in d().get(f, {})); }
+      function time(f) { return quiet(f) || mine(f) && (gone(f) || d()[f][me()] is number); }
+      function flag(f) { return quiet(f) || mine(f) && (gone(f) || d()[f][me()] is bool); }
+      function sealed(f, max) { return quiet(f) || mine(f) && (gone(f) || env(d()[f][me()], max)); }
       allow update: if signedIn() && me() in resource.data.members
-        && request.resource.data.members == resource.data.members;
+        && d().members == resource.data.members
+        && changed().hasOnly(['np', 'gm', 'live', 'npOn', 'gmOn', 'read', 'readAt', 'dlv', 'typing', 'act'])
+        && time('read') && time('readAt') && time('dlv') && time('typing') && flag('npOn') && flag('gmOn')
+        && sealed('live', 4000) && sealed('np', 120000) && sealed('gm', 120000)
+        && (quiet('act') || mine('act') && (gone('act') || (d().act[me()].keys().hasOnly(['k', 't']) && d().act[me()].k is string && d().act[me()].k.size() <= 16 && d().act[me()].t is number)));
       allow delete: if false;
 
       // Повідомлення — лише шифротекст. Отримувач забирає й видаляє.
@@ -163,7 +187,7 @@ service cloud.firestore {
       // Спільні нотатки, списки, чеки, нагадування (зашифровані: копія для автора й для партнера).
       match /notes/{noteId} {
         function noteOk(d) {
-          return d.keys().hasOnly(['p', 'm', 'author', 'kind', 'ts', 'upd'])
+          return d.keys().hasOnly(['p', 'm', 'author', 'kind', 'ts', 'upd', 'al']) && d.get('al', false) is bool   // al — у списку є час: пуш терміновий
             && d.kind is string && d.kind.size() <= 16
             && env(d.p, 200000) && env(d.m, 200000);   // ~140 КБ тексту — з запасом для довгої нотатки чи списку
         }

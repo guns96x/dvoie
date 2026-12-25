@@ -2,7 +2,6 @@ package ua.dvoie.chat.ui
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.SizeTransform
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.animation.core.LinearEasing
@@ -98,7 +97,7 @@ fun RollingCount(n: Int, color: Color, size: TextUnit = 12.sp, weight: FontWeigh
     AnimatedContent(n, label = "count", transitionSpec = {
         val dir = if (targetState > initialState) 1 else -1
         (slideInVertically(spring(0.6f, 500f)) { it * dir } + fadeIn(tween(120))) togetherWith (slideOutVertically(tween(150)) { -it * dir } + fadeOut(tween(110))) using SizeTransform(clip = false)
-    }) { v -> Text(if (v > max) "$max+" else "$v", color = color, fontSize = size, fontWeight = weight, maxLines = 1) }
+    }) { v -> Text(if (v > max) "$max+" else "$v", color = color, fontSize = size, lineHeight = size * 1.35f, fontWeight = weight, maxLines = 1) }
 }
 
 /**
@@ -107,11 +106,25 @@ fun RollingCount(n: Int, color: Color, size: TextUnit = 12.sp, weight: FontWeigh
  */
 @Composable
 fun LiveTicks(status: Int, tint: Color, size: Int = 16) {
-    val seen = remember { intArrayOf(status) }
-    val one = remember { Animatable(if (status >= 1) 1f else 0f) }
-    val two = remember { Animatable(if (status >= 2) 1f else 0f) }
+    // Нерухомі — просто намальовані: у довгому чаті три анімації й корутина на кожне своє повідомлення гальмували гортання.
+    // Оживають лише ті, чий стан змінився на очах.
+    val born = remember { status }; val was = remember { tint }; val moved = remember { booleanArrayOf(false) }
+    if (status != born) moved[0] = true
+    if (moved[0]) return MovingTicks(born, was, status, tint, size)
+    if (status < 1) return StillTicks(status, tint, size)
+    val say = tickSay(status)
+    Canvas(Modifier.size(size.dp).semantics { contentDescription = say }) { ticks(status, 1f, if (status >= 2) 1f else 0f, tint) }
+}
+private fun tickSay(status: Int) = when (status) { 1 -> L("Надіслано"); 2 -> L("Доставлено"); else -> L("Прочитано") }
+
+@Composable
+private fun MovingTicks(born: Int, from: Color, status: Int, tint: Color, size: Int) {
+    val seen = remember { intArrayOf(born) }
+    val one = remember { Animatable(if (born >= 1) 1f else 0f) }
+    val two = remember { Animatable(if (born >= 2) 1f else 0f) }
     val y = remember { Animatable(0f) }
-    val color by animateColorAsState(tint, tween(260), label = "tick")
+    val color = remember { androidx.compose.animation.Animatable(from) }
+    LaunchedEffect(tint) { color.animateTo(tint, tween(260)) }
     LaunchedEffect(status) {
         val was = seen[0]; seen[0] = status
         if (was == status) return@LaunchedEffect
@@ -121,14 +134,16 @@ fun LiveTicks(status: Int, tint: Color, size: Int = 16) {
         if (status == 3) y.hop()
     }
     if (status < 1) return StillTicks(status, tint, size)
-    val say = when (status) { 1 -> L("Надіслано"); 2 -> L("Доставлено"); else -> L("Прочитано") }
-    Canvas(Modifier.size(size.dp).semantics { contentDescription = say }.hopLayer(y, 4.dp)) {
-        val u = this.size.width / 24f; val w = Stroke((if (status == 3) 2.8f else 2.1f) * u, cap = StrokeCap.Round)   // прочитане — ще й товстіше: сам колір не всім видно
-        val b = two.value
-        val dx = -2f * b
-        stroke(floatArrayOf(4f + dx, 12f, 9f + dx, 17f, 20f + dx, 6f), one.value, u, color, w)
-        if (b > 0f) stroke(floatArrayOf(13f, 16f, 14.5f, 17.5f, 22f, 10f), b.coerceAtMost(1f), u, color, w, shift = (b - 1f) * 3f)
-    }
+    val say = tickSay(status)
+    Canvas(Modifier.size(size.dp).semantics { contentDescription = say }.hopLayer(y, 4.dp)) { ticks(status, one.value, two.value, color.value) }
+}
+
+/** ✓ прокреслена на частку [one], друга — на [b]. */
+private fun DrawScope.ticks(status: Int, one: Float, b: Float, color: Color) {
+    val u = size.width / 24f; val w = Stroke((if (status == 3) 2.8f else 2.1f) * u, cap = StrokeCap.Round)   // прочитане — ще й товстіше: сам колір не всім видно
+    val dx = -2f * b
+    stroke(floatArrayOf(4f + dx, 12f, 9f + dx, 17f, 20f + dx, 6f), one, u, color, w)
+    if (b > 0f) stroke(floatArrayOf(13f, 16f, 14.5f, 17.5f, 22f, 10f), b.coerceAtMost(1f), u, color, w, shift = (b - 1f) * 3f)
 }
 
 /** Ламана з трьох точок, прокреслена на частку [p]. */
@@ -314,4 +329,9 @@ private fun Flying(f: EmojiFly.Flight, origin: () -> Offset) {
         scaleX = 1f - 0.34f * k + 0.25f * kotlin.math.sin(k * PI).toFloat(); scaleY = scaleX
         alpha = if (k == 0f) 0f else ((1f - k) * 6f).coerceIn(0f, 1f)
     })
+}
+
+internal fun Modifier.layoutTall(full: Dp, k: () -> Float) = this.layout { m, cs ->
+    val h = (full.toPx() * k().coerceAtLeast(0f)).toInt()
+    val p = m.measure(androidx.compose.ui.unit.Constraints.fixed(cs.maxWidth, h)); layout(p.width, h) { p.place(0, 0) }
 }

@@ -81,6 +81,8 @@ fun PickBar(pick: MsgPick, all: List<Msg>, chat: Chat?, nav: NavController, modi
     val scope = rememberCoroutineScope()
     val saver = ua.dvoie.chat.media.rememberSaver()
     var forward by remember { mutableStateOf<List<Msg>?>(null) }
+    var compare by remember { mutableStateOf<List<Msg>?>(null) }
+    compare?.let { (a, b) -> CompareScreen(a, b, ChatSafety.isSecure(a.chatId)) { compare = null } }
     BackHandler(pick.on) { pick.clear() }
     // від старого до нового — у такому порядку перешлеться й поділиться
     val list = all.filter { it.id in pick.ids }.distinctBy { it.id }.sortedBy { it.ts }
@@ -90,6 +92,7 @@ fun PickBar(pick: MsgPick, all: List<Msg>, chat: Chat?, nav: NavController, modi
             Act(Lu.X, L("Скасувати")) { pick.clear() }
             Box(Modifier.weight(1f)) { RollingCount(pick.ids.size, c.text, 18.sp) }
             extra(list)
+            if (list.size == 2 && list.all { it.type == "image" && !it.once && it.localPath?.let { p -> java.io.File(p).exists() } == true }) Act(Lu.Columns, L("Порівняти")) { Haptic.tick(v); compare = list }
             list.singleOrNull()?.let { m -> Act(Lu.MessageCircle, L("Показати в чаті")) { Haptic.tick(v); pick.clear(); openInChat(nav, m) } }
             val fwd = list.filter { Repo.canForward(it) }
             if (fwd.isNotEmpty()) Act(Lu.Forward, L("Переслати")) { Haptic.tick(v); forward = fwd }
@@ -101,8 +104,8 @@ fun PickBar(pick: MsgPick, all: List<Msg>, chat: Chat?, nav: NavController, modi
     }
     forward?.let { l ->
         ForwardDialog(chat?.chatId ?: "", l.size, onDismiss = { forward = null }) { to ->
-            Repo.forward(l, listOf(to)); forward = null; pick.clear()
-            Toast.makeText(ctx, L("Переслано"), Toast.LENGTH_SHORT).show()
+            Repo.forward(l, to); forward = null; pick.clear()
+            Toast.makeText(ctx, if (to.size > 1) L("Переслано в чати: {0}", to.size) else L("Переслано"), Toast.LENGTH_SHORT).show()
         }
     }
 }

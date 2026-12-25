@@ -25,6 +25,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
@@ -35,6 +36,7 @@ import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.addOutline
 import androidx.compose.ui.graphics.asAndroidPath
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
@@ -56,6 +58,11 @@ import kotlin.math.sin
 object Aurora {
     /** Лише для налагодження: вимкнути розмиття. */
     @JvmField var noHaze = false
+    /**
+     * Чи розмивати під склом. Android 8–11 цього не вміє, і крізь майже прозору шапку чату було видно повідомлення під нею. На Android 12 (31) бібліотека перемальовує скло
+     * перед кожним кадром: поки чат живий, процесор був зайнятий на 45 % замість 32 (емулятор, 25.12.2026). Тож там скло просто щільне: на око те саме.
+     */
+    val blurs = android.os.Build.VERSION.SDK_INT >= 32
     /** Лише для налагодження: без м'яких тіней (вимір плавності). */
     @JvmField var noShadow = false
     /** Лише для налагодження: імітувати абсолютну тишу під час запису. */
@@ -99,24 +106,26 @@ object Grain {
     val brush: ShaderBrush by lazy { ShaderBrush(ImageShader(tile, TileMode.Repeated, TileMode.Repeated)) }
 }
 
-/** Фон «Аврора». [variant] зсуває плями, щоб різні екрани не виглядали однаково. */
+/** Фон «Аврора». [variant] зсуває плями, щоб різні екрани не виглядали однаково. [hidden] — його все одно закриває своє фото чи шпалера: не малюємо й не рухаємо. */
 @Composable
-fun AuroraBackground(modifier: Modifier = Modifier, variant: Int = 0, content: @Composable BoxScope.() -> Unit = {}) {
+fun AuroraBackground(modifier: Modifier = Modifier, variant: Int = 0, hidden: Boolean = false, content: @Composable BoxScope.() -> Unit = {}) {
     val c = LocalChat.current
     val compact = androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp < 550
+    val stage = rememberStage(c)   // жива деталь стилю: оживає від дотику до вільного місця (ui/Life.kt)
     // сцена стилю: у списку — в шапці, у чаті — приглушено внизу; окремим шаром, щоб не перемальовувати
     val scene: @Composable BoxScope.() -> Unit = {
-        if (c.scenic) Spacer(if (variant == 0) Modifier.fillMaxWidth().height(if (compact) 100.dp else 216.dp).then(rememberScene(c, if (compact) .55f else 0f))
-            else Modifier.matchParentSize().then(rememberScene(c, if (c.horizon) .57f else .62f, .82f)))
+        if (hidden) Unit else if (c.scenic) Spacer(if (variant == 0) Modifier.fillMaxWidth().height(if (compact) 100.dp else 216.dp).then(rememberScene(c, if (compact) .55f else 0f, stage = stage))
+            else Modifier.matchParentSize().then(rememberScene(c, if (c.horizon) .57f else .62f, .82f, stage)))
+        else Spacer(Modifier.matchParentSize().then(rememberScene(c, stage = stage)))
     }
     if (c.horizon) {
-        Box(modifier.background(c.bg).wakes()) { scene(); content() }
+        Box(modifier.background(c.bg).wakes().touches(stage)) { scene(); content() }
         return
     }
     val cols = Aurora.blobs(c)
     val look = c.look
     val alpha = look?.blobAlpha ?: if (c.dark) 0.44f else 0.38f   // 10.12: спокійніше (було 0.62 / 0.5) — менше ряботи під текстом
-    val still = look != null && !look.animated
+    val still = hidden || look != null && !look.animated
     // Плями пливуть повільно (оберт — 30 с, до ~16 px/с): ~15 оновлень на секунду оку не відрізнити від 60,
     // а перемальовувати три великі градієнти на весь екран щокадру — зайва робота відеочипа й батарея.
     // Ніхто не торкався 20 с або енергозбереження — плями плавно спиняються ([Awake]) і екран не перемальовується зовсім.
@@ -135,9 +144,9 @@ fun AuroraBackground(modifier: Modifier = Modifier, variant: Int = 0, content: @
             kotlinx.coroutines.delay(60)
         }
     }
-    Box(modifier.background(Aurora.base(c)).wakes()) {
+    Box(modifier.background(Aurora.base(c)).wakes().touches(stage)) {
         // Плями — в окремому шарі: щокадрово перемальовується лише він, а не весь екран зі склом і тінями
-        Spacer(Modifier.matchParentSize().graphicsLayer().drawBehind {
+        if (!hidden) Spacer(Modifier.matchParentSize().graphicsLayer().drawBehind {
             val ph = if (still) 1f else phase.value
             val w = size.width; val h = size.height
             val spots = if (variant == 0) listOf(
@@ -167,7 +176,7 @@ fun AuroraBackground(modifier: Modifier = Modifier, variant: Int = 0, content: @
                 center = Offset(w / 2, h * 0.45f), radius = h * 0.75f))
         })
         // Фактура стилю (зерно, шкіра, сталь…) — нерухома, окремим шаром
-        Textures.brush(c)?.let { b ->
+        if (!hidden) Textures.brush(c)?.let { b ->
             Spacer(Modifier.matchParentSize().graphicsLayer(alpha = Textures.alpha(c)).background(b))
         }
         scene()   // над фактурою: на картинці вона лише каламутить
@@ -194,7 +203,10 @@ fun Modifier.glass(shape: Shape = Rd.l, strong: Boolean = false, depth: Dp = 0.d
         0f to (if (c.dark) Color.White.copy(alpha = 0.06f) else Color.White.copy(alpha = 0.35f)), 0.6f to Color.Transparent
     )
     val base = this.softShadow(shape, depth, Aurora.shadow(c)).clip(shape)
-    val filled = if (hz != null && android.os.Build.VERSION.SDK_INT >= 31)
+    // майже непрозоре скло розмиття однаково ховає — тоді не розмиваємо взагалі: під час гортання це половина поверхонь
+    // під склом рухаються повідомлення, а розмити їх нічим: крізь майже прозоре скло їх було б видно поверх напису
+    val filled = if (hz != null && !Aurora.blurs && fill.alpha < .9f) base.background(Aurora.base(c).copy(alpha = .95f)).background(fill)
+    else if (hz != null && fill.alpha < .9f)
         base.hazeEffect(hz, HazeStyle(
             backgroundColor = Aurora.base(c),
             tints = if (strong) listOf(HazeTint(fill))
@@ -227,6 +239,8 @@ else this.background(Aurora.base(c)).drawBehind {
  * Без картинок у застосунку і без навантаження під час гортання.
  */
 object Textures {
+    /** Намалювати фактуру стилю наперед і не в потоці екрана: шкіра «Бурбона» рахується десятки мілісекунд, і саме на першому кадрі. */
+    fun warm(c: ChatColors?) { kotlin.concurrent.thread(name = "texture", priority = Thread.NORM_PRIORITY - 1) { runCatching { brush(c ?: LightChat) } } }
     fun brush(c: ChatColors): ShaderBrush? = when (c.look?.texture ?: Texture.GRAIN) {
         Texture.GRAIN -> Grain.brush
         Texture.LEATHER -> leather
@@ -336,6 +350,15 @@ object Textures {
 }
 
 /**
+ * Обідок по краю форми, яку вже обрізано ([clip]): зовнішню половину лінії зріже сам обріз. Звичайний border для довільної форми (бульбашка з хвостиком) заводить
+ * картинку на всю бульбашку й малює її процесором на кожне перемальовування — на повний екран розмови це десяток таких за кадр (24.12.2026).
+ */
+internal fun Modifier.rim(shape: Shape, w: Dp, b: Brush): Modifier = drawWithCache {
+    val o = shape.createOutline(size, layoutDirection, this); val s = androidx.compose.ui.graphics.drawscope.Stroke(w.toPx() * 2)
+    onDrawWithContent { drawContent(); drawOutline(o, b, style = s) }
+}
+
+/**
  * М'яка тінь лише ЗОВНІ форми. Системна тінь (elevation) під напівпрозорим склом просвічує
  * прямокутними плямами — тому для скла малюємо власну: розмита копія форми трохи нижче,
  * а внутрішня частина вирізана.
@@ -355,14 +378,16 @@ fun Modifier.softShadow(shape: Shape, depth: Dp, color: Color): Modifier =
             else -> null
         }
         // далі від краю, ніж кут і розмиття, тінь уже рівна — там її можна тягти
-        val reach = if (rr == null) 0 else even(maxOf(rr.topLeftCornerRadius.x, rr.topRightCornerRadius.x, maxOf(rr.bottomLeftCornerRadius.x, rr.bottomRightCornerRadius.x)) + d * 2f + dy)
-        val sx = rr != null && size.width > reach * 2 + 8; val sy = rr != null && size.height > reach * 2 + 8
+        // бульбашка з хвостиком: не заокруглений прямокутник, але теж рівна посередині — маска й для неї спільна
+        val tail = if (rr == null && shape is BubbleShape) maxOf(shape.radius, 16f).dp.toPx() + TAIL.toPx() else 0f
+        val reach = if (rr == null) (if (tail > 0f) even(tail + d * 2f + dy) else 0) else even(maxOf(rr.topLeftCornerRadius.x, rr.topRightCornerRadius.x, maxOf(rr.bottomLeftCornerRadius.x, rr.bottomRightCornerRadius.x)) + d * 2f + dy)
+        val sx = reach > 0 && size.width > reach * 2 + 8; val sy = reach > 0 && size.height > reach * 2 + 8
         val tw = if (sx) reach * 2f + 8 else size.width; val th = if (sy) reach * 2f + 8 else size.height
-        val key = rr?.let { ShadeKey(it.topLeftCornerRadius.x, it.topRightCornerRadius.x, it.bottomRightCornerRadius.x, it.bottomLeftCornerRadius.x, d, tw, th) }
+        val key = rr?.let { ShadeKey(it.topLeftCornerRadius.x, it.topRightCornerRadius.x, it.bottomRightCornerRadius.x, it.bottomLeftCornerRadius.x, d, tw, th) } ?: if (tail > 0f) ShadeKey(0f, 0f, 0f, 0f, d, tw, th, shape) else null
         val mask = key?.let { shades.get(it) } ?: run {
             val p = androidx.compose.ui.graphics.Path()
             if (rr != null) p.addRoundRect(androidx.compose.ui.geometry.RoundRect(0f, 0f, tw, th, rr.topLeftCornerRadius, rr.topRightCornerRadius, rr.bottomRightCornerRadius, rr.bottomLeftCornerRadius))
-            else p.addOutline(outline)
+            else p.addOutline(if (tail > 0f) shape.createOutline(Size(tw, th), layoutDirection, this@drawWithCache) else outline)
             shade(p.asAndroidPath(), tw, th, d, dy, pad).also { if (key != null) shades.put(key, it) }
         }
         val tint = android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG).apply { this.color = color.toArgb() }
@@ -376,7 +401,7 @@ fun Modifier.softShadow(shape: Shape, depth: Dp, color: Color): Modifier =
 
 private const val SHADE_K = 0.5f   // маска в половинній роздільності, 1 байт на піксель: м'якій тіні досить
 
-private data class ShadeKey(val lt: Float, val rt: Float, val rb: Float, val lb: Float, val depth: Float, val w: Float, val h: Float)
+private data class ShadeKey(val lt: Float, val rt: Float, val rb: Float, val lb: Float, val depth: Float, val w: Float, val h: Float, val shape: Shape? = null)
 
 private val shades = object : android.util.LruCache<ShadeKey, android.graphics.Bitmap>(4 shl 20) {
     override fun sizeOf(key: ShadeKey, value: android.graphics.Bitmap) = value.allocationByteCount

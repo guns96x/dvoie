@@ -1,0 +1,9 @@
+# Сторона bob: одразу чує стиснуте, потім файл стає чітким — байт у байт як у alice
+expect alice Готуюсь @R
+send alice Готовий @R
+expectlite alice voice
+expectlite alice image
+send alice Обидва стиснуті @R
+expectclear alice voice
+expectclear alice image
+send alice Обидва чіткі @R

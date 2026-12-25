@@ -16,3 +16,4 @@ meshlabel bob Напряму @R
 meshair
 meshwait 0
 meshonly off
+meshagain bob Напряму @R

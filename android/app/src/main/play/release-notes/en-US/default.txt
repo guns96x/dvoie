@@ -1,6 +1,10 @@
-Security update. We recommend it to everyone, and to the people you talk to.
-If someone's security key changes, messages and calls with them stop until you confirm the new one. The security code is now made of digits: please compare it again.
-Google sign-in works on more phones, including Xiaomi with Android 17.
-Ticks are visible in every style. Messages deleted for everyone stay deleted.
-Music pauses during calls.
-More reliable on weak networks. Groups, downloads and location fixed.
+“Is everyone safe?”, “Home yet?”: answered with one tap, right from the notification.
+“Mom, pills at 9:00”: you'll know if she didn't confirm.
+Simple view for parents: big cards and buttons.
+Invite with a link or QR. Search all chats.
+See photos before sending. Your own names for people.
+“Window” widget and your photo as chat background.
+New phone? Messages come back after sign-in.
+Calls recover after a drop.
+No internet? Phone to phone.
+“Duo”: four games. Easier photo zoom.

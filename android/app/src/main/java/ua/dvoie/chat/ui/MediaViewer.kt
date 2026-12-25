@@ -1,6 +1,8 @@
 package ua.dvoie.chat.ui
 
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.layout.onSizeChanged
 import ua.dvoie.chat.L
 
 import androidx.compose.foundation.clickable
@@ -15,8 +17,6 @@ import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
-import androidx.compose.foundation.gestures.rememberTransformableState
-import androidx.compose.foundation.gestures.transformable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -61,7 +61,7 @@ import ua.dvoie.chat.media.Media
 import java.io.File
 import kotlin.math.abs
 
-/** Переглядач: гортання всіх фото й відео чату, щипок і подвійний тап для збільшення, свайп угору/вниз — закрити. */
+/** Переглядач: гортання всіх фото й відео чату, збільшення ([Zoom]), свайп угору/вниз — закрити. */
 @Composable
 fun MediaViewer(nav: NavController, msgId: String) {
     val ctx = LocalContext.current
@@ -93,9 +93,12 @@ fun MediaViewer(nav: NavController, msgId: String) {
     }
     val start = items.indexOfFirst { it.id == msgId }.coerceAtLeast(0)
     val pager = rememberPagerState(initialPage = start) { items.size }
+    val chat by produceState<ua.dvoie.chat.data.Chat?>(null, msgId) { value = Repo.dao.chat(items.first().chatId) }
     var showBar by remember { mutableStateOf(true) }
     var zoomed by remember { mutableStateOf(false) }
     val drag = remember { Animatable(0f) }
+    var past by remember { mutableStateOf(false) }   // відпустити зараз — закриється
+    val hv = androidx.compose.ui.platform.LocalView.current
     val closeAt = with(density) { 140.dp.toPx() }
     // за пальцем міняється щокадру — читаємо лише під час малювання
     val fade = { (1f - abs(drag.value) / (closeAt * 2.2f)).coerceIn(0f, 1f) }
@@ -105,15 +108,24 @@ fun MediaViewer(nav: NavController, msgId: String) {
         Modifier.fillMaxSize().drawBehind { drawRect(Color.Black, alpha = fade()) }
             .pointerInput(zoomed) {
                 if (zoomed) return@pointerInput
+                var at = 0f; var armed = true
                 detectVerticalDragGestures(
+                    onDragStart = { at = drag.value; armed = abs(at) < closeAt },
                     onDragEnd = {
+                        past = false
                         scope.launch {
-                            if (abs(drag.value) > closeAt) nav.back()
-                            else drag.animateTo(0f, spring(dampingRatio = 0.7f))
+                            if (abs(at) >= closeAt) nav.back()
+                            else drag.animateTo(0f, spring(0.72f, 500f))
                         }
                     },
-                    onDragCancel = { scope.launch { drag.animateTo(0f) } },
-                    onVerticalDrag = { ch, dy -> ch.consume(); scope.launch { drag.snapTo(drag.value + dy) } }
+                    onDragCancel = { past = false; scope.launch { drag.animateTo(0f, spring(0.72f, 500f)) } },
+                    onVerticalDrag = { ch, dy ->
+                        ch.consume(); at += dy; val v = at; scope.launch { drag.snapTo(v) }
+                        // межа, за якою фото закриється: один поштовх і напис; повернули — знову зведено
+                        if (abs(at) < closeAt * 0.86f) armed = true
+                        if (armed && abs(at) >= closeAt) { armed = false; Haptic.threshold(hv) }
+                        past = abs(at) >= closeAt
+                    }
                 )
             }
     ) {
@@ -131,29 +143,14 @@ fun MediaViewer(nav: NavController, msgId: String) {
                 if (pager.currentPage == page) { LaunchedEffect(m.id) { if (!m.fromMe) Repo.markPlayed(m.id) }; VideoPage(path) }
                 else AsyncImage(File(path), null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
             } else {
-                var scale by remember { mutableFloatStateOf(1f) }
-                var offset by remember { mutableStateOf(Offset.Zero) }
-                LaunchedEffect(pager.currentPage) { if (pager.currentPage != page) { scale = 1f; offset = Offset.Zero } }
-                LaunchedEffect(scale) { if (pager.currentPage == page) zoomed = scale > 1.01f }
-                val state = rememberTransformableState { z, pan, _ ->
-                    scale = (scale * z).coerceIn(1f, 6f)
-                    offset = if (scale > 1f) offset + pan else Offset.Zero
-                }
-                AsyncImage(
-                    File(path), null, contentScale = ContentScale.Fit,
-                    modifier = Modifier.fillMaxSize()
-                        .pointerInput(Unit) {
-                            detectTapGestures(
-                                onTap = { showBar = !showBar },
-                                onDoubleTap = { if (scale > 1f) { scale = 1f; offset = Offset.Zero } else scale = 2.5f }
-                            )
-                        }
-                        .transformable(state, canPan = { scale > 1.01f })
-                        .graphicsLayer { scaleX = scale; scaleY = scale; translationX = offset.x; translationY = offset.y }
-                )
+                val z = rememberZoom(path)
+                LaunchedEffect(z) { androidx.compose.runtime.snapshotFlow { z.on to pager.currentPage }.collect { (on, now) -> if (now == page) zoomed = on else z.reset() } }
+                ZoomPhoto(File(path), z, L("Фото")) { showBar = !showBar }
             }
         }
 
+        if (past) Text(L("Відпустіть, щоб закрити"), color = Color.White, fontSize = 14.sp, modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 18.dp)
+            .background(Color(0x99000000), androidx.compose.foundation.shape.CircleShape).padding(horizontal = 14.dp, vertical = 7.dp))
         if (showBar && calm) {
             val cur = items.getOrNull(pager.currentPage)
             Row(
@@ -162,18 +159,27 @@ fun MediaViewer(nav: NavController, msgId: String) {
             ) {
                 IconButton({ nav.back() }) { Icon(Lu.ChevronLeft, L("Назад"), tint = Color.White) }
                 Column(Modifier.weight(1f)) {
-                    Text(if (cur?.fromMe == true) L("Ви") else "", color = Color.White, fontSize = 16.sp)
+                    val group = remember(chat?.members) { chat?.takeIf { it.isGroup }?.let { ua.dvoie.chat.data.Groups.members(it) } }
+                    Text(if (cur == null) "" else if (cur.fromMe) L("Ви") else if (chat?.isGroup == true) memberName(group?.firstOrNull { it.uid == cur.sender }) else chat?.peerName.orEmpty(),
+                        color = Color.White, fontSize = 16.sp, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                     if (cur != null) Text("${dayLabel(cur.ts)}, ${timeOf(cur.ts)}", color = Color.White.copy(alpha = 0.7f), fontSize = 13.sp)
                 }
                 if (cur?.type == "image" && cur.localPath != null) IconButton({ editSrc = cur }) { Icon(Lu.Pencil, L("Редагувати"), tint = Color.White) }
-                if (cur != null) IconButton({ openInChat(nav, cur) }) { Icon(Lu.MessageCircle, L("Показати в чаті"), tint = Color.White) }
+                // дотик — показати в чаті, потримати — одразу відповісти на це фото
+                if (cur != null) Box(Modifier.size(48.dp).clip(androidx.compose.foundation.shape.CircleShape).combinedClickable(
+                    onClickLabel = L("Показати в чаті"), onLongClickLabel = L("Відповісти"),
+                    onLongClick = { if (!cur.once) { Haptic.long(hv); openInChat(nav, cur, reply = true) } }, onClick = { openInChat(nav, cur) }), contentAlignment = Alignment.Center) {
+                    Icon(Lu.MessageCircle, L("Показати в чаті"), tint = Color.White)
+                }
                 IconButton({ cur?.let { saver(listOf(it)) } }) { Icon(Lu.Download, L("Зберегти"), tint = Color.White) }
             }
-            if (items.size > 1) {
-                Text(
-                    L("{0} з {1}", pager.currentPage + 1, items.size), color = Color.White.copy(alpha = 0.85f), fontSize = 13.sp,
-                    modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 18.dp)
-                )
+            Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().navigationBarsPadding().padding(bottom = 18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                // підпис: у відео внизу свої кнопки — там він вище за них
+                cur?.takeIf { !it.once }?.text?.ifEmpty { null }?.let { said ->
+                    Text(RichText.plain(said, true), color = Color.White, fontSize = 16.sp, lineHeight = 21.sp, maxLines = 6, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = if (cur.type == "video") 74.dp else 10.dp).clip(Rd.s).background(Color(0x99000000)).padding(horizontal = 14.dp, vertical = 9.dp))
+                }
+                if (items.size > 1) Text(L("{0} з {1}", pager.currentPage + 1, items.size), color = Color.White.copy(alpha = 0.85f), fontSize = 13.sp)
             }
         }
     }
@@ -219,9 +225,14 @@ private fun VideoPage(path: String) {
     LaunchedEffect(controls, playing, drag) { if (controls && playing && drag == null) { kotlinx.coroutines.delay(3000); controls = false } }
     LaunchedEffect(hint) { if (hint != null) { kotlinx.coroutines.delay(700); hint = null } }
     androidx.compose.runtime.DisposableEffect(Unit) { onDispose { runCatching { vv?.stopPlayback() } } }
+    // Дзвінок, музика чи висмикнуті навушники забрали звук — пауза. Раніше відео грало далі поверх розмови
+    LaunchedEffect(vv) { ua.dvoie.chat.media.MediaFocus.owner.collect { if (it == "external") vv?.let { v -> if (v.isPlaying) { v.pause(); playing = false; controls = true } } } }
+    // Згорнули й повернулись: VideoView відкриває файл наново — раніше відео починалось спочатку й одразу зі звуком
+    var opened by remember { mutableStateOf(false) }
+    KeepScreen(playing)
 
-    fun toggle() { vv?.let { v -> if (v.isPlaying) v.pause() else v.start(); playing = v.isPlaying }; controls = true }
-    fun fmt(ms: Int): String { val s = ms / 1000; return "%d:%02d".format(s / 60, s % 60) }
+    fun toggle() { vv?.let { v -> if (v.isPlaying) v.pause() else { ua.dvoie.chat.media.MediaFocus.take("viewer"); v.start() }; playing = v.isPlaying }; controls = true }
+    fun fmt(ms: Int): String = durText(ms.toLong())
 
     androidx.compose.foundation.layout.Box(Modifier.fillMaxSize()) {
         ratio?.let { r ->
@@ -230,8 +241,9 @@ private fun VideoPage(path: String) {
                 VideoView(c).apply {
                     setVideoURI(Uri.fromFile(File(path)))
                     setOnPreparedListener { mp ->
-                        ua.dvoie.chat.media.AudioPlayer.pause(); ua.dvoie.chat.media.MediaFocus.take("viewer")
-                        dur = mp.duration; start(); playing = true
+                        dur = mp.duration
+                        if (!opened) { opened = true; ua.dvoie.chat.media.AudioPlayer.pause(); ua.dvoie.chat.media.MediaFocus.take("viewer"); start(); playing = true }
+                        else { seekTo(pos.coerceIn(0, dur.coerceAtLeast(0))); playing = false; controls = true }
                         mp.setOnInfoListener { _, what, _ ->
                             if (what == android.media.MediaPlayer.MEDIA_INFO_VIDEO_RENDERING_START) rendering = true
                             false

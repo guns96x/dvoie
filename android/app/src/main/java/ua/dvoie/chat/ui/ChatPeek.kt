@@ -71,8 +71,9 @@ import java.io.File
 /** Коротко, що це за повідомлення: у списку чатів, у «підгляданні». null — звичайний текст. */
 internal fun typeLabel(type: String?, text: String?, fromMe: Boolean, file: String?): String? = when (type) {
     "once" -> L("🔥 Одноразове повідомлення")
-    "image" -> L("Фото")
-    "video" -> L("Відео")
+    // з підписом — його й видно в списку чатів: «Фото» нічого не каже про те, що на ньому
+    "image" -> if (text.isNullOrEmpty()) L("Фото") else "📷 " + RichText.plain(text)
+    "video" -> if (text.isNullOrEmpty()) L("Відео") else "🎬 " + RichText.plain(text)
     "voice" -> L("Голосове")
     "round" -> L("Відеоповідомлення")
     "gif" -> "GIF"
@@ -89,7 +90,7 @@ internal fun typeLabel(type: String?, text: String?, fromMe: Boolean, file: Stri
  * Вміст одноразових і запечатаних капсул не показуємо; у чаті із забороною скріншотів вікно теж захищене.
  */
 @Composable
-fun ChatPeek(row: ChatRow, nav: NavController, onDismiss: () -> Unit, onMute: () -> Unit, onClear: () -> Unit) {
+fun ChatPeek(row: ChatRow, nav: NavController, onDismiss: () -> Unit, onMute: () -> Unit, onClear: () -> Unit, onRemove: () -> Unit = {}) {
     val c = LocalChat.current
     val ch = row.chat; val id = ch.chatId
     val ctx = LocalContext.current
@@ -137,6 +138,7 @@ fun ChatPeek(row: ChatRow, nav: NavController, onDismiss: () -> Unit, onMute: ()
                 MenuRow(if (ch.isGroup) Lu.Users else Lu.User, if (ch.isGroup) L("Про групу") else L("Профіль і медіа")) { open(if (ch.isGroup) "group/$id" else "peer/$id") }
                 MenuRow(Lu.HousePlus, L("Додати на робочий стіл")) { onDismiss(); Repo.scope.launch(kotlinx.coroutines.Dispatchers.Main) { Shortcuts.pin(ctx, id) } }
                 MenuRow(Lu.TrashTwo, L("Очистити історію"), MaterialTheme.colorScheme.error) { Haptic.tick(v); onClear() }
+                if (!ch.isGroup) MenuRow(Lu.X, L("Видалити чат"), MaterialTheme.colorScheme.error) { Haptic.tick(v); onRemove() }
             }
         }
     }
@@ -211,21 +213,21 @@ fun MuteDialog(chatId: String, onDone: () -> Unit) {
 
 /** «Очистити історію?» — у себе чи в обох. */
 @Composable
-fun ClearDialog(chatId: String, peerName: String?, onDone: () -> Unit) {
+fun ClearDialog(chatId: String, peerName: String?, remove: Boolean = false, onDone: () -> Unit) {
     val c = LocalChat.current
     var both by remember { mutableStateOf(false) }
     GlassDialog(
         onDismissRequest = onDone, containerColor = c.card,
-        title = { Text(L("Очистити історію?")) },
+        title = { Text(if (remove) L("Видалити чат?") else L("Очистити історію?")) },
         text = {
             Column {
-                Text(L("Усі повідомлення й медіа цього чату буде видалено з телефона."), color = c.secondary, fontSize = 14.sp)
+                Text(L("Усі повідомлення й медіа цього чату буде видалено з телефона.") + if (remove) " " + L("Чат зникне зі списку, а щойно вам напишуть — з'явиться знову.") else "", color = c.secondary, fontSize = 14.sp)
                 Row(Modifier.clickable { both = !both }, verticalAlignment = Alignment.CenterVertically) {
-                    Checkbox(both, { both = it }); Text(L("Також для {0}", peerName ?: L("співрозмовника")))
+                    Checkbox(both, { both = it }); Text(L("Стерти й у співрозмовника"))
                 }
             }
         },
-        confirmButton = { TextButton({ Repo.clearHistory(chatId, both); onDone() }) { Text(L("Очистити"), color = MaterialTheme.colorScheme.error) } },
+        confirmButton = { TextButton({ Repo.clearHistory(chatId, both) { if (remove) { Repo.saveDraft(chatId, ""); kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) { Prefs.setChatPin(chatId, false); Prefs.setGone(chatId, true) } } }; onDone() }) { Text(if (remove) L("Видалити") else L("Очистити"), color = MaterialTheme.colorScheme.error) } },
         dismissButton = { TextButton(onDone) { Text(L("Скасувати")) } }
     )
 }

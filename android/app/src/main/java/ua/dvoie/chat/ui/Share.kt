@@ -3,6 +3,7 @@ package ua.dvoie.chat.ui
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.heightIn
+import kotlinx.coroutines.launch
 import ua.dvoie.chat.L
 
 import android.content.Context
@@ -89,8 +90,18 @@ object Shortcuts {
         return out
     }
 
-    private suspend fun info(ctx: Context, c: Chat, rank: Int = 0): ShortcutInfoCompat {
-        val ic = icon(ctx, c)
+    private suspend fun info(ctx: Context, c: Chat, rank: Int = 0): ShortcutInfoCompat = build(ctx, c, icon(ctx, c), rank)
+
+    /**
+     * Сповіщення-«розмова» (Android 11+): система показує його окремо вгорі, з обличчям, і дозволяє позначити важливим, — але лише якщо в чату є ярлик.
+     * Немає — ставимо з готовим обличчям [face] (мережі тут не чекаємо).
+     */
+    fun ensure(ctx: Context, c: Chat, face: Bitmap) {
+        if (Build.VERSION.SDK_INT < 30) return
+        runCatching { if (ShortcutManagerCompat.getDynamicShortcuts(ctx).none { it.id == id(c.chatId) }) ShortcutManagerCompat.pushDynamicShortcut(ctx, build(ctx, c, IconCompat.createWithBitmap(face), 4)) }
+    }
+
+    private fun build(ctx: Context, c: Chat, ic: IconCompat, rank: Int): ShortcutInfoCompat {
         return ShortcutInfoCompat.Builder(ctx, id(c.chatId))
             .setRank(rank)
             .setShortLabel(c.peerName.ifBlank { L("Чат") })
@@ -103,11 +114,13 @@ object Shortcuts {
             .build()
     }
 
+    /** Що вже віддано системі: п'ять чатів по три її виклики на кожне повернення до списку — а міняється там щось раз на тиждень. */
+    private val published = java.util.concurrent.ConcurrentHashMap<String, String>()
     /** Оновити ярлики (викликається, коли завантажився список чатів). */
     suspend fun publish(ctx: Context, chats: List<Chat>) {
         // Перші — найсвіжіші: саме їх система показує в рядку контактів меню «Поділитися»
         // чат перевіряємо щоразу: поки малювали значок, могли ввести код під примусом — справжнього контакта вже не показуємо
-        chats.take(5).forEachIndexed { i, c -> runCatching { val s = info(ctx, c, i); if (Repo.dao.chat(c.chatId) != null) ShortcutManagerCompat.pushDynamicShortcut(ctx, s) } }
+        chats.take(5).forEachIndexed { i, c -> val sig = "$i|${c.peerName}|${c.peerPhoto}"; if (published[c.chatId] != sig) runCatching { val s = info(ctx, c, i); if (Repo.dao.chat(c.chatId) != null) { ShortcutManagerCompat.pushDynamicShortcut(ctx, s); published[c.chatId] = sig } }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it } }
     }
 
     /**
@@ -115,6 +128,7 @@ object Shortcuts {
      * [pinned] — зробити його недійсним (лише після стирання; під примусом сірий значок лише привернув би увагу).
      */
     fun forget(ctx: Context, pinned: Boolean) {
+        published.clear()
         val all = ShortcutManagerCompat.getShortcuts(ctx, ShortcutManagerCompat.FLAG_MATCH_DYNAMIC or ShortcutManagerCompat.FLAG_MATCH_CACHED or ShortcutManagerCompat.FLAG_MATCH_PINNED).map { it.id }
         runCatching { ShortcutManagerCompat.removeAllDynamicShortcuts(ctx) }
         if (all.isEmpty()) return
@@ -164,13 +178,24 @@ object Shortcuts {
 
     /** Надіслати поділене в чат. */
     fun send(ctx: Context, chatId: String, s: ShareData) {
+        ua.dvoie.chat.data.Metrics.count("share_in")
         used(ctx, chatId)
         // фото й відео — разом (у чаті стануть альбомом), решта — файлами
-        val (media, files) = s.uris.partition { u -> ctx.contentResolver.getType(u).orEmpty().let { it.startsWith("image/") || it.startsWith("video/") } }
+        val (media, files) = s.uris.partition { u -> ua.dvoie.chat.media.Media.mimeOf(ctx, u).orEmpty().let { it.startsWith("image/") || it.startsWith("video/") } }
         if (media.isNotEmpty()) Repo.sendAlbum(chatId, media, null)
         files.forEach { Repo.sendMedia(chatId, it, "file", null) }
         s.text?.let { Repo.sendText(chatId, it, null) }
     }
+}
+
+/** Копія чужого файлу з його справжньою назвою: за нею потім упізнаємо й тип. */
+private fun copyIn(ctx: Context, u: Uri, dir: java.io.File): Uri {
+    val cr = ctx.contentResolver; dir.mkdirs()
+    val name = runCatching { cr.query(u, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { if (it.moveToFirst()) it.getString(0) else null } }.getOrNull()?.replace('/', '_')?.take(120).orEmpty()
+    val ext = android.webkit.MimeTypeMap.getSingleton().getExtensionFromMimeType(cr.getType(u).orEmpty())
+    val f = java.io.File(dir, name.ifEmpty { "file" }.let { if (it.contains('.') || ext == null) it else "$it.$ext" })
+    try { cr.openInputStream(u)!!.use { i -> f.outputStream().use { i.copyTo(it) } } } catch (e: Exception) { f.delete(); throw e }   // забракло місця — недописане не лишаємо
+    return Uri.fromFile(f)
 }
 
 /** Діалог «Надіслати в…» поверх будь-якого екрана, коли з іншого застосунку натиснули «Поділитися» → Dvoie. */
@@ -179,51 +204,41 @@ fun ShareDialog(nav: NavController) {
     val s = MainActivity.pendingShare.value ?: return
     val ctx = LocalContext.current
     val c = LocalChat.current
-    val all by remember(Repo.dao) { Repo.dao.chatRows() }.collectAsState(initial = emptyList())
-    val rows = all.filter { ua.dvoie.chat.data.Groups.canSendTo(it.chat) }
-    fun go(chatId: String) {
+    val loaded by remember(Repo.dao) { Repo.dao.chatRows() }.collectAsState(initial = null)
+    val all = loaded.orEmpty()
+    val rows = remember(all) { all.filter { ua.dvoie.chat.data.Groups.canSendTo(it.chat) } }
+    fun go(to: List<String>) {
         MainActivity.pendingShare.value = null
-        Shortcuts.send(ctx, chatId, s)
-        nav.navigate("chat/$chatId") { popUpTo("chats"); launchSingleTop = true }
+        // Кільком: читати чужі файли Android дозволяє, лише поки відкрито цей екран, а черга йде довше — людина повертається в галерею, і решті «не вдалося відкрити фото».
+        // Тож спершу одна копія до себе, тоді розсилаємо
+        if (to.size == 1) Shortcuts.send(ctx, to[0], s) else Repo.scope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            val app = ctx.applicationContext; val dir = java.io.File(app.cacheDir, "shared/${System.nanoTime()}").apply { mkdirs() }
+            val own = s.copy(uris = s.uris.mapIndexed { i, u -> ua.dvoie.chat.data.withFallback(u) { copyIn(app, u, java.io.File(dir, "$i")) } })
+            to.forEach { Shortcuts.send(app, it, own) }
+        }
+        if (to.size == 1) nav.navigate("chat/${to[0]}") { popUpTo("chats"); launchSingleTop = true }
+        else android.widget.Toast.makeText(ctx, L("Надсилаю в чати: {0}", to.size), android.widget.Toast.LENGTH_SHORT).show()
     }
     // Прямий вибір контакту з рядка «Поділитися» — одразу надсилаємо.
     val direct = s.chatId?.takeIf { id -> rows.any { it.chat.chatId == id } }
     if (direct != null) {
-        androidx.compose.runtime.LaunchedEffect(s) { go(direct) }
+        androidx.compose.runtime.LaunchedEffect(s) { go(listOf(direct)) }
         return
     }
-    val what = buildList {
-        val imgs = s.uris.count { (ctx.contentResolver.getType(it) ?: "").startsWith("image/") }
-        val vids = s.uris.count { (ctx.contentResolver.getType(it) ?: "").startsWith("video/") }
+    // Тип кожного файла питаємо в іншого застосунку — раз і не в потоці екрана: сто фото з галереї — це триста запитів на кожну перебудову
+    val types by androidx.compose.runtime.produceState<List<String>?>(null, s) {
+        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { s.uris.map { u -> runCatching { ctx.contentResolver.getType(u) }.getOrNull().orEmpty() } }
+    }
+    val what = if (types == null) "…" else buildList {
+        val imgs = types.orEmpty().count { it.startsWith("image/") }
+        val vids = types.orEmpty().count { it.startsWith("video/") }
         val files = s.uris.size - imgs - vids
         if (imgs > 0) add(L("{0} фото", imgs))
         if (vids > 0) add(L("{0} відео", vids))
         if (files > 0) add(L("{0} файл", files) + if (files in 2..4) L("и") else if (files > 4) L("ів") else "")
         if (s.text != null) add(L("текст"))
     }.joinToString(", ")
-    GlassDialog(
-        onDismissRequest = { MainActivity.pendingShare.value = null }, containerColor = c.card,
-        title = { Text(L("Надіслати: {0}", what)) },
-        text = {
-            Column {
-                s.text?.let { Text(it, color = c.secondary, fontSize = 13.sp, maxLines = 3, overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(bottom = 10.dp)) }
-                if (rows.isEmpty()) Text(L("Спершу увійдіть і почніть чат."), color = c.secondary)
-                // багато чатів — список гортається, а не вилазить за діалог (нижні раніше було не дістати)
-                Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
-                rows.forEach { r ->
-                    Row(Modifier.fillMaxWidth().clip(Rd.s).clickable { go(r.chat.chatId) }
-                        .background(c.list).padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Avatar(r.chat.peerName, r.chat.peerPhoto, r.chat.peerUid, 40.dp)
-                        Spacer(Modifier.width(12.dp))
-                        Text(r.chat.peerName, color = c.text, fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
-                    }
-                    Spacer(Modifier.padding(3.dp))
-                }
-                }
-            }
-        },
-        confirmButton = {},
-        dismissButton = { TextButton({ MainActivity.pendingShare.value = null }) { Text(L("Скасувати")) } }
-    )
+    ChatsDialog(L("Надіслати: {0}", what), "", head = {
+        s.text?.let { Text(it, color = c.secondary, fontSize = 13.sp, maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(bottom = 10.dp)) }
+    }, onDismiss = { MainActivity.pendingShare.value = null }) { go(it) }
 }

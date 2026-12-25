@@ -31,7 +31,7 @@ class EditorTest {
         val f = File(InstrumentationRegistry.getInstrumentation().targetContext.cacheDir, "editor.jpg")
         f.outputStream().use { Bitmap.createBitmap(4000, 3000, Bitmap.Config.ARGB_8888).compress(Bitmap.CompressFormat.JPEG, 90, it) }
         var out: File? = null
-        rule.setContent { ua.dvoie.chat.ui.DvoieTheme { ua.dvoie.chat.ui.ImageEditor(f, {}, { out = it }) } }
+        rule.setContent { ua.dvoie.chat.ui.DvoieTheme { ua.dvoie.chat.ui.ImageEditor(f, {}) { out = it } } }
         repeat(3) { rule.waitText(t("Повернути")).performClick() }          // картинка ще вантажиться
         repeat(9) { rule.waitText(t("Повернути")).performClick(); rule.waitForIdle(); Thread.sleep(250) }
         rule.waitDesc(t("Скасувати крок")).performClick()
@@ -42,10 +42,37 @@ class EditorTest {
     }
 }
 
+/** Код під примусом вводять на очах: замок зникає лише тоді, коли справжнього списку на екрані вже немає, — кадр за кадром. */
+@RunWith(AndroidJUnit4::class)
+class TurnTest {
+    @get:Rule val rule = createEmptyComposeRule()
+    @Test fun realChatsNeverFlash() {
+        val lock = InstrumentationRegistry.getInstrumentation().targetContext.getSharedPreferences("lock", 0); val L = ua.dvoie.chat.ui.AppLock
+        J.launchFake().use {
+            try {
+                rule.waitText("Оксана"); L.setPin("1111"); L.setDuress("2222"); L.locked.value = true; rule.waitText(t("Введіть код")); rule.mainClock.autoAdvance = false
+                for (code in listOf("2222", "1111")) {
+                    L.locked.value = true; repeat(3) { rule.mainClock.advanceTimeByFrame() }
+                    assertTrue(L.check(code)); val decoy = Repo.inDecoy; var open = 0
+                    for (i in 0 until 400) {
+                        rule.mainClock.advanceTimeByFrame(); Thread.sleep(4)
+                        val pad = rule.onAllNodesWithText(t("Введіть код")).fetchSemanticsNodes().isNotEmpty(); val real = rule.onAllNodesWithText("Оксана", substring = true).fetchSemanticsNodes().isNotEmpty()
+                        assertTrue("кадр $i після коду $code: замка вже немає, а справжній чат видно", pad || !decoy || !real); if (!pad && ++open > 30) break
+                    }
+                    assertTrue("застосунок відкрився", open > 0)
+                }
+            } finally { rule.mainClock.autoAdvance = true; if (Repo.inDecoy) Repo.leaveDecoy(); L.disable(); lock.edit().clear().commit() }
+        }
+    }
+}
+
 /** Поворот екрана посеред правки: надсилання змінює те саме повідомлення, а не створює нове. */
 @RunWith(AndroidJUnit4::class)
 class RotateEditTest {
     @get:Rule val rule = createEmptyComposeRule()
+
+    /** Перед цим за той самий сеанс побували під кодом під примусом: поворот однаково лишає в чаті. Раніше викидав на список, і правка губилась. */
+    @Test fun editSurvivesRecreateAfterDecoy() { Repo.enterDecoy(); Repo.leaveDecoy(); editSurvivesRecreate() }
 
     @Test fun editSurvivesRecreate() {
         val dao = Repo.dao; val n = System.currentTimeMillis() % 100_000
@@ -60,7 +87,7 @@ class RotateEditTest {
             rule.onAllNodes(hasSetTextAction())[0].performTextReplacement(now)
             val before = mine().size
             s.recreate()
-            rule.waitText(now); Thread.sleep(800)
+            runCatching { rule.waitText(now) }.onFailure { J.shot("rotate_lost"); throw AssertionError("після повороту правки не видно (знімок rotate_lost)", it) }; Thread.sleep(800)
             rule.waitDesc(t("Зберегти")).performClick()   // саме «Зберегти»: режим правки пережив поворот
             runCatching { rule.waitUntil(J.WAIT) { runBlocking { dao.msg(id) }?.text == now } }
                 .onFailure { J.shot("rotate_edit"); throw AssertionError("правка не дійшла: ${mine().take(3).map { it.id + "=" + it.text }}", it) }

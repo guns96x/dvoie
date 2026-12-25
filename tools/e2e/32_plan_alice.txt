@@ -1,0 +1,22 @@
+# «Коли можемо всі» й «Хто за що». Сторона alice: питає в групі й особисто, бачить відповіді всіх і хто поставив реакцію
+group План-@R bob,cat
+expectgroup План-@R 3
+plan g:План-@R Коли @R
+plananswer g:План-@R 0ff0 Коли @R
+expectplan g:План-@R 3 8-9 Коли @R
+expectnamed g:План-@R 2 🍕 Коли @R
+react g:План-@R 🍣 Коли @R
+send g:План-@R Передумай @R
+expectplan g:План-@R 3 - Коли @R
+expectnamed g:План-@R 1 🍕 Коли @R
+gmiss g:План-@R bob
+plananswer g:План-@R 0f00 Коли @R
+plananswer g:План-@R 0001 Коли @R
+sleep 4
+gmiss off
+expect g:План-@R Боб дізнався @R
+fwd g:План-@R bob Коли @R
+plan bob Удвох @R
+expectplan bob 1 4-7 Удвох @R
+plananswer bob 00f8 Удвох @R
+expectplan bob 2 4-7 Удвох @R

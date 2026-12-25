@@ -243,19 +243,25 @@ object IncomingUi {
                 ctx, 3, Intent(ctx, CallActionReceiver::class.java).setAction("decline"),
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
             )
-            val person = Person.Builder().setName(name).setImportant(true).build()
+            // обличчя впізнають швидше за ім'я; з кешу це частки секунди, а без мережі — кружок з літерами
+            // …але дзвінок не чекає: фото не взялось за пів секунди — дзвонимо без нього
+            val face = chat?.let { kotlinx.coroutines.withTimeoutOrNull(500) { runCatching { ua.dvoie.chat.push.Notifier.avatar(ctx, it) }.getOrNull() } }
+            val person = Person.Builder().setName(name).setImportant(true).apply { if (face != null) setIcon(androidx.core.graphics.drawable.IconCompat.createWithBitmap(face)) }.build()
             // Тихий режим (і дзвінкам не дозволено дзвонити): без мелодії, вібрації й повноекранного виклику — лише в шторці
             val quiet = ua.dvoie.chat.ui.Quiet.silenceCalls()
             val fg = Repo.foreground
             val n = NotificationCompat.Builder(ctx, if (quiet) ua.dvoie.chat.ui.Quiet.channel(ctx) else ua.dvoie.chat.ui.Sounds.channel(ctx, ua.dvoie.chat.ui.Sounds.CALL, inc.chatId))
                 .setSmallIcon(R.drawable.ic_notif)
                 .setColor(0xFF7C5CFF.toInt())
-                .setContentTitle(name)
+                .setContentTitle(name)   // guard:notif хто дзвонить, має бути видно завжди: інакше не вирішити, чи відповідати
                 .setContentText(if (inc.video) L("Вхідний відеодзвінок") else L("Вхідний дзвінок"))
-                .setStyle(NotificationCompat.CallStyle.forIncomingCall(person, decline, answer).setIsVideo(inc.video))
                 .setCategory(NotificationCompat.CATEGORY_CALL)
                 .setPriority(if (quiet) NotificationCompat.PRIORITY_LOW else NotificationCompat.PRIORITY_MAX)
-                .apply { if (!quiet) setFullScreenIntent(full, true) }
+                // Вигляд дзвінка Android 12+ приймає лише разом із повноекранним викликом, інакше відкидає сповіщення зовсім: у тихому режимі вхідного не було видно ніде (24.12.2026)
+                .apply {
+                    if (quiet) { addAction(0, L("Відхилити"), decline); addAction(0, L("Прийняти"), answer) }
+                    else setStyle(NotificationCompat.CallStyle.forIncomingCall(person, decline, answer).setIsVideo(inc.video)).setFullScreenIntent(full, true)
+                }
                 .setSilent(quiet || fg)
                 .setContentIntent(full)
                 .setOngoing(true)
@@ -263,10 +269,16 @@ object IncomingUi {
                 .setTimeoutAfter(50_000)
                 .build()
             if (!quiet && !fg) n.flags = n.flags or Notification.FLAG_INSISTENT
-            try { NotificationManagerCompat.from(ctx).notify(NID, n) } catch (_: SecurityException) {}
-            // Якщо застосунок відкритий — одразу показуємо екран дзвінка й дзвонимо самі
-            if (fg) {
-                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) { Ringer.start(ctx, inc.chatId) }
+            // поки малювали, той, хто дзвонив, міг покласти слухавку — інакше телефон дзвонив би ще 50 секунд у порожнечу
+            fun gone() = CallManager.incoming.value?.callId != inc.callId
+            if (gone()) return@launch
+            try { NotificationManagerCompat.from(ctx).notify(NID, n) } catch (_: SecurityException) {} catch (e: Exception) { Repo.logError("call-show", e) }   // не показалось — екран дзвінка однаково відкриваємо
+            if (gone()) { cancel(ctx); return@launch }
+            // Якщо застосунок відкритий — одразу показуємо екран дзвінка й дзвонимо самі. «Поклав слухавку» приходить у тому ж головному потоці: перевіряємо тут, інакше мелодія,
+            // запущена вже після відбою, грала б без кінця
+            if (fg) kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                if (gone()) { cancel(ctx); return@withContext }
+                Ringer.start(ctx, inc.chatId)
                 ctx.startActivity(Intent(ctx, CallActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             }
         }
@@ -289,6 +301,7 @@ class CallActionReceiver : BroadcastReceiver() {
 class CallService : Service() {
     companion object {
         const val CH_ONGOING = "call_ongoing"
+        private const val NID = 4242
         fun start(ctx: Context, video: Boolean) {
             val i = Intent(ctx, CallService::class.java).putExtra("video", video)
             ContextCompat.startForegroundService(ctx, i)
@@ -299,13 +312,33 @@ class CallService : Service() {
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
-    override fun onDestroy() { started = false; super.onDestroy() }
+    override fun onDestroy() { started = false; watch?.cancel(); super.onDestroy() }
+
+    private var watch: kotlinx.coroutines.Job? = null
+    /** Сповіщення розмови: з ким, обличчя, скільки триває — Android показує це й у рядку стану. Доки не з'ясували, хто це, — просте [plain]. */
+    private fun dress(plain: () -> NotificationCompat.Builder, hang: PendingIntent) {
+        watch?.cancel()
+        val s = CallManager.session.value ?: return
+        watch = Repo.scope.launch(kotlinx.coroutines.Dispatchers.Main) {
+            val chat = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { Repo.dao.chat(s.chatId) } ?: return@launch
+            val face = if (ua.dvoie.chat.ui.Prefs.notifLevel() > 1) null else kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { ua.dvoie.chat.push.Notifier.avatar(applicationContext, chat) }.getOrNull() }
+            val who = Person.Builder().setName(ua.dvoie.chat.ui.Prefs.shown(chat.peerName)).setImportant(true).apply { if (face != null) setIcon(androidx.core.graphics.drawable.IconCompat.createWithBitmap(face)) }.build()
+            s.phase.collect { p ->
+                if (p == CallSession.Phase.Ended || !started) return@collect
+                val b = plain().setStyle(NotificationCompat.CallStyle.forOngoingCall(who, hang)).clearActions()
+                if (p == CallSession.Phase.Active) b.setWhen(s.startedAt.value).setShowWhen(true).setUsesChronometer(true)
+                    .setContentText(L("Натисніть, щоб повернутися")) else b.setContentText(if (p == CallSession.Phase.Ringing) L("Виклик…") else L("З'єднання…"))
+                // такий вигляд система дозволяє лише службі на передньому плані; не дозволила — лишається просте сповіщення
+                runCatching { NotificationManagerCompat.from(this@CallService).notify(NID, b.build()) }.onFailure { Repo.logError("call-notif", it) }
+            }
+        }
+    }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val video = intent?.getBooleanExtra("video", false) ?: false
         val open = PendingIntent.getActivity(this, 10, Intent(this, CallActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         val hang = PendingIntent.getBroadcast(this, 11, Intent(this, CallActionReceiver::class.java).setAction("hangup"), PendingIntent.FLAG_IMMUTABLE)
-        val n = NotificationCompat.Builder(this, CH_ONGOING)
+        fun plain() = NotificationCompat.Builder(this, CH_ONGOING)
             .setSmallIcon(R.drawable.ic_notif)
             .setColor(0xFF7C5CFF.toInt())
             .setContentTitle(if (video) L("Відеодзвінок Dvoie") else L("Дзвінок Dvoie"))
@@ -314,14 +347,13 @@ class CallService : Service() {
             .addAction(0, L("Завершити"), hang)
             .setOngoing(true)
             .setCategory(NotificationCompat.CATEGORY_CALL)
-            .build()
         var type = ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
         if (video && ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
             type = type or ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA
         }
-        runCatching { ServiceCompat.startForeground(this, 4242, n, type) }
+        runCatching { ServiceCompat.startForeground(this, NID, plain().build(), type) }
             .onFailure { Repo.logError("call-fgs", it) }
-        started = true
+        started = true; dress(::plain, hang)
         if (CallManager.session.value == null) stopSelf()
         return START_NOT_STICKY
     }
@@ -443,16 +475,18 @@ private fun InCall(s: CallSession, chat: Chat?) {
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) { while (true) { now = System.currentTimeMillis(); delay(500) } }
     val remoteCam by s.remoteCamera.collectAsState()
-    val notice by s.notice.collectAsState()
+    val notice by s.notice.collectAsState(); val micDead by s.micDead.collectAsState()
+    val weak by s.weak.collectAsState()
+    LaunchedEffect(weak) { if (weak) Haptic.threshold(view) }
     DisposableEffect(camOn, remoteCam, speaker, headset) { activity.proximity(!camOn && !remoteCam && !speaker && headset == null); onDispose { } }
     LaunchedEffect(remoteCam) { if (remoteCam && !s.video) Haptic.confirm(view) }
     LaunchedEffect(notice) { if (notice != null) { delay(6000); s.notice.value = null } }
-    LaunchedEffect(phase) { if (phase == CallSession.Phase.Active) Haptic.confirm(view) }
+    LaunchedEffect(phase) { if (phase == CallSession.Phase.Active && (remoteCam && remote != null)) Haptic.confirm(view) }   // без відео — у мить, коли дуги зійшлись
 
     val status = when (phase) {
         CallSession.Phase.Ringing -> L("Виклик…")
         CallSession.Phase.Connecting -> L("З'єднання…")
-        CallSession.Phase.Active -> durText(now - started)
+        CallSession.Phase.Active -> if (weak) L("Зв'язок урвався, відновлюємо…") else durText(now - started)
         CallSession.Phase.Ended -> when (s.endReason) {
             "busy_remote" -> L("Зайнято")
             "declined_remote" -> L("Дзвінок відхилено")
@@ -475,13 +509,16 @@ private fun InCall(s: CallSession, chat: Chat?) {
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             if (!showRemote) {
-                Avatar(chat?.peerName ?: "", chat?.peerPhoto, s.peerUid, 120.dp)
+                Box(contentAlignment = Alignment.Center) {
+                    Avatar(chat?.peerName ?: "", chat?.peerPhoto, s.peerUid, 120.dp)
+                    ua.dvoie.chat.ui.CallArcs(phase == CallSession.Phase.Active, 120.dp) { Haptic.confirm(view) }
+                }
                 Spacer(Modifier.height(22.dp))
             }
             Text(chat?.peerName ?: "", color = Color.White, fontSize = if (showRemote) 18.sp else 28.sp, fontWeight = FontWeight.SemiBold)
             Spacer(Modifier.height(6.dp))
             Text(status, color = Color.White.copy(alpha = 0.8f), fontSize = 15.sp)
-            val hint = notice ?: if (showRemote && !camOn) L("Вас не видно — ваша камера вимкнена") else null
+            val hint = if (micDead) L("Мікрофон зайнятий іншим застосунком — вас не чути") else notice ?: if (showRemote && !camOn) L("Вас не видно — ваша камера вимкнена") else null
             if (hint != null) {
                 Spacer(Modifier.height(10.dp))
                 Text(hint, color = Color.White, fontSize = 13.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
@@ -497,9 +534,37 @@ private fun InCall(s: CallSession, chat: Chat?) {
             ) { VideoView(local, mirror = front, modifier = Modifier.fillMaxSize(), overlay = true) }
         }
         CallBar(muted, canVideo, camOn, speaker, headset != null, Modifier.align(Alignment.BottomCenter),
-            onMute = { Haptic.tick(view); s.toggleMute() }, onCamera = { Haptic.tick(view); activity.camera(s, !camOn) }, onSwitch = { Haptic.tick(view); s.switchCamera() },
+            onMute = { if (muted) Haptic.tick(view) else Haptic.confirm(view); s.toggleMute() }, onCamera = { Haptic.tick(view); activity.camera(s, !camOn) }, onSwitch = { Haptic.tick(view); s.switchCamera() },
             onSpeaker = { Haptic.tick(view); s.toggleSpeaker() }, onEnd = { Haptic.reject(view); s.hangup("hangup") })
     }
+}
+
+/**
+ * Розмова триває, а людина вийшла з її екрана (дивиться чат, шукає адресу): смужка вгорі — з ким, скільки, і дотик повертає назад.
+ * Раніше повернутись можна було лише через сповіщення. true — смужку видно.
+ */
+@Composable
+fun CallStrip(): Boolean {
+    val s by CallManager.session.collectAsState()
+    val phase = s?.phase?.collectAsState()?.value
+    val on = s != null && phase != CallSession.Phase.Ended && !ua.dvoie.chat.ui.AppLock.covered
+    val ctx = androidx.compose.ui.platform.LocalContext.current; val view = androidx.compose.ui.platform.LocalView.current
+    val last = remember { arrayOfNulls<CallSession>(1) }; if (on) last[0] = s
+    androidx.compose.animation.AnimatedVisibility(on, enter = androidx.compose.animation.expandVertically() + androidx.compose.animation.fadeIn(), exit = androidx.compose.animation.shrinkVertically() + androidx.compose.animation.fadeOut()) {
+        val x = last[0] ?: return@AnimatedVisibility
+        val chat by produceState<Chat?>(null, x.chatId) { value = Repo.dao.chat(x.chatId) }
+        val from by x.startedAt.collectAsState(); val weak by x.weak.collectAsState()
+        var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+        LaunchedEffect(Unit) { while (true) { now = System.currentTimeMillis(); delay(1000) } }
+        Row(Modifier.fillMaxWidth().background(if (weak) Color(0xFFC77A12) else Color(0xFF1E9E5A)).clickable(onClickLabel = L("Повернутися до розмови")) { Haptic.tick(view); ctx.startActivity(Intent(ctx, CallActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+            .statusBarsPadding().padding(horizontal = 16.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(ua.dvoie.chat.ui.Lu.Phone, null, tint = Color.White, modifier = Modifier.size(17.dp)); Spacer(Modifier.width(10.dp))
+            Text(chat?.peerName ?: "", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            Text(if (weak) L("Відновлюємо…") else if (from > 0) durText(now - from) else if (phase == CallSession.Phase.Ringing) L("Виклик…") else L("З'єднання…"), color = Color.White, fontSize = 14.sp, maxLines = 1)
+            Spacer(Modifier.width(10.dp)); Text(L("Повернутися"), color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+        }
+    }
+    return on
 }
 
 /** Кнопки розмови. Місце ділиться порівну: інакше з великим шрифтом останній — «Завершити» — його не лишалось. */
@@ -511,15 +576,15 @@ internal fun CallBar(muted: Boolean, canVideo: Boolean, camOn: Boolean, speaker:
         modifier.fillMaxWidth().navigationBarsPadding().padding(bottom = 40.dp, start = 12.dp, end = 12.dp),
         horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically
     ) {
-        CallButton(if (muted) ua.dvoie.chat.ui.Lu.MicOff else ua.dvoie.chat.ui.Lu.Mic, if (muted) L("Увімк. мік") else L("Вимк. мік"),
-            if (muted) Color.White else off, iconTint = if (muted) dark else Color.White, modifier = Modifier.weight(1f), onClick = onMute)
+        CallButton(ua.dvoie.chat.ui.Lu.Mic, slash = muted, label = if (muted) L("Увімк. мік") else L("Вимк. мік"),
+            bg = if (muted) Color.White else off, iconTint = if (muted) dark else Color.White, modifier = Modifier.weight(1f), onClick = onMute)
         if (canVideo) {
             CallButton(if (camOn) ua.dvoie.chat.ui.Lu.VideoOff else ua.dvoie.chat.ui.Lu.Video, if (camOn) L("Вимк. відео") else L("Увімк. відео"),
                 if (camOn) Color.White else off, iconTint = if (camOn) dark else Color.White, modifier = Modifier.weight(1f), onClick = onCamera)
             if (camOn) CallButton(ua.dvoie.chat.ui.Lu.SwitchCamera, L("Перемкнути"), off, modifier = Modifier.weight(1f), onClick = onSwitch)
         }
         CallButton(if (speaker) ua.dvoie.chat.ui.Lu.VolumeTwo else ua.dvoie.chat.ui.Lu.PhoneCall,
-            if (speaker) L("Динамік") else if (headset) L("Навушники") else L("Телефон"),
+            if (!speaker && headset) L("Навушники") else L("Динамік"),   // назва кнопки не міняється, увімкнено — видно з підсвічування
             if (speaker) Color.White else off, iconTint = if (speaker) dark else Color.White, modifier = Modifier.weight(1f), onClick = onSpeaker)
         CallButton(ua.dvoie.chat.ui.Lu.PhoneOff, L("Завершити"), Color(0xFFFF4D67), modifier = Modifier.weight(1f), onClick = onEnd)
     }
@@ -549,13 +614,16 @@ private fun VideoView(track: VideoTrack, mirror: Boolean, modifier: Modifier, ov
 
 @Composable
 private fun CallButton(
-    icon: ImageVector, label: String, bg: Color, big: Boolean = false, iconTint: Color = Color.White, modifier: Modifier = Modifier, onClick: () -> Unit,
+    icon: ImageVector, label: String, bg: Color, big: Boolean = false, iconTint: Color = Color.White, modifier: Modifier = Modifier, slash: Boolean? = null, onClick: () -> Unit,
 ) {
     Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
         Box(
             Modifier.size(if (big) 76.dp else 60.dp).clip(CircleShape).background(bg).clickable(onClick = onClick),
             contentAlignment = Alignment.Center
-        ) { Icon(icon, label, tint = iconTint, modifier = Modifier.size(if (big) 34.dp else 26.dp)) }
+        ) {
+            Icon(icon, label, tint = iconTint, modifier = Modifier.size(if (big) 34.dp else 26.dp))
+            if (slash != null) ua.dvoie.chat.ui.Slash(slash, iconTint, 26.dp)
+        }
         Spacer(Modifier.height(6.dp))
         // один рядок: з великим шрифтом підписи відбирали місце в сусідів, і «Завершити» зникала
         Text(label, color = Color.White.copy(alpha = 0.85f), fontSize = 12.sp, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)

@@ -1,0 +1,13 @@
+# Сторона bob
+expect alice Питання готові @R
+send alice Я тут @R
+answerq alice 👍 Купити хліба @R?
+sleep 6
+answerq alice 👎 Купити хліба @R?
+expect g:Своє-@R Усі тут @R
+expectnoname g:Своє-@R Козак
+answerq g:Своє-@R 👍 Усі цілі @R?
+expect alice Записала @R
+expectcare alice do Ліки @R
+didnote alice Ліки @R
+send alice Прийнято @R

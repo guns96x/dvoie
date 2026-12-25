@@ -1,0 +1,8 @@
+expect alice Граймо @R
+send alice Чекаю @R
+duoaccept alice
+expectduo 0 море
+duomove 0 потяг
+expectduo 1 Одеса
+duomove 1 одеса
+expectduoover

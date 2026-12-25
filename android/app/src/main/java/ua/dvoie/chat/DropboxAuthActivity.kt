@@ -26,7 +26,7 @@ class DropboxAuthActivity : Activity() {
         Repo.scope.launch {
             val r = runCatching { withContext(Dispatchers.IO) { BackupDest.Dropbox.finishAuth(app, code) } }
             withContext(Dispatchers.Main) {
-                Toast.makeText(app, r.exceptionOrNull()?.message ?: L("Dropbox підключено"), Toast.LENGTH_LONG).show()
+                Toast.makeText(app, r.exceptionOrNull()?.let { ua.dvoie.chat.data.human(it, "dropbox") } ?: L("Dropbox підключено"), Toast.LENGTH_LONG).show()
             }
         }
         startActivity(android.content.Intent(this, MainActivity::class.java).addFlags(android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP or android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP))

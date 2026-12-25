@@ -11,9 +11,11 @@ T="${3:-180}"
 # @R у сценарії — мітка прогону (однакова для всіх сторін: E2E_RUN=... перед запуском), щоб тексти не збігались зі старими
 R="${E2E_RUN:-$(date +%H%M%S)}"
 # Доставити й звірити: якщо служба adb саме перезапускається, інакше повторився б попередній сценарій із чужим результатом (22.12.2026)
-want=$(sed "s/@R/$R/g" "$2" | tr -d '\r' | md5sum | cut -c1-32); got=""
+# E2E_LANE=2 — друга смуга (lanes.sh): ті самі сценарії, але інші люди (alice2, bob2, cat2), щоб дві смуги на одному сервері не заважали одна одній
+L="${E2E_LANE:-}"; script() { sed -E "s/@R/$R/g; s/\\b(alice|bob|cat|Alice|Bob|Cat)\\b/\\1$L/g" "$1" | tr -d '\r'; }
+want=$(script "$2" | md5sum | cut -c1-32); got=""
 for i in 1 2 3 4 5; do
-  sed "s/@R/$R/g" "$2" | tr -d '\r' | "$ADB" shell "run-as $P --user $U sh -c 'cat > files/e2e.txt; echo > files/e2e.out'" 2>/dev/null
+  script "$2" | "$ADB" shell "run-as $P --user $U sh -c 'cat > files/e2e.txt; echo > files/e2e.out'" 2>/dev/null
   got=$("$ADB" shell "run-as $P --user $U cat files/e2e.txt" 2>/dev/null | tr -d '\r' | md5sum | cut -c1-32)
   [ "$got" = "$want" ] && break; sleep 2
 done

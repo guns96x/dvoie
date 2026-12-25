@@ -16,6 +16,7 @@ import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
@@ -103,7 +104,7 @@ class GestureTest {
                 }
                 runCatching {
                     runBlocking<Unit> { if (Repo.dao.insert(m) == -1L) Repo.dao.update(m) }
-                    rule.waitUntil("${m.id}: не з'явилось", J.WAIT) { runCatching { row().fetchSemanticsNode() }.isSuccess }
+                    rule.waitUntil("${m.id}: не з'явилось", J.WAIT) { rule.onAllNodesWithTag("msg:${m.id}", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
                     rule.waitForIdle()
                     row().performTouchInput { click(side()) }; menu("${m.id} дотик збоку")
                     row().performTouchInput { doubleClick(side()) }
@@ -114,6 +115,8 @@ class GestureTest {
                     rule.waitDesc(L("Скасувати")).performClick()
                     if (m.id in tapOpensMenu) { row().performTouchInput { click(body()) }; menu("${m.id} дотик по бульбашці") }
                 }.onFailure { e ->
+                    if (e !is AssertionError && e !is androidx.compose.ui.test.ComposeTimeoutException) throw e   // зламався сам екран — далі йшли б уже наслідки
+                    android.util.Log.e("GestureTest", m.id, e)   // перша помилка важливіша за падіння, яке вона тягне за собою
                     problems += "${m.id}: ${e.message?.lineSequence()?.firstOrNull()}"
                     repeat(2) { if (shown(L("Видалити")) || rule.hasDesc(L("Меню повідомлення"))) back() }
                 }
@@ -123,6 +126,27 @@ class GestureTest {
             ctx.mainExecutor.execute { Prefs.setDoubleTap("❤️") }
         }
         assertTrue(problems.joinToString("\n"), problems.isEmpty())
+    }
+
+    /**
+     * Рядки з вбудованим View (кружечок) з'являються й зникають, поки фокус у полі вводу. Android шукає, куди подіти фокус, посеред розкладки списку:
+     * так у Compose псувалась таблиця рядка («pending composition has not been applied», «moveSlotGapTo», 23.12.2026). -e bypass true — як було.
+     */
+    @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
+    @Test fun rowsWithViewsComeAndGo() {
+        if (InstrumentationRegistry.getArguments().getString("bypass") != null) androidx.compose.ui.ComposeUiFlags.isBypassUnfocusableComposeViewEnabled = InstrumentationRegistry.getArguments().getString("bypass") == "true"
+        val round = cases().first { it.type == "round" }; val ids = (1..4).map { "GTv$it" }
+        J.launchFake().use {
+            rule.waitText("Оксана").performClick(); rule.waitUntil(J.WAIT) { rule.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().isNotEmpty() }
+            rule.onAllNodes(hasSetTextAction())[0].performClick(); rule.waitForIdle()
+            try { repeat(25) { n ->
+                runBlocking<Unit> { ids.forEachIndexed { i, id -> val m = round.copy(id = id, fromMe = i % 2 == 0, ts = System.currentTimeMillis() + i); if (Repo.dao.insert(m) == -1L) Repo.dao.update(m) } }
+                Thread.sleep(if (n % 3 == 0) 30L else 160L)
+                runBlocking<Unit> { ids.shuffled(java.util.Random(n.toLong())).forEach { id -> Repo.dao.msg(id)?.let { Repo.dao.update(it.copy(deleted = true)) }; Thread.sleep(12) } }
+                Thread.sleep(if (n % 2 == 0) 20L else 140L)
+            }; rule.waitForIdle(); assertTrue(rule.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().isNotEmpty()) }
+            finally { runBlocking<Unit> { ids.forEach { id -> Repo.dao.msg(id)?.let { Repo.dao.update(it.copy(deleted = true)) } } } }
+        }
     }
 
     private fun find(text: String): AccessibilityNodeInfo? =
@@ -163,11 +187,12 @@ class GestureTest {
 
     /** Налаштування → «Розповісти про Dvoie»: запрошення з посиланням на сайт справді доходить до іншого застосунку. */
     @Test fun inviteFromSettings() {
-        J.launchFake("start" to "settings").use {
+        J.launchFake("start" to "settings").use { sc ->
             // не performScrollTo: до рядка треба менше пів шапки, вона доїжджає назад, і той гортав би безкінечно
-            val row = rule.waitText(L("Розповісти про Dvoie"))
+            val row = rule.waitText(L("Запросити в Dvoie"))
             rule.onRoot().performTouchInput { swipeUp() }
-            val i = received(folderToo = false) { row.performClick() }
+            row.performClick(); rule.waitText(L("Моє посилання"))   // без входу посилання ще немає — саме надсилання перевіряємо окремо
+            val i = received(folderToo = false) { sc.onActivity { ua.dvoie.chat.ui.inviteToDvoie(it, null) } }
             assertEquals("text/plain", i.getStringExtra("type"))
             assertTrue("немає посилання: ${i.getStringExtra("text")}", i.getStringExtra("text").orEmpty().endsWith(ua.dvoie.chat.ui.SITE))
         }

@@ -116,8 +116,8 @@ fun ReportDialog(chatId: String, peerUid: String, peerName: String, onDismiss: (
                 busy = true
                 scope.launch {
                     runCatching { Blocks.report(chatId, peerUid, reason, comment, evidence) }
-                        .onSuccess { if (alsoBlock) Blocks.set(peerUid, true); Toast.makeText(ctx, L("Скаргу надіслано. Дякуємо"), Toast.LENGTH_SHORT).show(); onDismiss() }
-                        .onFailure { Toast.makeText(ctx, it.message ?: L("Не вдалося надіслати"), Toast.LENGTH_LONG).show() }
+                        .onSuccess { got -> if (alsoBlock) Blocks.set(peerUid, true); Toast.makeText(ctx, if (got) L("Скаргу надіслано. Дякуємо") else L("Збережено. Надішлемо, щойно з'явиться інтернет"), Toast.LENGTH_LONG).show(); onDismiss() }
+                        .onFailure { Toast.makeText(ctx, ua.dvoie.chat.data.human(it, "report-user"), Toast.LENGTH_LONG).show() }
                     busy = false
                 }
             }, enabled = !busy) { Text(L("Надіслати"), color = Color(0xFFE5484D), fontWeight = FontWeight.SemiBold) }

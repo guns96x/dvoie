@@ -79,10 +79,10 @@ private val LiveGreen = Color(0xFF2BB673)
 @Composable
 fun rememberRadioJoin(chatId: String): () -> Unit {
     val ctx = LocalContext.current
-    val perm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok -> if (ok) Radio.set(chatId, true) }
+    val perm = rememberAsk(L("Щоб говорити в рацію, потрібен доступ до мікрофона")) { Radio.set(chatId, true) }
     return {
         if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) Radio.set(chatId, true)
-        else perm.launch(Manifest.permission.RECORD_AUDIO)
+        else perm(listOf(Manifest.permission.RECORD_AUDIO))
     }
 }
 
@@ -198,7 +198,7 @@ private fun state(ch: Chat): String {
 /** Хто говорить зараз (наживо чи голосовим), інакше null. */
 @Composable
 private fun speaker(ch: Chat): String? {
-    val player by AudioPlayer.state.collectAsState()
+    val player by AudioPlayer.now.collectAsState()
     val all = names(ch)
     Radio.peers.entries.firstOrNull { it.value.talking }?.let { return all[it.key] ?: ch.peerName }
     return if (player.playing && player.chatId == ch.chatId) player.title.ifEmpty { ch.peerName } else null
@@ -230,13 +230,13 @@ fun RadioBar(ch: Chat) {
     val c = LocalChat.current
     val ctx = LocalContext.current
     val v = LocalView.current
-    val perm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
+    val perm = rememberAsk(L("Щоб говорити в рацію, потрібен доступ до мікрофона"))
     val who = speaker(ch)
     val talk = Radio.talking
 
     fun start(): Boolean {
         if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-            perm.launch(Manifest.permission.RECORD_AUDIO); return false
+            perm(listOf(Manifest.permission.RECORD_AUDIO)); return false
         }
         return Radio.press().also { if (it) Haptic.start(v) }
     }
@@ -251,7 +251,7 @@ fun RadioBar(ch: Chat) {
     }
     // Рація лежить на столі — кнопка весь час під рукою; малий заряд — екран гасне як завжди (звук однаково йде)
     val awake = Radio.myBattery.let { it.second || it.first !in 0..Radio.LOW }
-    DisposableEffect(awake) { val was = v.keepScreenOn; if (awake) v.keepScreenOn = true; onDispose { v.keepScreenOn = was } }
+    KeepScreen(awake)
     BackHandler { Radio.folded = true }
 
     val press = animateFloatAsState(if (talk) 1.08f else 1f, spring(0.55f, 500f), label = "ptt")

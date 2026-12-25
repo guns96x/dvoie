@@ -35,6 +35,7 @@ class VideoSwitchTest {
     private val early = mutableListOf<IceCandidate>()
     private var bReady = false
     private var oldPeer = false           // «стара версія»: сигналів про відео не знає
+    private var late: MutableList<JSONObject>? = null   // відповіді на пропозиції, які «ще в дорозі»
 
     private fun ice(j: JSONObject) = IceCandidate(j.optString("mid"), j.optInt("idx"), j.getString("c"))
 
@@ -43,15 +44,16 @@ class VideoSwitchTest {
             "offer" -> { b.acceptIncoming(j.getString("sdp"), early.toList()); bReady = true }
             "ice" -> if (bReady) b.onIce(ice(j)) else early.add(ice(j))
             "hangup" -> b.hangup("remote")
-            else -> if (!oldPeer) b.onVideoSignal(kind, j)
+            else -> if (!oldPeer) runCatching { b.onVideoSignal(kind, j) }   // у застосунку збій сигналу йде в журнал, а не валить розмову
         }
     }
     private fun toA(kind: String, j: JSONObject) = main.launch {
+        if (kind == "reanswer") late?.let { it += j; return@launch }
         when (kind) {
             "answer" -> a.onAnswer(j.getString("sdp"))
             "ice" -> a.onIce(ice(j))
             "hangup" -> a.hangup("remote")
-            else -> a.onVideoSignal(kind, j)
+            else -> runCatching { a.onVideoSignal(kind, j) }
         }
     }
 
@@ -120,6 +122,45 @@ class VideoSwitchTest {
         until("повернулись до голосу", 25) { !a.cameraOn.value && a.notice.value != null }
         assertEquals(CallSession.Phase.Active, a.phase.value)
     } }
+
+    /**
+     * Обрив у голосовій розмові: обоє просять новий шлях майже водночас, а відповідь на першу пропозицію ще в дорозі. Раніше друга виходила з іншим номером відеодоріжки,
+     * співрозмовник її відхиляв — і так до «З'єднання втрачено». Після відновлення в розмові все працює, зокрема відео.
+     */
+    @Test fun twoOffersInARow() = talk {
+        val held = mutableListOf<JSONObject>().also { late = it }; val again = JSONObject().put("n", 0)
+        withContext(Dispatchers.Main) { a.onVideoSignal("vagain", again) }; until("перша відповідь у дорозі") { held.size == 1 }
+        withContext(Dispatchers.Main) { a.onVideoSignal("vagain", again) }; until("і на другу теж відповіли", 10) { held.size == 2 }
+        late = null; held.forEach { toA("reanswer", it).join() }
+        assertEquals(CallSession.Phase.Active, a.phase.value); cam(b, true)
+        until("той, хто дзвонив, бачить відео") { a.remoteCamera.value && a.remoteVideo.value != null }; seen("кадри дійшли", a)
+    }
+
+    private suspend fun offerOf(id: String): String {   // справжня пропозиція від «іншого телефона»
+        var sdp = ""; val x = CallSession(ctx, "test", "me", id, video = false, outgoing = true, wire = { k, j -> if (k == "offer") sdp = j.getString("sdp") })
+        withContext(Dispatchers.Main) { x.startOutgoing() }; withContext(Dispatchers.Main) { x.hangup("remote") }; return sdp
+    }
+    private suspend fun sig(kind: String, id: String, j: JSONObject = JSONObject()) = withContext(Dispatchers.Main) { CallManager.dispatch("test", "bob", kind, id, false, System.currentTimeMillis(), j) }
+
+    /** Дзвонять одне одному водночас. Стара версія на наш дзвінок відповідає «зайнято», а сама дзвонить нам: приймаємо її дзвінок, а не показуємо обом «Зайнято». */
+    @Test fun callingEachOther() = runBlocking {
+        listOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO).forEach { inst.uiAutomation.grantRuntimePermission(ctx.packageName, it) }
+        val his = offerOf("his"); val f = CallManager::class.java.getDeclaredField("_session").apply { isAccessible = true }
+        a = CallSession(ctx, "test", "bob", "mine", video = false, outgoing = true, wire = { _, _ -> })
+        @Suppress("UNCHECKED_CAST") (f.get(CallManager) as MutableStateFlow<CallSession?>).value = a
+        try {
+            withContext(Dispatchers.Main) { a.startOutgoing() }; sig("offer", "his", JSONObject().put("sdp", his))
+            assertEquals("наш дзвінок ще триває", "mine", CallManager.session.value?.callId); assertEquals(null, CallManager.incoming.value)
+            sig("busy", "mine"); until("прийняли його дзвінок", 5) { CallManager.session.value?.callId == "his" }
+            assertEquals(CallSession.Phase.Ended, a.phase.value); until("з'єднуємось", 5) { CallManager.session.value?.phase?.value == CallSession.Phase.Connecting }
+        } finally { withContext(Dispatchers.Main) { CallManager.session.value?.hangup("remote"); a.hangup("remote") } }
+    }
+
+    /** У співрозмовника застосунок упав, і він набирає знову, поки ми рятуємо стару розмову: дзвонить, а не «Зайнято». */
+    @Test fun redialReplacesDeadCall() = talk {
+        sig("offer", "again", JSONObject().put("sdp", "x")); assertEquals(CallSession.Phase.Ended, a.phase.value); assertEquals("again", CallManager.incoming.value?.callId)
+        sig("hangup", "again"); assertEquals(null, CallManager.incoming.value)
+    }
 
     private companion object { val HOLD = (InstrumentationRegistry.getArguments().getString("hold") ?: "0").toLong() }
 }

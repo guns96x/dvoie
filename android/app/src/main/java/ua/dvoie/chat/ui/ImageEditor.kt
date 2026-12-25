@@ -79,7 +79,11 @@ import kotlin.math.min
  */
 object ImageEdit {
     sealed interface Op
-    class Stroke(val pts: MutableList<Offset>, val color: Int, val width: Float, val mosaic: Boolean) : Op
+    class Stroke(at: Offset, val color: Int, val width: Float, val mosaic: Boolean) : Op {
+        /** Шлях у частках картинки (0..1). Нова точка лише дописується: раніше на кожен рух пальця всі штрихи збирались наново, і довгий малюнок гальмував. */
+        val path = android.graphics.Path().apply { moveTo(at.x, at.y); lineTo(at.x + 1e-4f, at.y) }
+        fun to(o: Offset) { path.lineTo(o.x, o.y) }
+    }
     class Label(var text: String, val color: Int, var x: Float, var y: Float, val size: Float) : Op
 
     private const val MAX_SIDE = 2048
@@ -87,18 +91,19 @@ object ImageEdit {
     const val HISTORY = 6
 
     /** Робоча копія: не більше 2048 px по довшій стороні, з урахуванням повороту з EXIF. */
-    fun load(ctx: android.content.Context, src: Any): Bitmap? = runCatching {
+    fun load(ctx: android.content.Context, src: Any, side: Int = MAX_SIDE): Bitmap? = runCatching {
         val open = { when (src) { is File -> src.inputStream(); is Uri -> ctx.contentResolver.openInputStream(src)!!; else -> error("src") } }
         val b = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         open().use { BitmapFactory.decodeStream(it, null, b) }
         var sample = 1
-        while (max(b.outWidth, b.outHeight) / (sample * 2) >= MAX_SIDE) sample *= 2
+        while (max(b.outWidth, b.outHeight) / (sample * 2) >= side) sample *= 2
         var bmp = open().use { BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = sample; inMutable = true }) }!!
         val rot = runCatching { open().use { androidx.exifinterface.media.ExifInterface(it).rotationDegrees } }.getOrDefault(0)
         // степінь двійки зменшує грубо: 4000 px лишались 4000 (46 МБ на кожен поворот) — доводимо до межі точно
-        val k = MAX_SIDE.toFloat() / max(bmp.width, bmp.height)
+        val k = side.toFloat() / max(bmp.width, bmp.height)
         if (k < 1f) bmp = Bitmap.createScaledBitmap(bmp, (bmp.width * k).toInt().coerceAtLeast(1), (bmp.height * k).toInt().coerceAtLeast(1), true)
         if (rot != 0) bmp = Bitmap.createBitmap(bmp, 0, 0, bmp.width, bmp.height, Matrix().apply { postRotate(rot.toFloat()) }, true)
+        bmp = ua.dvoie.chat.media.Media.onWhite(bmp)   // результат — JPEG без прозорості: логотип чи знімок екрана ставав чорним
         if (!bmp.isMutable) bmp = bmp.copy(Bitmap.Config.ARGB_8888, true)
         bmp
     }.getOrNull()
@@ -119,7 +124,6 @@ object ImageEdit {
         ops.forEach { op ->
             when (op) {
                 is Stroke -> {
-                    if (op.pts.isEmpty()) return@forEach
                     val p = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                         style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND
                         strokeWidth = op.width * scale
@@ -130,26 +134,26 @@ object ImageEdit {
                         } else color = op.color
                     }
                     val path = android.graphics.Path()
-                    op.pts.forEachIndexed { i, o ->
-                        val x = dst.left + o.x * dst.width(); val y = dst.top + o.y * dst.height()
-                        if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
-                    }
-                    if (op.pts.size == 1) path.lineTo(dst.left + op.pts[0].x * dst.width() + 0.1f, dst.top + op.pts[0].y * dst.height())
+                    op.path.transform(Matrix().apply { setRectToRect(RectF(0f, 0f, 1f, 1f), dst, Matrix.ScaleToFit.FILL) }, path)
                     cv.drawPath(path, p)
                 }
                 is Label -> {
-                    val size = op.size * scale
+                    var size = op.size * scale
                     val x = dst.left + op.x * dst.width(); val y = dst.top + op.y * dst.height()
                     val tp = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                         textSize = size; typeface = android.graphics.Typeface.DEFAULT_BOLD; textAlign = Paint.Align.CENTER
                     }
+                    // кілька рядків — кількома рядками, а довгий — дрібніше: раніше виходив за край картинки й обрізався
+                    val lines = op.text.lines(); val wide = lines.maxOf { tp.measureText(it) }
+                    if (wide > dst.width() * 0.94f) { size *= dst.width() * 0.94f / wide; tp.textSize = size }
+                    fun put() = lines.forEachIndexed { i, s -> cv.drawText(s, x, y + size * 0.35f + (i - (lines.size - 1) / 2f) * size * 1.15f, tp) }
                     // обведення — щоб текст читався на будь-якому фоні
                     val dark = android.graphics.Color.luminance(op.color) > 0.5f
                     tp.style = Paint.Style.STROKE; tp.strokeWidth = size * 0.14f; tp.strokeJoin = Paint.Join.ROUND
                     tp.color = if (dark) 0xCC000000.toInt() else 0xE6FFFFFF.toInt()
-                    cv.drawText(op.text, x, y + size * 0.35f, tp)
+                    put()
                     tp.style = Paint.Style.FILL; tp.color = op.color
-                    cv.drawText(op.text, x, y + size * 0.35f, tp)
+                    put()
                 }
             }
         }
@@ -175,7 +179,7 @@ private val penColors = listOf(
 
 /** Повноекранний редактор. [src] — File або Uri. [onDone] отримує готовий файл. */
 @Composable
-fun ImageEditor(src: Any, onCancel: () -> Unit, onDone: (File) -> Unit) {
+fun ImageEditor(src: Any, onCancel: () -> Unit, /** false — правимо перед переглядом: кнопка каже «Готово», а не «Надіслати». */ send: Boolean = true, onDone: (File) -> Unit) {
     val ctx = LocalContext.current
     val view = LocalView.current
     val scope = rememberCoroutineScope()
@@ -223,6 +227,8 @@ fun ImageEditor(src: Any, onCancel: () -> Unit, onDone: (File) -> Unit) {
             busy = false
         }
     }
+    val pencil = remember { PencilSound() }   // шурхіт олівця під пальцем
+    androidx.compose.runtime.DisposableEffect(Unit) { onDispose { pencil.stop() } }
     fun undo() {
         if (busy) return
         Haptic.tick(view)
@@ -237,15 +243,18 @@ fun ImageEditor(src: Any, onCancel: () -> Unit, onDone: (File) -> Unit) {
             if (b == null) CircularProgressIndicator(Modifier.align(Alignment.Center), color = Color.White)
             else Canvas(
                 Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(start = 28.dp, end = 28.dp, top = 64.dp, bottom = 140.dp)
-                    .pointerInput(tool, b) {
+                    .pointerInput(tool, b, busy) {
+                        if (busy) return@pointerInput   // саме зберігаємо чи обрізаємо у фоні — той самий малюнок не чіпаємо
                         fun norm(o: Offset) = Offset(((o.x - dst.left) / dst.width()).coerceIn(0f, 1f), ((o.y - dst.top) / dst.height()).coerceIn(0f, 1f))
                         when (tool) {
                             Tool.BRUSH, Tool.HIDE -> detectDragGestures(
                                 onDragStart = { o ->
-                                    ops.add(ImageEdit.Stroke(mutableListOf(norm(o)), color,
+                                    ops.add(ImageEdit.Stroke(norm(o), color,
                                         if (tool == Tool.HIDE) width * 5.5f else width, tool == Tool.HIDE)); redraw++
+                                    if (tool == Tool.BRUSH) pencil.start(o.x, o.y)
                                 },
-                            ) { ch, _ -> ch.consume(); (ops.lastOrNull() as? ImageEdit.Stroke)?.pts?.add(norm(ch.position)); redraw++ }
+                                onDragEnd = { pencil.stop() }, onDragCancel = { pencil.stop() },
+                            ) { ch, _ -> ch.consume(); pencil.move(ch.position.x, ch.position.y, density); (ops.lastOrNull() as? ImageEdit.Stroke)?.to(norm(ch.position)); redraw++ }
                             Tool.CROP -> {
                                 var corner = -1
                                 detectDragGestures(onDragStart = { o ->
@@ -318,12 +327,14 @@ fun ImageEditor(src: Any, onCancel: () -> Unit, onDone: (File) -> Unit) {
                 Box(Modifier.size(44.dp).clip(CircleShape).background(Color(0xFF3D8BFF)).clickable(enabled = base != null && !busy) {
                     busy = true; Haptic.confirm(view)
                     scope.launch {
-                        val f = withContext(Dispatchers.Default) { ImageEdit.export(ctx, base!!, ops.toList()) }
-                        busy = false; onDone(f)
+                        // немає місця чи пам'яті — кажемо, а правки лишаються: раніше застосунок тут падав разом із ними
+                        val f = withContext(Dispatchers.Default) { runCatching { ImageEdit.export(ctx, base!!, ops.toList()) } }
+                        busy = false
+                        f.onSuccess(onDone).onFailure { android.widget.Toast.makeText(ctx, ua.dvoie.chat.data.human(it, "image-export"), android.widget.Toast.LENGTH_LONG).show() }
                     }
                 }, contentAlignment = Alignment.Center) {
                     if (busy) CircularProgressIndicator(Modifier.size(20.dp), color = Color.White, strokeWidth = 2.dp)
-                    else Icon(Lu.SendHorizontal, L("Надіслати"), tint = Color.White, modifier = Modifier.size(22.dp))
+                    else Icon(if (send) Lu.SendHorizontal else Lu.Check, if (send) L("Надіслати") else L("Готово"), tint = Color.White, modifier = Modifier.size(22.dp))
                 }
             }
 

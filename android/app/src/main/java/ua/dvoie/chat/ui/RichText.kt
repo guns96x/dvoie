@@ -29,12 +29,14 @@ object RichText {
     private val linkRegex = Regex(
         """(https?://\S+|www\.\S+)""" +
             """|([\w.+-]+@[\w-]+(?:\.[\w-]+)+)""" +
-            """|((?<![\w+])(?:\+?38[\s-]?)?\(?0\d{2}\)?[\s-]?\d{3}[\s-]?\d{2}[\s-]?\d{2}(?!\d))"""
+            """|((?<![\w+])(?:\+?38[\s-]?)?\(?0\d{2}\)?[\s-]?\d{3}[\s-]?\d{2}[\s-]?\d{2}(?!\d))""" +
+            """|((?<![\w+])\+\d(?:[\s()-]{0,2}\d){8,14}(?!\d))"""   // номер іншої країни — лише з «+»
     )
 
     private fun hrefFor(m: MatchResult, shown: String): String = when {
         m.groups[1] != null -> if (shown.startsWith("http")) shown else "https://$shown"
         m.groups[2] != null -> "mailto:$shown"
+        m.groups[4] != null -> "tel:+" + shown.filter { it.isDigit() }
         else -> {
             val d = shown.filter { it.isDigit() }
             "tel:" + if (d.startsWith("38")) "+$d" else "+38$d"
@@ -43,17 +45,36 @@ object RichText {
 
     private class Seg(val text: String, val styles: Set<Kind>)
 
+    private const val MARKS = "*_~`|"
+    /** Адреса: «__» усередині неї — частина адреси, а не курсив. «|» і «`» в адресах не бувають. */
+    private val address = Regex("""(?:https?://|www\.)[^\s|`]+|[\w.+-]+@[\w-]+(?:\.[\w-]+)+""")
+    /** Після позначки до кінця адреси — лише інші позначки й розділові: тоді вона закриває стиль навколо адреси («**https://…**.»). */
+    private const val TAIL = "*_~.,;:!?)»\"'"
+
     /** Розрізати текст на шматки з однаковим стилем. */
     private fun segments(src: String): List<Seg> {
+        if (src.isEmpty()) return emptyList()
+        if (src.none { it in MARKS }) return listOf(Seg(src, emptySet()))
+        val links = if ("://" in src || "www." in src || '@' in src) address.findAll(src).map { it.range }.toList() else emptyList()
+        /** Чи це справді позначка, а не шматок адреси. */
+        fun real(at: Int, k: Kind, open: Boolean): Boolean {
+            val l = links.firstOrNull { at in it } ?: return true
+            return open && src.substring((at + k.mark.length).coerceAtMost(l.last + 1), l.last + 1).all { it in TAIL }
+        }
+        fun paired(k: Kind, from: Int): Boolean {
+            var j = src.indexOf(k.mark, from); if (j == from) return false   // порожнє «****» — просто символи
+            while (j > 0) { if (real(j, k, true)) return true; j = src.indexOf(k.mark, j + 1) }
+            return false
+        }
         val segs = mutableListOf<Seg>()
         val active = linkedSetOf<Kind>()
         val buf = StringBuilder()
         var i = 0
         fun flush() { if (buf.isNotEmpty()) { segs += Seg(buf.toString(), active.toSet()); buf.clear() } }
         while (i < src.length) {
-            val k = Kind.entries.firstOrNull { src.startsWith(it.mark, i) }
+            val k = if (src[i] in MARKS) Kind.entries.firstOrNull { src.startsWith(it.mark, i) } else null
             // Позначка діє, лише якщо має пару (інакше це просто символи).
-            if (k != null && (k in active || src.indexOf(k.mark, i + k.mark.length) > i + k.mark.length)) {
+            if (k != null && real(i, k, k in active) && (k in active || paired(k, i + k.mark.length))) {
                 flush()
                 if (k in active) active.remove(k) else active.add(k)
                 i += k.mark.length
@@ -127,12 +148,17 @@ object RichText {
         return Result(withMentions, spoilers)
     }
 
-    /** Текст без розмітки (для сповіщень, списку чатів, копіювання). Спойлери ховаються. */
+    /**
+     * Текст без розмітки (для сповіщень, списку чатів, копіювання). Спойлери ховаються. Зникають лише позначки, що справді діють, — рівно як у бульбашці:
+     * раніше «Копіювати» викидало ВСІ ** __ || `, і скопійований пароль чи команда були зіпсовані.
+     */
     fun plain(src: String, hideSpoilers: Boolean = true): String {
-        var s = src
-        if (hideSpoilers) s = Regex("""\|\|(.+?)\|\|""").replace(s) { "▒".repeat(it.groupValues[1].length.coerceAtMost(8)) }
-        for (k in Kind.entries) s = s.replace(k.mark, "")
-        return s
+        if (src.none { it in MARKS }) return src
+        val out = StringBuilder(src.length); var hidden = 0
+        fun cover() { if (hidden > 0) { repeat(hidden.coerceAtMost(8)) { out.append('▒') }; hidden = 0 } }
+        for (s in segments(src)) if (hideSpoilers && Kind.Spoiler in s.styles) hidden += s.text.length else { cover(); out.append(s.text) }
+        cover()
+        return out.toString()
     }
 
     /** Обгорнути виділений фрагмент позначкою (або зняти, якщо вже обгорнутий). */

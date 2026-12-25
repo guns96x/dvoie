@@ -46,6 +46,7 @@ object ShareOut {
 
     /** [msgs] — від старого до нового. */
     suspend fun share(ctx: Context, chat: Chat?, msgs: List<Msg>): Boolean {
+        ua.dvoie.chat.data.Metrics.count("share_out")
         val items = withContext(Dispatchers.IO) { runCatching { collect(ctx, chat, msgs) }.onFailure { Repo.logError("shareOut", it) }.getOrDefault(emptyList()) }
         if (items.isEmpty()) { Toast.makeText(ctx, L("Немає чим поділитися: файл ще не завантажено"), Toast.LENGTH_SHORT).show(); return false }
         val lost = msgs.count { ChatExport.canExport(it) && ChatExport.expectsFile(it) && ChatExport.localFile(it) == null }

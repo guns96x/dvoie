@@ -79,10 +79,10 @@ object Sounds {
     /** Канал сповіщень під потрібний звук. Без своїх налаштувань — звичайний канал (зберігає налаштування користувача). */
     fun channel(ctx: Context, kind: String, chatId: String?): String {
         val base = if (kind == CALL) IncomingUi.CH_CALLS else Notifier.CH_MSG
-        val v = effective(ctx, kind, chatId) ?: return base
-        if (Build.VERSION.SDK_INT < 26) return base
-        val owner = if (chatId != null && get(ctx, kind, chatId) != null) chatId else "all"
-        val id = "${kind}_${owner}_${Integer.toHexString(v.hashCode())}"
+        val v = effective(ctx, kind, chatId); val rhythm = if (kind == MSG) Rhythm.get(ctx, chatId) else emptyList()   // «Свій ритм» людини
+        if (v == null && rhythm.isEmpty() || Build.VERSION.SDK_INT < 26) return base
+        val owner = if (chatId != null && (rhythm.isNotEmpty() || get(ctx, kind, chatId) != null)) chatId else "all"
+        val id = "${kind}_${owner}_${Integer.toHexString(if (rhythm.isEmpty()) v.hashCode() else "$v|$rhythm".hashCode())}"
         val nm = ctx.getSystemService(NotificationManager::class.java)
         if (nm.getNotificationChannel(id) == null) {
             // прибираємо старі канали цього ж власника (попередній звук)
@@ -91,11 +91,11 @@ object Sounds {
             val usage = if (kind == CALL) AudioAttributes.USAGE_NOTIFICATION_RINGTONE else AudioAttributes.USAGE_NOTIFICATION_COMMUNICATION_INSTANT
             nm.createNotificationChannel(NotificationChannel(id, name, NotificationManager.IMPORTANCE_HIGH).apply {
                 enableVibration(true)
-                vibrationPattern = if (kind == CALL) longArrayOf(0, 800, 600, 800, 600) else longArrayOf(0, 120, 80, 120)
+                vibrationPattern = if (kind == CALL) longArrayOf(0, 800, 600, 800, 600) else if (rhythm.isEmpty()) longArrayOf(0, 120, 80, 120) else Rhythm.pattern(rhythm)
                 enableLights(true); lightColor = 0xFF7C5CFF.toInt()
                 if (kind == CALL) lockscreenVisibility = Notification.VISIBILITY_PUBLIC
                 if (v == SILENT) setSound(null, null)
-                else setSound(Uri.parse(v), AudioAttributes.Builder().setUsage(usage).setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build())
+                else setSound(v?.let(Uri::parse) ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION), AudioAttributes.Builder().setUsage(usage).setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build())
             })
         }
         return id
@@ -172,11 +172,12 @@ fun ChatSoundsDialog(chatId: String, peerName: String, onDismiss: () -> Unit) {
     remember(chatId) { Sounds.rememberName(ctx, chatId, peerName); 0 }
     GlassDialog(
         onDismissRequest = onDismiss, containerColor = c.card,
-        title = { Text(L("Звуки для {0}", peerName)) },
+        title = { Text(L("Звуки: {0}", peerName)) },
         text = {
             Column {
                 SoundPickRow(Sounds.MSG, chatId, L("Повідомлення"), Color(0xFFF2B33D))
                 SoundPickRow(Sounds.CALL, chatId, L("Дзвінки"), Color(0xFF2BB673))
+                RhythmRow(chatId, peerName)
                 Text(L("Свій звук для цієї людини замінює загальний."), color = c.secondary, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp))
             }
         },

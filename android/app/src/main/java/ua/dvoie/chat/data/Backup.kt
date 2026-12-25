@@ -12,6 +12,7 @@ import androidx.work.NetworkType
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -80,18 +81,37 @@ object Backup {
     private val _state = MutableStateFlow<State>(State.Idle)
     val state = _state.asStateFlow()
 
-    private var prefs: android.content.SharedPreferences? = null
-    private fun sp(ctx: Context): android.content.SharedPreferences =
-        prefs ?: ctx.applicationContext.getSharedPreferences("backup", Context.MODE_PRIVATE).also { prefs = it }
+    /** Під кодом під примусом — свої, порожні: справжні показували, що копію на 1,4 ГБ зроблено вчора, а зміни там псували б справжній розклад. */
+    internal fun sp(ctx: Context): android.content.SharedPreferences = ctx.applicationContext.getSharedPreferences(if (Repo.inDecoy) "backup0" else "backup", Context.MODE_PRIVATE)
 
     // ---------- налаштування ----------
     val prefsVersion = androidx.compose.runtime.mutableIntStateOf(0)   // щоб екран перемальовувався після змін
     private fun bump() { prefsVersion.intValue++ }
 
-    fun dest(ctx: Context) = Dest.of(sp(ctx).getString("dest", null))
-    fun setDest(ctx: Context, d: Dest) { sp(ctx).edit().putString("dest", d.id).apply(); bump(); reschedule(ctx) }
+    /** Копії налаштував інший акаунт (на телефоні тепер увійшла інша людина): її сховище й пароль — не наші. */
+    private fun foreign(ctx: Context): Boolean { val o = sp(ctx).getString("owner", null); val me = Repo.uid; return o != null && me != null && o != me }
+    fun dest(ctx: Context) = if (foreign(ctx)) Dest.NONE else Dest.of(sp(ctx).getString("dest", null))
+    /** Перед будь-яким записом: лишилося від іншої людини — стираємо все разом. Стирати вже після запису означало загубити й щойно вибране (папку, вхід у Dropbox). */
+    internal fun own(ctx: Context) { if (foreign(ctx)) sp(ctx).edit().clear().commit(); Repo.uid?.let { sp(ctx).edit().putString("owner", it).commit() } }
+    fun setDest(ctx: Context, d: Dest) {
+        own(ctx)
+        sp(ctx).edit().putString("dest", d.id).apply {
+            Repo.uid?.let { putString("owner", it) }
+            // Під'єднали вперше — робимо щодня (Wi‑Fi, без медіа): людина певна, що копії вже йдуть, а розклад мовчки лишався «вручну». Змінити можна тут само
+            if (d != Dest.NONE && !sp(ctx).contains("schedule")) putInt("schedule", 1)
+            if (d.id != sp(ctx).getString("dest", null)) dropPending(ctx)
+        }.apply(); bump(); reschedule(ctx)
+    }
+
+    /** Те, що зараз збирає чи відновлює копію. */
+    @Volatile private var job: kotlinx.coroutines.Job? = null
+    /** Вихід з акаунта: розпочате зупиняємо, перш ніж чистити базу (інакше відновлення далі писало б старі чати вже новій людині), і запам'ятовуємо, чиї це налаштування. */
+    internal suspend fun leave(ctx: Context, me: String?) {
+        withFallback(Unit) { kotlinx.coroutines.withTimeoutOrNull(15_000) { job?.let { it.cancel(); it.join() } }; Unit }
+        if (me != null && dest(ctx) != Dest.NONE && !foreign(ctx)) sp(ctx).edit().putString("owner", me).apply()
+    }
     fun folderUri(ctx: Context) = sp(ctx).getString("folder", null)
-    fun setFolder(ctx: Context, uri: String?, label: String?) { sp(ctx).edit().putString("folder", uri).putString("folderLabel", label).apply(); bump() }
+    fun setFolder(ctx: Context, uri: String?, label: String?) { own(ctx); sp(ctx).edit().putString("folder", uri).putString("folderLabel", label).apply(); bump() }
     fun folderLabel(ctx: Context) = sp(ctx).getString("folderLabel", null)
     /** 0 — лише вручну, 1 — щодня, 2 — щотижня. */
     fun schedule(ctx: Context) = sp(ctx).getInt("schedule", 0)
@@ -101,32 +121,34 @@ object Backup {
     fun keep(ctx: Context) = sp(ctx).getInt("keep", 5)
     fun setOptions(ctx: Context, schedule: Int = schedule(ctx), hour: Int = hour(ctx), wifi: Boolean = wifiOnly(ctx),
                    media: Boolean = withMedia(ctx), keep: Int = keep(ctx)) {
-        sp(ctx).edit().putInt("schedule", schedule).putInt("hour", hour).putBoolean("wifi", wifi)
+        own(ctx); sp(ctx).edit().putInt("schedule", schedule).putInt("hour", hour).putBoolean("wifi", wifi)
             .putBoolean("media", media).putInt("keep", keep).apply()
         bump(); reschedule(ctx)
     }
-    fun lastOk(ctx: Context) = sp(ctx).getLong("last", 0L)
-    fun lastSize(ctx: Context) = sp(ctx).getLong("lastSize", 0L)
-    fun lastError(ctx: Context) = sp(ctx).getString("lastErr", null)
+    /** До якої миті листування в останній копії — коли її почали збирати, а не коли довезли: саме стільки повернеться після виходу з акаунта. */
+    fun lastOk(ctx: Context) = if (foreign(ctx)) 0L else sp(ctx).getLong("last", 0L)
+    fun lastSize(ctx: Context) = if (foreign(ctx)) 0L else sp(ctx).getLong("lastSize", 0L)
+    fun lastError(ctx: Context) = if (foreign(ctx)) null else sp(ctx).getString("lastErr", null)
 
     /** Підпис у головних налаштуваннях. */
     fun summary(): String {
         val ctx = Repo.app
         val d = dest(ctx)
         if (d == Dest.NONE) return L("Вимкнено")
+        if (!hasPassword(ctx)) return "${d.title} · " + L("потрібен пароль")   // сховище під'єднано, а копій немає: «щодня» тут було б неправдою
         val sched = when (schedule(ctx)) { 1 -> L("щодня"); 2 -> L("щотижня"); else -> L("вручну") }
         val last = lastOk(ctx).takeIf { it > 0 }?.let { L(" · остання {0}", ua.dvoie.chat.ui.dayLower(ua.dvoie.chat.ui.dayLabel(it))) } ?: ""
         return "${d.title} · $sched$last"
     }
 
     // ---------- ключ ----------
-    fun hasPassword(ctx: Context) = sp(ctx).getString("key", null) != null
+    fun hasPassword(ctx: Context) = !foreign(ctx) && sp(ctx).getString("key", null) != null
 
     /** Задати (змінити) пароль копій. Нові копії шифруються ним; старі відкриваються своїм старим паролем. */
     suspend fun setPassword(ctx: Context, pw: String) = withContext(Dispatchers.Default) {
         val salt = ByteArray(16).also { SecureRandom().nextBytes(it) }
         val k = derive(pw, salt, ITER)
-        sp(ctx).edit().putString("salt", Crypto.b64e(salt)).putString("key", Crypto.b64e(wrap(k.encoded))).apply()
+        own(ctx); sp(ctx).edit().putString("salt", Crypto.b64e(salt)).putString("key", Crypto.b64e(wrap(k.encoded))).apply()
         bump()
     }
 
@@ -161,36 +183,96 @@ object Backup {
         return c.doFinal(b, 12, b.size - 12)
     }
 
+    // ---------- недовезена копія ----------
+    // Android зупиняє фонову роботу через 10 хвилин. Копія з фото й відео вантажиться довше — і за розкладом не робилась НІКОЛИ, без жодного слова.
+    // Тепер готовий (уже зашифрований) файл лишається, а наступний запуск везе решту.
+    private fun box(ctx: Context) = File(ctx.cacheDir, "backup").apply { mkdirs() }
+    // Живе довше за добу: інакше щоденна копія, що не встигла, щоразу починалась би з нуля й не довезлась би ніколи. Пароль змінили — стара вже не годиться:
+    // найновіша копія відкривалась би паролем, який людина забула
+    private fun pending(ctx: Context): File? = sp(ctx).getString("pend", null)?.let { File(box(ctx), it) }
+        ?.takeIf { it.isFile && System.currentTimeMillis() - it.lastModified() < 40 * 3_600_000L && sp(ctx).getBoolean("pend_media", false) == withMedia(ctx) && sp(ctx).getString("pend_salt", null) == sp(ctx).getString("salt", null) }
+    private fun dropPending(ctx: Context) { sp(ctx).edit().remove("pend").remove("pend_mark").remove("pend_media").remove("pend_salt").remove("pend_at").commit() }
+    private class Kept(private val ctx: Context) : BackupDest.Mark {
+        override var value: String?
+            get() = sp(ctx).getString("pend_mark", null)
+            set(v) { sp(ctx).edit().putString("pend_mark", v).commit() }
+    }
+    /** Останню спробу варто повторити трохи згодом: зв'язок або сховище тимчасово підвели. */
+    @Volatile internal var again = false
+    /** Збирати й відновлювати водночас не можна: друге відновлення стирало тимчасову теку першого, і свої набори стікерів ставали порожніми назавжди. */
+    private val gate = kotlinx.coroutines.sync.Mutex()
+
     // ---------- створення ----------
     /** Створити копію зараз і покласти в підключене сховище. Повертає текст помилки або null. */
-    suspend fun runNow(ctx: Context): String? = withContext(Dispatchers.IO) {
-        if (_state.value is State.Working) return@withContext L("Копія вже створюється")
+    suspend fun runNow(ctx: Context, auto: Boolean = false): String? = withContext(Dispatchers.IO) {
+        // Android спинив попередній захід і тут-таки почав новий, а той ще дописує останній шматок: чекаємо його, інакше «вже створюється» — і до завтра
+        if (auto) job?.takeIf { it.isCancelled }?.let { old -> kotlinx.coroutines.withTimeoutOrNull(120_000) { old.join() } }
+        if (!gate.tryLock()) { again = auto; return@withContext L("Копія вже створюється") }
+        try { make(ctx, auto) } finally { gate.unlock() }
+    }
+
+    private suspend fun make(ctx: Context, auto: Boolean): String? {
+        // Код під примусом: база зараз порожня. Копія з неї нічого не варта, а за кілька днів розклад витіснив би нею всі справжні (знайдено 23.12.2026; було й у 2.23.1)
+        // Те саме після виходу з акаунта (знахідка Astra, 24.12.2026): розклад лишався, а база вже порожня.
+        val none = Repo.dao.countAll() == 0 && (auto || Repo.dao.notes(Repo.uid.orEmpty()).isEmpty())   // самі лише нотатки — можна, але рукою, а не розкладом
+        if (Repo.inDecoy || none) return L("Листування ще немає, зберігати нічого").also { _state.value = State.Failed(it) }
+        job = kotlinx.coroutines.currentCoroutineContext()[kotlinx.coroutines.Job]; again = false
         val err = runCatching {
-            val dest = BackupDest.of(ctx) ?: error(L("Не вибрано, куди зберігати копію"))
-            val (key, salt) = storedKey(ctx) ?: error(L("Спершу задайте пароль копії"))
+            val dest = BackupDest.of(ctx) ?: say(L("Не вибрано, куди зберігати копію"))
+            val (key, salt) = storedKey(ctx) ?: say(L("Спершу задайте пароль копії"))
             _state.value = State.Working(L("Збираю листування…"), 0f)
-            val name = "dvoie-" + java.text.SimpleDateFormat("yyyy-MM-dd-HHmm", java.util.Locale.US).format(java.util.Date()) + ".dvb"
-            val tmp = File(ctx.cacheDir, "backup").apply { mkdirs() }.resolve(name)
+            // рукою — завжди свіжа копія: людина натиснула, щоб у ній було й останнє повідомлення
+            val old = pending(ctx).takeIf { auto }
+            box(ctx).listFiles()?.filter { it != old }?.forEach { it.delete() }   // недописані рештки (процес убили) займали гігабайти
+            val tmp = old ?: box(ctx).resolve("dvoie-" + java.text.SimpleDateFormat("yyyy-MM-dd-HHmm", java.util.Locale.US).format(java.util.Date()) + ".dvb")
+            if (old == null) {
+                dropPending(ctx); val at = System.currentTimeMillis(); val media = withMedia(ctx)
+                try { build(ctx, tmp, key, salt, media) } catch (e: Throwable) { tmp.delete(); throw e }
+                // спершу запам'ятати готове, а вже тоді зважати, що нас спиняють: інакше зібрані гігабайти стирались
+                sp(ctx).edit().putString("pend", tmp.name).putBoolean("pend_media", media).putString("pend_salt", Crypto.b64e(salt)).putLong("pend_at", at).commit()
+                kotlinx.coroutines.currentCoroutineContext().ensureActive()
+            }
             try {
-                build(ctx, tmp, key, salt, withMedia(ctx))
                 _state.value = State.Working(L("Надсилаю в {0}…", dest(ctx).title), null)
-                dest.upload(tmp, name) { p -> _state.value = State.Working(L("Надсилаю в {0}…", dest(ctx).title), p) }
+                dest.upload(tmp, tmp.name, Kept(ctx)) { p -> _state.value = State.Working(L("Надсилаю в {0}…", dest(ctx).title), p) }
                 // лишаємо N найновіших
                 runCatching {
-                    dest.list().filter { it.name.startsWith("dvoie-") && it.name.endsWith(".dvb") }
-                        .sortedByDescending { it.name }.drop(keep(ctx).coerceAtLeast(1)).forEach { dest.delete(it) }
+                    extra(dest.list(), tmp.length(), keep(ctx)).forEach { dest.delete(it) }
                 }
-                sp(ctx).edit().putLong("last", System.currentTimeMillis()).putLong("lastSize", tmp.length()).remove("lastErr").apply()
-            } finally { tmp.delete() }
+                sp(ctx).edit().putLong("last", sp(ctx).getLong("pend_at", 0L).takeIf { it > 0 } ?: tmp.lastModified()).putLong("lastSize", tmp.length()).remove("lastErr").apply()
+                dropPending(ctx); tmp.delete()
+            } catch (e: Throwable) {
+                again = e is Busy || e !is Said && kindOf(generateSequence(e) { it.cause }.take(6).joinToString(" ") { "${it.javaClass.simpleName} ${it.message}" }) == "net"
+                // зв'язок обірвався чи роботу спинив телефон — файл готовий, довеземо наступного разу; решта помилок — спочатку
+                // …і якщо є кому: без розкладу наступного разу не буде, а файл займав би гігабайти
+                if (!again && e !is kotlinx.coroutines.CancellationException || schedule(ctx) == 0) { dropPending(ctx); tmp.delete() }
+                throw e
+            }
         }.exceptionOrNull()
+        job = null
+        if (err is kotlinx.coroutines.CancellationException) {
+            if (auto) { sp(ctx).edit().putString("lastErr", L("Телефон зупинив копіювання, не дочекавшись кінця. Продовжимо за першої нагоди")).apply(); bump() }
+            _state.value = State.Idle; throw err
+        }
+        val msg = err?.let { if (auto && it is Busy) L("Сховище зараз не відповідає. Спробуємо ще раз трохи згодом") else human(it, "backup") }
+        Metrics.tally(if (err != null) "backup_fail" else if (auto) "backup_auto" else "backup_hand")
         if (err != null) {
-            val msg = err.message ?: err.javaClass.simpleName
             sp(ctx).edit().putString("lastErr", msg).apply()
-            _state.value = State.Failed(msg)
-            Repo.logError("backup", err)
+            _state.value = State.Failed(msg!!)
         } else _state.value = State.Done(L("Копію збережено · {0}", human(lastSize(ctx))))
         bump()
-        err?.message
+        return msg
+    }
+
+    /**
+     * Зайві копії: старші за [keep] найновіших. Найбільшу з них лишаємо, якщо нова ([size]) менша за половину її розміру: людина перевстановила
+     * застосунок і не відновила переписку, а розклад щодня складав би майже порожні копії, доки не стер би останню повну.
+     */
+    internal fun extra(list: List<RemoteCopy>, size: Long, keep: Int): List<RemoteCopy> {
+        val all = list.filter { it.name.startsWith("dvoie-") && it.name.endsWith(".dvb") }.sortedByDescending { it.name }
+        // і найновішу з повних: найбільша могла бути давня, з фото й відео, а листування з осені до вчора — саме в малих щоденних, які нові порожні витісняли
+        val save = setOfNotNull(all.maxByOrNull { it.size }, all.firstOrNull { size * 2 < it.size }).filter { size * 2 < it.size }
+        return all.drop(keep.coerceAtLeast(1)).filter { x -> save.none { it === x } }
     }
 
     /** Для перевірки (debug-збірка): копія одразу у файл, без сховища. */
@@ -247,7 +329,10 @@ object Backup {
                     }
                 }
                 files.distinctBy { it.name }.forEachIndexed { i, f ->
-                    zip.putNextEntry(ZipEntry("media/" + f.name).apply { method = ZipEntry.STORED; size = f.length(); compressedSize = f.length(); crc = crcOf(f) })
+                    kotlinx.coroutines.currentCoroutineContext().ensureActive()
+                    // поки збирали, файл могли стерти (автовидалення, людина) — копія має вийти без нього, а не зірватись уся
+                    val len = f.length(); val sum = runCatching { crcOf(f) }.getOrNull(); if (sum == null || len == 0L) return@forEachIndexed
+                    zip.putNextEntry(ZipEntry("media/" + f.name).apply { method = ZipEntry.STORED; size = len; compressedSize = len; crc = sum })
                     f.inputStream().use { it.copyTo(zip) }
                     _state.value = State.Working(L("Додаю фото й відео… {0}/{1}", i + 1, files.size), 0.3f + 0.7f * (i + 1) / files.size)
                 }
@@ -262,55 +347,82 @@ object Backup {
      * Відновити з копії: додаємо чати й повідомлення, яких на телефоні ще немає (наявне не чіпаємо).
      * Повертає підсумок для користувача.
      */
-    suspend fun restore(ctx: Context, input: InputStream, pw: String): String = withContext(Dispatchers.IO) {
+    suspend fun restore(ctx: Context, input: InputStream, pw: String): String {
+        if (!gate.tryLock()) say(L("Зачекайте: попередня дія з копією ще триває"))
+        return try { bring(ctx, input, pw) } finally { gate.unlock() }
+    }
+    /** Мітка цього запуску застосунку: «відновлюю» з минулого — вже неправда, хоч екран і пам'ятає. */
+    internal val run = java.util.UUID.randomUUID().toString()
+    /** Не дійшло навіть до читання файлу (немає зв'язку, доступу): екран має про це дізнатись. */
+    internal fun failed(text: String) { if (_state.value !is State.Working) _state.value = State.Failed(text) }
+
+    private suspend fun bring(ctx: Context, input: InputStream, pw: String): String = withContext(Dispatchers.IO) {
         _state.value = State.Working(L("Розшифровую…"), null)
+        job = kotlinx.coroutines.currentCoroutineContext()[kotlinx.coroutines.Job]
         try {
             val din = DataInputStream(input.buffered())
             val magic = ByteArray(8).also { din.readFully(it) }
-            require(String(magic) == MAGIC) { L("Це не файл резервної копії Dvoie") }
+            if (String(magic) == MAGIC) Unit else say(L("Це не файл резервної копії Dvoie"))
             val salt = ByteArray(16).also { din.readFully(it) }
             val iter = din.readInt()
-            require(iter in 100_000..5_000_000) { L("Це не файл резервної копії Dvoie") }
+            if (iter in 100_000..5_000_000) Unit else say(L("Це не файл резервної копії Dvoie"))
             val header = magic + salt + ByteBuffer.allocate(4).putInt(iter).array()
             val key = derive(pw, salt, iter)
             val dao = Repo.dao
             var chats = 0; var msgs = 0; var files = 0
             var stickerPacks: JSONArray? = null
-            val stickerBlobs = HashMap<String, ByteArray>()
+            val stickers = File(ctx.cacheDir, "restore_stickers").apply { deleteRecursively(); mkdirs() }; var blobs = 0   // на диску: дві тисячі стікерів у пам'ять не влізли б
             val byFile = HashMap<String, MutableList<String>>()   // ім'я медіафайлу -> id повідомлень
             val plain = ChunkIn(din, key, header)
             ZipInputStream(plain).use { zip ->
                 while (true) {
                     val e = zip.nextEntry ?: break
+                    kotlinx.coroutines.currentCoroutineContext().ensureActive()
                     when {
                         e.name == "chats.json" -> {
                             val arr = JSONArray(zip.readBytes().decodeToString())
                             for (i in 0 until arr.length()) {
                                 val c = chatFrom(arr.getJSONObject(i))
-                                if (dao.chat(c.chatId) == null) { dao.upsertChat(c); chats++ }
+                                val now = dao.chat(c.chatId)
+                                if (now == null) { dao.upsertChat(c); chats++ }
+                                else if (c.alias != null && now.alias == null) { dao.editChat(c.chatId) { it.copy(alias = c.alias) }; if (!Repo.inDecoy) ua.dvoie.chat.ui.Prefs.setAlias(c.chatId, c.alias) }   // чат уже прийшов із сервера, а своє ім'я — лише в копії
                             }
                         }
                         e.name == "messages.jsonl" -> {
                             // читаємо рядками; ZipInputStream сам зупиняється на кінці запису
                             val r = java.io.BufferedReader(java.io.InputStreamReader(zip, Charsets.UTF_8))
+                            // Пачками: окрема транзакція на кожне повідомлення — це хвилини на велику історію, і список чатів щоразу перечитувався
+                            val part = ArrayList<Pair<Msg, String?>>(500)
+                            suspend fun put() {
+                                val got = dao.insertAll(part.map { it.first })
+                                part.forEachIndexed { i, (m, fname) ->
+                                    val new = got[i] != -1L
+                                    if (new && m.fromMe && m.status <= 0) if (m.status == -1) Repo.hopeless(m.id, true) else Repo.scheduleSend(m.sendAt)
+                                    if (new) msgs++
+                                    // попереднє відновлення могли перервати до файлів: наявному повідомленню без файлу теж повертаємо його
+                                    if (fname != null && (new || dao.msg(m.id)?.let { !it.deleted && !it.once && (it.localPath == null || !File(it.localPath).exists()) } == true)) byFile.getOrPut(fname) { mutableListOf() } += m.id
+                                }
+                                part.clear(); _state.value = State.Working(L("Відновлюю повідомлення… {0}", msgs), null)
+                            }
                             while (true) {
                                 val line = r.readLine() ?: break
                                 if (line.isBlank()) continue
+                                kotlinx.coroutines.currentCoroutineContext().ensureActive()
                                 var m = msgFrom(JSONObject(line))
                                 val fname = m.localPath?.let { File(it).name }
                                 m = m.copy(
                                     localPath = null,
                                     // файл буде в копії — підставимо нижче; немає — спробуємо завантажити заново, якщо є звідки
-                                    dl = if (fname == null) m.dl else if (m.remotePath != null) 1 else 3,
-                                    status = if (m.fromMe && m.status <= 0) 1 else m.status, sendAt = 0,   // -1 чи 0 пішли б самі: старе з копії не розсилаємо
+                                    // …і те, що не встигло завантажитись до копії: інакше «файл», якого немає, і дістати його нічим
+                                    dl = if (m.dl == Space.GONE && fname == null) Space.GONE else if (fname == null) (if (m.remotePath != null && m.mediaKey != null) 1 else m.dl) else if (m.remotePath != null) 1 else 3,
                                 )
-                                val new = dao.insert(m) != -1L
-                                if (new) msgs++
-                                // попереднє відновлення могли перервати до файлів: наявному повідомленню без файлу теж повертаємо його
-                                val wants = new || dao.msg(m.id)?.let { !it.deleted && !it.once && (it.localPath == null || !File(it.localPath).exists()) } == true
-                                if (wants && fname != null) byFile.getOrPut(fname) { mutableListOf() } += m.id
-                                if (msgs % 500 == 0) _state.value = State.Working(L("Відновлюю повідомлення… {0}", msgs), null)
+                                // Не надіслане: заплановане на майбутнє піде у свій час, решта — «!» без самостійного повтору: старе з копії не розсилаємо, але й галочки не малюємо
+                                val waits = m.fromMe && m.status <= 0
+                                if (waits) m = if (m.sendAt > System.currentTimeMillis()) m.copy(status = 0) else m.copy(status = -1, sendAt = 0)
+                                part += m to fname
+                                if (part.size == 500) put()
                             }
+                            if (part.isNotEmpty()) put()
                         }
                         e.name == "notes.json" -> runCatching {
                             val arr = JSONArray(zip.readUpTo(20_000_000).decodeToString())
@@ -322,7 +434,7 @@ object Backup {
                         e.name == "stickers/packs.json" -> stickerPacks = runCatching { JSONArray(zip.readUpTo(4_000_000).decodeToString()) }.getOrNull()
                         e.name.startsWith("stickers/") -> {
                             val n = e.name.removePrefix("stickers/")
-                            if (!n.contains('/') && !n.contains("..") && stickerBlobs.size < 2000) zip.readUpTo(1_000_001).takeIf { it.size <= 1_000_000 }?.let { stickerBlobs[n] = it }
+                            if (!n.contains('/') && !n.contains("..") && blobs++ < 2000) zip.readUpTo(1_000_001).takeIf { it.size <= 1_000_000 }?.let { File(stickers, n).writeBytes(it) }
                         }
                         e.name.startsWith("media/") -> {
                             val name = e.name.removePrefix("media/").substringAfterLast('/')
@@ -331,7 +443,7 @@ object Backup {
                                 val f = File(Media.dir(ctx), name)
                                 // спершу поруч, потім перейменовуємо: обірване розпакування не має виглядати готовим файлом
                                 if (!f.exists() || e.size > 0 && f.length() != e.size) {
-                                    val part = File(f.path + ".part")
+                                    val part = File(f.path + ".part")   // guard:same-part відновлення йде одне на застосунок (gate)
                                     part.outputStream().use { zip.copyTo(it) }
                                     if (!part.renameTo(f)) { f.delete(); part.renameTo(f) }
                                 }
@@ -344,48 +456,58 @@ object Backup {
                 }
             }
             // ZIP закінчується раніше за файл — дочитуємо до позначки «останній шматок», щоб помітити обрізаний файл
-            stickerPacks?.let { runCatching { ua.dvoie.chat.ui.MyStickers.restore(ctx, it) { n -> stickerBlobs[n] } } }
-            if (!plain.finished) error(L("Файл копії обрізаний або пошкоджений (частину даних відновлено)"))
+            stickerPacks?.let { runCatching { ua.dvoie.chat.ui.MyStickers.restore(ctx, it) { n -> File(stickers, n).takeIf { f -> f.isFile }?.readBytes() } } }
+            if (!plain.finished) say(L("Файл копії обрізаний або пошкоджений (частину даних відновлено)"))
             val msg = L("Відновлено: {0}", plural(msgs, L("повідомлення"), L("повідомлення"), L("повідомлень"))) +
-                (if (chats > 0) ", ${plural(chats, "чат", "чати", "чатів")}" else "") + (if (files > 0) L(", файлів: {0}", files) else "")
-            _state.value = State.Done(msg)
+                (if (chats > 0) ", " + plural(chats, L("чат"), L("чати"), L("чатів")) else "") + (if (files > 0) L(", файлів: {0}", files) else "")
+            _state.value = State.Done(msg); Metrics.count("restore_ok")
+            Repo.afterRestore()
             msg
         } catch (e: javax.crypto.AEADBadTagException) {
-            _state.value = State.Failed(L("Неправильний пароль або пошкоджений файл")); throw IllegalStateException(L("Неправильний пароль або пошкоджений файл"))
-        } catch (e: Exception) {
-            _state.value = State.Failed(e.message ?: L("Не вдалося відновити")); throw e
-        }
+            _state.value = State.Failed(L("Неправильний пароль або пошкоджений файл")); say(L("Неправильний пароль або пошкоджений файл"))
+        } catch (e: kotlinx.coroutines.CancellationException) { _state.value = State.Idle; throw e }
+        catch (e: Exception) {
+            _state.value = State.Failed(human(e, "restore")); throw e
+        } finally { job = null; File(ctx.cacheDir, "restore_stickers").deleteRecursively() }
     }
 
     fun clearState() { if (_state.value !is State.Working) _state.value = State.Idle }
 
     // ---------- розклад ----------
     fun reschedule(ctx: Context) {
+        if (Repo.inDecoy) return   // «порожній» застосунок справжнього розкладу не чіпає
         val wm = WorkManager.getInstance(ctx)
         val s = schedule(ctx)
         if (s == 0 || dest(ctx) == Dest.NONE) { wm.cancelUniqueWork("backup"); return }
-        val now = Calendar.getInstance()
-        val at = (now.clone() as Calendar).apply { set(Calendar.HOUR_OF_DAY, hour(ctx)); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0) }
-        if (!at.after(now)) at.add(Calendar.DAY_OF_YEAR, 1)
+        val now = Calendar.getInstance(); val at = Calendar.getInstance().apply { timeInMillis = nextAt(now.timeInMillis, lastOk(ctx), hour(ctx), s == 2) }
         val req = PeriodicWorkRequestBuilder<BackupWorker>(if (s == 2) 7L else 1L, TimeUnit.DAYS)
             .setInitialDelay(at.timeInMillis - now.timeInMillis, TimeUnit.MILLISECONDS)
+            // initialDelay діє лише до першого разу: далі WorkManager рахує від попередньої копії, і «О котрій» уже нічого не міняло, а час щодня сповзав
+            .setNextScheduleTimeOverride(at.timeInMillis)
             .setConstraints(Constraints.Builder()
                 .setRequiredNetworkType(if (wifiOnly(ctx)) NetworkType.UNMETERED else NetworkType.CONNECTED)
                 .setRequiresBatteryNotLow(true).build())
             .build()
         wm.enqueueUniquePeriodicWork("backup", ExistingPeriodicWorkPolicy.UPDATE, req)
     }
+    /** Найближча вибрана година, але не раніше, ніж мине пів доби (для щотижневої — шість із половиною діб) від останньої копії. */
+    internal fun nextAt(now: Long, last: Long, hour: Int, weekly: Boolean): Long {
+        val from = maxOf(now, if (last in 1..now) last + (if (weekly) 13 else 1) * 43_200_000L else 0L)
+        val at = Calendar.getInstance().apply { timeInMillis = from; set(Calendar.HOUR_OF_DAY, hour); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0) }
+        if (at.timeInMillis <= from) at.add(Calendar.DAY_OF_YEAR, 1)
+        return at.timeInMillis
+    }
 
     // ---------- JSON ----------
-    private fun chatJson(c: Chat) = JSONObject().put("chatId", c.chatId).put("peerUid", c.peerUid).put("peerName", c.peerName)
+    private fun chatJson(c: Chat) = JSONObject().put("chatId", c.chatId).put("peerUid", c.peerUid).put("peerName", c.realName)
         .put("peerUsername", c.peerUsername).put("peerPhoto", c.peerPhoto ?: JSONObject.NULL).put("peerKey", c.peerKey)
-        .put("verified", c.verified)
-        .apply { if (c.isGroup) { put("kind", c.kind); c.members?.let { put("members", it) }; c.role?.let { put("role", it) }; c.addedBy?.let { put("addedBy", it) } } }
+        .put("verified", c.verified).apply { c.alias?.let { put("alias", it) } }
+        .apply { if (c.isGroup) { put("kind", c.kind); c.members?.let { put("members", it) }; c.role?.let { put("role", it) }; c.addedBy?.let { put("addedBy", it) }; if (c.adminsOnly) put("ao", true) } }
 
     private fun chatFrom(j: JSONObject) = Chat(j.getString("chatId"), j.getString("peerUid"), j.optString("peerName"),
         j.optString("peerUsername"), j.optString("peerPhoto").takeIf { it.isNotEmpty() && it != "null" }, j.optString("peerKey"),
         verified = false,   // звіряли ключ, якого на цьому телефоні ще немає, — звірити треба наново
-        kind = j.optInt("kind", 0), members = j.s("members"), role = j.s("role"), addedBy = j.s("addedBy"))
+        kind = j.optInt("kind", 0), members = j.s("members"), role = j.s("role"), addedBy = j.s("addedBy"), adminsOnly = j.optBoolean("ao"), alias = j.s("alias"))
 
     private fun msgJson(m: Msg): JSONObject = JSONObject().apply {
         put("id", m.id); put("chatId", m.chatId); put("fromMe", m.fromMe); put("type", m.type); put("ts", m.ts); put("status", m.status)
@@ -398,7 +520,8 @@ object Backup {
         put("readAt", m.readAt); m.preview?.let { put("preview", it) }; put("silent", m.silent); put("openAt", m.openAt); if (m.urgent) put("urgent", true)
         m.transcript?.let { put("transcript", it) }; m.translation?.let { put("translation", it) }
         m.sealMine?.let { put("sealMine", it) }; m.sealPeer?.let { put("sealPeer", it) }
-        m.sender?.let { put("sender", it) }; m.rx?.let { put("rx", it) }; if (m.fwd) put("fwd", true)
+        m.sender?.let { put("sender", it) }; m.rx?.let { put("rx", it) }; if (m.fwd) put("fwd", true); m.fileHash?.let { put("fileHash", it) }
+        if (m.sendAt != 0L) put("sendAt", m.sendAt); if (m.lite) put("lite", true); m.hq?.let { put("hq", it) }
     }
 
     private fun JSONObject.s(k: String) = optString(k).takeIf { has(k) && !isNull(k) }
@@ -410,7 +533,8 @@ object Backup {
         mediaKey = j.s("mediaKey"), reactionMine = j.s("reactionMine"), reactionPeer = j.s("reactionPeer"), edited = j.optBoolean("edited"),
         seen = j.optBoolean("seen", true), waveform = j.s("waveform"), played = j.optBoolean("played"), readAt = j.optLong("readAt"),
         preview = j.s("preview"), silent = j.optBoolean("silent"), urgent = j.optBoolean("urgent"), openAt = j.optLong("openAt"), transcript = j.s("transcript"), translation = j.s("translation"),
-        sealMine = j.s("sealMine"), sealPeer = j.s("sealPeer"), sender = j.s("sender"), rx = j.s("rx"), fwd = j.optBoolean("fwd"),
+        sealMine = j.s("sealMine"), sealPeer = j.s("sealPeer"), sender = j.s("sender"), rx = j.s("rx"), fwd = j.optBoolean("fwd"), fileHash = j.s("fileHash"),
+        sendAt = j.optLong("sendAt"), lite = j.optBoolean("lite"), hq = j.s("hq"),
     )
 
     fun human(b: Long): String = when {
@@ -419,10 +543,7 @@ object Backup {
         else -> L("{0} КБ", (b / 1024).coerceAtLeast(1))
     }
 
-    private fun plural(n: Int, one: String, few: String, many: String): String {
-        val m10 = n % 10; val m100 = n % 100
-        return "$n " + when { m10 == 1 && m100 != 11 -> one; m10 in 2..4 && m100 !in 12..14 -> few; else -> many }
-    }
+    private fun plural(n: Int, one: String, few: String, many: String) = ua.dvoie.chat.ui.plural(n.toLong(), one, few, many)
 
     // ---------- шифровані потоки ----------
     /** Шифрує все, що пишуть, шматками по 1 МБ (AES-GCM, свій nonce у кожного). */
@@ -457,10 +578,10 @@ object Backup {
             try {
                 last = din.readByte().toInt() == 1
                 val len = din.readInt()
-                require(len in 16..(CHUNK + 16)) { L("Пошкоджений файл копії") }
+                if (len in 16..(CHUNK + 16)) Unit else say(L("Пошкоджений файл копії"))
                 nonce = ByteArray(12).also { din.readFully(it) }
                 ct = ByteArray(len).also { din.readFully(it) }
-            } catch (e: java.io.EOFException) { throw java.io.IOException(L("Файл копії обрізаний або пошкоджений")) }
+            } catch (e: java.io.EOFException) { say(L("Файл копії обрізаний або пошкоджений")) }
             val c = Cipher.getInstance("AES/GCM/NoPadding"); c.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(128, nonce))
             c.updateAAD(aad(header, index, last))
             buf = c.doFinal(ct); pos = 0; index++; done = last
@@ -480,8 +601,11 @@ object Backup {
 /** Копія за розкладом. */
 class BackupWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, params) {
     override suspend fun doWork(): Result {
-        val err = Backup.runNow(applicationContext)
-        // мережа зникла посеред вивантаження — спробуємо ще; інші помилки покаже екран налаштувань
-        return if (err != null && runAttemptCount < 2 && err.contains("timeout", true)) Result.retry() else Result.success()
+        val err = Backup.runNow(applicationContext, auto = true)
+        // мережа зникла чи сховище захлинулось — спробуємо ще, з того самого місця; інші помилки покаже екран налаштувань. Лічильник росте й тоді, коли нас
+        // просто спинили через десять хвилин, тож межа — з запасом на велику копію
+        if (err != null && runAttemptCount < 12 && Backup.again) return Result.retry()
+        Backup.reschedule(applicationContext)   // наступна — знову о вибраній годині
+        return Result.success()
     }
 }

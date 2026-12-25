@@ -67,6 +67,8 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.navigation.NavController
@@ -145,21 +147,20 @@ object Seal {
         return out
     }
 
-    /** Фото з галереї — зменшене одразу під час читання (великі знімки не вантажимо в пам'ять повністю). */
-    fun decode(ctx: Context, uri: Uri): Bitmap? {
-        val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        ctx.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, o) }
-        var sample = 1
-        while (maxOf(o.outWidth, o.outHeight) / (sample * 2) >= 640) sample *= 2
-        return ctx.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = sample }) }
-    }
+    /** Фото з галереї — зменшене одразу під час читання й повернуте, як знімали; файла немає чи він зіпсований — null (раніше застосунок падав). */
+    fun decode(ctx: Context, uri: Uri): Bitmap? = ImageEdit.load(ctx, uri, 1024)
+
+    private val stamps = android.util.LruCache<String, ImageBitmap>(48)
+    fun forget() = stamps.evictAll()
+    /** Відбиток для бульбашки. З пам'яті: файл розпаковувався в потоці екрана щоразу, коли повідомлення в'їжджало на екран. */
+    fun stamp(ctx: Context, hash: String): ImageBitmap? = stamps.get(hash) ?: cached(ctx, hash)?.takeIf { it.exists() }?.let { BitmapFactory.decodeFile(it.path)?.asImageBitmap() }?.also { stamps.put(hash, it) }
 }
 
 /** Відбиток печатки на повідомленні: трохи навскіс, щойно поставлений — «притискається» з легкою пружиною. */
 @Composable
 fun SealStamp(hash: String, fresh: Boolean, size: Dp = 46.dp, tilt: Float = -12f) {
     val ctx = LocalContext.current
-    val img = remember(hash) { Seal.cached(ctx, hash)?.takeIf { it.exists() }?.let { BitmapFactory.decodeFile(it.path)?.asImageBitmap() } } ?: return
+    val img = remember(hash) { Seal.stamp(ctx, hash) } ?: return
     val press = remember(hash) { Animatable(if (fresh) 1.9f else 1f) }
     val alpha = remember(hash) { Animatable(if (fresh) 0f else 1f) }
     LaunchedEffect(hash) {
@@ -191,7 +192,7 @@ fun SealScreen(nav: NavController) {
     val pickPhoto = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         uri ?: return@rememberLauncherForActivityResult
         scope.launch {
-            val ok = withContext(Dispatchers.IO) { Seal.decode(ctx, uri)?.let { Seal.save(ctx, Seal.circle(it)); true } ?: false }
+            val ok = withContext(Dispatchers.IO) { runCatching { Seal.decode(ctx, uri)?.let { Seal.save(ctx, Seal.circle(it)); true } ?: false }.getOrDefault(false) }
             if (!ok) Toast.makeText(ctx, L("Не вдалося відкрити фото"), Toast.LENGTH_SHORT).show()
         }
     }
@@ -199,13 +200,18 @@ fun SealScreen(nav: NavController) {
     Column(Modifier.fillMaxSize().auroraStatic(c)) {
         ScreenHeader(L("Печатка"), { nav.back() })
         if (drawing) {
-            SealDrawPad(onDone = { bmp -> drawing = false; if (bmp != null) Seal.save(ctx, bmp) })
+            SealDrawPad(onDone = { bmp ->
+                drawing = false
+                if (bmp != null) scope.launch {
+                    if (!withContext(Dispatchers.IO) { runCatching { Seal.save(ctx, bmp) }.isSuccess }) Toast.makeText(ctx, L("Не вдалося зберегти печатку"), Toast.LENGTH_LONG).show()
+                }
+            })
             return@Column
         }
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Spacer(Modifier.height(12.dp))
             Box(Modifier.size(180.dp).clip(CircleShape).glass(CircleShape, strong = true, depth = 10.dp), contentAlignment = Alignment.Center) {
-                if (current != null) Image(current, L("Ваша печатка"), Modifier.size(150.dp).graphicsLayer { rotationZ = -8f })
+                if (current != null) MetalSeal(current, Modifier.size(150.dp).graphicsLayer { rotationZ = -8f }.semantics { contentDescription = L("Ваша печатка") })
                 // порожнє коло з самим текстом виглядало як незавантажена картинка — лінійний значок, як в інших порожніх станах
                 else Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     androidx.compose.material3.Icon(Lu.Stamp, null, tint = c.secondary, modifier = Modifier.size(44.dp))

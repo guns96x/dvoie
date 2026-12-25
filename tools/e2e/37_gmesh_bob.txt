@@ -1,0 +1,10 @@
+expectgroup Меш-@R 3
+expect g:Меш-@R Вмикайте мережу @R
+meshon
+meshkeys
+send g:Меш-@R Bob готовий @R
+meshdirect 2
+expect g:Меш-@R Без інтернету @R
+expectlite g:Меш-@R voice
+meshair
+meshoff

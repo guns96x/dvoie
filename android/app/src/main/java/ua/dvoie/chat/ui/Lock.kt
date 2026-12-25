@@ -13,6 +13,7 @@ import androidx.compose.animation.core.keyframes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -71,6 +72,13 @@ import kotlin.math.roundToInt
 object AppLock {
     private lateinit var sp: android.content.SharedPreferences
     val locked = mutableStateOf(false)
+    /**
+     * Базу щойно перемкнули кодом, а екрани ще побудовано з попередньої. Замок лишається на місці, доки [FollowBase] їх не перебудує: раніше після коду
+     * під примусом справжній список чатів було видно ще кілька кадрів — на очах у того, від кого його й ховали (24.12.2026).
+     */
+    val turning = mutableStateOf(false)
+    /** Замок закриває застосунок. */
+    val covered: Boolean get() = locked.value || turning.value
     val enabled = mutableStateOf(false)
     val biometric = mutableStateOf(true)
     val timeoutMin = mutableIntStateOf(1)       // 0 — одразу, 1, 5, 60 хв
@@ -98,21 +106,31 @@ object AppLock {
         return (if (now >= at) wait - (now - at) else wait - now).coerceAtLeast(0L)
     }
     internal fun pauseFor(fails: Int): Long = if (fails % 5 != 0 || fails == 0) 0L else when (fails / 5) { 1 -> 30_000L; 2 -> 300_000L; 3 -> 1_800_000L; else -> 3_600_000L }
-    private fun onFail() {
+    /** [quiet] — спроба вгадати, якої людина на екрані помилкою не бачить (новий код у «порожньому» застосунку). */
+    private fun onFail(quiet: Boolean = false) {
         val n = failed + 1
         val p = pauseFor(n)
-        sp.edit().putInt("fails", n).putLong("failWait", p).putLong("failAt", android.os.SystemClock.elapsedRealtime()).commit()
+        sp.edit().putInt("fails", n).putLong("failWait", p).putLong("failAt", android.os.SystemClock.elapsedRealtime()).putInt("seen", fails + if (quiet) 0 else 1).commit()
+        waitGen.intValue++
+    }
+    /**
+     * Код прийнято. Лічильник обнуляє лише [main] — справжній код: хто знає тільки код під примусом, інакше підбирав би справжній без жодної паузи.
+     * А пауза минула в будь-якому разі: лишена в записі, вона оживала після перезавантаження, і замок до години не приймав нічого (24.12.2026).
+     */
+    private fun onOk(main: Boolean) {
+        sp.edit().remove("failWait").remove("failAt").putInt("seen", 0).apply { if (main) putInt("fails", 0) }.commit()
         waitGen.intValue++
     }
 
     fun init(ctx: Context) {
         sp = ctx.getSharedPreferences("lock", Context.MODE_PRIVATE)
-        enabled.value = sp.getString("hash", null) != null
+        enabled.value = sp.getString("hash", null) != null && !sp.getBoolean("off_decoy", false)
         biometric.value = sp.getBoolean("bio", true)
         timeoutMin.intValue = sp.getInt("timeout", 1)
         noScreenshots.value = sp.getBoolean("noshot", false)
         duress.value = sp.getString("dhash", null) != null
         wipe.value = sp.getString("whash", null) != null
+        fakes()
         locked.value = enabled.value
     }
 
@@ -123,9 +141,58 @@ object AppLock {
 
     fun setPin(pin: String) {
         val salt = Crypto.random(16)
-        sp.edit().putString("salt", Crypto.b64e(salt)).putString("hash", hash(pin, salt)).apply()
+        sp.edit().putString("salt", Crypto.b64e(salt)).putString("hash", hash(pin, salt)).remove("off_decoy").apply()
         enabled.value = true
     }
+
+    /**
+     * Новий код із налаштувань; null — прийнято, інакше — що сказати. У «порожньому» застосунку основний код і тут повертає листування (замок там могли вимкнути),
+     * а код під примусом — «той самий, що й був».
+     */
+    internal fun choose(pin: String): String? {
+        if (!ua.dvoie.chat.data.Repo.inDecoy) return if (isOtherCode(pin)) L("Має відрізнятися від інших кодів") else { setPin(pin); null }
+        if (isDuress(pin)) { sp.edit().remove("off_decoy").apply(); enabled.value = true; return null }
+        guess(pin)?.let { return it.ifEmpty { null } }
+        return if (isWipe(pin) || isFake("d", pin) || isFake("w", pin)) L("Не вдалося. Спробуйте ще раз") else { setPin(pin); null }
+    }
+    /**
+     * У «порожньому» застосунку кожен новий код — це й спроба вгадати справжній: справжній відразу повертає листування. Тож рахуємо їх, як на замку, з тими самими
+     * паузами — інакше тут його підбирали б скільки завгодно. null — не вгадано; порожньо — справжній, уже відкрито; інакше — що сказати.
+     */
+    private fun guess(pin: String): String? {
+        val wait = waitLeftMs(); if (wait > 0) return L("Забагато спроб. Зачекайте {0}", durText(wait + 999))
+        if (isRestorePin(pin)) return if (check(pin)) "" else L("Не вдалося. Спробуйте ще раз")
+        onFail(quiet = true); return null
+    }
+
+    /**
+     * Код під примусом і код стирання, «задані» в «порожньому» застосунку. Справжніх не чіпаємо, але й ці тримаємо й приймаємо на замку: перемикач, що сам
+     * вимикається, чи щойно заданий код, який «неправильний», видавали, що застосунок не справжній (24.12.2026). Зникають разом із цим режимом.
+     */
+    val fakeDuress = mutableStateOf(false); val fakeWipe = mutableStateOf(false)
+    private fun fakes() { fakeDuress.value = sp.contains("fd"); fakeWipe.value = sp.contains("fw") }
+    private fun isFake(kind: String, pin: String): Boolean = sp.getString("f$kind", null)?.split('|')?.let { (salt, h) -> hash(pin, Crypto.b64d(salt)) == h } == true
+    internal fun pretend(kind: String, pin: String): String? {
+        val own = sp.getString("rhash", null).let { it != null && it != sp.getString("hash", null) }   // чинний тут код уже змінювали
+        if (isDuress(pin) || own && isMainPin(pin) || isFake(if (kind == "d") "w" else "d", pin)) return L("Має відрізнятися від інших кодів")
+        guess(pin)?.let { return it.ifEmpty { null } }
+        val salt = Crypto.random(16); sp.edit().putString("f$kind", Crypto.b64e(salt) + "|" + hash(pin, salt)).commit(); fakes(); return null
+    }
+    internal fun unpretend(kind: String) { sp.edit().remove("f$kind").commit(); fakes() }
+
+    /**
+     * Чинний код — перед тим, як змінити чи вимкнути захист: незамкнений телефон у чужих руках не має давати його прибрати.
+     * Помилки рахуються так само, як на замку. У «порожньому» застосунку чинний — код, яким його відкрили.
+     */
+    fun verify(pin: String): Boolean {
+        if (waitLeftMs() > 0) return false
+        val decoy = ua.dvoie.chat.data.Repo.inDecoy
+        val ok = isMainPin(pin) || decoy && isDuress(pin)
+        if (ok) onOk(!decoy) else onFail()
+        return ok
+    }
+    /** Скільки помилок поспіль бачила людина: після трьох показуємо «Забули код?». Справжній лічильник ([failed]) під примусом не обнуляється, а напис має зникнути, як завжди. */
+    val fails: Int get() { waitGen.intValue; return sp.getInt("seen", 0) }
 
     fun setDuress(pin: String) {
         val salt = Crypto.random(16)
@@ -182,27 +249,42 @@ object AppLock {
             // Тихо відкриваємо «порожній» застосунок; основний код потім усе поверне
             if (!ua.dvoie.chat.data.Repo.inDecoy)
                 sp.edit().putString("rsalt", sp.getString("salt", null)).putString("rhash", sp.getString("hash", null)).commit()
+            val again = ua.dvoie.chat.data.Repo.inDecoy
+            if (!again) { sp.edit().remove("fd").remove("fw").commit(); fakes() }
             if (runCatching { ua.dvoie.chat.data.Repo.enterDecoy() }.isFailure) return false
-            failed = 0; locked.value = false
+            onOk(false); if (!again) turn(); locked.value = false
             return true
         }
+        if (ua.dvoie.chat.data.Repo.hiddenWaits && isRestorePin(pin)) { onOk(true); locked.value = false; return true }   // спершу вхід, тоді цей код ще раз
         if (ua.dvoie.chat.data.Repo.inDecoy && isRestorePin(pin)) {
             if (runCatching { ua.dvoie.chat.data.Repo.leaveDecoy() }.isFailure) return false
-            sp.edit().remove("rsalt").remove("rhash").apply()
-            failed = 0; locked.value = false
+            // чинним знову стає справжній код, навіть якщо в «порожньому» застосунку його змінили чи вимкнули
+            val e = sp.edit(); sp.getString("rhash", null)?.let { e.putString("hash", it).putString("salt", sp.getString("rsalt", null)) }
+            e.remove("rsalt").remove("rhash").remove("off_decoy").remove("fd").remove("fw").commit(); fakes()
+            enabled.value = true; onOk(true); turn(); locked.value = false
             return true
         }
-        val salt = Crypto.b64d(sp.getString("salt", null) ?: return false)
-        val ok = hash(pin, salt) == sp.getString("hash", null)
-        if (ok) { failed = 0; locked.value = false } else onFail()
+        val decoy = ua.dvoie.chat.data.Repo.inDecoy
+        if (decoy && isFake("w", pin)) ua.dvoie.chat.data.Repo.factoryReset()   // обіцяно «стерти все» — і той, хто його тут задав, може стерти застосунок і без нас
+        val ok = decoy && isFake("d", pin) || sp.getString("salt", null)?.let { hash(pin, Crypto.b64d(it)) == sp.getString("hash", null) } == true
+        if (ok) { onOk(!decoy); locked.value = false } else onFail()
         return ok
     }
 
-    fun unlock() { failed = 0; locked.value = false }
+    /** Замок тримаємо, доки екрани не перебудуються; нікому перебудовувати (застосунок у фоні) — не довше півтори секунди. */
+    private fun turn() {
+        if (!ua.dvoie.chat.data.Repo.foreground) return
+        turning.value = true; ua.dvoie.chat.data.Repo.scope.launch { delay(1_500); turning.value = false }
+    }
+
+    /** Відбиток пальця: лише відмикає. Під примусом лічильник не обнуляє — див. [onOk]. */
+    fun unlock() { onOk(!ua.dvoie.chat.data.Repo.inDecoy); locked.value = false }
 
     fun disable() {
-        sp.edit().remove("hash").remove("salt").remove("dhash").remove("dsalt").remove("whash").remove("wsalt").apply()
-        duress.value = false; wipe.value = false
+        // «Порожній» застосунок: замок зникає з очей, а справжні коди лишаються — інакше листування не повернув би вже й власник ([choose])
+        if (ua.dvoie.chat.data.Repo.inDecoy) { sp.edit().putBoolean("off_decoy", true).commit(); enabled.value = false; locked.value = false; return }
+        sp.edit().remove("off_decoy").remove("hash").remove("salt").remove("dhash").remove("dsalt").remove("whash").remove("wsalt").remove("fd").remove("fw").remove("failWait").remove("failAt").putInt("fails", 0).putInt("seen", 0).apply()
+        duress.value = false; wipe.value = false; fakes()
         enabled.value = false; locked.value = false
     }
 
@@ -252,8 +334,20 @@ fun LockScreen() {
     val shake = remember { Animatable(0f) }
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     val activity = ctx as? FragmentActivity
-    val canBio = AppLock.biometric.value && AppLock.bioAvailable(ctx) && activity != null
-    LaunchedEffect(Unit) { if (canBio) AppLock.promptBio(activity!!) { Haptic.confirm(view); AppLock.unlock() } }
+    val hasBio = remember { AppLock.bioAvailable(ctx) }
+    val canBio = AppLock.biometric.value && hasBio && activity != null
+    // Вікно відбитка — щоразу, коли людина повернулась до застосунку: раніше лише раз, і після згортання треба було самому шукати значок
+    val life = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    androidx.compose.runtime.DisposableEffect(life, canBio) {
+        var asked = false
+        val o = androidx.lifecycle.LifecycleEventObserver { _, e ->
+            if (e == androidx.lifecycle.Lifecycle.Event.ON_STOP) asked = false
+            if (e == androidx.lifecycle.Lifecycle.Event.ON_RESUME && canBio && !asked && AppLock.locked.value) { asked = true; AppLock.promptBio(activity!!) { Haptic.confirm(view); AppLock.unlock() } }
+        }
+        life.lifecycle.addObserver(o); onDispose { life.lifecycle.removeObserver(o) }
+    }
+    var forgot by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { Frames.ready("_lock") }
     // (у «порожньому» режимі відбиток лише відмикає — переписку повертає тільки основний код)
     LaunchedEffect(Unit) { while (true) { delay(500); now = System.currentTimeMillis() } }
     val waitMs = remember(now) { AppLock.waitLeftMs() }
@@ -325,10 +419,35 @@ fun LockScreen() {
                     }
                 }
             }
+            // після трьох помилок: код знає лише людина, тож чесно кажемо, який є вихід
+            if (AppLock.fails >= 3) Text(L("Забули код?"), color = Color.White.copy(alpha = 0.85f), fontSize = 15.sp,
+                modifier = Modifier.clip(Rd.s).clickable { Haptic.tick(view); forgot = true }.padding(horizontal = 16.dp, vertical = 8.dp))
             Spacer(Modifier.height(if (low) 8.dp else 30.dp))
         }
         }
     }
+    if (forgot) ForgotDialog { forgot = false }
+}
+
+/** Код забуто: відновити його не може ніхто. Лишається почати спочатку — те саме, що «Очистити дані» в налаштуваннях телефона. */
+@Composable
+private fun ForgotDialog(onClose: () -> Unit) {
+    var sure by remember { mutableStateOf(false) }; var busy by remember { mutableStateOf(false) }
+    GlassDialog(
+        onDismissRequest = { if (!busy) onClose() },
+        title = { Text(if (sure) L("Стерти й почати спочатку?") else L("Забули код?")) },
+        text = {
+            Text(if (sure) L("Усе листування, фото й файли Dvoie на цьому телефоні буде видалено. Скасувати це неможливо.")
+                else L("Код знаєте лише ви, відновити його не може ніхто. Можна почати спочатку: увійти тим самим акаунтом і повернути листування з резервної копії, якщо вона є."))
+        },
+        confirmButton = {
+            androidx.compose.material3.TextButton({
+                if (!sure) sure = true
+                else if (!busy) { busy = true; ua.dvoie.chat.data.Repo.scope.launch { ua.dvoie.chat.data.Repo.factoryReset() } }
+            }) { Text(if (sure) L("Стерти все") else L("Почати спочатку"), color = androidx.compose.material3.MaterialTheme.colorScheme.error) }
+        },
+        dismissButton = { androidx.compose.material3.TextButton({ if (!busy) onClose() }) { Text(L("Скасувати")) } },
+    )
 }
 
 /** Клавіша коду: чотири ряди мають уміститися в будь-яку висоту. */
@@ -343,23 +462,29 @@ fun SecurityScreen(nav: NavController) {
     var setting by remember { mutableStateOf(false) }
     var settingDuress by remember { mutableStateOf(false) }
     var settingWipe by remember { mutableStateOf(false) }
-    var shownDuress by remember { mutableStateOf(false) }   // у «порожньому» застосунку: лише видимість перемикачів
-    var shownWipe by remember { mutableStateOf(false) }
-    // Там само: код приймаємо, але справжні не чіпаємо й не підказуємо, що вони є; відмова — лише для щойно введеного, він там «основний»
-    fun pretend(p: String, done: () -> Unit): Boolean { if (AppLock.isDuress(p)) return false; done(); return true }
     var wipeAsk by remember { mutableStateOf(false) }
-    val scope = rememberCoroutineScope()
+    val app = ctx.applicationContext
+    // Змінити чи вимкнути захист — лише з чинним кодом; щойно ввели — дві хвилини не перепитуємо
+    var after by remember { mutableStateOf<(() -> Unit)?>(null) }
+    var okAt by remember { mutableLongStateOf(0L) }
+    fun guarded(act: () -> Unit) { if (!AppLock.enabled.value || okAt > 0 && android.os.SystemClock.elapsedRealtime() - okAt < 120_000) act() else after = act }
+    after?.let { act ->
+        PinSetup(title = L("Введіть чинний код"), twice = false,
+            onPin = { p -> if (AppLock.verify(p)) null else AppLock.waitLeftMs().let { w -> if (w > 0) L("Забагато спроб. Зачекайте {0}", durText(w + 999)) else L("Неправильний код") } },
+            onDone = { after = null; okAt = android.os.SystemClock.elapsedRealtime(); act() }, onCancel = { after = null })
+        return
+    }
     if (setting) {
-        PinSetup(onDone = { setting = false; (ctx as? Activity)?.let { AppLock.applyWindow(it) } }, onCancel = { setting = false })
+        PinSetup(onDone = { setting = false; okAt = android.os.SystemClock.elapsedRealtime(); (ctx as? Activity)?.let { AppLock.applyWindow(it) } }, onCancel = { setting = false })
         return
     }
     if (settingDuress) {
         PinSetup(
             title = L("Код під примусом"),
             onPin = { p ->
-                if (ua.dvoie.chat.data.Repo.inDecoy) pretend(p) { shownDuress = true }
-                else if (AppLock.isTaken(p)) { android.widget.Toast.makeText(ctx, L("Має відрізнятися від інших кодів"), android.widget.Toast.LENGTH_LONG).show(); false }
-                else { AppLock.setDuress(p); true }
+                if (ua.dvoie.chat.data.Repo.inDecoy) AppLock.pretend("d", p)
+                else if (AppLock.isTaken(p)) L("Має відрізнятися від інших кодів")
+                else { AppLock.setDuress(p); null }
             },
             onDone = { settingDuress = false }, onCancel = { settingDuress = false })
         return
@@ -368,9 +493,9 @@ fun SecurityScreen(nav: NavController) {
         PinSetup(
             title = L("Код стирання"),
             onPin = { p ->
-                if (ua.dvoie.chat.data.Repo.inDecoy) pretend(p) { shownWipe = true }
-                else if (AppLock.isTaken(p)) { android.widget.Toast.makeText(ctx, L("Має відрізнятися від інших кодів"), android.widget.Toast.LENGTH_LONG).show(); false }
-                else { AppLock.setWipe(p); true }
+                if (ua.dvoie.chat.data.Repo.inDecoy) AppLock.pretend("w", p)
+                else if (AppLock.isTaken(p)) L("Має відрізнятися від інших кодів")
+                else { AppLock.setWipe(p); null }
             },
             onDone = { settingWipe = false }, onCancel = { settingWipe = false })
         return
@@ -382,7 +507,8 @@ fun SecurityScreen(nav: NavController) {
         confirmButton = {
             androidx.compose.material3.TextButton({
                 wipeAsk = false
-                scope.launch { ua.dvoie.chat.data.Repo.wipeLocal(); android.widget.Toast.makeText(ctx, L("Листування стерто"), android.widget.Toast.LENGTH_SHORT).show() }
+                // не в межах екрана: стирають, коли квапляться, — і «Назад» чи згортання обривали б його посередині
+                ua.dvoie.chat.data.Repo.scope.launch(kotlinx.coroutines.Dispatchers.Main) { ua.dvoie.chat.data.Repo.wipeLocal(); android.widget.Toast.makeText(app, L("Листування стерто"), android.widget.Toast.LENGTH_SHORT).show() }
             }) { Text(L("Стерти"), color = androidx.compose.material3.MaterialTheme.colorScheme.error) }
         },
         dismissButton = { androidx.compose.material3.TextButton({ wipeAsk = false }) { Text(L("Скасувати")) } },
@@ -395,11 +521,16 @@ fun SecurityScreen(nav: NavController) {
             color = c.secondary, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp)
         )
         SecRow(L("Код-пароль"), if (AppLock.enabled.value) L("Увімкнено") else L("Вимкнено"), AppLock.enabled.value) { on ->
-            if (on) setting = true else { AppLock.disable(); (ctx as? Activity)?.let { AppLock.applyWindow(it) } }
+            if (on) setting = true else guarded {
+                val more = !ua.dvoie.chat.data.Repo.inDecoy && (AppLock.duress.value || AppLock.wipe.value)
+                AppLock.disable(); (ctx as? Activity)?.let { AppLock.applyWindow(it) }
+                if (more) android.widget.Toast.makeText(ctx, L("Код під примусом і код стирання теж вимкнено"), android.widget.Toast.LENGTH_LONG).show()
+            }
         }
         if (AppLock.enabled.value) {
             if (AppLock.bioAvailable(ctx)) SecRow(L("Розблокування відбитком / обличчям"), L("Швидко, без введення коду"), AppLock.biometric.value) {
-                Haptic.tick(view); AppLock.setBio(it)
+                // вимкнути може будь-хто, а ввімкнути — лише той, хто знає код: інакше досить на хвилину взяти відкритий застосунок, і далі він відмикається чужим пальцем
+                Haptic.tick(view); if (it) guarded { AppLock.setBio(true) } else AppLock.setBio(false)
             }
             Text(L("Автоблокування"), color = c.text, fontSize = 16.sp, modifier = Modifier.padding(start = 20.dp, top = 14.dp))
             Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
@@ -408,25 +539,26 @@ fun SecurityScreen(nav: NavController) {
                     Text(l, color = if (sel) Color.White else c.text, fontSize = 14.sp,
                         modifier = Modifier.padding(4.dp).clip(Rd.s)
                             .background(if (sel) c.brand else androidx.compose.ui.graphics.SolidColor(c.card))
-                            .clickable { Haptic.tick(view); AppLock.setTimeout(v) }.padding(horizontal = 12.dp, vertical = 7.dp))
+                            .clickable { Haptic.tick(view); if (v > AppLock.timeoutMin.intValue) guarded { AppLock.setTimeout(v) } else AppLock.setTimeout(v) }.padding(horizontal = 12.dp, vertical = 7.dp))
                 }
             }
-            Text(L("Змінити код"), color = c.accent, fontSize = 16.sp, modifier = Modifier.clickable { setting = true }.padding(20.dp))
+            Text(L("Змінити код"), color = c.accent, fontSize = 16.sp, modifier = Modifier.clickable { guarded { setting = true } }.padding(20.dp))
             // У «порожньому» застосунку обидва коди виглядають незаданими, а заданий тут — лише видимість: справжні не змінюються
             val decoy = ua.dvoie.chat.data.Repo.inDecoy
-            val duress = if (decoy) shownDuress else AppLock.duress.value
-            val wipe = if (decoy) shownWipe else AppLock.wipe.value
+            val duress = if (decoy) AppLock.fakeDuress.value else AppLock.duress.value
+            val wipe = if (decoy) AppLock.fakeWipe.value else AppLock.wipe.value
             SecRow(L("Код під примусом"), if (duress) L("Задано. Якщо ввести його замість основного, застосунок відкриється без листування; основний код відновлює доступ")
                 else L("Для розблокування під примусом: цей код відкриває застосунок без листування"), duress) { on ->
-                Haptic.tick(view); if (on) settingDuress = true else if (decoy) shownDuress = false else AppLock.clearDuress()
+                Haptic.tick(view); guarded { if (on) settingDuress = true else if (decoy) AppLock.unpretend("d") else AppLock.clearDuress() }
             }
             SecRow(L("Код стирання"), if (wipe) L("Задано. Якщо ввести його замість основного, з телефона буде стерто листування, контакти та дані входу. Застосунок повернеться до початкового стану")
                 else L("Третій код: стерти всі дані без попередження й можливості відновлення"), wipe) { on ->
-                Haptic.tick(view); if (on) settingWipe = true else if (decoy) shownWipe = false else AppLock.clearWipe()
+                Haptic.tick(view); guarded { if (on) settingWipe = true else if (decoy) AppLock.unpretend("w") else AppLock.clearWipe() }
             }
         }
         SecRow(L("Заборонити скріншоти"), L("Скріншоти й запис екрана Dvoie буде заблоковано"), AppLock.noScreenshots.value) {
-            Haptic.tick(view); AppLock.setNoScreenshots(it); (ctx as? Activity)?.let { a -> AppLock.applyWindow(a) }
+            Haptic.tick(view); val set = { AppLock.setNoScreenshots(it); (ctx as? Activity)?.let { a -> AppLock.applyWindow(a) }; Unit }
+            if (it) set() else guarded(set)
         }
         Text(L("Екстрене стирання"), color = androidx.compose.material3.MaterialTheme.colorScheme.error, fontSize = 16.sp, fontWeight = FontWeight.SemiBold,
             modifier = Modifier.fillMaxWidth().clickable { wipeAsk = true }.padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 2.dp))
@@ -438,36 +570,43 @@ fun SecurityScreen(nav: NavController) {
 @Composable
 private fun SecRow(title: String, sub: String, value: Boolean, onChange: (Boolean) -> Unit) {
     val c = LocalChat.current
-    Row(Modifier.fillMaxWidth().clickable { onChange(!value) }.padding(horizontal = 20.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) {
+    Row(Modifier.fillMaxWidth().toggleable(value, role = androidx.compose.ui.semantics.Role.Switch, onValueChange = onChange).padding(horizontal = 20.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f).padding(end = 14.dp)) {   // великий шрифт: слова впритул торкались перемикача
             Text(title, color = c.text, fontSize = 16.sp)
-            Text(sub, color = c.secondary, fontSize = 13.sp)
+            Text(sub, color = c.secondary, fontSize = 13.sp, lineHeight = 18.sp)
         }
-        Switch(value, onChange, colors = SwitchDefaults.colors(checkedTrackColor = c.accent))
+        Switch(value, null, colors = SwitchDefaults.colors(checkedTrackColor = c.accent))
     }
 }
 
-/** Встановлення коду: ввести двічі. */
+/** Клавіатура коду: придумати ([twice] — двічі) чи підтвердити чинний. */
 @Composable
 private fun PinSetup(
     onDone: () -> Unit, onCancel: () -> Unit,
-    title: String = L("Придумайте код з 4 цифр"),
-    /** Зберегти код; false — не приймати (почати знову). */
-    onPin: (String) -> Boolean = { if (AppLock.isOtherCode(it)) false else { AppLock.setPin(it); true } },
+    title: String = L("Придумайте код з 4 цифр"), twice: Boolean = true,
+    /** Прийняти код — null; ні — що сказати (почати знову). Не в потоці екрана: кожна перевірка — десятки мілісекунд обчислень. */
+    onPin: (String) -> String? = { AppLock.choose(it) },
 ) {
+    androidx.activity.compose.BackHandler { onCancel() }
     val view = LocalView.current
     var first by remember { mutableStateOf<String?>(null) }
     var pin by remember { mutableStateOf("") }
-    var err by remember { mutableStateOf(false) }
+    var err by remember { mutableStateOf<String?>(null) }
+    var busy by remember { mutableStateOf(false) }
     val shake = remember { Animatable(0f) }
     val scope = rememberCoroutineScope()
+    fun fail(why: String) {
+        err = why; first = null
+        scope.launch { repeat(3) { Haptic.reject(view); delay(90) } }
+        scope.launch { shake.animateTo(0f, keyframes { durationMillis = 420; -24f at 50; 22f at 110; -18f at 170; 14f at 230; 0f at 420 }); pin = "" }
+    }
     Box(Modifier.fillMaxSize().nightBackdrop().statusBarsPadding().navigationBarsPadding()) {
         IconButton(onCancel, Modifier.padding(4.dp)) { Icon(Lu.ChevronLeft, L("Назад"), tint = Color.White) }
         androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
         val low = maxHeight < 620.dp; val key = padKey(maxHeight)
         Column(Modifier.fillMaxSize().padding(top = if (low) 14.dp else 90.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Text(if (first == null) title else L("Повторіть код"), color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
-            if (err) Text(L("Коди не збігаються, ще раз"), color = Color(0xFFFFD2D2), fontSize = 14.sp, textAlign = TextAlign.Center)
+            err?.let { Text(it, color = Color(0xFFFFD2D2), fontSize = 14.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = 24.dp)) }
             Spacer(Modifier.height(22.dp))
             Row(Modifier.offset { IntOffset(shake.value.roundToInt(), 0) }, horizontalArrangement = Arrangement.spacedBy(18.dp)) {
                 repeat(4) { i -> Box(Modifier.size(16.dp).clip(CircleShape).background(if (i < pin.length) Color.White else Color.Transparent).border(2.dp, Color.White, CircleShape)) }
@@ -479,17 +618,21 @@ private fun PinSetup(
                         Box(
                             Modifier.size(key).clip(CircleShape).background(if (k.length == 1) Color.White.copy(alpha = 0.16f) else Color.Transparent)
                                 .clickable(enabled = k.isNotEmpty()) {
+                                    if (busy) return@clickable
                                     if (k == "del") { if (pin.isNotEmpty()) pin = pin.dropLast(1); return@clickable }
                                     if (pin.length >= 4) return@clickable
                                     Haptic.tick(view); pin += k
                                     if (pin.length == 4) {
-                                        val f = first
-                                        if (f == null) { first = pin; pin = ""; err = false }
-                                        else if (f == pin) { if (onPin(pin)) { Haptic.confirm(view); onDone() } else { first = null; pin = "" } }
+                                        val f = first; val p = pin
+                                        if (twice && f == null) { first = p; pin = ""; err = null }
+                                        else if (twice && f != p) fail(L("Коди не збігаються, ще раз"))
                                         else {
-                                            err = true; first = null
-                                            scope.launch { repeat(3) { Haptic.reject(view); delay(90) } }
-                                            scope.launch { shake.animateTo(0f, keyframes { durationMillis = 420; -24f at 50; 22f at 110; -18f at 170; 14f at 230; 0f at 420 }); pin = "" }
+                                            busy = true
+                                            scope.launch {
+                                                val why = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { onPin(p) }
+                                                busy = false
+                                                if (why == null) { Haptic.confirm(view); onDone() } else fail(why)
+                                            }
                                         }
                                     }
                                 },

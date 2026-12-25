@@ -13,7 +13,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
@@ -36,6 +40,9 @@ object RoundPlayer {
 
     private val _state = MutableStateFlow(State())
     val state = _state.asStateFlow()
+    /** Що грає — без позиції (вона міняється 12 разів на секунду): для екранів. */
+    data class Now(val id: String? = null, val playing: Boolean = false, val chatId: String? = null, val title: String = "")
+    val now by lazy { state.map { Now(it.id, it.playing, it.chatId, it.title) }.stateIn(scope, SharingStarted.Eagerly, Now()) }
     private var mp: ExoPlayer? = null
     private var surfaceOf: Surface? = null
     private val scope = ua.dvoie.chat.data.safeScope("round", Dispatchers.Main)
@@ -65,7 +72,7 @@ object RoundPlayer {
         mp = n
         n.addListener(object : Player.Listener {
             override fun onVideoSizeChanged(v: VideoSize) {
-                if (mp === n && v.width > 0) _state.value = _state.value.copy(videoW = v.width, videoH = v.height)
+                if (mp === n && v.width > 0) _state.update { it.copy(videoW = v.width, videoH = v.height) }
             }
             override fun onPlaybackStateChanged(st: Int) { if (st == Player.STATE_ENDED) scope.launch { if (mp === n) ended(id) } }
             override fun onPlayerError(e: PlaybackException) { scope.launch { if (mp === n) stop() } }
@@ -75,13 +82,14 @@ object RoundPlayer {
         onStarted()
         ticker = scope.launch {
             while (isActive) {
-                mp?.let { p -> _state.value = _state.value.copy(posMs = p.currentPosition, durMs = p.duration.coerceAtLeast(0L), playing = p.playWhenReady) }
+                mp?.let { p -> _state.update { it.copy(posMs = p.currentPosition, durMs = p.duration.coerceAtLeast(0L), playing = p.playWhenReady) } }
                 delay(80)
             }
         }
         // Інше джерело звуку (голосове, дзвінок, інший кружечок) — зупиняємось
         focusWatch = scope.launch {
-            MediaFocus.owner.collect { o -> if (o != null && o != "round:$id" && _state.value.id == id) stop() }
+            // …а дзвінок, інший застосунок чи висмикнуті навушники — лише пауза ([pause]): кружечок лишається на місці й грає далі за дотиком
+            MediaFocus.owner.collect { o -> if (o != null && o != "external" && o != "round:$id" && _state.value.id == id) stop() }
         }
     }
 
@@ -109,21 +117,21 @@ object RoundPlayer {
     fun toggle() {
         val p = mp ?: return
         if (p.playWhenReady) p.pause() else { MediaFocus.take("round:${_state.value.id}"); p.play() }
-        _state.value = _state.value.copy(playing = p.playWhenReady)
+        _state.update { it.copy(playing = p.playWhenReady) }
     }
 
     /** Звук забрав хтось інший (дзвінок, музика) — пауза, як у голосових. */
     fun pause() {
         val p = mp ?: return
         p.pause()
-        _state.value = _state.value.copy(playing = false)
+        _state.update { it.copy(playing = false) }
     }
 
     fun seek(fraction: Float) {
         val p = mp ?: return
         if (p.duration <= 0) return
         p.seekTo((p.duration * fraction.coerceIn(0f, 1f)).toLong())
-        _state.value = _state.value.copy(posMs = p.currentPosition)
+        _state.update { it.copy(posMs = p.currentPosition) }
     }
 
     fun stop() {

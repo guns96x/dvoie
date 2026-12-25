@@ -141,7 +141,7 @@ object Music {
     }
 
     fun setSharing(on: Boolean) {
-        sharing.value = on
+        sharing.value = on; if (on) ua.dvoie.chat.data.Metrics.count("music_on")
         prefs().edit().putBoolean("share", on).apply()
         if (!on) last = null
         Repo.scope.launch {
@@ -177,7 +177,7 @@ object Music {
         val open = PendingIntent.getActivity(ctx, 78, Intent(ctx, ua.dvoie.chat.MainActivity::class.java).putExtra("chatId", chatId)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val n = NotificationCompat.Builder(ctx, CH).setSmallIcon(R.drawable.ic_notif).setColor(0xFF7C5CFF.toInt())
-            .setContentTitle(L("🎵 {0} хоче бачити, що ви слухаєте", peerName))
+            .setContentTitle(L("🎵 {0} хоче бачити, що ви слухаєте", ua.dvoie.chat.ui.Prefs.shown(peerName)))
             .setContentText(L("Відкрийте чат, щоб дозволити або відмовити"))
             .setContentIntent(open).setAutoCancel(true).build()
         try { NotificationManagerCompat.from(ctx).notify(("np$chatId").hashCode(), n) } catch (_: SecurityException) {}
@@ -186,6 +186,12 @@ object Music {
     fun dismissRequest(chatId: String) {
         requests.remove(chatId)
         prefs().edit().remove("req_$chatId").apply()
+    }
+
+    /** Кому кажемо: з ким листувались за останні 30 днів. Кожен трек — платний запис у кожен чат, і тим, хто мовчить місяцями, він ні до чого. */
+    private suspend fun whom(): List<ua.dvoie.chat.data.Chat> {
+        val since = System.currentTimeMillis() - 30 * 86_400_000L
+        return Repo.dao.chats().filter { !it.isGroup && !ua.dvoie.chat.data.Blocks.isBlocked(it.peerUid) && (Repo.dao.lastTs(it.chatId) ?: 0L) > since }
     }
 
     // ---------- Публікація мого треку / гри (із сервісу) ----------
@@ -203,14 +209,14 @@ object Music {
             clearJob = Repo.scope.launch {
                 delay(20_000)
                 last = null
-                Repo.dao.chats().forEach { c -> runCatching { Repo.pushActivity(c.chatId, "np", null) } }
+                whom().forEach { c -> runCatching { Repo.pushActivity(c.chatId, "np", null) } }
             }
             return
         }
         clearJob?.cancel()
         if (key == last) return
         last = key
-        Repo.scope.launch { Repo.dao.chats().forEach { c -> runCatching { Repo.pushActivity(c.chatId, "np", t.json()) } } }
+        Repo.scope.launch { whom().forEach { c -> runCatching { Repo.pushActivity(c.chatId, "np", t.json()) } } }
     }
 
     internal fun publishGame(g: Track?) {
@@ -218,7 +224,7 @@ object Music {
         val key = g?.pkg
         if (key == lastGame) return
         lastGame = key
-        Repo.scope.launch { Repo.dao.chats().forEach { c -> runCatching { Repo.pushActivity(c.chatId, "gm", g?.json()) } } }
+        Repo.scope.launch { whom().forEach { c -> runCatching { Repo.pushActivity(c.chatId, "gm", g?.json()) } } }
     }
 
     /**
@@ -352,7 +358,7 @@ class NowPlayingService : NotificationListenerService() {
     }
 
     private var msm: MediaSessionManager? = null
-    private val controllers = mutableMapOf<MediaSession.Token, MediaController>()
+    private val controllers = java.util.concurrent.ConcurrentHashMap<MediaSession.Token, MediaController>()   // evaluate() кличуть і з фонового потоку
     private val callback = object : MediaController.Callback() {
         override fun onMetadataChanged(metadata: MediaMetadata?) = evaluate()
         override fun onPlaybackStateChanged(state: PlaybackState?) = evaluate()

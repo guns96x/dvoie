@@ -74,7 +74,7 @@ import ua.dvoie.chat.ui.timeOf
 /** Панель «Геолокація»: моя позиція на мапі, надіслати разово або увімкнути маячок наживо. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun LocationSheet(chatId: String, onDismiss: () -> Unit) {
+fun LocationSheet(chatId: String, /** «Потрібна допомога»: знайшли свіже місце — надсилаємо самі, без другого дотику. */ auto: Boolean = false, onDismiss: () -> Unit) {
     val ctx = LocalContext.current
     val c = LocalChat.current
     val view = LocalView.current
@@ -83,12 +83,42 @@ fun LocationSheet(chatId: String, onDismiss: () -> Unit) {
     // «Обрати місце на мапі»: шпилька в центрі, людина пересуває мапу під неї (місце зустрічі, адреса)
     var picking by remember { mutableStateOf(false) }
     var pickAt by remember { mutableStateOf<Pair<Double, Double>?>(null) }
-    val perm = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { granted = Geo.hasPermission(ctx) }
-    LaunchedEffect(granted) {
-        if (!granted) perm.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
-        else loc = Geo.current(ctx)
+    // Чому ще немає місця: null — шукаємо; "off" — геопозицію на телефоні вимкнено; "none" — не знайшли; "denied" — не дозволили
+    var why by remember { mutableStateOf<String?>(null) }
+    var attempt by remember { mutableStateOf(0) }
+    val asks = arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
+    val perm = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { granted = Geo.hasPermission(ctx); why = if (granted) null else "denied"; attempt++ }
+    val turnOn = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { attempt++ }
+    LaunchedEffect(attempt) {
+        if (!granted) { if (why == null) perm.launch(asks); return@LaunchedEffect }
+        if (!Geo.enabled(ctx)) { why = "off"; return@LaunchedEffect }
+        why = null
+        loc = Geo.current(ctx).also { if (it == null) why = "none" }
     }
-    ua.dvoie.chat.ui.GlassSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = c.card) {
+    if (auto) LaunchedEffect(loc) { val l = loc ?: return@LaunchedEffect; if (Geo.age(l) <= Geo.STALE) { Repo.sendLocation(chatId, l.latitude, l.longitude, l.accuracy, once = false); onDismiss() } }
+    // повернулись із налаштувань телефона — пробуємо ще
+    val life = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    androidx.compose.runtime.DisposableEffect(life) {
+        val o = androidx.lifecycle.LifecycleEventObserver { _, e -> if (e == androidx.lifecycle.Lifecycle.Event.ON_RESUME && why != null) { granted = Geo.hasPermission(ctx); if (granted) attempt++ } }
+        life.lifecycle.addObserver(o); onDispose { life.lifecycle.removeObserver(o) }
+    }
+    fun fix() {
+        Haptic.tick(view)
+        when (why) {
+            // вікно Google «Увімкнути геопозицію?» просто тут; немає його — налаштування телефона
+            "off" -> com.google.android.gms.location.LocationServices.getSettingsClient(ctx).checkLocationSettings(com.google.android.gms.location.LocationSettingsRequest.Builder().setAlwaysShow(true)
+                .addLocationRequest(com.google.android.gms.location.LocationRequest.Builder(com.google.android.gms.location.Priority.PRIORITY_HIGH_ACCURACY, 10_000).build()).build())
+                .addOnSuccessListener { attempt++ }
+                .addOnFailureListener { e ->
+                    val ask = (e as? com.google.android.gms.common.api.ResolvableApiException)?.let { runCatching { turnOn.launch(androidx.activity.result.IntentSenderRequest.Builder(it.resolution).build()) }.isSuccess } == true
+                    if (!ask) runCatching { ctx.startActivity(android.content.Intent(android.provider.Settings.ACTION_LOCATION_SOURCE_SETTINGS)) }
+                }
+            "denied" -> if ((ctx as? android.app.Activity)?.let { a -> asks.any { androidx.core.app.ActivityCompat.shouldShowRequestPermissionRationale(a, it) } } == true) perm.launch(asks)
+                else runCatching { ctx.startActivity(android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.fromParts("package", ctx.packageName, null))) }
+            else -> attempt++
+        }
+    }
+    ua.dvoie.chat.ui.GlassSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = c.card, scroll = true) {
         Column(Modifier.fillMaxWidth().navigationBarsPadding()) {
             Box(Modifier.fillMaxWidth().height(260.dp).padding(horizontal = 12.dp).clip(Rd.m).background(c.list)) {
                 val l = loc
@@ -103,9 +133,14 @@ fun LocationSheet(chatId: String, onDismiss: () -> Unit) {
                             modifier = Modifier.align(Alignment.Center).offset(y = (-18).dp).size(38.dp))
                         Box(Modifier.align(Alignment.Center).size(6.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.35f)))
                     }
-                } else Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    if (granted) CircularProgressIndicator(color = c.accent)
-                    else Text(L("Потрібен доступ до геолокації"), color = c.secondary)
+                } else Column(Modifier.fillMaxSize().padding(horizontal = 24.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
+                    if (why == null) CircularProgressIndicator(color = c.accent)
+                    else {
+                        Text(when (why) { "off" -> L("Геопозицію на телефоні вимкнено"); "denied" -> L("Dvoie не має доступу до геопозиції"); else -> L("Не вдалося визначити місце. У приміщенні сигнал слабкий: підійдіть до вікна") },
+                            color = c.text, fontSize = 15.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                        Text(when (why) { "off" -> L("Увімкнути"); "denied" -> L("Дозволити"); else -> L("Спробувати ще") }, color = c.onAccent, fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(top = 12.dp).clip(Rd.s).background(c.accent).clickable { fix() }.padding(horizontal = 18.dp, vertical = 10.dp))
+                    }
                 }
             }
             Spacer(Modifier.height(10.dp))
@@ -121,7 +156,10 @@ fun LocationSheet(chatId: String, onDismiss: () -> Unit) {
                     picking = false
                 }
             } else {
-            LocOption(ua.dvoie.chat.ui.Lu.MapPin, L("Надіслати мою геопозицію"), loc?.let { L("Точність ~{0} м", it.accuracy.toInt()) } ?: L("Визначаю…"), enabled = loc != null) {
+            // свіжого немає, а телефон пам'ятає давнє — кажемо прямо, наскільки: інакше близький поїхав би туди, де вас уже немає
+            val old = loc?.let { Geo.age(it) }?.takeIf { it > Geo.STALE }
+            LocOption(ua.dvoie.chat.ui.Lu.MapPin, if (old != null) L("Надіслати останнє відоме місце") else L("Надіслати мою геопозицію"), loc?.let { if (old != null) L("Виміряно {0} тому. Нового телефон поки не знайшов", ua.dvoie.chat.ui.pauseText(old)) else L("Точність ~{0} м", it.accuracy.toInt()) }
+                ?: if (why == null) L("Визначаю…") else L("Недоступна"), enabled = loc != null) {
                 val l = loc ?: return@LocOption
                 Haptic.confirm(view); Repo.sendLocation(chatId, l.latitude, l.longitude, l.accuracy); onDismiss()
             }
@@ -136,7 +174,8 @@ fun LocationSheet(chatId: String, onDismiss: () -> Unit) {
             Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf(15 to L("15 хв"), 60 to L("1 год"), 480 to L("8 год")).forEach { (min, label) ->
                     Text(label, color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 15.sp,
-                        modifier = Modifier.weight(1f).clip(Rd.s).background(c.brand).clickable(enabled = granted) {
+                        modifier = Modifier.weight(1f).clip(Rd.s).background(c.brand).clickable {
+                            if (!granted || !Geo.enabled(ctx)) { why = if (!granted) "denied" else "off"; fix(); return@clickable }
                             Haptic.confirm(view); Repo.startLive(chatId, min); onDismiss()
                             Toast.makeText(ctx, L("Маячок увімкнено на {0}", label), Toast.LENGTH_SHORT).show()
                         }.padding(vertical = 12.dp), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
@@ -338,6 +377,7 @@ fun GeoMap(center: Pair<Double, Double>?, points: List<MapPt>, modifier: Modifie
     val dark = LocalChat.current.dark
     val owner = androidx.lifecycle.compose.LocalLifecycleOwner.current
     val view = remember {
+        Geo.mapInit(ctx.applicationContext)
         org.maplibre.android.maps.MapView(ctx, org.maplibre.android.maps.MapLibreMapOptions.createFromAttributes(ctx)
             .textureMode(texture).logoEnabled(false).attributionEnabled(false).compassEnabled(false)
             .rotateGesturesEnabled(false).tiltGesturesEnabled(false)).also { it.onCreate(null) }
@@ -451,7 +491,7 @@ fun RouteSheet(target: Pair<Double, Double>, me: Pair<Double, Double>?, onDismis
     val apps = remember(target) { Geo.routeApps(ctx, target.first, target.second) }
     var mine by remember { mutableStateOf(me) }
     LaunchedEffect(Unit) { if (mine == null && Geo.hasPermission(ctx)) Geo.current(ctx)?.let { mine = it.latitude to it.longitude } }
-    ua.dvoie.chat.ui.GlassSheet(onDismissRequest = onDismiss) {
+    ua.dvoie.chat.ui.GlassSheet(onDismissRequest = onDismiss, scroll = true) {
         Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 6.dp)) {
             Text(L("Маршрут"), fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = c.text)
             Text(listOfNotNull(mine?.let { Geo.fromYou(it, target) }, Geo.coords(target.first, target.second).replace(",", ", "))

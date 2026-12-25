@@ -134,18 +134,23 @@ class VideoNoteController(private val ctx: Context) {
         if (!zoomTouch && kotlin.math.abs(st.linearZoom - zoom) > 0.03f) camera?.let { c -> runCatching { c.cameraControl.setLinearZoom(zoom) } }
     }
 
-    val previewView: PreviewView = PreviewView(ctx).apply {
+    // Вікно камери, запис і кодувальник — лише коли справді знімаємо: раніше вони створювались на кожне відкриття чату, у мить, коли малюється перший кадр
+    private val shown = lazy(LazyThreadSafetyMode.NONE) { PreviewView(ctx).apply {
         implementationMode = PreviewView.ImplementationMode.COMPATIBLE // TextureView: можна обрізати колом
         scaleType = PreviewView.ScaleType.FILL_CENTER
-    }
+        previewStreamState.observeForever(streamObs)
+    } }
+    val previewView: PreviewView get() = shown.value
     private var owner: LifecycleOwner? = null
     private var provider: ProcessCameraProvider? = null
     private var camera: Camera? = null
-    private val recorder = Recorder.Builder()
-        .setTargetVideoEncodingBitRate(650_000) // кружечок легкий: ~650 кбіт/с — швидко відправляється
-        .setQualitySelector(QualitySelector.from(Quality.SD, FallbackStrategy.lowerQualityOrHigherThan(Quality.SD)))
-        .build()
-    private val capture = VideoCapture.Builder(recorder).setMirrorMode(MirrorMode.MIRROR_MODE_ON_FRONT_ONLY).build()
+    private val capture by lazy(LazyThreadSafetyMode.NONE) {
+        val recorder = Recorder.Builder()
+            .setTargetVideoEncodingBitRate(650_000) // кружечок легкий: ~650 кбіт/с — швидко відправляється
+            .setQualitySelector(QualitySelector.from(Quality.SD, FallbackStrategy.lowerQualityOrHigherThan(Quality.SD)))
+            .build()
+        VideoCapture.Builder(recorder).setMirrorMode(MirrorMode.MIRROR_MODE_ON_FRONT_ONLY).build()
+    }
     private var recording: Recording? = null
     // CameraX завершує запис асинхронно, іноді вже після початку наступного.
     private var take: RoundTake? = null
@@ -173,8 +178,6 @@ class VideoNoteController(private val ctx: Context) {
     private val streamObs = androidx.lifecycle.Observer<PreviewView.StreamState> { st ->
         if (st == PreviewView.StreamState.STREAMING) flipShot = null
     }
-
-    init { previewView.previewStreamState.observeForever(streamObs) }
 
     /** «Розігріти» систему камер заздалегідь (саму камеру не вмикає — індикатор не загориться). */
     fun prewarm() {
@@ -301,13 +304,13 @@ class VideoNoteController(private val ctx: Context) {
         recording?.stop()
         recording = null
         unbind()
-        previewView.previewStreamState.removeObserver(streamObs)
+        if (shown.isInitialized()) previewView.previewStreamState.removeObserver(streamObs)
     }
 }
 
 /** Повноекранний оверлей під час запису кружечка. */
 @Composable
-fun VideoNoteOverlay(vc: VideoNoteController, onSend: () -> Unit) {
+fun VideoNoteOverlay(vc: VideoNoteController, reply: Boolean, onSend: () -> Unit) {
     if (!vc.active) return
     val c = LocalChat.current
     val ctx = LocalContext.current
@@ -338,7 +341,8 @@ fun VideoNoteOverlay(vc: VideoNoteController, onSend: () -> Unit) {
         contentAlignment = Alignment.Center
     ) {
         // лежачи чи на малому екрані коло менше: інакше кнопки камери й спалаху ховались під нижню панель
-        val size = minOf(290.dp, maxWidth - 40.dp, maxHeight - 230.dp).coerceAtLeast(110.dp)
+        val low = if (reply) 140.dp else 90.dp   // стрічка запису внизу, а над нею — на що відповідаєте
+        val size = minOf(290.dp, maxWidth - 40.dp, maxHeight - 140.dp - low).coerceAtLeast(110.dp)
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Box(contentAlignment = Alignment.Center) {
                 // Перемикання камери: кружечок перевертається (як монетка), а поки нова камера
@@ -424,7 +428,7 @@ fun VideoNoteOverlay(vc: VideoNoteController, onSend: () -> Unit) {
                 }
             }
             // місце під стрічку запису внизу
-            Spacer(Modifier.height(90.dp))
+            Spacer(Modifier.height(low))
         }
     }
 }
@@ -459,6 +463,7 @@ fun RoundVideo(
     val rs by player   // стан міняється 12 разів на секунду: читати лише там, де малюємо, решта — через похідні
     val active by remember(id) { androidx.compose.runtime.derivedStateOf { player.value.id == id } }
     val playing by remember { androidx.compose.runtime.derivedStateOf { player.value.playing } }
+    KeepScreen(active && playing)   // хвилина кружечка довша за «гасити екран через 30 секунд»
 
     // Під час швидкого гортання не створюємо плеєр для кожного кружечка, що пролітає повз.
     // І не запускаємо новий, поки список ще гортається: прев'ю стартує, щойно стрічка зупинилась (плавність, GUIDE).
@@ -490,6 +495,8 @@ fun RoundVideo(
         } else {
             // Окрема поверхня для «живого» відтворення і для беззвучного прев'ю — перемикаємо цілим вікном
             androidx.compose.runtime.key(active) {
+                // роль саме цього вікна: [active] під час прибирання вже каже про наступне, і поверхню звільняли б за чужим правилом
+                val live = active
                 val preview = remember { arrayOfNulls<RoundPreview>(1) }
                 val surf = remember { arrayOfNulls<Surface>(1) }
                 val view = remember { arrayOfNulls<TextureView>(1) }
@@ -497,15 +504,15 @@ fun RoundVideo(
                 val call by ua.dvoie.chat.call.CallManager.session.collectAsState()
                 val run by remember { androidx.compose.runtime.derivedStateOf {
                     Awake.on.value && !Awake.save.value && !Awake.recording.value && !player.value.playing && call == null } }
-                if (!active) LaunchedEffect(run) { preview[0]?.run(run) }
+                if (!live) LaunchedEffect(run) { preview[0]?.run(run) }
                 var shown by remember { mutableStateOf(false) }   // перший кадр відео вже на екрані
-                if (active) LaunchedEffect(Unit) {
+                if (live) LaunchedEffect(Unit) {
                     androidx.compose.runtime.snapshotFlow { player.value.videoW to player.value.videoH }.collect { (w, h) -> view[0]?.let { centerCrop(it, w, h) } }
                 }
                 DisposableEffect(Unit) {
                     onDispose {
                         preview[0]?.release(null)
-                        if (active) {
+                        if (live) {
                             if (shown) runCatching { view[0]?.takeIf { it.isAvailable }?.let { it.getBitmap(it.width / 2, it.height / 2) } }.getOrNull()
                                 ?.let { ua.dvoie.chat.media.RoundPlayer.keepFrame(id, it.asImageBitmap()) }
                             ua.dvoie.chat.media.RoundPlayer.detach(surf[0])
@@ -517,8 +524,8 @@ fun RoundVideo(
                     Modifier.size(sizeDp).clip(CircleShape)
                         // Перемотати — потягнути за крапку на кільці. Лише за неї: палець, що гортає стрічку через кружечок,
                         // раніше перемотував його.
-                        .pointerInput(active) {
-                            if (!active) return@pointerInput
+                        .pointerInput(live) {
+                            if (!live) return@pointerInput
                             awaitEachGesture {
                                 val d = awaitFirstDown(requireUnconsumed = false)
                                 var at = ua.dvoie.chat.media.RoundPlayer.state.value.progress
@@ -535,7 +542,7 @@ fun RoundVideo(
                         }
                         .semantics { contentDescription = L("Кружечок") }
                         .clickable {
-                            if (active) ua.dvoie.chat.media.RoundPlayer.toggle()
+                            if (live) ua.dvoie.chat.media.RoundPlayer.toggle()
                             else {
                                 preview[0]?.release(null)
                                 ua.dvoie.chat.media.RoundPlayer.play(id, path, chatId, title, onPlay)  // картинку підхопить нове вікно (attach)
@@ -549,7 +556,7 @@ fun RoundVideo(
                             surfaceTextureListener = object : TextureView.SurfaceTextureListener {
                                 override fun onSurfaceTextureAvailable(st: SurfaceTexture, w: Int, h: Int) {
                                     val sf = Surface(st); surf[0] = sf
-                                    if (active) {
+                                    if (live) {
                                         ua.dvoie.chat.media.RoundPlayer.attach(id, sf)
                                         ua.dvoie.chat.media.RoundPlayer.state.value.let { s -> post { centerCrop(this@apply, s.videoW, s.videoH) } }
                                         return
@@ -558,7 +565,7 @@ fun RoundVideo(
                                 }
                                 override fun onSurfaceTextureSizeChanged(st: SurfaceTexture, w: Int, h: Int) {}
                                 override fun onSurfaceTextureDestroyed(st: SurfaceTexture): Boolean {
-                                    if (active) { ua.dvoie.chat.media.RoundPlayer.detach(surf[0]); surf[0]?.release(); surf[0] = null; return true }
+                                    if (live) { ua.dvoie.chat.media.RoundPlayer.detach(surf[0]); surf[0]?.release(); surf[0] = null; return true }
                                     // поверхню звільняємо після плеєра (у його фоновому потоці), щоб декодер не писав у знищену
                                     val p = preview[0]
                                     if (p == null) return true
@@ -567,7 +574,7 @@ fun RoundVideo(
                                 override fun onSurfaceTextureUpdated(st: SurfaceTexture) {
                                     if (shown) return
                                     // перший кадр показуємо, лише коли він уже обрізаний під коло, — інакше на мить сплющений
-                                    val (w, h) = if (active) ua.dvoie.chat.media.RoundPlayer.state.value.let { it.videoW to it.videoH } else preview[0]?.size ?: (0 to 0)
+                                    val (w, h) = if (live) ua.dvoie.chat.media.RoundPlayer.state.value.let { it.videoW to it.videoH } else preview[0]?.size ?: (0 to 0)
                                     if (w == 0 || h == 0) return
                                     centerCrop(this@apply, w, h); post { shown = true }
                                 }
@@ -725,8 +732,9 @@ object PreviewPool {
 }
 
 object RoundFrames {
-    private val mem = android.util.LruCache<String, androidx.compose.ui.graphics.ImageBitmap>(40)
+    private val mem = object : android.util.LruCache<String, androidx.compose.ui.graphics.ImageBitmap>(8 shl 20) { override fun sizeOf(key: String, value: androidx.compose.ui.graphics.ImageBitmap) = value.width * value.height * 4 }
     fun peek(id: String) = mem.get(id)
+    fun clear() = mem.evictAll()
 
     suspend fun load(id: String, path: String): androidx.compose.ui.graphics.ImageBitmap? = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
         mem.get(id)?.let { return@withContext it }

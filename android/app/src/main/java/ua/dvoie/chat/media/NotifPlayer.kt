@@ -174,6 +174,7 @@ class NotifPlayer : Service() {
         cover = withContext(Dispatchers.Default) { voiceCover(Notifier.avatar(this@NotifPlayer, c), m.waveform) }
         refresh()
         if (loading) {
+            Repo.dao.setDl(id, 1)   // давня невдача (dl = 3) не має виглядати як нова, ще до самої спроби
             Repo.downloadNow(id)
             m = withTimeoutOrNull(60_000) { Repo.dao.msgFlow(id).first { it == null || PlaySoon.ready(it) || it.dl == 3 } }?.takeIf { PlaySoon.ready(it) }
                 ?: run { Toast.makeText(this, L("Не вдалося завантажити"), Toast.LENGTH_SHORT).show(); return End.STOPPED }
@@ -256,7 +257,7 @@ class NotifPlayer : Service() {
     private fun card(): Notification {
         getSystemService(NotificationManager::class.java).createNotificationChannel(NotificationChannel(CH, L("Відтворення в сповіщенні"), NotificationManager.IMPORTANCE_LOW))
         val m = msg; val on = m != null && playing(m)
-        val b = Notification.Builder(this, CH).setSmallIcon(R.drawable.ic_notif).setColor(0xFF7C5CFF.toInt()).setContentTitle(title.ifEmpty { "Dvoie" }).setContentText(kind).setLargeIcon(cover)
+        val b = Notification.Builder(this, CH).setSmallIcon(R.drawable.ic_notif).setColor(0xFF7C5CFF.toInt()).setContentTitle(if (title.isEmpty()) "Dvoie" else Prefs.shown(title)).setContentText(kind).setLargeIcon(cover)
             .setShowWhen(false).setOngoing(on).setVisibility(Notification.VISIBILITY_PRIVATE)
             .setContentIntent(PendingIntent.getActivity(this, NOTIF, open(this, chatId, m?.id), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
             .setStyle(Notification.MediaStyle().setMediaSession(session.sessionToken).setShowActionsInCompactView(0))

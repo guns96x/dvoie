@@ -12,11 +12,12 @@ object Albums {
     /** Більша пауза між сусідніми фото — це вже окремі повідомлення. */
     const val GAP = 60_000L
 
-    /** Підпис, розшифровка, печатка, одноразове, капсула — таке показуємо окремою бульбашкою. */
+    /** Розшифровка, печатка, одноразове, капсула — таке показуємо окремою бульбашкою. */
     private fun fits(m: Msg) = (m.type == "image" || m.type == "video") && !m.deleted && !m.once && m.openAt == 0L &&
-        m.text.isNullOrEmpty() && m.transcript == null && m.sealMine == null && m.sealPeer == null
+        m.transcript == null && m.sealMine == null && m.sealPeer == null
 
-    private fun joins(older: Msg, newer: Msg) = fits(older) && fits(newer) && older.fromMe == newer.fromMe &&
+    /** Підпис закінчує альбом: він під останнім фото і стосується всіх перед ним; наступне фото — уже про інше. */
+    private fun joins(older: Msg, newer: Msg) = older.text.isNullOrEmpty() && fits(older) && fits(newer) && older.fromMe == newer.fromMe &&
         older.sender == newer.sender && older.replyTo == newer.replyTo && older.fwd == newer.fwd &&
         (older.sendAt == 0L) == (newer.sendAt == 0L) && (older.sendAt == newer.sendAt) &&
         abs(newer.ts - older.ts) <= GAP && ua.dvoie.chat.ui.sameDay(older.ts, newer.ts)

@@ -18,8 +18,15 @@ class AlbumsTest {
 
     @Test fun specialPhotosStaySeparate() {
         val a = p("a", 0)
-        listOf(p("b", 1).copy(once = true), p("b", 1).copy(text = "підпис"), p("b", 1).copy(openAt = 5), p("b", 1).copy(replyTo = "x"),
+        listOf(p("b", 1).copy(once = true), p("b", 1).copy(openAt = 5), p("b", 1).copy(replyTo = "x"),
             p("b", 1).copy(sender = "u2"), p("b", 1).copy(sealMine = "h"), p("b", 1).copy(sendAt = -1)).forEach { assertEquals(2, Albums.group(listOf(a, it)).size) }
+    }
+
+    /** Підпис — під останнім фото набору й закриває його: наступне фото вже про інше. */
+    @Test fun captionEndsAlbum() {
+        val said = p("c", 2).copy(text = "Наша відпустка")
+        assertEquals(listOf("abc", "d"), ids(listOf(p("a", 0), p("b", 1), said, p("d", 3))))
+        assertEquals("фото з підписом саме", listOf("c", "de"), ids(listOf(said, p("d", 3), p("e", 4))))
     }
 
     @Test fun splitsByTenAndUnread() {

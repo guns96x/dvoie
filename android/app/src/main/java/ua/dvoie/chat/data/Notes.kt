@@ -1,5 +1,6 @@
 package ua.dvoie.chat.data
 
+import kotlinx.coroutines.sync.withLock
 import android.content.Context
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -21,6 +22,7 @@ object Notes {
 
     /** Зберегти в [space]; [from] — запис, який правимо. Інший простір — переїзд: новий запис там, старий прибираємо. */
     suspend fun save(space: String?, kind: String, data: JSONObject, from: Shared.Item? = null) {
+        if (from == null) Metrics.count(if (space == null) "note_own" else "note_shared")
         val same = from != null && from.space == space
         val ts = from?.ts ?: System.currentTimeMillis()
         if (space == null) put(Note(if (same) from!!.id else java.util.UUID.randomUUID().toString(), kind, ts, data.toString()))
@@ -29,24 +31,32 @@ object Notes {
         if (from != null && !same) delete(from)
     }
 
+    /** Прочитати-змінити-записати — по одному: дві швидкі позначки в списку затирали одна одну (24.12.2026). */
+    private val turn = kotlinx.coroutines.sync.Mutex()
+
     suspend fun toggle(i: Shared.Item, index: Int, done: Boolean) {
+        if (done) Metrics.tally("list_tick")
         val o = i.data.optJSONArray("items")?.optJSONObject(index) ?: return
         if (i.space != null) { Shared.toggleItem(i.space, i.id, index, o.optString("t"), done); return }
-        val n = Repo.dao.note(i.id) ?: return
-        val j = JSONObject(n.data)
-        j.optJSONArray("items")?.optJSONObject(index)?.put("d", done)
-        put(n.copy(data = j.toString()))
+        turn.withLock {
+            val n = Repo.dao.note(i.id) ?: return
+            val j = JSONObject(n.data)
+            j.optJSONArray("items")?.optJSONObject(index)?.put("d", done)
+            put(n.copy(data = j.toString()))
+        }
     }
 
-    suspend fun setDone(i: Shared.Item, done: Boolean) = save(i.space, i.kind, JSONObject(i.data.toString()).put("done", done), i)
+    suspend fun setDone(i: Shared.Item, done: Boolean) {
+        if (i.space != null) { save(i.space, i.kind, JSONObject(i.data.toString()).put("done", done), i); return }
+        turn.withLock { val n = Repo.dao.note(i.id) ?: return; put(n.copy(data = JSONObject(n.data).put("done", done).toString())) }   // свіжий запис: інакше губилась щойно поставлена галочка
+    }
 
     /** «Готово» зі сповіщення; повторюване лишається на наступний раз. */
     suspend fun done(ctx: Context, space: String?, id: String) {
         if (Reminders.saved(ctx, id)?.optString("rep").orEmpty().isNotEmpty()) return
         Reminders.cancel(ctx, id)
         if (space != null) { Shared.done(space, id); return }
-        val n = Repo.dao.note(id) ?: return
-        put(n.copy(data = JSONObject(n.data).put("done", true).toString()))
+        turn.withLock { val n = Repo.dao.note(id) ?: return; put(n.copy(data = JSONObject(n.data).put("done", true).toString())) }
     }
 
     suspend fun delete(i: Shared.Item) {

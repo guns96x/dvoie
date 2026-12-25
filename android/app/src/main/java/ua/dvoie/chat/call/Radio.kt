@@ -47,6 +47,7 @@ import kotlin.math.max
  * Усе — в головному потоці.
  */
 object Radio {
+    // guard-file:race-map усе тут — лише в головному потоці (scope — Dispatchers.Main)
     /** Довше за раз не говоримо: палець заснув на кнопці чи телефон у кишені. */
     const val MAX_MS = 60_000L
     /** Старіше — це вже не розмова (не було мережі): лишається голосовим, саме не звучить. */
@@ -120,7 +121,7 @@ object Radio {
     private fun saveInvites() {
         val j = JSONObject()
         invites.forEach { (id, v) -> j.put(id, JSONObject().put("f", JSONArray(v.from)).put("ts", v.ts).put("b", v.battery).put("l", v.later)) }
-        prefs.edit().putString("invites", j.toString()).apply()
+        prefs.edit().putString("invites", j.toString()).apply()   // guard:prefs-text лише номери чатів і час; прибирає Keepsake
     }
 
     // ---------------- Увімкнути / вимкнути ----------------
@@ -543,7 +544,7 @@ object Radio {
         val path = m?.takeIf { !it.deleted && !it.played }?.localPath ?: return
         if (chat != chatId || CallManager.busy) return
         val c = Repo.dao.chat(chatId)
-        val who = (if (c?.isGroup == true) Groups.members(c).firstOrNull { it.uid == m.sender }?.name else c?.peerName) ?: L("Співрозмовник")
+        val who = if (c?.isGroup == true) ua.dvoie.chat.ui.memberName(Groups.members(c).firstOrNull { it.uid == m.sender }) else c?.peerName ?: L("Співрозмовник")
         if (AudioPlayer.state.value.id != id) AudioPlayer.toggle(id, path, who, chatId)
         Repo.markPlayed(id)   // чат може бути згорнутий — позначку ставить не лише він
         while (true) {

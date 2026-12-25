@@ -163,8 +163,14 @@ fun AlbumBubble(
                         }
                     }
                     // час і галочки — одні на весь альбом, за найповільнішим фото
-                    Box(Modifier.align(Alignment.BottomEnd).padding(6.dp).clip(Rd.s).background(c.scrim).padding(horizontal = 6.dp, vertical = 2.dp)) {
+                    if (list.last().text.isNullOrEmpty()) Box(Modifier.align(Alignment.BottomEnd).padding(6.dp).clip(Rd.s).background(c.scrim).padding(horizontal = 6.dp, vertical = 2.dp)) {
                         MetaRow(list.last().copy(status = list.minOf { it.status }), Color.White)
+                    }
+                }
+                list.last().text?.ifEmpty { null }?.let { said ->
+                    val rich = remember(said, out, accent) { RichText.render(said, accent, (if (out) c.textOut else c.accent).copy(alpha = 0.14f)) }
+                    Box(Modifier.padding(start = 9.dp, end = 8.dp, top = 6.dp, bottom = 5.dp)) {
+                        TextWithMeta(rich.text, if (out) c.textOut else c.text, rich.spoilers) { MetaRow(list.last().copy(status = list.minOf { it.status }), if (out) c.subOut else c.metaIn) }
                     }
                 }
             }
@@ -189,7 +195,8 @@ private fun Cell(m: Msg, label: String, selecting: Boolean, selected: Boolean, m
         if (thumb != null) Image(thumb, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
         if (req != null) AsyncImage(req, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
         when {
-            m.dl == 1 || m.dl == 2 -> LoadRing(m.id, Color.White, 34.dp)
+            m.dl == ua.dvoie.chat.data.Space.GONE -> Icon(Lu.Archive, L("Прибрано з телефона"), tint = Color.White, modifier = Modifier.size(22.dp))
+            m.dl == 1 || m.dl == 2 -> LoadOrAsk(m, Color.White, 34.dp)
             m.dl == 3 -> DownloadRetry(m.id)
             m.fromMe && m.status == 0 && m.sendAt == 0L -> LoadRing(m.id, Color.White, 34.dp)
             m.status == -1 -> Box(Modifier.size(40.dp).clip(CircleShape).background(c.scrim), contentAlignment = Alignment.Center) {

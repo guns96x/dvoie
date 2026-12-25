@@ -74,7 +74,7 @@ object ChatExport {
     fun noSpace(ctx: Context, msgs: List<Msg>) = ctx.cacheDir.usableSpace < sizeOf(msgs) + 50L * 1024 * 1024
 
     /** Назва папки за замовчуванням: «Оксана 2026-12-12». */
-    fun defaultName(chat: Chat?) = safeName(chat?.peerName ?: "").ifBlank { L("Чат") } + " " + SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+    fun defaultName(chat: Chat?) = safeName(chat?.realName ?: "").ifBlank { L("Чат") } + " " + SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
 
     /** Кожен архів — у своїй теці: попередній ще може читати інший застосунок, а за тією ж адресою він отримав би вже новий. */
     fun zipFile(ctx: Context, name: String): File {
@@ -120,7 +120,7 @@ object ChatExport {
                 val names = if (chat?.isGroup == true) Groups.members(chat).associate { it.uid to it.name.ifEmpty { it.username } } else emptyMap()
                 page = sink.put(unique(L("Чат") + ".html", taken), System.currentTimeMillis()) { o ->
                     val w = o.writer(Charsets.UTF_8)
-                    ChatHtml.write(w, chat?.peerName ?: L("Чат"), photo, chat?.isGroup == true, names, list, all, refs, theme)
+                    ChatHtml.write(w, chat?.realName ?: L("Чат"), photo, chat?.isGroup == true, names, list, all, refs, theme)
                     w.flush()
                 }
             } else {
@@ -141,7 +141,7 @@ object ChatExport {
         val names = if (chat?.isGroup == true) Groups.members(chat).associate { it.uid to it.name.ifEmpty { it.username } } else emptyMap()
         val fmt = SimpleDateFormat("dd.MM.yyyy HH:mm", Locale.US)
         return list.filter(::hasText).joinToString("\r\n\r\n") { m ->
-            val who = if (m.fromMe) L("Я") else names[m.sender] ?: chat?.peerName ?: L("Співрозмовник")
+            val who = if (m.fromMe) L("Я") else names[m.sender] ?: chat?.realName ?: L("Співрозмовник")   // «Мама» бачу лише я, а файл може піти далі
             val body = if (m.type == "location") ChatHtml.mapUrl(m.text) ?: "" else ua.dvoie.chat.ui.RichText.plain(m.text!!, hideSpoilers = false)
             "${fmt.format(Date(m.ts))}  $who\r\n${body.replace("\n", "\r\n")}"
         }

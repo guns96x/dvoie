@@ -22,6 +22,12 @@
         "type": 302
       }
     ],
+    "rewrites": [
+      {
+        "source": "/u/**",
+        "destination": "/u.html"
+      }
+    ],
     "ignore": [
       "firebase.json"
     ],

@@ -5,6 +5,7 @@ import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
 import ua.dvoie.chat.DebugDrawerActivity
@@ -19,12 +20,19 @@ object J {
 
     fun launchFake(vararg extra: Pair<String, Any>): ActivityScenario<DebugDrawerActivity> {
         val ctx = InstrumentationRegistry.getInstrumentation().targetContext
+        // у тестах Compose відкладене в LaunchedEffect інколи виконує потік тесту, а не головний, — і Toast там падав би («Can't toast on a thread…», 25.12.2026)
+        if (android.os.Looper.myLooper() == null) android.os.Looper.prepare()
         val i = Intent(ctx, DebugDrawerActivity::class.java)
             .putExtra("fake", true).putExtra("real", true)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+        // «Миттєві сповіщення» вискакує за півтори секунди після найпершого запуску й накриває те, у що тест цілить (25.12.2026). Хто перевіряє саме вікно, каже "askbattery"
+        ctx.getSharedPreferences("app", 0).edit().apply { if (extra.any { it.first == "askbattery" }) remove("battery_at").remove("battery_times").remove("battery_asked") else putLong("battery_at", System.currentTimeMillis()) }.commit()
         extra.forEach { (k, v) -> if (v is Boolean) i.putExtra(k, v) else i.putExtra(k, v.toString()) }
         return ActivityScenario.launch(i)
     }
+
+    /** Команда оболонки, і саме до кінця: з `.close()` тест ішов далі, а система її ще не виконала (25.12.2026: дозвіл на віджет прийшов через 0,9 с). */
+    fun sh(cmd: String) { InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand(cmd).use { android.os.ParcelFileDescriptor.AutoCloseInputStream(it).readBytes() } }
 
     /** Дочекатися тексту (підрядок) на екрані й повернути перший такий вузол. */
     fun ComposeTestRule.waitText(s: String, timeout: Long = WAIT): SemanticsNodeInteraction {
@@ -41,6 +49,13 @@ object J {
     fun ComposeTestRule.hasDesc(s: String) = onAllNodesWithContentDescription(s).fetchSemanticsNodes().isNotEmpty()
 
     fun t(uk: String) = L(uk)
+
+    /** Натиснути, коли вже стоїть на місці: після набору клавіатура підкидає поле (на Android 8 — стрибком), і дотик влучав туди, де кнопка щойно була (25.12.2026). */
+    fun ComposeTestRule.tapStill(desc: String) {
+        fun at() = waitDesc(desc).fetchSemanticsNode().boundsInRoot
+        Thread.sleep(700); var was = at(); for (i in 1..20) { Thread.sleep(250); waitForIdle(); val now = at(); if (now == was) break; was = now }
+        waitDesc(desc).performClick()
+    }
 
     /** Знімок екрана, щоб глянути очима: /sdcard/Android/data/ua.dvoie.chat/files/shots/<name>.png. */
     fun shot(name: String) {

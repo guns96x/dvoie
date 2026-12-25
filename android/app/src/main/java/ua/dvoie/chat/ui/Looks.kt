@@ -45,6 +45,8 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -196,12 +198,24 @@ fun AppearanceScreen(nav: NavController) {
             Column(Modifier.padding(14.dp).fillMaxWidth().clip(Rd.l)
                 .background(c.wallBrush).then(androidx.compose.runtime.remember(c, Looks.wall.intValue, Looks.myWall.intValue) { if (Looks.wall.intValue == 0 && Looks.myWall.intValue == 0) Modifier.scene(c, .48f) else Modifier }).padding(14.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                PreviewBubble(L("Привіт! Як тобі нова тема? 😊"), out = false)
-                PreviewBubble(L("Дуже гарно! ❤️"), out = true)
-                PreviewBubble(L("Тоді лишаємо 🙌"), out = false)
+                ChatText { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    PreviewBubble(L("Привіт! Як тобі нова тема? 😊"), out = false)
+                    PreviewBubble(L("Дуже гарно! ❤️"), out = true)
+                    PreviewBubble(L("Тоді лишаємо 🙌"), out = false)
+                } }
+            }
+
+            Section(L("Розмір тексту в чаті"))
+            Row(Modifier.padding(horizontal = 20.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text("А", color = c.secondary, fontSize = spUpTo(14f, 1f), fontWeight = FontWeight.SemiBold)   // guard:hard-text літера-зразок розміру
+                androidx.compose.material3.Slider(Prefs.chatScale.floatValue, { v -> (Math.round(v * 20) / 20f).let { if (it != Prefs.chatScale.floatValue) { Haptic.tick(view); Prefs.setChatScale(it) } } },
+                    valueRange = Prefs.CHAT_SCALE, colors = androidx.compose.material3.SliderDefaults.colors(thumbColor = c.accent, activeTrackColor = c.accent, inactiveTrackColor = c.divider),
+                    modifier = Modifier.weight(1f).padding(horizontal = 12.dp).semantics { contentDescription = L("Розмір тексту в чаті") })
+                Text("А", color = c.text, fontSize = spUpTo(24f, 1f), fontWeight = FontWeight.SemiBold)   // guard:hard-text літера-зразок розміру
             }
 
             Section(L("Стиль"))
+            LivePicture()
             SkinPicker()
             Text(
                 if (c.horizon) L("Кольори й фон «Обрію» можна змінювати окремо. Іконка стандартна.")
@@ -244,6 +258,8 @@ fun AppearanceScreen(nav: NavController) {
             }
 
             Section(L("Фон чату"))
+            val LkCtx = androidx.compose.ui.platform.LocalContext.current.applicationContext
+            var ownWall by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
             val rows = Looks.walls.indices.chunked(3)
             Column(Modifier.padding(horizontal = 14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 rows.forEach { r ->
@@ -252,7 +268,7 @@ fun AppearanceScreen(nav: NavController) {
                             val w = Looks.walls[i]
                             val cols = if (i == 0) LocalChatBase.current.wallpaper else if (c.dark) w.dark else w.light
                             val sel = Looks.wall.intValue == i && Looks.myWall.intValue == 0
-                            Column(Modifier.weight(1f).clickable { Haptic.tick(view); Looks.set("wall", i); Looks.set("myWall", 0) },
+                            Column(Modifier.weight(1f).clickable { Haptic.tick(view); Looks.set("wall", i); Looks.set("myWall", 0); Backdrop.drop(LkCtx, Backdrop.ALL) },   // вибрали інший фон — своє фото на всіх чатах йому поступається
                                 horizontalAlignment = Alignment.CenterHorizontally) {
                                 Box(Modifier.fillMaxWidth().aspectRatio(0.8f).clip(Rd.m).background(Brush.verticalGradient(cols))
                                     .then(if (sel) Modifier.border(3.dp, c.accent, Rd.m) else Modifier).padding(8.dp)) {
@@ -266,6 +282,14 @@ fun AppearanceScreen(nav: NavController) {
                         repeat(3 - r.size) { Spacer(Modifier.weight(1f)) }
                     }
                 }
+                Row(Modifier.fillMaxWidth().clip(Rd.m).clickable { Haptic.tick(view); ownWall = true }.padding(horizontal = 6.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(L("Своє фото"), color = c.text, fontSize = 15.sp)
+                        Text(L("На всіх чатах. Для одного — у самому чаті: шторка вгорі → «Фон»"), color = c.secondary, fontSize = 12.sp)
+                    }
+                    Icon(Lu.Image, null, tint = c.accent)
+                }
+                if (ownWall) BackdropSheet(Backdrop.ALL) { ownWall = false }
                 Row(Modifier.fillMaxWidth().clip(Rd.m)
                     .clickable { Haptic.tick(view); Looks.set("pattern", 1 - Looks.pattern.intValue) }
                     .padding(horizontal = 6.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -296,7 +320,7 @@ fun AppearanceScreen(nav: NavController) {
                 verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text(L("Моя печатка"), color = c.text, fontSize = 16.sp)
-                    Text(if (sealImg == null) L("Намалюйте, візьміть фото або згенеруйте") else L("Ставиться на повідомлення одним дотиком"),
+                    Text(if (sealImg == null) L("Намалюйте або візьміть фото") else L("Ставиться на повідомлення одним дотиком"),
                         color = c.secondary, fontSize = 12.sp)
                 }
                 if (sealImg != null) androidx.compose.foundation.Image(sealImg, null, Modifier.size(40.dp))
@@ -306,6 +330,20 @@ fun AppearanceScreen(nav: NavController) {
         }
     }
     pick?.let { (key, title) -> ColorPickDialog(title, key) { pick = null } }
+}
+
+/** Картинка вибраного стилю на всю ширину: її можна торкнутися — вона жива (ui/Life.kt). */
+@Composable
+private fun LivePicture() {
+    val c = LocalChat.current
+    val stage = rememberStage(c)
+    Column(Modifier.padding(horizontal = 14.dp).padding(bottom = 14.dp)) {
+        Box(Modifier.fillMaxWidth().aspectRatio(400f / 344f).clip(Rd.l).background(c.bg).border(1.dp, c.divider, Rd.l).touches(stage, grab = true)
+            .semantics { contentDescription = L("Картинка стилю: торкніться, щоб вона ожила") }) {
+            Spacer(Modifier.matchParentSize().then(rememberScene(c, stage = stage)))
+        }
+        Text(Lives.hint(c), color = c.secondary, fontSize = 13.sp, lineHeight = 17.sp, modifier = Modifier.padding(start = 10.dp, end = 10.dp, top = 8.dp))
+    }
 }
 
 /** Вибір стилю: плитки-мініатюри з фоном, бульбашками, акцентом і назвою шрифтом стилю. */

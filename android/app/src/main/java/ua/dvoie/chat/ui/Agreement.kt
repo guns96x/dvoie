@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -61,8 +62,8 @@ object Agreement {
 fun AgreementScreen() {
     val c = LocalChat.current
     val ctx = LocalContext.current
-    var agree by remember { mutableStateOf(false) }
-    var stats by remember { mutableStateOf(ua.dvoie.chat.data.Metrics.enabled.value) }
+    var agree by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    var stats by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(ua.dvoie.chat.data.Metrics.enabled.value) }
     fun open(page: String) = runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("$SITE/$page"))) }
 
     Box(Modifier.fillMaxSize().background(c.card)) {
@@ -97,8 +98,8 @@ fun AgreementScreen() {
                 Text(L("Мені є 16 років, я прочитав(ла) і приймаю Угоду користувача та Політику конфіденційності"), color = c.text, fontSize = 14.5.sp, lineHeight = 20.sp)
             }
             Spacer(Modifier.height(18.dp))
-            Box(Modifier.fillMaxWidth().height(52.dp).clip(Rd.l).background(if (agree) c.brand else SolidColor(c.list))
-                .clickable(enabled = agree) { ua.dvoie.chat.data.Metrics.setEnabled(stats); Agreement.accept(ctx) }, contentAlignment = Alignment.Center) {
+            Box(Modifier.fillMaxWidth().heightIn(min = 52.dp).clip(Rd.l).background(if (agree) c.brand else SolidColor(c.list))
+                .clickable(enabled = agree) { ua.dvoie.chat.data.Metrics.setEnabled(stats); Agreement.accept(ctx) }.padding(horizontal = 16.dp, vertical = 8.dp), contentAlignment = Alignment.Center) {
                 Text(L("Приймаю й продовжую"), color = if (agree) Color.White else c.secondary, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
             }
             Spacer(Modifier.height(28.dp))

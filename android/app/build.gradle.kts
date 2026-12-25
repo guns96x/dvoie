@@ -26,8 +26,8 @@ android {
         applicationId = "ua.dvoie.chat"
         minSdk = 26
         targetSdk = 36
-        versionCode = 77
-        versionName = "2.23.1"
+        versionCode = 78
+        versionName = "2.23.2"
         // Журні-тести інтерфейсу на емуляторі (app/src/androidTest, docs/TESTING.md → «QA»)
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("String", "KLIPY_KEY", "\"${keys.getProperty("KLIPY_KEY", "")}\"")
@@ -49,11 +49,16 @@ android {
     packaging {
         // Signal-бібліотека везе ще й версії для комп'ютерів і тестові — у телефон вони не потрібні.
         resources { excludes += listOf("libsignal_jni*.so", "libsignal_jni*.dylib", "signal_jni*.dll", "assets/acknowledgments/libsignal-testing.md") }
+        // Описи протоколів Google для розробників: застосунок працює з готовим кодом, а ці файли на телефоні не читає ніхто
+        resources { excludes += "**/*.proto" }
         jniLibs {
             excludes += listOf("**/libsignal_jni_testing.so")
             useLegacyPackaging = false // система бере бібліотеки просто з APK: не лежать на телефоні двічі, запуск швидший; завантаження стискає сам Play
         }
     }
+
+    // перелік ліцензій тестової частини libsignal — 45 КБ, яких у застосунку немає (packaging.resources на assets не діє)
+    androidResources { ignoreAssetsPatterns += "libsignal-testing.md" }
 
     // Без keystore.properties (CI на GitHub) — release не підписується, debug — стандартним ключем
     val hasKs = ks.getProperty("storeFile") != null
@@ -74,6 +79,8 @@ android {
         debug {
             if (hasKs) signingConfig = signingConfigs.getByName("release")
             ndk { abiFilters += listOf("x86_64") }
+            // Скільки коду зачіпають тести: -Pcov, далі tools/cov/run.sh (docs/TESTING.md → «Покриття»)
+            if (project.hasProperty("cov")) { enableUnitTestCoverage = true; enableAndroidTestCoverage = true }
             // Заміри плавності (docs/GUIDE.md → «Плавність»): -Pperf — debug без налагодження, ART оптимізує як у релізі
             if (project.hasProperty("perf")) isDebuggable = false
             // Сценарії tools/e2e на коді, стисненому так само, як для Play: -Pr8 (після оновлення бібліотек — обов'язково)
@@ -169,6 +176,7 @@ dependencies {
     implementation("androidx.biometric:biometric:1.4.0")
     implementation("org.maplibre.gl:android-sdk:13.8.0")   // векторні мапи (BSD-2-Clause), стиль MapTiler
     implementation("com.google.android.gms:play-services-location:21.4.0")
+    implementation("com.android.installreferrer:installreferrer:2.2")   // з якого запрошення прийшли в Google Play (data/Invite.kt)
     implementation("com.google.android.gms:play-services-nearby:19.5.1") // мережа Dvoie: телефон до телефона без інтернету
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")
     implementation("dev.chrisbanes.haze:haze:1.6.10") // справжнє матове скло (розмиття того, що під панеллю)

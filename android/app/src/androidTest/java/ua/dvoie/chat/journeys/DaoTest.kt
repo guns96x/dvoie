@@ -37,8 +37,9 @@ class DaoTest {
     /** «Очистити для обох» не чіпає написаного пізніше й ще не надісланого; однаковий час — однаковий порядок в обох. */
     @Test fun clearKeepsNewerAndUnsent() = runBlocking {
         listOf(out("old", 1), inc("in", 2), out("waits", 2, 0), out("new", 9), inc("b", 5), inc("a", 5)).forEach { d.insert(it) }
-        assertEquals(setOf("old", "in", "a", "b"), d.idsUpTo("c", 5).toSet()); assertEquals(9L, d.newestTs("c"))
-        assertEquals(listOf("new", "b", "a"), d.lastIn("c", 3).map { it.id })
+        assertEquals(9L, d.newestTs("c")); assertEquals(listOf("new", "b", "a"), d.lastIn("c", 3).map { it.id })
+        assertEquals("файли — лише тих, кого стираємо", setOf("/f/old"), d.pathsUpTo("c", 5).toSet()); d.clearUpTo("c", 5)
+        assertEquals("новіше й ненадіслане лишилось", listOf("new", "waits"), d.lastIn("c", 9).map { it.id }); assertEquals(null, d.msg("old")!!.text); assertTrue(d.msg("in")!!.deleted)
     }
 
     /** Автовидалення не чіпає того, що ще не дійшло до людини. */

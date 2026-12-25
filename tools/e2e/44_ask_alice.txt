@@ -1,0 +1,16 @@
+# «Спитати», своє ім'я, нагадування з підтвердженням (24.12.2026), сторона alice
+send bob Питання готові @R
+expect bob Я тут @R
+askq bob Купити хліба @R?
+expectanswer bob 1 👍 Купити хліба @R?
+expectanswer bob 1 👎 Купити хліба @R?
+nameit bob Козак @R
+group Своє-@R bob,cat
+send g:Своє-@R Усі тут @R
+askq g:Своє-@R Усі цілі @R?
+expectanswer g:Своє-@R 2 👍 Усі цілі @R?
+carenote bob bob Ліки @R
+expectcare bob watch Ліки @R
+send bob Записала @R
+expect bob Прийнято @R
+expectdid bob Ліки @R

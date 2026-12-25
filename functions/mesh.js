@@ -9,8 +9,8 @@ const crypto = require("crypto");
 const db = () => admin.firestore();
 const DAY = 86400000;
 const MAX_PER_CALL = 50;
-const RELAY_DAY = 300;   // від одного шлюзу на добу
-const KID_DAY = 200;     // від одного відправника на добу
+const RELAY_DAY = 1500;   // від одного шлюзу на добу
+const KID_DAY = 1000;    // від одного відправника на добу
 
 const b64 = (s) => Buffer.from(String(s || ""), "base64");
 
@@ -84,10 +84,12 @@ async function unpack(e, now, keys) {
   const ck = open(k.key, b64(e.ws), "dvoie-mesh-ws|" + id);
   const h = JSON.parse(open(ck, b64(e.c), "dvoie-mesh-c|" + id).toString("utf8"));
   if (h.from !== k.uid || typeof h.to !== "string" || h.to === h.from) throw new Error("who");
+  // група: конверт на кожного учасника, id = «<повідомлення>_<отримувач>», у базі — «<повідомлення>.<отримувач>»
+  const group = /^g[0-9a-f]{32}$/.test(String(h.chat));
   const pair = [h.from, h.to].sort();
-  if (h.chat !== pair[0] + "_" + pair[1]) throw new Error("chat");
+  if (group ? !/^[0-9a-f]{32}$/.test(id.slice(0, 32)) || id !== id.slice(0, 32) + "_" + h.to : h.chat !== pair[0] + "_" + pair[1]) throw new Error("chat");
   if (h.v !== 2 || !Number.isInteger(h.st) || typeof h.ct !== "string" || h.ct.length > 900000) throw new Error("body");
-  return { id, kid, chat: h.chat, ack: ackToken(ck), doc: { from: h.from, to: h.to, v: 2, st: h.st, ct: h.ct, mesh: true } };
+  return { id, kid, chat: h.chat, group, msg: group ? id.slice(0, 32) + "." + h.to : id, ack: ackToken(ck), doc: { from: h.from, to: h.to, v: 2, st: h.st, ct: h.ct, mesh: true } };
 }
 
 // Телефон, що має інтернет, віддає конверти, які приніс від інших. Відповідь: ok — прийняті або вже відомі
@@ -111,11 +113,11 @@ exports.meshRelay = onRequest({ region: "europe-central2", invoker: "public", me
       const seen = db().collection("meshSeen").doc(p.id);
       if ((await seen.get()).exists) { ok.push({ i: p.id, a: p.ack }); continue; }
       if (!(await within(`k_${p.kid}_${day}`, 1, KID_DAY))) continue;   // ні ok, ні bad — хай спробує інший шлюз завтра
-      const chat = await db().collection("chats").doc(p.chat).get();
+      const chat = await db().collection(p.group ? "groups" : "chats").doc(p.chat).get();
       const members = chat.exists ? chat.get("members") || [] : [];
       if (!members.includes(p.doc.from) || !members.includes(p.doc.to)) { bad.push(p.id); continue; }
       // відмітка й повідомлення — разом: підтверджувати можна лише те, що справді записано, інакше носії викинуть останні копії
-      const msg = chat.ref.collection("messages").doc(p.id);
+      const msg = chat.ref.collection("messages").doc(p.msg);
       await db().runTransaction(async (tx) => {
         const [s, m] = await tx.getAll(seen, msg);
         if (s.exists) return;

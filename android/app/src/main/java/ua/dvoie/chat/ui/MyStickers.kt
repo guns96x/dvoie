@@ -63,12 +63,8 @@ object MyStickers {
 
     /** Додати в набір картинки (фото з галереї, файли). Повертає, скільки додано. */
     suspend fun addUris(ctx: Context, name: String, uris: List<Uri>): Int = withContext(Dispatchers.IO) {
-        var n = 0
-        for (u in uris) {
-            if (runCatching { decode(ctx, u)?.let { addBitmap(ctx, name, it) } ?: false }
-                    .onFailure { android.util.Log.w("MyStickers", "addUris", it) }.getOrDefault(false)) n++
-        }
-        n
+        // спершу файли, тоді один запис у перелік: раніше на кожне фото переписувались усі набори
+        append(ctx, name, uris.take(MAX_IN_PACK).mapNotNull { u -> runCatching { decode(ctx, u)?.let { write(ctx, name, it) } }.onFailure { ua.dvoie.chat.data.Log.w("MyStickers", "addUris", it) }.getOrNull() })
     }
 
     /** Додати готовий файл (отриманий стікер чи фото з чату). */
@@ -76,20 +72,27 @@ object MyStickers {
         // анімований стікер Lottie — як є (перекодувати в картинку = втратити анімацію)
         if (file.extension == "json") return@withContext runCatching { addLottie(ctx, name, file.readBytes()) }.getOrDefault(false)
         runCatching { decode(ctx, Uri.fromFile(file))?.let { addBitmap(ctx, name, it) } ?: false }
-            .onFailure { android.util.Log.w("MyStickers", "addFile", it) }.getOrDefault(false)
+            .onFailure { ua.dvoie.chat.data.Log.w("MyStickers", "addFile", it) }.getOrDefault(false)
     }
 
-    private fun addBitmap(ctx: Context, name: String, src: Bitmap, emoji: String = ""): Boolean {
-        val p = StickerStore.packs(ctx).firstOrNull { it.name == name } ?: return false
-        if (p.stickers.size >= MAX_IN_PACK) return false
+    private fun addBitmap(ctx: Context, name: String, src: Bitmap, emoji: String = ""): Boolean = append(ctx, name, listOf(write(ctx, name, src, emoji))) == 1
+
+    /** Записати картинку файлом набору (у перелік — [append]). */
+    private fun write(ctx: Context, name: String, src: Bitmap, emoji: String = ""): StickerStore.TgSticker {
         val b = fit(src)
         val id = UUID.randomUUID().toString().take(12)
         val f = File(dirOf(ctx, name).apply { mkdirs() }, "$id.webp")
         f.outputStream().use { b.compress(webp(), 82, it) }
-        // перечитуємо список: між декодуванням і записом могли додатися інші
-        val cur = StickerStore.packs(ctx).firstOrNull { it.name == name } ?: return false.also { f.delete() }
-        StickerStore.install(ctx, cur.copy(stickers = cur.stickers + StickerStore.TgSticker(id, f.path, "image", emoji, b.width, b.height)))
-        return true
+        return StickerStore.TgSticker(id, f.path, "image", emoji, b.width, b.height)
+    }
+
+    /** Додати готові стікери в набір; зайве (набір повний, набору вже немає) — файли прибираємо. Повертає, скільки додано. */
+    private fun append(ctx: Context, name: String, new: List<StickerStore.TgSticker>): Int = synchronized(StickerStore) {
+        val cur = StickerStore.packs(ctx).firstOrNull { it.name == name }
+        val fit = if (cur == null) emptyList() else new.take((MAX_IN_PACK - cur.stickers.size).coerceAtLeast(0))
+        (new - fit.toSet()).forEach { File(it.url).delete() }
+        if (cur != null && fit.isNotEmpty()) StickerStore.install(ctx, cur.copy(stickers = cur.stickers + fit))
+        fit.size
     }
 
     /**
@@ -174,7 +177,7 @@ object MyStickers {
                 else if (blobs.size < MAX_IN_PACK) blobs[n] = bytes
             }
         }
-        val m = meta ?: error(L("Це не набір стікерів Dvoie"))
+        val m = meta ?: ua.dvoie.chat.data.say(L("Це не набір стікерів Dvoie"))
         val title = m.optString("title").take(64).ifBlank { L("Набір стікерів") }
         val arr = m.optJSONArray("stickers") ?: JSONArray()
         val name = create(ctx, title)
@@ -186,7 +189,7 @@ object MyStickers {
             val b = runCatching { decodeBytes(bytes) }.getOrNull() ?: continue
             if (addBitmap(ctx, name, b, o.optString("e").take(8))) added++
         }
-        if (added == 0) { delete(ctx, name); error(L("У наборі немає стікерів")) }
+        if (added == 0) { delete(ctx, name); ua.dvoie.chat.data.say(L("У наборі немає стікерів")) }
         title
     }
 
@@ -250,6 +253,7 @@ object MyStickers {
                 val f = File(dir, "$id." + if (lottie) "json" else "webp").apply { writeBytes(bytes) }
                 StickerStore.TgSticker(id, f.path, if (lottie) "lottie" else "image", s.optString("e"), s.optInt("w", SIDE), s.optInt("h", SIDE))
             }
+            if (list.isEmpty() && st.length() > 0) { dir.deleteRecursively(); continue }   // файлів у копії немає: порожній набір заступив би справжній наступного разу
             StickerStore.install(ctx, StickerStore.TgPack(name, o.optString("title", L("Мої стікери")), list, StickerStore.PACK_VERSION))
             n++
         }

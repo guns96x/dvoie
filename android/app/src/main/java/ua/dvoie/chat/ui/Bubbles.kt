@@ -1,5 +1,8 @@
 package ua.dvoie.chat.ui
 
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.boundsInParent
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.draw.drawBehind
 import ua.dvoie.chat.L
 
@@ -71,12 +74,14 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.runtime.mutableIntStateOf
@@ -112,7 +117,8 @@ internal val TAIL = 6.dp
 
 /** Бульбашка з хвостиком, як у Telegram. Місце під хвостик резервується завжди, щоб бульбашки були рівні. */
 /** [top] — перше повідомлення серії: усередині серії кути з боку відправника менші (повідомлення «зливаються»). */
-class BubbleShape(private val out: Boolean, private val tail: Boolean, private val top: Boolean = true, private val radius: Float = 17f) : Shape {
+// data — щоб однакові форми були рівні: інакше кожна перебудова бульбашки заново рахувала контур для тіні, обрізання й рамки
+data class BubbleShape(private val out: Boolean, private val tail: Boolean, private val top: Boolean = true, internal val radius: Float = 17f) : Shape {
     override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline = with(density) {
         val r = radius.dp.toPx()
         val small = minOf(5.dp.toPx(), r)
@@ -158,22 +164,6 @@ class BubbleShape(private val out: Boolean, private val tail: Boolean, private v
     }
 }
 
-private val urlRegex = Regex("""(https?://\S+|www\.\S+)""")
-
-fun linkify(text: String, color: Color): AnnotatedString = buildAnnotatedString {
-    var last = 0
-    for (m in urlRegex.findAll(text)) {
-        append(text.substring(last, m.range.first))
-        val url = m.value.trimEnd('.', ',', ')', '!', '?')
-        val href = if (url.startsWith("http")) url else "https://$url"
-        withLink(LinkAnnotation.Url(href, TextLinkStyles(SpanStyle(color = color, textDecoration = TextDecoration.Underline)))) {
-            append(url)
-        }
-        last = m.range.first + url.length
-    }
-    append(text.substring(last))
-}
-
 fun isEmojiOnly(t: String?): Boolean {
     if (t.isNullOrBlank()) return false
     val s = t.trim()
@@ -187,14 +177,14 @@ fun TextWithMeta(text: AnnotatedString, color: Color, spoilers: List<IntRange> =
     val holder = remember { arrayOfNulls<TextLayoutResult>(1) }
     val gap = with(LocalDensity.current) { 8.dp.roundToPx() }
     var revealed by remember(text) { mutableStateOf(false) }
-    val reveal by androidx.compose.animation.core.animateFloatAsState(if (revealed) 1f else 0f, androidx.compose.animation.core.tween(500), label = "sp")
+    val reveal = if (spoilers.isEmpty()) 1f else androidx.compose.animation.core.animateFloatAsState(if (revealed) 1f else 0f, androidx.compose.animation.core.tween(500), label = "sp").value
     val shown = remember(text, reveal) {
         if (spoilers.isEmpty() || reveal >= 1f) text else androidx.compose.ui.text.AnnotatedString.Builder(text).apply {
             spoilers.forEach { r -> addStyle(androidx.compose.ui.text.SpanStyle(color = color.copy(alpha = reveal)), r.first, r.last + 1) }
         }.toAnnotatedString()
     }
     // «Пил» спойлера анімується лише там, де спойлер є: нескінченна анімація в кожній бульбашці тримала б кадри 60/с і батарею.
-    val tickState: androidx.compose.runtime.State<Float> = if (spoilers.isEmpty()) remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
+    val tickState: androidx.compose.runtime.State<Float> = if (spoilers.isEmpty() || !Awake.on.value || Awake.save.value) remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
         else androidx.compose.animation.core.rememberInfiniteTransition(label = "dust")
             .animateFloat(0f, 1f, androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(1600)), label = "t")
     Layout(content = {
@@ -259,7 +249,9 @@ fun MetaRow(m: Msg, color: Color) {
         // Іде мережею Dvoie (телефони поруч понесуть до того, хто має зв'язок) — docs/MESH.md
         if (m.fromMe && m.status == 0 && ua.dvoie.chat.data.mesh.Mesh.waiting.intValue >= 0 && ua.dvoie.chat.data.mesh.Mesh.isOffered(m.id)) {
             Icon(Lu.RadioTower, null, tint = color, modifier = Modifier.padding(end = 3.dp).size(11.dp))
-            Text(L("у мережі Dvoie"), color = color, fontSize = 12.sp)
+            // стан чесно: ще ніхто не взяв чи вже несуть
+            val n = ua.dvoie.chat.data.mesh.Mesh.tick.intValue.let { ua.dvoie.chat.data.mesh.Mesh.took(m.id) }
+            Text(if (n == 0) L("шукає телефони поруч") else L("у дорозі · взяли: {0}", n), color = color, fontSize = 12.sp)
             return@Row
         }
         // Немає інтернету — чесно пишемо, що повідомлення чекає мережі (надішлеться само)
@@ -271,6 +263,7 @@ fun MetaRow(m: Msg, color: Color) {
         if (m.urgent) Icon(Lu.Siren, L("Терміново"), tint = Color(0xFFFF5A5F), modifier = Modifier.padding(end = 3.dp).size(11.dp))
         if (m.silent && m.fromMe) Icon(Lu.BellOff, L("Без звуку"), tint = color, modifier = Modifier.padding(end = 3.dp).size(11.dp))
         if (m.edited) Text(L("ред. "), color = color, fontSize = 12.sp)
+        if (m.lite) Text(L("стиснуто · "), color = color, fontSize = 12.sp)   // чітке прийде саме, коли зв'язок покращиться
         Text(timeOf(m.ts), color = color, fontSize = 12.sp)
         if (m.fromMe) {
             Spacer(Modifier.width(3.dp))
@@ -289,11 +282,12 @@ fun MetaRow(m: Msg, color: Color) {
  * гасимо, тож після відпускання нічого не відкриється.
  */
 @Composable
-private fun Modifier.onHold(label: String, action: () -> Unit): Modifier {
-    val act by rememberUpdatedState(action)
+private fun Modifier.onHold(label: String, skip: (androidx.compose.ui.geometry.Offset) -> Boolean = { false }, action: () -> Unit): Modifier {
+    val act by rememberUpdatedState(action); val not by rememberUpdatedState(skip)
     return pointerInput(Unit) {
         awaitEachGesture {
             val down = awaitFirstDown(pass = PointerEventPass.Initial)
+            if (not(down.position)) return@awaitEachGesture   // там своє «притримати» (реакції)
             val ended = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
                 do {
                     val e = awaitPointerEvent(PointerEventPass.Initial)
@@ -305,6 +299,17 @@ private fun Modifier.onHold(label: String, action: () -> Unit): Modifier {
             do { val e = awaitPointerEvent(PointerEventPass.Initial); e.changes.forEach { it.consume() } } while (e.changes.any { it.pressed })
         }
     }.semantics { onLongClick(label) { act(); true } }
+}
+
+/** На що це відповідь: чиє й що там було; дотик веде до самого повідомлення. Одна для бульбашок, кружечків і стікерів. */
+@Composable
+private fun Quote(r: Msg, who: String, accent: Color, ink: Color, back: Color, modifier: Modifier, onClick: () -> Unit) = Row(
+    modifier.clip(RoundedCornerShape(6.dp)).background(back).clickable(onClickLabel = L("Показати в чаті"), onClick = onClick)) {
+    Box(Modifier.width(3.dp).height(40.dp).background(accent))
+    Column(Modifier.padding(horizontal = 8.dp, vertical = 3.dp)) {
+        Text(who, color = accent, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(Notifier.preview(r), color = ink, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
 }
 
 /** Прозора накривка в режимі виділення: дотик — вибрати/зняти (довге натискання — проміжок — ловить уся смуга, [onHold]). */
@@ -326,9 +331,12 @@ fun Bubble(
     selecting: Boolean = false, selected: Boolean = false, onToggleSelect: () -> Unit = {},
     /** Довге натискання в режимі виділення: вибрати все від попереднього вибраного до цього. */
     onSelectRange: () -> Unit = onToggleSelect,
+    /** Своє текстове: потягнути вправо — правити. null — правити не можна, вправо бульбашка не йде. */
+    onSwipeEdit: ((Msg) -> Unit)? = null,
 ) {
     val c = LocalChat.current
     val out = m.fromMe
+    val fix by rememberUpdatedState(onSwipeEdit); val fresher by rememberUpdatedState(m)   // жест живе довше за одну перебудову
     val haptic = LocalHapticFeedback.current
     val swipeView = LocalView.current
     val scope = rememberCoroutineScope()
@@ -340,8 +348,10 @@ fun Bubble(
     val isMedia = !m.once && (m.type == "image" || m.type == "video" || m.type == "gif")
     val bigEmoji = !m.once && m.type == "text" && reply == null && isEmojiOnly(m.text)
     val group = LocalGroup.current
+    fun asked(r: Msg) = if (r.fromMe) L("Ви") else if (group != null) memberName(group.firstOrNull { it.uid == r.sender }) else peerName
     // у групі реакції інших — мапа uid → емодзі (rx); у особистому — одна від співрозмовника
-    val reactions = listOfNotNull(m.reactionPeer, m.reactionMine) + (if (group != null) ua.dvoie.chat.data.Groups.reactions(m.rx).values else emptyList())
+    // відповіді на питання вже в самій картці — ще й унизу їх не повторюємо
+    val reactions = remember(m.reactionPeer, m.reactionMine, m.rx, group != null, m.preview) { val a = Ask.of(m)?.emoji.orEmpty(); (listOfNotNull(m.reactionPeer, m.reactionMine) + (if (group != null) ua.dvoie.chat.data.Groups.reactions(m.rx).values else emptyList())).filter { it !in a } }
     val accent = if (out) c.accentOut else c.accent
     val hl = androidx.compose.animation.core.animateFloatAsState(if (highlight) 1f else 0f, androidx.compose.animation.core.tween(350), label = "hl")
     // Щойно надіслане вилітає з поля вводу: знизу, трохи менше, з пружинкою.
@@ -352,12 +362,16 @@ fun Bubble(
     var popKey by remember(m.id) { androidx.compose.runtime.mutableIntStateOf(0) }
     LaunchedEffect(popKey) { if (popKey > 0) { pop.snapTo(0f); pop.animateTo(1f, androidx.compose.animation.core.tween(750)); pop.snapTo(0f) } }
     val loved = Prefs.doubleTap.value
-    fun like() { if (m.reactionMine != loved) Repo.react(m, loved); popKey++ }
+    val popped = remember(m.id) { booleanArrayOf(false) }
+    fun like() { if (Ask.of(m) != null) return   // відповідь на питання — теж реакція: подвійний дотик стер би її
+        if (m.reactionMine != loved) { popped[0] = true; Repo.react(m, loved) }; popKey++ }
     // Перейшли до цього повідомлення (цитата, закріплене, пошук) — воно саме підстрибує назустріч
     val jump = remember(m.id) { Animatable(0f) }
     LaunchedEffect(highlight) { if (highlight) { kotlinx.coroutines.delay(90); jump.hop(); jump.hop(0.45f) } }
     // Свайп-відповідь: до порога йде за пальцем, далі тягнеться, як гумка; значок «вистрілює», коли вже можна відпускати
     val pull = remember { floatArrayOf(0f) }
+    val rootAt = remember { arrayOfNulls<androidx.compose.ui.layout.LayoutCoordinates>(2) }   // бульбашка й рядок її реакцій
+    val who = remember(m.id) { WhoHold() }
     val ready = remember { Animatable(0f) }
     LaunchedEffect(m.id) { if (fresh) fly.animateTo(0f, androidx.compose.animation.core.spring(dampingRatio = 0.62f, stiffness = 420f)) }
 
@@ -373,7 +387,8 @@ fun Bubble(
             }
             // Як у Telegram: уся смуга повідомлення чутлива — дотик збоку від бульбашки = меню з реакціями,
             // подвійний = реакція, довге натискання = виділити. Тапи по самій бульбашці обробляє вона (відкрити фото тощо).
-            .onHold(L("Виділити кілька")) { Haptic.long(swipeView); if (selecting) onSelectRange() else onLong() }
+            .onPlaced { rootAt[0] = it }
+            .onHold(L("Виділити кілька"), { o -> if (group == null || selecting) false else runCatching { rootAt[0]!!.localBoundingBoxOf(rootAt[1]!!).contains(o) }.getOrDefault(false) }) { Haptic.long(swipeView); if (selecting) onSelectRange() else onLong() }
             .combinedClickable(
                 interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
                 indication = null,
@@ -386,18 +401,18 @@ fun Bubble(
                 detectHorizontalDragGestures(
                     onDragStart = { fired = false; pull[0] = drag.value },
                     onDragEnd = {
-                        if (drag.value <= -trigger) onSwipeReply(m)
+                        if (drag.value <= -trigger) onSwipeReply(m) else if (drag.value >= trigger) fix?.invoke(fresher)
                         scope.launch { ready.animateTo(0f) }
                         scope.launch { drag.animateTo(0f, androidx.compose.animation.core.spring(dampingRatio = 0.5f, stiffness = 420f)) }
                     },
                     onDragCancel = { scope.launch { ready.animateTo(0f) }; scope.launch { drag.animateTo(0f) } },
                     onHorizontalDrag = { ch, dx ->
                         ch.consume()
-                        pull[0] = (pull[0] + dx).coerceAtMost(0f)
-                        val over = (-pull[0] - trigger).coerceAtLeast(0f)
-                        val v = if (over == 0f) pull[0] else -(trigger + (limit * 1.5f - trigger) * (1f - 1f / (1f + over / (limit * 1.6f))))
-                        if (!fired && v <= -trigger) { fired = true; Haptic.threshold(swipeView); scope.launch { ready.animateTo(1f, androidx.compose.animation.core.spring(dampingRatio = 0.35f, stiffness = 600f)) } }
-                        else if (fired && v > -trigger) { fired = false; scope.launch { ready.animateTo(0f) } }
+                        pull[0] = (pull[0] + dx).let { if (fix == null) it.coerceAtMost(0f) else it }
+                        val far = kotlin.math.abs(pull[0]); val over = (far - trigger).coerceAtLeast(0f)
+                        val v = kotlin.math.sign(pull[0]) * if (over == 0f) far else trigger + (limit * 1.5f - trigger) * (1f - 1f / (1f + over / (limit * 1.6f)))
+                        if (!fired && kotlin.math.abs(v) >= trigger) { fired = true; Haptic.threshold(swipeView); scope.launch { ready.animateTo(1f, androidx.compose.animation.core.spring(dampingRatio = 0.35f, stiffness = 600f)) } }
+                        else if (fired && kotlin.math.abs(v) < trigger) { fired = false; scope.launch { ready.animateTo(0f) } }
                         scope.launch { drag.snapTo(v) }
                     }
                 )
@@ -421,8 +436,9 @@ fun Bubble(
             Text(loved, fontSize = 54.sp, modifier = Modifier.align(if (out) Alignment.CenterEnd else Alignment.CenterStart)
                 .zIndex(2f).padding(horizontal = 70.dp).graphicsLayer { scaleX = sc; scaleY = sc; alpha = al })
         }
-        // Іконка "відповісти" під час свайпу
-        Box(
+        // Іконка "відповісти" під час свайпу (доки не тягнуть, значків немає зовсім: у кожній бульбашці це десяток зайвих вузлів)
+        val pulling by remember { androidx.compose.runtime.derivedStateOf { drag.value != 0f } }
+        if (pulling) Box(
             Modifier.align(Alignment.CenterEnd).padding(end = 12.dp).size(32.dp)
                 .graphicsLayer {
                     val k = (-drag.value / trigger).coerceIn(0f, 1f); alpha = k
@@ -430,6 +446,14 @@ fun Bubble(
                 }.clip(CircleShape).background(androidx.compose.ui.graphics.lerp(c.chip.copy(alpha = 1f), c.accent, ready.value.coerceIn(0f, 1f))),
             contentAlignment = Alignment.Center
         ) { Icon(Lu.Reply, null, tint = Color.White, modifier = Modifier.size(18.dp)) }
+        if (pulling && onSwipeEdit != null) Box(
+            Modifier.align(Alignment.CenterStart).padding(start = 12.dp).size(32.dp)
+                .graphicsLayer {
+                    val k = (drag.value / trigger).coerceIn(0f, 1f); alpha = k
+                    val s = 0.5f + 0.4f * k + 0.25f * ready.value; scaleX = s; scaleY = s; rotationZ = (1f - k) * -60f
+                }.clip(CircleShape).background(androidx.compose.ui.graphics.lerp(c.chip.copy(alpha = 1f), c.accent, ready.value.coerceIn(0f, 1f))),
+            contentAlignment = Alignment.Center
+        ) { Icon(Lu.Pencil, null, tint = Color.White, modifier = Modifier.size(17.dp)) }
         }
 
         Column(
@@ -447,8 +471,13 @@ fun Bubble(
             } else BubbleShape(out, tail, groupTop, c.look?.corner ?: 17f)
             var bubbleW by remember(m.id) { androidx.compose.runtime.mutableIntStateOf(0) }   // для місця печатки
             val view = LocalView.current
-            val click = if (selecting) Modifier.clickable { Haptic.tick(view); onToggleSelect() }
-            else Modifier.combinedClickable(
+            // для тих, хто слухає екран: чиє це й що це. Фото, кружечок чи файл раніше озвучувались лише годиною
+            val whose = if (out) L("Ви") else peerName
+            // лише стан, а не опис: опис заступив би все, що в бульбашці, — годину, «прочитано» й відкритий одноразовий текст
+            val said = remember(m.type, m.text, m.once, m.fileName, whose) { if (m.type == "text" && !m.once && m.openAt == 0L) whose else whose + ": " + ua.dvoie.chat.push.Notifier.preview(m) }
+            val voiced = Modifier.semantics { stateDescription = said }
+            val click = if (selecting) voiced.clickable { Haptic.tick(view); onToggleSelect() }
+            else voiced.combinedClickable(
                 onClick = { if (m.status == -1) onRetry(m) else onOpen(m) },
                 // Подвійний тап лише на тексті: інакше фото/відео/голосові відкривались би із затримкою
                 onDoubleClick = if (m.type == "text" && !m.once) ({ Haptic.tick(view); like() }) else null,
@@ -456,6 +485,8 @@ fun Bubble(
             if (!m.once && (bigEmoji || m.type == "sticker" || m.type == "round")) OwnIn { Box {
                 Column(click.padding(horizontal = 8.dp), horizontalAlignment = Alignment.End) {
                     ForwardedLabel(m, androidx.compose.ui.graphics.Color.White, onScrim = true)
+                    // кружечок і стікер у відповідь мовчали, на що вони: цитата була лише в бульбашках (25.12.2026, власник: «якби не видно, що я на нього відповідаю»)
+                    if (reply != null) Quote(reply, asked(reply), Color.White, Color.White.copy(alpha = .88f), c.scrim, Modifier.widthIn(max = 230.dp).padding(bottom = 5.dp)) { if (selecting) onToggleSelect() else onReplyClick(reply.id) }
                     // Файл кружечка зник із телефона (почистили пам'ять, збій запису) — замість порожнього чи чорного кола
                     val roundGone = remember(m.localPath, m.dl) {
                         m.type == "round" && m.dl == 0 && m.localPath != null && !java.io.File(m.localPath).exists()
@@ -463,14 +494,11 @@ fun Bubble(
                     when (m.type) {
                         "sticker" -> StickerImage(m.stickerSrc(), Modifier.size(160.dp))
                         "round" -> if (roundGone) RoundGone(m.fromMe) else {
-                            val th = remember(m.thumb) {
-                                m.thumb?.let { runCatching { Crypto.b64d(it) }.getOrNull() }
-                                    ?.let { BitmapFactory.decodeByteArray(it, 0, it.size)?.asImageBitmap() }
-                            }
+                            val th = remember(m.id, m.thumb) { MediaPrefetch.thumb(m) }
                             Box(contentAlignment = Alignment.Center) {
                                 RoundVideo(m.id, m.chatId, if (m.fromMe) L("Ви") else peerName.ifBlank { L("Кружечок") },
                                     if (m.dl == 0) m.localPath else null, 230.dp, c.accent, th,
-                                    pending = { if (m.dl == 3) DownloadRetry(m.id) else WaitRing(m.id) }, onWant = { onOpen(m) }) { if (!m.fromMe) Repo.markPlayed(m.id) }
+                                    pending = { if (m.dl == ua.dvoie.chat.data.Space.GONE) GoneMark() else if (m.dl == 3) DownloadRetry(m.id) else WaitRing(m.id) }, onWant = { onOpen(m) }) { if (!m.fromMe) Repo.markPlayed(m.id) }
                                 // відкладене ще не вивантажується — кільце лише в момент надсилання
                                 if (m.fromMe && m.status == 0 && m.sendAt == 0L) RoundUploadRing(m.id, 230.dp, c.accent)
                             }
@@ -506,7 +534,7 @@ fun Bubble(
                     .then(if (out) Modifier.background(c.outBrush) else Modifier.background(c.bubbleIn))
                     // світло згори: легкий відблиск і тонкий блик по верхньому краю — бульбашка об'ємна, а не пласка
                     .then(if (c.horizon) Modifier else Modifier.background(Brush.verticalGradient(0f to Color.White.copy(alpha = if (out) 0.13f else if (c.dark) 0.05f else 0f), 0.6f to Color.Transparent)))
-                    .then(if (!c.horizon && (out || c.dark)) Modifier.border(0.8.dp, Brush.verticalGradient(0f to Color.White.copy(alpha = if (out) 0.28f else 0.16f), 0.45f to Color.Transparent), shape) else Modifier)
+                    .then(if (!c.horizon && (out || c.dark)) Modifier.rim(shape, 0.8.dp, remember(out) { Brush.verticalGradient(0f to Color.White.copy(alpha = if (out) 0.28f else 0.16f), 0.45f to Color.Transparent) }) else Modifier)
                     .then(click)
                     .then(if (c.horizon) Modifier.padding(horizontal = 3.dp, vertical = 1.dp)
                         else Modifier.padding(start = if (out) 0.dp else TAIL, end = if (out) TAIL else 0.dp))
@@ -514,20 +542,7 @@ fun Bubble(
                 Column(Modifier.padding(if (isMedia && m.text == null && reply == null) 2.dp else 0.dp)) {
                     // одноразове — лише обкладинка; вміст відкривається у вікні без скріншотів (OnceViewer)
                     if (m.once) OnceContent(m, out, accent, if (out) c.textOut else c.text, meta) else Column {
-                    if (reply != null) {
-                        Row(
-                            Modifier.padding(start = 6.dp, end = 6.dp, top = 6.dp).clip(RoundedCornerShape(6.dp))
-                                .background(accent.copy(alpha = if (out) 0.18f else 0.10f))
-                                .clickable { onReplyClick(reply.id) }
-                        ) {
-                            Box(Modifier.width(3.dp).height(40.dp).background(accent))
-                            Column(Modifier.padding(horizontal = 8.dp, vertical = 3.dp)) {
-                                Text(if (reply.fromMe) L("Ви") else if (group != null) memberName(group.firstOrNull { it.uid == reply.sender }) else peerName, color = accent,
-                                    fontWeight = FontWeight.SemiBold, fontSize = 14.sp, maxLines = 1)
-                                Text(Notifier.preview(reply), color = if (out) c.textOut else c.text, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            }
-                        }
-                    }
+                    if (reply != null) Quote(reply, asked(reply), accent, if (out) c.textOut else c.text, accent.copy(alpha = if (out) 0.18f else 0.10f), Modifier.padding(start = 6.dp, end = 6.dp, top = 6.dp)) { onReplyClick(reply.id) }
                     CapsuleOpenedLabel(m, accent)
                     ForwardedLabel(m, accent)
                     when (m.type) {
@@ -544,9 +559,15 @@ fun Bubble(
                         m.openAt > System.currentTimeMillis() -> CapsuleContent(m, out, meta) { MetaRow(m, meta) }
                         m.text != null && m.type !in setOf("call", "location", "live") -> Box(Modifier.padding(start = 10.dp, end = 9.dp, top = 6.dp, bottom = 6.dp)) {
                             Column {
-                                val rich = remember(m.text, out) { RichText.render(m.text, accent, (if (out) c.textOut else c.accent).copy(alpha = 0.14f)) }
+                                val ask = remember(m.preview, m.type) { Ask.of(m) }; val words = if (ask == null) m.text else Ask.question(m, ask, group != null)
+                                val rich = remember(words, out, accent) { RichText.render(words, accent, (if (out) c.textOut else c.accent).copy(alpha = 0.14f)) }
                                 TextWithMeta(rich.text, if (out) c.textOut else c.text, rich.spoilers) { MetaRow(m, meta) }
-                                ua.dvoie.chat.data.LinkPreview.parse(m.preview)?.let { LinkCard(it, out) }
+                                val plan = if (ask != null) null else remember(m.preview) { Plan.parse(m.preview) }
+                                val link = remember(m.preview) { if (plan == null) ua.dvoie.chat.data.LinkPreview.parse(m.preview) else null }   // у картці — ціла картинка: не розбирати на кожну перебудову
+                                if (ask == null && Simple.of(m)) SimpleCard(out)
+                                if (ask != null) AskCard(m, ask, out, group)
+                                else if (plan != null) PlanCard(m, plan, out, all = group?.size ?: 2)
+                                else link?.let { LinkCard(it, out) }
                             }
                         }
                         // голосове без підпису: час і галочки вже в рядку з тривалістю
@@ -597,14 +618,16 @@ fun Bubble(
             var burst by remember(m.id) { mutableStateOf<Pair<String, Long>?>(null) }
             LaunchedEffect(m.reactionMine, m.reactionPeer) {
                 val nm = m.reactionMine; val np = m.reactionPeer
-                if (nm != null && nm != prevMine.value) burst = nm to System.nanoTime()
+                if (nm != null && nm != prevMine.value) { if (popped[0]) popped[0] = false else burst = nm to System.nanoTime() }
                 else if (np != null && np != prevPeer.value) burst = np to System.nanoTime()
                 prevMine.value = nm; prevPeer.value = np
             }
             burst?.let { (e, k) -> Box(Modifier.height(0.dp)) { ReactionBurst(e, k, Modifier.offset(y = (-60).dp)) } }
             val born = remember(m.id) { reactions.toSet() }
+            if (reactions.isEmpty()) rootAt[1] = null
             if (reactions.isNotEmpty()) {
-                Row(Modifier.padding(top = 2.dp, start = 8.dp, end = 8.dp)) {
+                Row(Modifier.padding(top = 2.dp, start = 8.dp, end = 8.dp).onPlaced { rootAt[1] = it }.whoHold(who, group != null && !selecting, swipeView)) {
+                    who.emoji?.let { e -> if (group != null && e in reactions) WhoReacted(m, e, group) }
                     reactions.distinct().forEach { e -> androidx.compose.runtime.key(e) {
                         val count = reactions.count { it == e }
                         val mine = m.reactionMine == e
@@ -613,7 +636,9 @@ fun Bubble(
                         Text(
                             if (count > 1) "$e $count" else e, fontSize = 15.sp,
                             color = c.text,
-                            modifier = Modifier.padding(end = 4.dp).graphicsLayer { scaleX = grow.value; scaleY = grow.value }.hopOnMore(count, 6.dp).clip(Rd.s)
+                            modifier = Modifier.padding(end = 4.dp).onPlaced { who.at[e] = it.boundsInParent() }
+                                .then(if (group == null) Modifier else Modifier.semantics { contentDescription = whoReacted(m, e).let { (k, _) -> (listOf("$e $count") + k.map { u -> if (u == Repo.uid) L("Ви") else memberName(group.firstOrNull { it.uid == u }) }).joinToString(", ") } })
+                                .graphicsLayer { scaleX = grow.value; scaleY = grow.value }.hopOnMore(count, 6.dp).clip(Rd.s)
                                 .background(if (mine) androidx.compose.ui.graphics.lerp(c.card.copy(alpha = 1f), c.accent, if (c.dark) .28f else .14f) else c.card)
                                 .then(if (mine) Modifier.border(1.dp, c.accent.copy(alpha = .8f), Rd.s) else Modifier)   // моя — обідком: суцільний акцент ховав червоне серце
                                 .clickable { Haptic.tick(swipeView); Repo.react(m, e) }
@@ -645,7 +670,8 @@ private fun MediaContent(m: Msg) {
             AsyncImage(req, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
         }
         when {
-            m.dl == 1 || m.dl == 2 -> LoadRing(m.id, Color.White, 44.dp)
+            m.dl == ua.dvoie.chat.data.Space.GONE -> GoneMark()
+            m.dl == 1 || m.dl == 2 -> LoadOrAsk(m, Color.White, 44.dp)
             m.dl == 3 -> DownloadRetry(m.id)
             m.fromMe && m.status == 0 && m.sendAt == 0L -> LoadRing(m.id, Color.White, 44.dp)
             m.type == "video" -> Box(Modifier.size(54.dp).clip(CircleShape).background(LocalChat.current.scrim), contentAlignment = Alignment.Center) {
@@ -665,25 +691,28 @@ private fun MediaContent(m: Msg) {
 @Composable
 private fun VoiceContent(m: Msg, out: Boolean, title: String = "") {
     val c = LocalChat.current
-    val st by AudioPlayer.state.collectAsState()
-    val mine = st.id == m.id
+    // Лише «чи граю я»: позицію читає тільки те голосове, що грає. Раніше 12 разів на секунду перебудовувались усі голосові на екрані
+    val now by AudioPlayer.now.collectAsState()
+    val mine = now.id == m.id
+    val st = if (mine) AudioPlayer.state.collectAsState() else null
     val accent = if (out) c.textOut else c.accent
     val ready = m.localPath != null && m.dl == 0
     val onAcc = if (out) c.outGradient.last() else c.onAccent   // значок на кружку: читається в кожному стилі
     Row(Modifier.padding(start = 6.dp, end = 12.dp, top = 5.dp, bottom = 0.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(
-            Modifier.size(38.dp).clip(CircleShape).background(accent)
+            Modifier.size(38.dp).clip(CircleShape).background(accent).semantics { contentDescription = if (mine && now.playing) L("Пауза") else L("Слухати") }
                 .clickable(enabled = ready || m.dl == 3 || ua.dvoie.chat.media.PlaySoon.can(m)) {
                     if (ready) AudioPlayer.toggle(m.id, m.localPath!!, title, m.chatId)
-                    else if (ua.dvoie.chat.media.PlaySoon.can(m)) ua.dvoie.chat.media.PlaySoon.tap(m) else Repo.retryDownloads()
+                    else if (ua.dvoie.chat.media.PlaySoon.can(m)) ua.dvoie.chat.media.PlaySoon.tap(m) else Repo.retryDownloads(m.id)
                 },
             contentAlignment = Alignment.Center
         ) {
             when {
+                m.dl == ua.dvoie.chat.data.Space.GONE -> Icon(Lu.Archive, L("Прибрано з телефона"), tint = onAcc, modifier = Modifier.size(19.dp))
                 m.dl == 3 -> Icon(Lu.RefreshCw, null, tint = onAcc)
                 !ready || (m.fromMe && m.status == 0 && m.sendAt == 0L) ->
                     LoadRing(m.id, onAcc, 24.dp)
-                else -> Icon(if (mine && st.playing) Lu.PauseFill else Lu.PlayFill, null,
+                else -> Icon(if (mine && now.playing) Lu.PauseFill else Lu.PlayFill, null,
                     tint = onAcc, modifier = Modifier.size(24.dp))
             }
         }
@@ -691,12 +720,12 @@ private fun VoiceContent(m: Msg, out: Boolean, title: String = "") {
         Column(Modifier.width(androidx.compose.foundation.layout.IntrinsicSize.Max)) {
             val view = LocalView.current
             Waveform(
-                m.waveform, m.id, if (mine) st.progress else 0f, accent, accent.copy(alpha = 0.35f), m.durationMs,
+                m.waveform, m.id, { st?.value?.takeIf { it.id == m.id }?.progress ?: 0f }, accent, accent.copy(alpha = 0.35f), m.durationMs,
                 onSeek = { f -> if (ready) AudioPlayer.seek(m.id, m.localPath!!, f, title, m.chatId) },
             )
             Spacer(Modifier.height(1.dp))
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text(durText(if (mine && st.posMs > 0) st.posMs else m.durationMs), color = if (out) c.subOut else c.metaIn, fontSize = 11.5.sp, lineHeight = 13.sp)
+                VoiceTime(m, st, if (out) c.subOut else c.metaIn)
                 // Не прослухано: вхідне — мною, вихідне — співрозмовником.
                 if (!m.played) {
                     Spacer(Modifier.width(5.dp))
@@ -709,8 +738,8 @@ private fun VoiceContent(m: Msg, out: Boolean, title: String = "") {
                         if (speed == 1f) "1×" else if (speed == 1.5f) "1,5×" else "2×",
                         color = onAcc, fontSize = 11.sp, fontWeight = FontWeight.SemiBold,
                         modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(accent)
-                            .clickable { Haptic.tick(view); AudioPlayer.cycleSpeed() }
-                            .padding(horizontal = 6.dp, vertical = 1.dp)
+                            .clickable(onClickLabel = L("Швидкість")) { Haptic.tick(view); AudioPlayer.cycleSpeed() }
+                            .padding(horizontal = 11.dp, vertical = 5.dp)
                     )
                 }
                 Spacer(Modifier.weight(1f).widthIn(min = 8.dp))
@@ -719,6 +748,13 @@ private fun VoiceContent(m: Msg, out: Boolean, title: String = "") {
             TranscriptText(m, if (out) c.textOut else c.text, Modifier.padding(top = 4.dp))
         }
     }
+}
+
+/** Тривалість, а поки грає — де зараз. Окремо, щоб раз на секунду мінявся лише цей напис. */
+@Composable
+private fun VoiceTime(m: Msg, st: androidx.compose.runtime.State<AudioPlayer.State>?, color: Color) {
+    val t by remember(st, m.id, m.durationMs) { androidx.compose.runtime.derivedStateOf { durText(st?.value?.takeIf { it.id == m.id && it.posMs > 0 }?.posMs ?: m.durationMs) } }
+    Text(t, color = color, fontSize = 11.5.sp, lineHeight = 13.sp)
 }
 
 private const val WF = "0123456789abcdefghijklmnopqrstuvwxyz"
@@ -736,8 +772,9 @@ fun encodeWaveform(samples: List<Float>): String? {
     }
 }
 
+/** [progress] — лямбдою: поки голосове грає, хвиля лише перемальовується, без перебудови й розкладки. */
 @Composable
-internal fun Waveform(code: String?, seed: String, progress: Float, active: Color, inactive: Color, durationMs: Long, onSeek: (Float) -> Unit) {
+internal fun Waveform(code: String?, seed: String, progress: () -> Float, active: Color, inactive: Color, durationMs: Long, onSeek: (Float) -> Unit) {
     val bars = remember(code, seed, durationMs) {
         val full = if (code != null && code.length >= 8) code.map { (WF.indexOf(it).coerceAtLeast(0) / 35f).coerceIn(0.12f, 1f) }
         else {
@@ -751,37 +788,43 @@ internal fun Waveform(code: String?, seed: String, progress: Float, active: Colo
     // Ведення пальцем по хвилі: прогрес іде за пальцем, на кожному стовпчику — мікровібрація («шестерня»).
     var dragFrac by remember { mutableStateOf<Float?>(null) }
     val view = LocalView.current
-    val shown = dragFrac ?: progress
-    Row(
-        Modifier.height(20.dp).onSizeChanged { widthPx = max(1, it.width) }
-            .pointerInput(Unit) {
-                detectTapGestures(
-                    onTap = { o -> Haptic.tick(view); onSeek((o.x / widthPx).coerceIn(0f, 1f)) },
-                )
-            }
+    // Палець ведуть і трохи нижче хвилі — там теж перемотування, а не «відповісти». Видима висота та сама: 20 dp, зона — 42.
+    var felt by remember { androidx.compose.runtime.mutableLongStateOf(0L) }
+    val send by rememberUpdatedState(onSeek)   // жест живе довше за одну перебудову: із застарілою дією перемотував би, як до завантаження файла
+    Box(
+        Modifier.layout { me, cs -> val up = 4.dp.roundToPx(); val full = 42.dp.roundToPx(); val p = me.measure(cs.copy(minHeight = full, maxHeight = full)); layout(p.width, 20.dp.roundToPx()) { p.place(0, -up) } }
             .pointerInput(bars.size) {
                 var lastBar = -1
                 detectHorizontalDragGestures(
                     onDragStart = { o -> dragFrac = (o.x / widthPx).coerceIn(0f, 1f); lastBar = -1 },
-                    onDragEnd = { dragFrac?.let(onSeek); dragFrac = null },
+                    onDragEnd = { dragFrac?.let(send); dragFrac = null },
                     onDragCancel = { dragFrac = null },
                     onHorizontalDrag = { ch, dx ->
                         ch.consume()
                         val f = ((dragFrac ?: 0f) + dx / widthPx).coerceIn(0f, 1f)
                         dragFrac = f
                         val bar = (f * bars.size).toInt()
-                        if (bar != lastBar) { lastBar = bar; Haptic.tick(view) }
+                        val now = android.os.SystemClock.uptimeMillis()
+                        if (bar != lastBar && now - felt > 48) { lastBar = bar; felt = now; Haptic.tick(view) }   // швидкий рух — «шестерня», а не дзижчання
                     }
                 )
-            },
-        verticalAlignment = Alignment.CenterVertically
+            }) {
+    // одне полотно, а не 48 окремих елементів на кожне голосове: чат із голосовими гортався важко
+    androidx.compose.foundation.Canvas(
+        Modifier.padding(top = 4.dp).width(4.dp * bars.size).height(20.dp).onSizeChanged { widthPx = max(1, it.width) }
+            .pointerInput(Unit) {
+                detectTapGestures(
+                    onTap = { o -> Haptic.tick(view); send((o.x / widthPx).coerceIn(0f, 1f)) },
+                )
+            }
     ) {
+        val step = size.width / bars.size; val w = 2.5.dp.toPx().coerceAtMost(step); val round = CornerRadius(w / 2f)
+        val shown = dragFrac ?: progress()
         bars.forEachIndexed { i, h ->
-            Box(
-                Modifier.padding(horizontal = 0.75.dp).width(2.5.dp).height((20 * h).dp).clip(RoundedCornerShape(2.dp))
-                    .background(if (i / bars.size.toFloat() < shown) active else inactive)
-            )
+            val bh = h * size.height
+            drawRoundRect(if (i / bars.size.toFloat() < shown) active else inactive, androidx.compose.ui.geometry.Offset(i * step + (step - w) / 2f, (size.height - bh) / 2f), Size(w, bh), round)
         }
+    }
     }
 }
 
@@ -792,8 +835,8 @@ private fun FileContent(m: Msg, out: Boolean) {
     val onAcc = if (out) c.outGradient.last() else c.onAccent   // значок на кружку: читається в кожному стилі
     Row(Modifier.padding(start = 8.dp, end = 12.dp, top = 8.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(46.dp).clip(CircleShape).background(accent), contentAlignment = Alignment.Center) {
-            if (m.dl != 0 && m.dl != 3) LoadRing(m.id, onAcc, 30.dp)
-            else Icon(Lu.File, null, tint = onAcc)
+            if (m.dl == ua.dvoie.chat.data.Space.GONE) Icon(Lu.Archive, L("Прибрано з телефона"), tint = onAcc) else if (m.dl != 0 && m.dl != 3) LoadOrAsk(m, onAcc, 30.dp)
+            else if (m.dl == 3) Icon(Lu.RefreshCw, L("Повторити"), tint = onAcc) else Icon(Lu.File, null, tint = onAcc)
         }
         Spacer(Modifier.width(10.dp))
         Column(Modifier.widthIn(max = 200.dp)) {
@@ -839,8 +882,10 @@ fun LinkCard(card: ua.dvoie.chat.data.LinkPreview.Card, out: Boolean) {
     val c = LocalChat.current
     val uri = androidx.compose.ui.platform.LocalUriHandler.current
     val accent = if (out) c.textOut else c.accent
-    val img = remember(card.image) {
-        card.image?.let { runCatching { Crypto.b64d(it) }.getOrNull() }?.let { BitmapFactory.decodeByteArray(it, 0, it.size)?.asImageBitmap() }
+    // розміри — одразу (стрічка не стрибає), сама картинка — у фоні й лише раз
+    val shape = remember(card.image) { card.image?.let { CardPics.ratio(it) } }
+    val img by androidx.compose.runtime.produceState(card.image?.let { CardPics.get(it) }, card.image) {
+        val s = card.image; value = if (s == null) null else CardPics.get(s) ?: kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { CardPics.load(s) }
     }
     Row(
         Modifier.padding(top = 6.dp).widthIn(max = 290.dp).height(androidx.compose.foundation.layout.IntrinsicSize.Min).clip(RoundedCornerShape(8.dp))
@@ -851,16 +896,28 @@ fun LinkCard(card: ua.dvoie.chat.data.LinkPreview.Card, out: Boolean) {
             Text(card.site, color = accent, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(card.title, color = if (out) c.textOut else c.text, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
             if (card.desc.isNotBlank()) Text(card.desc, color = (if (out) c.textOut else c.text).copy(alpha = 0.85f), fontSize = 13.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
-            if (img != null) {
+            if (shape != null) {
                 Spacer(Modifier.height(6.dp))
-                Image(img, null, contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxWidth().aspectRatio((img.width.toFloat() / img.height.coerceAtLeast(1)).coerceIn(1.2f, 2.2f)).clip(RoundedCornerShape(6.dp)))
+                Box(Modifier.fillMaxWidth().aspectRatio(shape.coerceIn(1.2f, 2.2f)).clip(RoundedCornerShape(6.dp)).background(accent.copy(alpha = 0.08f))) {
+                    img?.let { Image(it, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()) }
+                }
             }
         }
     }
 }
 
-private val IntrinsicSizeHeight = 1.dp
+/** Картинки карток посилань: вони лежать у самому повідомленні (base64), і розпаковувати їх на кожен показ — кілька мілісекунд посеред гортання. */
+internal object CardPics {
+    private val cache = android.util.LruCache<String, androidx.compose.ui.graphics.ImageBitmap>(24)
+    fun clear() = cache.evictAll()
+    fun get(s: String) = cache.get(s)
+    fun ratio(s: String): Float? {
+        val b = runCatching { Crypto.b64d(s) }.getOrNull() ?: return null
+        val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }; BitmapFactory.decodeByteArray(b, 0, b.size, o)
+        return if (o.outWidth > 0 && o.outHeight > 0) o.outWidth.toFloat() / o.outHeight else null
+    }
+    fun load(s: String) = runCatching { Crypto.b64d(s) }.getOrNull()?.let { BitmapFactory.decodeByteArray(it, 0, it.size)?.asImageBitmap() }?.also { cache.put(s, it) }
+}
 /** Кільце прогресу з відсотками (стиснення / відправка / завантаження), або «крутилка», поки відсотків немає. */
 /**
  * Кільце відправки навколо кружечка — як кільце перегляду, але живе: кольорова хвиля переливається по колу,
@@ -869,8 +926,7 @@ private val IntrinsicSizeHeight = 1.dp
 @Composable
 private fun RoundUploadRing(id: String, size: androidx.compose.ui.unit.Dp, accent: Color) {
     val c = LocalChat.current
-    val pr by Repo.progress.collectAsState()
-    val p = pr[id]
+    val p = Repo.progress.at(id)
     val anim by androidx.compose.animation.core.animateFloatAsState(p ?: 0f, label = "rr")
     val t = androidx.compose.animation.core.rememberInfiniteTransition(label = "wave")
     val phase by t.animateFloat(0f, (2 * Math.PI).toFloat(),
@@ -937,11 +993,11 @@ internal fun DownloadRetry(id: String) {
     val lost by Repo.lostMedia.collectAsState()
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Box(
-            Modifier.size(50.dp).clip(CircleShape).background(LocalChat.current.scrim).clickable { Repo.retryDownloads() },
+            Modifier.size(50.dp).clip(CircleShape).background(LocalChat.current.scrim).clickable { if (id in lost) Repo.askFile(id); Repo.retryDownloads(id) },
             contentAlignment = Alignment.Center
         ) { Icon(Lu.RefreshCw, L("Повторити"), tint = Color.White) }
         if (id in lost) Text(
-            L("Файл недоступний.\nПопросіть надіслати ще раз"), color = Color.White, fontSize = 12.sp,
+            if (ua.dvoie.chat.data.Passing.asking(id)) L("Питаємо в учасників групи.\nЗ'явиться, щойно хтось віддасть") else L("Файл недоступний.\nПопросіть надіслати ще раз"), color = Color.White, fontSize = 12.sp,
             textAlign = androidx.compose.ui.text.style.TextAlign.Center,
             modifier = Modifier.padding(top = 6.dp).clip(Rd.s).background(LocalChat.current.scrim)
                 .padding(horizontal = 8.dp, vertical = 3.dp)
@@ -957,10 +1013,32 @@ internal fun WaitRing(id: String) = Column(horizontalAlignment = Alignment.Cente
         modifier = Modifier.padding(top = 8.dp).clip(Rd.s).background(LocalChat.current.scrim).padding(horizontal = 9.dp, vertical = 3.dp))
 }
 
+/** Чекає на дотик чи Wi‑Fi: великий файл на мобільному інтернеті ([Repo.autoLimit]). */
+@Composable
+internal fun onHold(m: Msg): Boolean {
+    if (m.dl != 1 || m.fromMe || m.fileSize < 1_048_576L) return false
+    val metered by ua.dvoie.chat.data.Net.metered.collectAsState()
+    return m.fileSize > Repo.autoLimit(metered) && Repo.progress.at(m.id) == null
+}
+
+/** Кільце завантаження, а для великого файла на мобільному інтернеті — «завантажити?» з розміром: інакше кільце крутилось би без пояснення. */
+@Composable
+internal fun LoadOrAsk(m: Msg, color: Color, size: androidx.compose.ui.unit.Dp) {
+    if (!onHold(m)) { LoadRing(m.id, color, size); return }
+    val view = LocalView.current; var asked by remember(m.id) { androidx.compose.runtime.mutableStateOf(false) }
+    if (asked) { LoadRing(m.id, color, size); return }
+    fun get() { Haptic.tick(view); asked = true; ua.dvoie.chat.data.Metrics.tally("big_asked"); Repo.downloadNow(m.id) }
+    val say = L("Завантажити, {0}", sizeText(m.fileSize))
+    if (m.type == "file") Icon(Lu.Download, say, tint = color, modifier = Modifier.size(size * 0.8f).clickable { get() })
+    else Column(Modifier.clip(Rd.m).background(LocalChat.current.scrim).clickable { get() }.padding(horizontal = 12.dp, vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Icon(Lu.Download, say, tint = Color.White, modifier = Modifier.size(size * 0.6f))
+        Text(sizeText(m.fileSize), color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+    }
+}
+
 @Composable
 internal fun LoadRing(id: String, color: Color, size: androidx.compose.ui.unit.Dp) {
-    val pr by Repo.progress.collectAsState()
-    val p = pr[id]
+    val p = Repo.progress.at(id)
     Box(contentAlignment = Alignment.Center) {
         if (p != null) {
             val anim by androidx.compose.animation.core.animateFloatAsState(p, label = "lr")

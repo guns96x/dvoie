@@ -126,7 +126,7 @@ object PhraseTime {
         }
         .replace(simple) { m -> (units[m.value.lowercase()] ?: teens.getValue(m.value.lowercase())).toString() }
         // «дві з половиною години» (вже цифрами) → «2 години 30 хвилин».
-        .replace(Regex("$B(\\d+)\\s+з\\s+(?:половиною|половиной)\\s+(?:годин\\p{L}*|час(?:а|ов)?)$E", RegexOption.IGNORE_CASE)) { m ->
+        .replace(rx("(?i)$B(\\d+)\\s+з\\s+(?:половиною|половиной)\\s+(?:годин\\p{L}*|час(?:а|ов)?)$E")) { m ->
             "${m.groupValues[1]} години 30 хвилин"
         }
 
@@ -160,6 +160,10 @@ object PhraseTime {
      * Рядок, з якого по черзі «вирізаються» розпізнані шматки. Пошук іде по малих літерах,
      * а вирізається паралельно й з оригіналу, щоб у тексті лишились великі літери («Андрію»).
      */
+    // Готові вирази: фразу розбираємо на кожну літеру, і пів сотні нових на кожен розбір гальмувало набір
+    private val ready = java.util.concurrent.ConcurrentHashMap<String, Regex>()
+    private fun rx(p: String): Regex = ready.getOrPut(p) { Regex(p) }
+
     private class Cursor(original: String) {
         var text = original
         var s = original.lowercase()
@@ -169,7 +173,7 @@ object PhraseTime {
         }
 
         fun take(pattern: String): MatchResult? {
-            val m = Regex(pattern).find(s) ?: return null
+            val m = rx(pattern).find(s) ?: return null
             s = s.replaceRange(m.range, " ")
             text = text.replaceRange(m.range, " ")
             return m
@@ -226,8 +230,8 @@ object PhraseTime {
         val c = Cursor(
             " " + normalizeNumbers(
                 input
-                    .replace(Regex("[’ʼ`‘]"), "'")
-                    .replace(Regex("\\s+"), " ")
+                    .replace(rx("[’ʼ`‘]"), "'")
+                    .replace(rx("\\s+"), " ")
                     .trim(),
             ) + " ",
         )
@@ -288,7 +292,7 @@ object PhraseTime {
             ?: if (mode != null) c.take("$B(?:на\\s+)?$dur$E") else null
         durMatch?.let {
             fun part(unit: String): Double? =
-                Regex("(?:$NUM\\s*)?$unit$E", RegexOption.IGNORE_CASE).find(it.value)?.let { u -> num(u.groups[1]?.value) ?: 1.0 }
+                rx("(?i)(?:$NUM\\s*)?$unit$E").find(it.value)?.let { u -> num(u.groups[1]?.value) ?: 1.0 }
             val total = ((part(HOURS) ?: 0.0) * 3600 + (part(MINUTES) ?: 0.0) * 60 + (part(SECONDS) ?: 0.0)).toLong()
             absolute = if (total % 60 == 0L) base.plusSeconds(total) else now.truncatedTo(ChronoUnit.SECONDS).plusSeconds(total)
         }
@@ -539,10 +543,10 @@ object PhraseTime {
     private val trailingFiller = Regex("(?:[\\s,.:;\\-—]+|$B(?:на|о|об|в|у|і|та|що|щоб|про)$E)+$", RegexOption.IGNORE_CASE)
 
     private fun cleanText(s: String): String {
-        var t = s.replace(Regex("\\s+"), " ").trim()
-        t = t.replace(commandPrefix, "").replace(commandAnywhere, " ").replace(Regex("\\s+"), " ").trim()
+        var t = s.replace(rx("\\s+"), " ").trim()
+        t = t.replace(commandPrefix, "").replace(commandAnywhere, " ").replace(rx("\\s+"), " ").trim()
         t = t.replace(leadingFiller, "").replace(trailingFiller, "")
-        t = t.replace(Regex("\\s+([,.!?])"), "$1").replace(Regex("\\s+"), " ").trim()
+        t = t.replace(rx("\\s+([,.!?])"), "$1").replace(rx("\\s+"), " ").trim()
         return t.replaceFirstChar { it.titlecase() }
     }
 }

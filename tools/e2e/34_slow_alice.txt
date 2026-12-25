@@ -1,0 +1,11 @@
+# Дуже слабкий інтернет: голосове й фото спершу стиснуті, чітке — коли зв'язок покращиться. Сторона alice
+send bob Готуюсь @R
+expect bob Готовий @R
+slow on
+talk bob
+bigimage bob
+expect bob Обидва стиснуті @R
+slow off
+clearnow
+expect bob Обидва чіткі @R
+slow auto

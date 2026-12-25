@@ -160,8 +160,15 @@ object StickerStore {
         return now.any { it.id == item.id }
     }
 
+    /** Уже розібране: перелік читають з екрана на кожну перебудову (підказки стікерів — на кожне емодзі в полі), а розбирати JSON щоразу — мілісекунди. */
+    private val parsed = java.util.concurrent.ConcurrentHashMap<String, Pair<String, List<Klipy.Item>>>()
     private fun readList(ctx: Context, key: String): List<Klipy.Item> {
-        val a = runCatching { JSONArray(sp(ctx).getString(key, "[]")) }.getOrNull() ?: return emptyList()
+        val raw = sp(ctx).getString(key, "[]") ?: "[]"
+        parsed[key]?.let { if (it.first == raw) return it.second }
+        return readItems(raw).also { parsed[key] = raw to it }
+    }
+    private fun readItems(raw: String): List<Klipy.Item> {
+        val a = runCatching { JSONArray(raw) }.getOrNull() ?: return emptyList()
         return (0 until a.length()).map {
             val o = a.getJSONObject(it)
             Klipy.Item(o.getString("id"), o.getString("p"), o.getString("u"), o.optInt("w", 1), o.optInt("h", 1), o.optString("pk").ifEmpty { null })
@@ -180,23 +187,26 @@ object StickerStore {
     data class TgPack(val name: String, val title: String, val stickers: List<TgSticker>, val v: Int = 1)
     const val PACK_VERSION = 2
 
+    @Volatile private var packsSeen: Pair<String, List<TgPack>>? = null
     fun packs(ctx: Context): List<TgPack> {
-        val a = runCatching { JSONArray(sp(ctx).getString("tg_packs", "[]")) }.getOrNull() ?: return emptyList()
-        return (0 until a.length()).map { parsePack(a.getJSONObject(it)) }
+        val raw = sp(ctx).getString("tg_packs", "[]") ?: "[]"
+        packsSeen?.let { if (it.first == raw) return it.second }
+        val a = runCatching { JSONArray(raw) }.getOrNull() ?: return emptyList()
+        return (0 until a.length()).map { parsePack(a.getJSONObject(it)) }.also { packsSeen = raw to it }
     }
 
     fun isInstalled(ctx: Context, name: String) = packs(ctx).any { it.name.equals(name, true) }
 
-    fun install(ctx: Context, p: TgPack) {
+    @Synchronized fun install(ctx: Context, p: TgPack) {
         StickerCache.prefetch(p.stickers.map { it.url })
         val cur = packs(ctx)
         val list = if (cur.any { it.name == p.name }) cur.map { if (it.name == p.name) p else it } else cur + p
         savePacks(ctx, list)
     }
 
-    fun uninstall(ctx: Context, name: String) = savePacks(ctx, packs(ctx).filter { it.name != name })
+    @Synchronized fun uninstall(ctx: Context, name: String) = savePacks(ctx, packs(ctx).filter { it.name != name })
 
-    fun move(ctx: Context, name: String, toFront: Boolean) {
+    @Synchronized fun move(ctx: Context, name: String, toFront: Boolean) {
         val list = packs(ctx).toMutableList()
         val p = list.firstOrNull { it.name == name } ?: return
         list.remove(p)
@@ -229,7 +239,7 @@ object StickerStore {
 
     /** Завантажити пакет через наш сервер (той забирає його з Telegram і кладе в наше сховище). */
     suspend fun fetchPack(linkOrName: String): TgPack = withContext(Dispatchers.IO) {
-        val user = com.google.firebase.auth.FirebaseAuth.getInstance().currentUser ?: error(L("Ви не увійшли"))
+        val user = com.google.firebase.auth.FirebaseAuth.getInstance().currentUser ?: ua.dvoie.chat.data.say(L("Ви не увійшли"))
         val token = user.getIdToken(false).await().token
         val name = Regex("addstickers/([A-Za-z0-9_]+)").find(linkOrName)?.groupValues?.get(1) ?: linkOrName.trim()
         val c = URL("https://europe-central2-dvoie-chat-1611.cloudfunctions.net/stickerPack?name=" + URLEncoder.encode(name, "UTF-8"))
@@ -237,8 +247,8 @@ object StickerStore {
         c.connectTimeout = 15000; c.readTimeout = 300000
         c.setRequestProperty("Authorization", "Bearer $token")
         val code = c.responseCode
-        if (code == 404) error(L("Пакет «{0}» не знайдено. Перевірте посилання.", name))
-        if (code != 200) error(L("Не вдалося завантажити пакет (код {0})", code))
+        if (code == 404) ua.dvoie.chat.data.say(L("Пакет «{0}» не знайдено. Перевірте посилання.", name))
+        if (code != 200) ua.dvoie.chat.data.say(L("Не вдалося завантажити пакет (код {0})", code))
         parsePack(JSONObject(c.inputStream.bufferedReader().use { it.readText() }))
     }
 }
@@ -254,7 +264,7 @@ fun StickerImage(url: String?, modifier: Modifier) {
             val ok = remember(url) { java.io.File(url).let { it.isFile && it.length() < 600_000 } }
             if (!ok) { Box(modifier); return }
             val comp by com.airbnb.lottie.compose.rememberLottieComposition(com.airbnb.lottie.compose.LottieCompositionSpec.File(url))
-            com.airbnb.lottie.compose.LottieAnimation(comp, modifier = modifier, iterations = com.airbnb.lottie.compose.LottieConstants.IterateForever)
+            LiveLottie(comp, modifier)
             return
         }
         AsyncImage(java.io.File(url), null, modifier = modifier, contentScale = ContentScale.Fit); return
@@ -268,7 +278,7 @@ fun StickerImage(url: String?, modifier: Modifier) {
     if (url.contains(".json")) {
         val spec = if (useLocal) com.airbnb.lottie.compose.LottieCompositionSpec.File(local!!.path) else com.airbnb.lottie.compose.LottieCompositionSpec.Url(url)
         val comp by com.airbnb.lottie.compose.rememberLottieComposition(spec)
-        com.airbnb.lottie.compose.LottieAnimation(comp, modifier = modifier, iterations = com.airbnb.lottie.compose.LottieConstants.IterateForever)
+        LiveLottie(comp, modifier)
     } else {
         AsyncImage(if (useLocal) local else url, null, modifier = modifier, contentScale = ContentScale.Fit)
     }
@@ -737,4 +747,12 @@ fun PackSheet(name: String, onDismiss: () -> Unit, onSend: (Klipy.Item) -> Unit)
                 }.padding(horizontal = 20.dp, vertical = 12.dp))
         }
     }
+}
+
+/** Живий стікер грає, поки на екран дивляться: за 20 с без дотику, в енергозбереженні й під час гортання завмирає на місці (раніше тримав повну частоту кадрів, доки чат відкрито). */
+@Composable
+private fun LiveLottie(comp: com.airbnb.lottie.LottieComposition?, modifier: Modifier) {
+    val go = Awake.on.value && !Awake.save.value && !LocalListScrolling.current.value
+    val p by com.airbnb.lottie.compose.animateLottieCompositionAsState(comp, isPlaying = go, restartOnPlay = false, iterations = com.airbnb.lottie.compose.LottieConstants.IterateForever, useCompositionFrameRate = true)
+    com.airbnb.lottie.compose.LottieAnimation(comp, { p }, modifier)
 }

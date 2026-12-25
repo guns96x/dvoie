@@ -18,6 +18,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
@@ -33,11 +34,13 @@ internal val ChatColors.horizon get() = look?.horizon == true
 private val night = Color(0xFF12182B)
 
 /** Спільний пейзаж. Зберігаємо контури у кеші розміру, нічого не перемальовуємо за таймером. */
-internal fun Modifier.lakeside(dim: Float = 0f, heightFraction: Float = 1f) = drawWithCache {
+internal fun Modifier.lakeside(dim: Float = 0f, heightFraction: Float = 1f, stage: Stage? = null, c: ChatColors? = null) = drawWithCache {
     val w = size.width
     val frame = size.height * heightFraction
     val h = minOf(frame, w * .86f)
     val top = frame - h
+    val k = w / 400f
+    if (h > 0f && w > 0f && c != null) stage?.view?.let { v -> stage.place(Space(400f, h / k, minOf(h, w * .55f) / k, c, LifeFx(v)), k, top, Lives.of(c)) }
     val fade = Brush.verticalGradient(listOf(night, Color.Transparent), endY = h * .35f)
     val water = h * .73f
     val sun = Offset(w * .723f, h * .568f)
@@ -72,6 +75,7 @@ internal fun Modifier.lakeside(dim: Float = 0f, heightFraction: Float = 1f) = dr
         Offset(x,y) to Offset(x + rng.nextFloat()*radius*.58f,y)
     }
     onDrawBehind {
+        val lake = stage?.let { it.tick; it.shown.firstOrNull() as? LakeWater }
         drawRect(night)
         if (h <= 0f || w <= 0f) return@onDrawBehind
         withTransform({ translate(0f, top); clipRect(bottom = h) }) {
@@ -86,8 +90,10 @@ internal fun Modifier.lakeside(dim: Float = 0f, heightFraction: Float = 1f) = dr
                 drawPath(middle, Color(0xFF595781))
             }
             reflection.forEachIndexed { i, (a,b) ->
-                drawLine(Color(0xFFFFCEA8), a, b, .65.dp.toPx(), alpha = .18f + i%4*.11f)
+                val o = if (lake == null) Offset.Zero else lake.bend(a.x / k, a.y / k).let { Offset(17f * k * it, 4f * k * it) }
+                drawLine(Color(0xFFFFCEA8), a + o, b + o, .65.dp.toPx(), alpha = .18f + i%4*.11f)
             }
+            if (lake != null) scale(k, k, Offset.Zero) { with(lake) { draw() } }
             drawPath(shore, Color(0xFF31385F))
             drawPath(near, night)
             drawRect(shade)
@@ -141,11 +147,13 @@ internal fun BottomDock(current: Int, modifier: Modifier, unread: Int, go: (Int)
     val view = LocalView.current
     val destinations = listOf(Lu.MessageCircle to L("Чати"), Lu.Phone to L("Дзвінки"),
         Lu.NotebookPen to L("Нотатки"), Lu.Settings to L("Налаштування"))
+    // Вибрана вкладка — не вужча, ніж треба її назві («Налаштування» на вузькому екрані лишалось «Нал…»), а решті — не менш як по 48 dp на палець
+    val room = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp.dp - 38.dp
     Row(modifier.fillMaxWidth().padding(horizontal = 14.dp)
         .glass(RoundedCornerShape(30.dp), strong = true, depth = 20.dp).padding(5.dp), verticalAlignment = Alignment.CenterVertically) {
         destinations.forEachIndexed { i, (icon, label) ->
             val on = i == current
-            Row(Modifier.weight(if (on) 1.85f else 1f).clip(CircleShape)
+            Row(Modifier.then(if (on) Modifier.widthIn(min = room * 0.38f, max = room - 144.dp) else Modifier.weight(1f)).clip(CircleShape)
                 .background(if (!on) Color.Transparent else if (c.horizon) Color(0xFF393F68) else c.accent.copy(alpha = if (c.dark) .24f else .12f))
                 .selectable(on, role = Role.Tab) { Haptic.tick(view); go(i) }
                 .heightIn(min = 48.dp).padding(horizontal = 6.dp),
@@ -155,8 +163,7 @@ internal fun BottomDock(current: Int, modifier: Modifier, unread: Int, go: (Int)
                     if (i == 0 && unread > 0 && !on) Box(Modifier.align(Alignment.TopEnd).hopOnMore(unread, 6.dp).size(8.dp)
                         .background(if (c.horizon) Color(0xFFFFB39E) else c.accent, CircleShape))
                 }
-                if (on) Text(label, fontSize = 13.sp, color = c.text, fontWeight = FontWeight.SemiBold,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 8.dp))
+                if (on) FitText(label, 13f, 10.5f, 1.25f, androidx.compose.material3.LocalTextStyle.current.copy(color = c.text, fontWeight = FontWeight.SemiBold), Modifier.padding(start = 8.dp))
             }
         }
     }

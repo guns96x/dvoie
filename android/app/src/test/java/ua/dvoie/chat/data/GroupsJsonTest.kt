@@ -46,4 +46,14 @@ class GroupsJsonTest {
         assertFalse(Groups.isGroupId(null))
         assertTrue("gstate" in Groups.CONTROL && "gop" in Groups.CONTROL && "gmeta" in Groups.CONTROL)
     }
+
+    /** Адмін-зловмисник і власник: сервер свідчить, хто власник. */
+    @org.junit.Test fun adminCannotOustOwner() {
+        val o = Groups.Member("o", role = "owner"); val a = Groups.Member("a", role = "admin"); val m = Groups.Member("m"); val cur = listOf(o, a, m); fun roles(l: List<Groups.Member>) = l.associate { it.uid to it.role }
+        org.junit.Assert.assertEquals(listOf("m"), Groups.removable(cur, listOf("o", "m"), "a", "o")); org.junit.Assert.assertEquals("власник вийшов сам", listOf("o"), Groups.removable(cur, listOf("o"), "o", "o"))
+        org.junit.Assert.assertEquals("власність уже передано — колишнього можна", listOf("o"), Groups.removable(cur, listOf("o"), "a", "m")); org.junit.Assert.assertEquals("сервера ще не чули — вилучити власника не даємо", emptyList<String>(), Groups.removable(cur, listOf("o"), "a", null))
+        val coup = listOf(a.copy(role = "owner"), m); org.junit.Assert.assertEquals(mapOf("a" to "admin", "m" to "member", "o" to "owner"), roles(Groups.keepOwner(cur, coup, "admin", "o")))
+        org.junit.Assert.assertEquals("у фоні складу з сервера немає — це не дозвіл", "owner", roles(Groups.keepOwner(cur, coup, "admin", null))["o"])
+        org.junit.Assert.assertEquals("справжня передача: сервер уже знає нового", roles(coup), roles(Groups.keepOwner(cur, coup, "admin", "a"))); org.junit.Assert.assertEquals(roles(coup), roles(Groups.keepOwner(cur, coup, "owner", "o")))
+    }
 }

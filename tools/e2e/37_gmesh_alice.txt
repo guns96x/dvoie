@@ -1,0 +1,20 @@
+# Мережа Dvoie без інтернету для групи: текст і голосове, кожному свій конверт («ефір» — _radio). Сторона alice
+meshclear
+group Меш-@R bob,cat
+expectgroup Меш-@R 3
+meshon
+send g:Меш-@R Вмикайте мережу @R
+expect g:Меш-@R Bob готовий @R
+expect g:Меш-@R Cat готовий @R
+meshkeys
+sleep 5
+meshonly on
+send g:Меш-@R Без інтернету @R
+meshlabel g:Меш-@R Без інтернету @R
+talk g:Меш-@R
+meshown 4
+meshair
+meshwait 0
+status g:Меш-@R 1 Без інтернету @R
+meshonly off
+meshoff

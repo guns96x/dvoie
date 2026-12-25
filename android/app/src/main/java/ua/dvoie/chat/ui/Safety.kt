@@ -34,6 +34,7 @@ object ChatSafety {
 
     fun init(ctx: Context) {
         sp = ctx.getSharedPreferences("safety", Context.MODE_PRIVATE)
+        ttl.clear(); secure.clear()
         sp.all.forEach { (k, v) ->
             when {
                 k.startsWith("ttl_") && v is Long && v > 0 -> ttl[k.removePrefix("ttl_")] = v
@@ -52,6 +53,6 @@ object ChatSafety {
 
     fun applySecure(chatId: String, on: Boolean) {
         if (on) secure[chatId] = true else secure.remove(chatId)
-        sp.edit().putBoolean("sec_$chatId", on).apply()
+        sp.edit().putBoolean("sec_$chatId", on).apply(); Window.refresh()   // фото з цього чату на головному екрані теж більше не показуємо
     }
 }

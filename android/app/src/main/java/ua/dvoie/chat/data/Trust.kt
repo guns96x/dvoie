@@ -58,13 +58,14 @@ object Trust {
     }
     internal suspend fun payOff(uid: String) {
         val ids = sp.getStringSet("owe|$uid", null)?.toSet() ?: return
+        val d = Repo.dao
         for (id in ids) {
-            val m = Repo.dao.msg(id)
+            val m = d.msg(id); if (d !== Repo.dao) return   // базу перемкнули кодом: «повідомлення немає» — неправда, борг лишається
             synchronized(this) {   // спершу знімаємо: якщо знову не вийде, розсилка поверне борг сама
                 val left = sp.getStringSet("owe|$uid", null).orEmpty() - id
                 sp.edit().apply { if (left.isEmpty()) remove("owe|$uid") else putStringSet("owe|$uid", left) }.commit()
             }
-            if (m != null && !m.deleted && !runCatching { Repo.redeliver(m, uid) }.getOrDefault(false)) owe(id, uid)
+            if (m != null && !m.deleted && (!runCatching { Repo.redeliver(m, uid) }.getOrDefault(false) || d !== Repo.dao)) owe(id, uid)
         }
     }
     fun owesFor(docId: String) = sp.all.any { (k, v) -> k.startsWith("owe|") && (v as? Set<*>)?.contains(docId) == true }
@@ -81,9 +82,8 @@ object Trust {
             } else if (fresh(chatId, uid, id)) Groups.onKeyChanged(chatId, uid)
             return
         }
-        val c = Repo.dao.chat(chatId) ?: return
-        if (!fresh(chatId, uid, id)) return
-        Repo.dao.upsertChat(c.copy(keyChanged = true, verified = false))
+        if (Repo.dao.chat(chatId) == null || !fresh(chatId, uid, id)) return
+        Repo.dao.editChat(chatId) { it.copy(keyChanged = true, verified = false) }
         Repo.dao.insert(Msg(Repo.uuid(), chatId, false, "sys",
             L("Ключ безпеки змінився. Доки ви не підтвердите новий, повідомлення не надсилаються й нові не показуються."),
             System.currentTimeMillis(), 1))
@@ -103,11 +103,12 @@ object Trust {
         val chatId = Repo.chatIdWith(uid)
         val (box, good) = check(p, null)
         // особу підтверджено — листування йде; ключ дзвінків без правильного підпису не приймаємо, попередження лишається
-        Repo.dao.chat(chatId)?.let { Repo.dao.upsertChat(it.copy(keyChanged = !good, verified = false, peerKey = box ?: it.peerKey)) }
+        Repo.dao.editChat(chatId) { it.copy(keyChanged = !good, verified = false, peerKey = box ?: it.peerKey) }
         Shared.forgetKey(uid)
         ua.dvoie.chat.data.mesh.Mesh.onPeerReinstalled(chatId)
-        runCatching { Groups.resendState(uid) }.onFailure { Repo.logError("group-state", it) }   // склад спільних груп — перед повідомленнями з них
-        Repo.afterTrust()
+        // склад спільних груп — перед повідомленнями з них; екран цього не чекає. Раніше тут лише записувався борг, і до наступного запуску людина бачила «Групу» без складу
+        runCatching { Groups.resendState(uid) }.onFailure { Repo.logError("group-state", it) }
+        Repo.scope.launch { withFallback(Unit) { kotlinx.coroutines.withTimeoutOrNull(8_000) { Groups.payStateNow() } }; Repo.afterTrust() }
         return good
     }
 
@@ -121,10 +122,11 @@ object Trust {
             val h = u.host?.lowercase() ?: return@runCatching false
             u.scheme == "https" && u.rawUserInfo == null && u.port == -1 && (
                 // googleusercontent — лише сервери фото: інші піддомени роздають і чужим машинам у Google Cloud
-                h.matches(Regex("lh[3-6]\\.googleusercontent\\.com")) || listOf("klipy.com", "klipy.co").any { d -> h == d || h.endsWith(".$d") } ||
+                h.matches(PHOTOS) || listOf("klipy.com", "klipy.co").any { d -> h == d || h.endsWith(".$d") } ||
                     h == "dvoie-chat-1611.web.app" || (h == "firebasestorage.googleapis.com" && u.rawPath.startsWith("/v0/b/$bucket/o/")))
         }.getOrDefault(false)
     }
+    private val PHOTOS = Regex("lh[3-6]\\.googleusercontent\\.com")
     /** Для завантажувача картинок: адреси, збережені старими версіями чи відновлені з копії, теж перевіряємо. */
     fun mayLoad(data: Any): Boolean = data.toString().let { !it.startsWith("http", true) || ua.dvoie.chat.DvoieApp.emu || TILES.any { t -> it.startsWith(t) } || safeImage(it, Repo.bucket) != null }
     private val TILES = listOf("https://api.maptiler.com/", "https://tile.openstreetmap.org/")   // клаптики мапи: адресу складає сам застосунок

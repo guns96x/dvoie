@@ -30,48 +30,77 @@ object LinkPreview {
     fun firstUrl(text: String): String? = urlRe.find(text)?.value?.trimEnd('.', ',', ')', '!', '?')
         ?.let { if (it.startsWith("http")) it else "https://$it" }
 
-    private val cache = HashMap<String, Card?>()
+    private val cache = android.util.LruCache<String, Card>(40)   // з картинкою картка — до 30 КБ: без межі кеш ріс би весь сеанс
+    private val NONE = Card("", "", "", "", null)
+
+    /**
+     * Відкрити адресу, пройшовши всі переходи; null — сторінки немає. HttpURLConnection сам не ходить між http і https, і замість сторінки картка показувала
+     * «301 Moved Permanently». Без шифрування Android не з'єднає зовсім, тож http одразу пробуємо як https.
+     */
+    private fun open(url: String): HttpURLConnection? {
+        fun safe(u: URL) = if (u.protocol == "http" && (u.port == -1 || u.port == 80)) URL("https", u.host, u.file) else u
+        var u = safe(URL(url))
+        for (hop in 0..5) {
+            if (u.protocol != "https") return null
+            val c = u.openConnection() as HttpURLConnection
+            c.connectTimeout = 6000; c.readTimeout = 8000; c.instanceFollowRedirects = false
+            c.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 14) DvoieLinkPreview")
+            c.setRequestProperty("Accept-Language", "uk,en;q=0.8")
+            val code = c.responseCode
+            if (code == 200) return c
+            val to = c.getHeaderField("Location"); c.disconnect()
+            if (code !in setOf(301, 302, 303, 307, 308) || to == null) return null
+            u = safe(URL(u, to))
+        }
+        return null
+    }
 
     private fun meta(html: String, vararg keys: String): String? {
         for (k in keys) {
             val re = Regex("""<meta[^>]+(?:property|name)\s*=\s*["']${Regex.escape(k)}["'][^>]*>""", RegexOption.IGNORE_CASE)
             val tag = re.find(html)?.value ?: continue
-            val c = Regex("""content\s*=\s*["']([^"']*)["']""", RegexOption.IGNORE_CASE).find(tag)?.groupValues?.get(1)
+            // лапка закриває лише таку саму: «П'ятниця» в content="…" обривалась на апострофі (24.12.2026)
+            val c = Regex("""content\s*=\s*(?:"([^"]*)"|'([^']*)')""", RegexOption.IGNORE_CASE).find(tag)?.groupValues?.let { it[1] + it[2] }
             if (!c.isNullOrBlank()) return unescape(c)
         }
         return null
     }
 
-    private fun unescape(s: String) = s.replace("&amp;", "&").replace("&quot;", "\"").replace("&#39;", "'")
+    private val code = Regex("&#(x[0-9a-fA-F]{1,6}|[0-9]{1,7});")
+    private fun unescape(s0: String) = code.replace(s0) { m -> m.groupValues[1].let { n -> if (n[0] == 'x') n.drop(1).toInt(16) else n.toInt() }.takeIf { it in 32..0x10FFFF && it !in 0xD800..0xDFFF }?.let { String(Character.toChars(it)) } ?: "" }.replace("&amp;", "&").replace("&quot;", "\"").replace("&#39;", "'")
         .replace("&lt;", "<").replace("&gt;", ">").replace("&nbsp;", " ").trim()
 
+    /** Кодування — із заголовка чи самої сторінки: старі сайти в windows-1251 давали «кракозябри». */
+    internal fun text(b: ByteArray, type: String?): String {
+        val rx = Regex("""charset\s*=\s*["']?([\w-]+)""", RegexOption.IGNORE_CASE)
+        val name = rx.find(type.orEmpty())?.groupValues?.get(1) ?: rx.find(String(b, 0, minOf(b.size, 4096), Charsets.ISO_8859_1))?.groupValues?.get(1)
+        return String(b, name?.let { runCatching { charset(it) }.getOrNull() } ?: Charsets.UTF_8)
+    }
+    internal fun title(html: String): String? = meta(html, "og:title", "twitter:title")
+        ?: Regex("""<title[^>]*>([^<]*)</title>""", RegexOption.IGNORE_CASE).find(html)?.groupValues?.get(1)?.let(::unescape)
+
     suspend fun fetch(url: String): Card? = withContext(Dispatchers.IO) {
-        cache[url]?.let { return@withContext it }
-        val card = runCatching {
-            val c = URL(url).openConnection() as HttpURLConnection
-            c.connectTimeout = 6000; c.readTimeout = 8000; c.instanceFollowRedirects = true
-            c.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 14) DvoieLinkPreview")
-            c.setRequestProperty("Accept-Language", "uk,en;q=0.8")
+        cache.get(url)?.let { c -> return@withContext c.takeIf { it !== NONE } }
+        val got = runCatching {
+            val c = open(url) ?: return@runCatching null
             if (c.contentType?.contains("html") != true) return@runCatching null
             val bytes = c.inputStream.use { it.readUpTo(300_000) }
-            val html = String(bytes, Charsets.UTF_8)
-            val title = meta(html, "og:title", "twitter:title")
-                ?: Regex("""<title[^>]*>([^<]*)</title>""", RegexOption.IGNORE_CASE).find(html)?.groupValues?.get(1)?.let(::unescape)
-                ?: return@runCatching null
+            val html = text(bytes, c.contentType)
+            val title = title(html) ?: return@runCatching null
             val desc = meta(html, "og:description", "twitter:description", "description") ?: ""
             val site = meta(html, "og:site_name") ?: URL(c.url.toString()).host.removePrefix("www.")
             val imgUrl = meta(html, "og:image", "twitter:image")?.let { URL(c.url, it).toString() }
             Card(url, site, title.take(200), desc.take(300), imgUrl?.let { thumb(it) })
-        }.getOrNull()
-        cache[url] = card
-        card
+        }
+        // зв'язку не було — не запам'ятовуємо: інакше те саме посилання лишалось би без картки, доки застосунок не перезапустять
+        got.onSuccess { cache.put(url, it ?: NONE) }
+        got.getOrNull()
     }
+    internal fun remembers(url: String) = cache.get(url) != null
 
     /** Мініатюра картинки (до 320 px, JPEG) — щоб вкласти в повідомлення. */
     private fun thumb(url: String): String? = runCatching {
-        val c = URL(url).openConnection() as HttpURLConnection
-        c.connectTimeout = 6000; c.readTimeout = 8000
-        val bytes = c.inputStream.use { it.readUpTo(4_000_000) }
+        val bytes = (open(url) ?: return null).inputStream.use { it.readUpTo(4_000_000) }
         val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, o)
         var s = 1

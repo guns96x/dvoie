@@ -158,52 +158,35 @@ object Crypto {
         return n
     }
 
-    /** Потокове шифрування файлу: блоки по 64 КБ, кожен з власним nonce і позначкою "останній". */
-    fun encryptFile(input: InputStream, out: OutputStream, key: ByteArray) {
-        input.use { inp ->
-            out.use { o ->
-                val k = SecretKeySpec(key, "AES")
-                var cur = ByteArray(CHUNK)
-                var next = ByteArray(CHUNK)
-                var curN = readFully(inp, cur)
-                var idx = 0L
-                while (true) {
-                    val nextN = if (curN == CHUNK) readFully(inp, next) else 0
-                    val last = nextN == 0
-                    val c = Cipher.getInstance("AES/GCM/NoPadding")
-                    c.init(Cipher.ENCRYPT_MODE, k, GCMParameterSpec(128, chunkNonce(idx)))
-                    c.updateAAD(byteArrayOf(if (last) 1 else 0))
-                    o.write(c.doFinal(cur, 0, curN))
-                    if (last) break
-                    val t = cur; cur = next; next = t
-                    curN = nextN; idx++
-                }
-            }
-        }
-    }
+    /** Відбиток файла (той самий, що повертають [encryptFile] і [decryptFile]). */
+    fun sha256(f: java.io.File): String { val d = java.security.MessageDigest.getInstance("SHA-256"); f.inputStream().use { i -> val b = ByteArray(65536); while (true) { val n = i.read(b); if (n < 0) break; d.update(b, 0, n) } }; return b64e(d.digest()) }
 
-    fun decryptFile(input: InputStream, out: OutputStream, key: ByteArray) {
-        input.use { inp ->
-            out.use { o ->
-                val k = SecretKeySpec(key, "AES")
-                val size = CHUNK + 16
-                var cur = ByteArray(size)
-                var next = ByteArray(size)
-                var curN = readFully(inp, cur)
-                var idx = 0L
-                while (true) {
-                    val nextN = if (curN == size) readFully(inp, next) else 0
-                    val last = nextN == 0
-                    val c = Cipher.getInstance("AES/GCM/NoPadding")
-                    c.init(Cipher.DECRYPT_MODE, k, GCMParameterSpec(128, chunkNonce(idx)))
-                    c.updateAAD(byteArrayOf(if (last) 1 else 0))
-                    o.write(c.doFinal(cur, 0, curN))
-                    if (last) break
-                    val t = cur; cur = next; next = t
-                    curN = nextN; idx++
-                }
+    /** Потокове шифрування файлу: блоки по 64 КБ, кожен з власним nonce і позначкою "останній". Повертає SHA-256 вмісту: рахується дорогою. */
+    fun encryptFile(input: InputStream, out: OutputStream, key: ByteArray): String = chunks(input, out, key, Cipher.ENCRYPT_MODE)
+    /** Повертає відбиток розшифрованого — звірити з повідомленням, не читаючи файла вдруге. */
+    fun decryptFile(input: InputStream, out: OutputStream, key: ByteArray): String = chunks(input, out, key, Cipher.DECRYPT_MODE)
+
+    // Один шифр і ті самі буфери на весь файл: новий масив на кожен блок давав 200 МБ сміття на велике відео, і прибирання пам'яті смикало гортання
+    private fun chunks(input: InputStream, out: OutputStream, key: ByteArray, mode: Int): String {
+        val sealing = mode == Cipher.ENCRYPT_MODE; val size = if (sealing) CHUNK else CHUNK + 16
+        val k = SecretKeySpec(key, "AES"); val c = Cipher.getInstance("AES/GCM/NoPadding"); val sum = MessageDigest.getInstance("SHA-256")
+        var cur = ByteArray(size); var next = ByteArray(size); val res = ByteArray(CHUNK + 32); val mark = ByteArray(1)
+        input.use { inp -> out.use { o ->
+            var curN = readFully(inp, cur); var idx = 0L
+            while (true) {
+                val nextN = if (curN == size) readFully(inp, next) else 0
+                val last = nextN == 0
+                c.init(mode, k, GCMParameterSpec(128, chunkNonce(idx)))
+                mark[0] = if (last) 1 else 0; c.updateAAD(mark)
+                val n = c.doFinal(cur, 0, curN, res, 0)
+                if (sealing) sum.update(cur, 0, curN) else sum.update(res, 0, n)
+                o.write(res, 0, n)
+                if (last) break
+                val t = cur; cur = next; next = t
+                curN = nextN; idx++
             }
-        }
+        } }
+        return b64e(sum.digest())
     }
 
     /** Код безпеки: однаковий на обох телефонах, якщо ключі справжні. 12 груп по 5 цифр. */

@@ -13,7 +13,7 @@ fi
 M=$(adb shell cat /proc/meminfo | awk '/MemTotal/{print int($2/1024)}'); [ "${M:-0}" -ge 5000 ] || { echo "емулятору замало пам'яті (${M:-?} МБ) на трьох людей: tools/emu.sh up 5558 6144"; exit 2; }
 OUT="${TMPDIR:-/tmp}/dvoie-e2e"; mkdir -p "$OUT"
 total=0
-for pre in ${1:-10 20 25 26 27 28 29 291 30 40 60 65 70 80 85 87 88 90 91 92 93 94 95 96 97 98 99}; do
+for pre in ${1:-10 20 23 24 25 26 27 28 29 291 30 32 34 35 36 37 40 41 43 44 60 65 70 80 85 87 88 90 91 92 93 94 95 96 97 98 99}; do
   export E2E_RUN="$pre$(date +%H%M%S)"
   echo "### сценарій $pre ($E2E_RUN)"
   for u in bob cat alice; do

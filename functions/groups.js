@@ -22,7 +22,7 @@ async function leaveAllGroups(db, uid) {
       }
       upd.admins = admins;
       // службові мапи статусів (прочитано, доставлено, друкує, дія) — без цього учасника
-      for (const f of ["read", "dlv", "typing", "act"]) {
+      for (const f of ["read", "readAt", "dlv", "typing", "act"]) {
         if (d[f] && typeof d[f] === "object" && uid in d[f]) upd[`${f}.${uid}`] = FieldValue.delete();
       }
       tr.update(doc.ref, upd);

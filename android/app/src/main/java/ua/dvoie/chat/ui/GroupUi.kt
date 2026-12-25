@@ -1,5 +1,6 @@
 package ua.dvoie.chat.ui
 
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.onEach
 import android.widget.Toast
 import androidx.compose.foundation.background
@@ -46,17 +47,29 @@ private val memberPalette = listOf(
 /** Сталий колір учасника (ім'я над бульбашкою). */
 fun memberColor(uid: String?) = memberPalette[abs((uid ?: "").hashCode()) % memberPalette.size]
 
-fun memberName(m: Groups.Member?) = m?.name?.ifEmpty { m.username }?.ifEmpty { null } ?: L("Учасник")
+fun memberName(m: Groups.Member?) = m?.let { Names.of(it.uid) } ?: m?.name?.ifEmpty { m.username }?.ifEmpty { null } ?: L("Учасник")
 
-fun Chat.toProfile() = Repo.Profile(peerUid, peerName, peerUsername, peerPhoto, peerKey)
+/** Як я записав людей: у групах вони під тими самими іменами, що й у своїх чатах. */
+internal object Names {
+    private val map = androidx.compose.runtime.mutableStateMapOf<String, String>()
+    fun of(uid: String): String? = map[uid]
+    fun watch() { Repo.scope.launch { Repo.dbGen.collectLatest { Repo.dao.aliases().collect { l -> kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+        val now = l.associate { it.uid to it.name }; map.keys.filter { it !in now }.forEach { map.remove(it) }; now.forEach { (k, v) -> if (map[k] != v) map[k] = v } } } } } }
+}
+
+private fun Repo.Profile.shown() = Names.of(uid) ?: name
+
+/** Для списку учасників групи — його бачать усі, тому ім'я з профілю, а не моє «Мама». */
+fun Chat.toProfile() = Repo.Profile(peerUid, realName, peerUsername, peerPhoto, peerKey)
 
 /** Рядок групи посередині чату: «Оксана додала Олега», «Ви створили групу». */
 @Composable
 fun SysLine(text: String) {
     val c = LocalChat.current
     Box(Modifier.fillMaxWidth().padding(vertical = 6.dp, horizontal = 24.dp), contentAlignment = Alignment.Center) {
-        Text(text, color = c.secondary, fontSize = 13.sp, textAlign = TextAlign.Center,
-            modifier = Modifier.clip(Rd.s).background(c.card.copy(alpha = 0.55f)).padding(horizontal = 12.dp, vertical = 5.dp))
+        val photo = LocalOnPhoto.current
+        Text(text, color = if (photo) c.text else c.secondary, fontSize = 13.sp, textAlign = TextAlign.Center,
+            modifier = Modifier.clip(Rd.s).background(if (photo) c.bg.copy(alpha = .72f) else c.card.copy(alpha = 0.55f)).padding(horizontal = 12.dp, vertical = 5.dp))
     }
 }
 
@@ -81,12 +94,18 @@ private fun PeoplePicker(exclude: Set<String>, picked: SnapshotStateList<Repo.Pr
     val contacts = remember(rows, exclude) { rows.map { it.chat }.filter { !it.isGroup && it.peerUid.isNotEmpty() && it.peerUid != me && it.peerUid !in exclude }.map { it.toProfile() } }
     var q by remember { mutableStateOf("") }
     var found by remember { mutableStateOf<List<Repo.Profile>>(emptyList()) }
+    var busy by remember { mutableStateOf(false) }; var offline by remember { mutableStateOf(false) }
     LaunchedEffect(q) {
-        if (q.trim().length < 3) { found = emptyList(); return@LaunchedEffect }
+        offline = false
+        if (q.trim().length < 3) { found = emptyList(); busy = false; return@LaunchedEffect }
+        busy = true
         delay(350)
-        found = runCatching { Repo.search(q) }.getOrDefault(emptyList()).filter { it.uid != me && it.uid !in exclude }
+        // немає мережі — так і кажемо: «Нікого не знайдено» змушувало думати, що людини немає в Dvoie
+        found = try { Repo.search(q).filter { it.uid != me && it.uid !in exclude } } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { offline = true; emptyList() }
+        busy = false
     }
-    val local = contacts.filter { q.isBlank() || it.name.contains(q.trim(), true) || it.username.contains(q.trim().removePrefix("@"), true) }
+    val full = L("У групі може бути до {0} учасників", Groups.MAX); val pctx = LocalContext.current
+    val local = contacts.filter { q.isBlank() || it.shown().contains(q.trim(), true) || it.name.contains(q.trim(), true) || it.username.contains(q.trim().removePrefix("@"), true) }
     val list = (local + found.filter { f -> local.none { it.uid == f.uid } })
     Column(modifier) {
         Row(Modifier.padding(horizontal = 16.dp, vertical = 6.dp).fillMaxWidth().height(44.dp).glass(Rd.l).padding(horizontal = 14.dp),
@@ -95,12 +114,14 @@ private fun PeoplePicker(exclude: Set<String>, picked: SnapshotStateList<Repo.Pr
             Spacer(Modifier.width(10.dp))
             BasicTextField(q, { q = it }, singleLine = true, textStyle = TextStyle(color = c.text, fontSize = 16.sp, fontFamily = Onest),
                 cursorBrush = SolidColor(c.accent), modifier = Modifier.weight(1f),
-                decorationBox = { inner -> if (q.isEmpty()) Text(L("Ім'я або нікнейм"), color = c.secondary, fontSize = 16.sp); inner() })
+                decorationBox = { inner -> if (q.isEmpty()) Hint(L("Ім'я або нікнейм"), 16f, c.secondary); inner() })
         }
         if (picked.isNotEmpty()) Text(L("Вибрано: {0}", picked.size), color = c.accent, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
             modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp))
         LazyColumn(Modifier.fillMaxWidth().weight(1f)) {
-            if (list.isEmpty()) item {
+            if (busy) item { Box(Modifier.fillMaxWidth().padding(12.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp, color = c.accent) } }
+            if (offline) item { Text(L("Немає зв'язку — спробуйте ще раз"), color = c.secondary, fontSize = 14.sp, modifier = Modifier.padding(20.dp)) }
+            if (list.isEmpty() && !busy && !offline) item {
                 Text(if (q.trim().length >= 3) L("Нікого не знайдено") else L("Почніть вводити нікнейм — або виберіть зі своїх чатів"),
                     color = c.secondary, fontSize = 14.sp, modifier = Modifier.padding(20.dp))
             }
@@ -109,11 +130,12 @@ private fun PeoplePicker(exclude: Set<String>, picked: SnapshotStateList<Repo.Pr
                 Row(Modifier.animateItem().fillMaxWidth().clickable {
                     if (on) picked.removeAll { it.uid == p.uid }
                     else if (picked.size + exclude.size < Groups.MAX) picked.add(p)
+                    else Toast.makeText(pctx, full, Toast.LENGTH_SHORT).show()
                 }.padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Avatar(p.name, p.photo, p.uid, 44.dp)
+                    Avatar(p.shown(), p.photo, p.uid, 44.dp)
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
-                        Text(p.name, color = c.text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(p.shown(), color = c.text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text("@" + p.username, color = c.secondary, fontSize = 13.sp, maxLines = 1)
                     }
                     Checkbox(on, null)
@@ -123,21 +145,30 @@ private fun PeoplePicker(exclude: Set<String>, picked: SnapshotStateList<Repo.Pr
     }
 }
 
+/** Група, яку саме створюємо: переживає поворот. Раніше після нього екран лишався з назвою й людьми, ніби нічого не сталось, — і людина створювала другу таку саму. */
+private object Making { val busy = mutableStateOf(false); val made = mutableStateOf<String?>(null); @Volatile var left = false }
+
 @Composable
 fun NewGroupScreen(nav: NavController) {
     val c = LocalChat.current
     val ctx = LocalContext.current
-    val scope = rememberCoroutineScope()
-    val picked = remember { mutableStateListOf<Repo.Profile>() }
-    var step by remember { mutableIntStateOf(0) }
-    var title by remember { mutableStateOf("") }
-    var busy by remember { mutableStateOf(false) }
+    // поворот екрана не губить вибраних людей і назву
+    val picked = androidx.compose.runtime.saveable.rememberSaveable(saver = androidx.compose.runtime.saveable.listSaver<SnapshotStateList<Repo.Profile>, String>(
+        save = { l -> l.flatMap { listOf(it.uid, it.name, it.username, it.photo.orEmpty(), it.key) } },
+        restore = { s -> mutableStateListOf<Repo.Profile>().apply { s.chunked(5).forEach { add(Repo.Profile(it[0], it[1], it[2], it[3].ifEmpty { null }, it[4])) } } },
+    )) { mutableStateListOf<Repo.Profile>() }
+    var step by androidx.compose.runtime.saveable.rememberSaveable { mutableIntStateOf(0) }
+    var title by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
+    var busy by Making.busy
+    androidx.compose.runtime.DisposableEffect(Unit) { Making.left = false; onDispose { if (ctx.findActivity()?.isChangingConfigurations != true) { Making.left = true; Making.made.value = null } } }
+    val made = Making.made.value
+    androidx.compose.runtime.LaunchedEffect(made) { if (made != null) { Making.made.value = null; nav.navigate("chat/$made") { popUpTo("chats") } } }
     androidx.activity.compose.BackHandler(step == 1) { step = 0 }
     Column(Modifier.fillMaxSize().auroraStatic(c).navigationBarsPadding().imePadding()) {
         ScreenHeader(if (step == 0) L("Нова група") else L("Назва групи"), onBack = { if (step == 1) step = 0 else nav.back() })
         if (step == 0) {
             PeoplePicker(emptySet(), picked, Modifier.weight(1f))
-            Button({ step = 1 }, enabled = picked.isNotEmpty(), modifier = Modifier.fillMaxWidth().padding(16.dp).height(50.dp)) {
+            Button({ step = 1 }, enabled = picked.isNotEmpty(), modifier = Modifier.fillMaxWidth().padding(16.dp).heightIn(min = 50.dp)) {
                 Text(L("Далі"), fontSize = 16.sp)
             }
         } else {
@@ -159,16 +190,18 @@ fun NewGroupScreen(nav: NavController) {
             }
             Button({
                 busy = true
-                scope.launch {
+                val app = ctx.applicationContext; val people = picked.toList(); val name = title
+                // не в межах екрана: вийшли посеред створення — група була на сервері, а в людей без назви й запрошень
+                Repo.scope.launch(kotlinx.coroutines.Dispatchers.Main) {
                     try {
-                        val id = Groups.create(title, picked.toList())
-                        nav.navigate("chat/$id") { popUpTo("chats") }
+                        val id = Groups.create(name, people)
+                        if (!Making.left) Making.made.value = id
                     } catch (e: Exception) {
                         Repo.logError("group-create-ui", e)
-                        Toast.makeText(ctx, L("Не вдалося створити групу: {0}", e.message ?: ""), Toast.LENGTH_LONG).show()
+                        Toast.makeText(app, L("Не вдалося створити групу: {0}", ua.dvoie.chat.data.human(e, "group-create")), Toast.LENGTH_LONG).show()
                     } finally { busy = false }
                 }
-            }, enabled = title.isNotBlank() && !busy, modifier = Modifier.fillMaxWidth().padding(16.dp).height(50.dp)) {
+            }, enabled = title.isNotBlank() && !busy, modifier = Modifier.fillMaxWidth().padding(16.dp).heightIn(min = 50.dp)) {
                 if (busy) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = Color.White) else Text(L("Створити групу"), fontSize = 16.sp)
             }
         }
@@ -183,7 +216,6 @@ fun GroupInfoScreen(nav: NavController, chatId: String) {
     // Групи вже немає (вийшли, видалили, старе посилання) — не лишаємо порожній екран без «назад», а повертаємось
     var loaded by remember { mutableStateOf(false) }
     val chat by remember(chatId) { Repo.dao.chatFlow(chatId).onEach { loaded = true } }.collectAsState(initial = null)
-    val presence by Repo.presence.collectAsState()
     val ch = chat ?: run { if (loaded) LaunchedEffect(Unit) { nav.back() }; return }
     val me = Repo.uid ?: ""
     val members = remember(ch.members) { Groups.members(ch).sortedWith(compareBy({ it.uid != me }, { when (it.role) { "owner" -> 0; "admin" -> 1; else -> 2 } }, { it.name })) }
@@ -202,21 +234,31 @@ fun GroupInfoScreen(nav: NavController, chatId: String) {
     var addAll by remember(chatId) { mutableStateOf(Groups.addAll(chatId)) }
     var ttlDlg by remember { mutableStateOf(false) }
     var photoMenu by remember { mutableStateOf(false) }
-    fun act(block: suspend () -> Unit) = scope.launch {
-        try { block() } catch (e: Exception) {
-            Repo.logError("group-ui", e)
-            Toast.makeText(ctx, L("Не вдалося: {0}", e.message ?: ""), Toast.LENGTH_LONG).show()
+    var doing by remember { mutableIntStateOf(0) }   // скільки дій ще триває — видно смужкою вгорі
+    var eraseAsk by remember { mutableStateOf(false) }
+    val app = ctx.applicationContext
+    // Дію доводимо до кінця, навіть якщо людина вийшла з екрана: «Вилучити» → «Назад» обривало посередині — людям сказано «вилучено», а на сервері ні
+    fun act(undo: () -> Unit = {}, block: suspend () -> Unit) {
+        doing++
+        Repo.scope.launch(kotlinx.coroutines.Dispatchers.Main) {
+            try { block() } catch (e: Exception) {
+                undo(); Repo.logError("group-ui", e)
+                Toast.makeText(app, ua.dvoie.chat.data.human(e, "group"), Toast.LENGTH_LONG).show()
+            } finally { doing-- }
         }
     }
     val pickPhoto = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia()
     ) { uri -> if (uri != null) act { Groups.setPhoto(chatId, uri) } }
 
+    val (all, media) = rememberMedia(chatId); var tab by androidx.compose.runtime.saveable.rememberSaveable { mutableIntStateOf(0) }; val pick = remember { MsgPick() }
+    Box(Modifier.fillMaxSize()) {
     Column(Modifier.fillMaxSize().auroraStatic(c)) {
         ScreenHeader(L("Група"), onBack = { nav.back() }) {
             if (admin) IconButton({ renameDlg = true }) { Icon(Lu.SquarePen, L("Змінити назву"), tint = c.text) }
         }
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 32.dp)) {
+        Box(Modifier.fillMaxWidth().height(2.dp)) { if (doing > 0) androidx.compose.material3.LinearProgressIndicator(Modifier.fillMaxWidth().height(2.dp), color = c.accent, trackColor = Color.Transparent) }
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = if (pick.on) 110.dp else 32.dp)) {
             item {
                 Column(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     Box {
@@ -263,7 +305,7 @@ fun GroupInfoScreen(nav: NavController, chatId: String) {
                     }
                     if (admin) {
                         ToggleItem(Lu.UserPlus, L("Учасники можуть додавати"), L("Інакше — лише адміни"), addAll, c.accent) { on ->
-                            addAll = on; act { Groups.setAddAll(chatId, on) }
+                            addAll = on; act({ addAll = !on }) { Groups.setAddAll(chatId, on) }
                         }
                         ToggleItem(Lu.Lock, L("Писати можуть лише адміни"), L("Решта учасників лише читають"), ch.adminsOnly, c.accent) { on ->
                             act { Groups.setAdminsOnly(chatId, on) }
@@ -280,7 +322,9 @@ fun GroupInfoScreen(nav: NavController, chatId: String) {
                 }
             }
             items(members, key = { it.uid }) { m ->
-                val pr = presence[m.uid]
+                val pr = Repo.presence.at(m.uid)
+                // на сервері його в складі вже немає (вийшов, а звістка загубилась): повідомлення він не отримує, і це має бути видно
+                val absent = m.uid != me && Groups.active(ch) && !Groups.present(chatId, m.uid)
                 Box(Modifier.animateItem()) {
                     Row(Modifier.fillMaxWidth().clickable(enabled = m.uid != me) { memberMenu = m }.padding(horizontal = 16.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically) {
@@ -290,7 +334,8 @@ fun GroupInfoScreen(nav: NavController, chatId: String) {
                             Text(if (m.uid == me) L("Ви") else memberName(m), color = c.text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold,
                                 maxLines = 1, overflow = TextOverflow.Ellipsis)
                             val sub = listOfNotNull(m.label, m.username.takeIf { it.isNotEmpty() }?.let { "@$it" }).joinToString(" · ")
-                            if (sub.isNotEmpty()) Text(sub, color = c.secondary, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            if (absent) Text(L("Уже не в групі"), color = MaterialTheme.colorScheme.error, fontSize = 13.sp, maxLines = 1)
+                            else if (sub.isNotEmpty()) Text(sub, color = c.secondary, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                         when (m.role) {
                             "owner" -> Icon(Lu.Crown, L("Власник"), tint = Color(0xFFFFB300), modifier = Modifier.size(18.dp))
@@ -300,9 +345,11 @@ fun GroupInfoScreen(nav: NavController, chatId: String) {
                     GlassMenu(memberMenu?.uid == m.uid, { memberMenu = null }, containerColor = c.card) {
                         DropdownMenuItem(text = { Text(L("Написати")) }, leadingIcon = { Icon(Lu.MessageCircle, null) }, onClick = {
                             memberMenu = null
-                            act {
-                                val p = Repo.fetchProfile(m.uid) ?: return@act
-                                nav.navigate("chat/" + Repo.openChatWith(p))
+                            scope.launch {   // тут навпаки: вийшли з екрана — нікуди не ведемо
+                                try {
+                                    val p = Repo.fetchProfile(m.uid)
+                                    if (p == null) Toast.makeText(app, L("Немає зв'язку — спробуйте ще раз"), Toast.LENGTH_SHORT).show() else nav.navigate("chat/" + Repo.openChatWith(p))
+                                } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { Toast.makeText(app, ua.dvoie.chat.data.human(e, "group"), Toast.LENGTH_LONG).show() }
                             }
                         })
                         val newKey = ua.dvoie.chat.signal.Sig.rev.intValue.let { ua.dvoie.chat.signal.Sig.pending(m.uid) }
@@ -335,12 +382,15 @@ fun GroupInfoScreen(nav: NavController, chatId: String) {
                     if (Groups.active(ch) && mine?.role == "owner") {
                         SettingsItem(Lu.TrashTwo, L("Видалити групу для всіх"), "", MaterialTheme.colorScheme.error) { deleteAsk = true }
                     }
-                    if (!Groups.active(ch)) SettingsItem(Lu.TrashTwo, L("Прибрати групу з телефона"), "", MaterialTheme.colorScheme.error) {
-                        act { Repo.eraseHistory(chatId); Repo.dao.deleteChat(chatId); nav.navigate("chats") { popUpTo("chats") { inclusive = true } } }
-                    }
+                    if (!Groups.active(ch)) SettingsItem(Lu.TrashTwo, L("Прибрати групу з телефона"), "", MaterialTheme.colorScheme.error) { eraseAsk = true }
                 }
             }
+            // фото, файли й посилання групи — як у профілі людини
+            item { Spacer(Modifier.height(18.dp)); MediaTabs(media, tab) { tab = it } }
+            peerMediaTab(tab, media, nav, ctx, { m -> memberName(members.firstOrNull { it.uid == m.sender }) }, pick)
         }
+    }
+    PickBar(pick, all, ch, nav, Modifier.align(Alignment.BottomCenter))
     }
 
     if (ttlDlg) GlassDialog(
@@ -368,6 +418,12 @@ fun GroupInfoScreen(nav: NavController, chatId: String) {
         onDismiss = { labelDlg = false }) { t -> labelDlg = false; act { Groups.setLabel(chatId, t) } }
     if (leaveAsk) ConfirmDialog(L("Вийти з групи?"), L("Листування залишиться на телефоні, але нові повідомлення не надходитимуть."), L("Вийти з групи"),
         onDismiss = { leaveAsk = false }) { leaveAsk = false; act { Groups.leave(chatId) } }
+    if (eraseAsk) ConfirmDialog(L("Прибрати групу з телефона?"), L("Усе листування цієї групи й файли з нього буде видалено з цього телефона без можливості відновлення."), L("Прибрати"),
+        onDismiss = { eraseAsk = false }) {
+        eraseAsk = false
+        nav.navigate("chats") { popUpTo("chats") { inclusive = true } }
+        act { Repo.eraseHistory(chatId); Repo.dao.deleteChat(chatId) }
+    }
     if (deleteAsk) ConfirmDialog(L("Видалити групу для всіх?"), L("Групу буде закрито для всіх учасників. Листування залишиться на їхніх телефонах."), L("Видалити"),
         onDismiss = { deleteAsk = false }) { deleteAsk = false; act { Groups.deleteForAll(chatId) } }
     removeAsk?.let { m ->
@@ -389,7 +445,7 @@ private fun AddMembersSheet(exclude: Set<String>, onDismiss: () -> Unit, onAdd: 
     GlassSheet(onDismissRequest = onDismiss, containerColor = c.card) {
         Text(L("Додати учасників"), color = c.text, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 20.dp))
         PeoplePicker(exclude, picked, Modifier.fillMaxWidth().height(440.dp))
-        Button({ onAdd(picked.toList()) }, enabled = picked.isNotEmpty(), modifier = Modifier.fillMaxWidth().padding(16.dp).height(48.dp)) {
+        Button({ onAdd(picked.toList()) }, enabled = picked.isNotEmpty(), modifier = Modifier.fillMaxWidth().padding(16.dp).heightIn(min = 48.dp)) {
             Text(if (picked.isEmpty()) L("Додати") else L("Додати ({0})", picked.size))
         }
         Spacer(Modifier.navigationBarsPadding())
@@ -426,7 +482,6 @@ private fun ConfirmDialog(title: String, text: String, ok: String, onDismiss: ()
 fun GroupBanners(nav: NavController, ch: Chat) {
     val c = LocalChat.current
     val ctx = LocalContext.current
-    val scope = rememberCoroutineScope()
     val ghosts by Groups.ghosts.collectAsState()
     val g = ghosts[ch.chatId]
     if (!g.isNullOrEmpty()) BannerRow(L("У групі є невідомий учасник — йому повідомлення не надсилаються"), c.secondary)
@@ -436,10 +491,11 @@ fun GroupBanners(nav: NavController, ch: Chat) {
             Text(L("{0} додав(-ла) вас до групи. Ви не листувалися раніше.", by), color = c.text, fontSize = 14.sp)
             Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.End) {
                 // помилка сервера не має валити застосунок (ревю 05.12); блокуємо незалежно від виходу
-                fun act(block: suspend () -> Unit) = scope.launch {
+                val app = ctx.applicationContext
+                fun act(block: suspend () -> Unit) = Repo.scope.launch(kotlinx.coroutines.Dispatchers.Main) {   // вийшли з чату — дія однаково доведеться до кінця
                     try { block() } catch (e: Exception) {
                         Repo.logError("group-banner", e)
-                        Toast.makeText(ctx, L("Не вдалося: {0}", e.message ?: ""), Toast.LENGTH_LONG).show()
+                        Toast.makeText(app, ua.dvoie.chat.data.human(e, "group"), Toast.LENGTH_LONG).show()
                     }
                 }
                 TextButton({ act { ch.addedBy?.let { ua.dvoie.chat.data.Blocks.set(it, true) }; Groups.leave(ch.chatId) } }) {
@@ -482,15 +538,16 @@ fun GroupReadOnlyBar() {
 
 /** Хто прочитав моє повідомлення в групі. */
 @Composable
-fun GroupReadDialog(chatId: String, ts: Long, onDismiss: () -> Unit) {
+fun GroupReadDialog(chatId: String, ts: Long, id: String, onDismiss: () -> Unit) {
     val c = LocalChat.current
     val chat by remember(Repo.dao, chatId) { Repo.dao.chatFlow(chatId) }.collectAsState(initial = null)
     val reads by Groups.reads.collectAsState()
     val me = Repo.uid
     val members = Groups.members(chat).filter { it.uid != me }
     val r = reads[chatId].orEmpty()
-    val (read, not) = members.partition { (r[it.uid] ?: 0L) >= ts }
-    GlassDialog(onDismissRequest = onDismiss, containerColor = c.card,
+    val late by androidx.compose.runtime.produceState(emptySet<String>(), id, reads) { value = ua.dvoie.chat.data.Late.notYet(chatId, id) }
+    val (read, not) = members.partition { (r[it.uid] ?: 0L) >= ts && it.uid !in late }
+    GlassDialog(onDismissRequest = onDismiss, containerColor = c.card, scroll = false,
         title = { Text(L("Прочитали {0} з {1}", read.size, members.size)) },
         text = {
             Column(Modifier.heightIn(max = 400.dp).verticalScrollCompat()) {

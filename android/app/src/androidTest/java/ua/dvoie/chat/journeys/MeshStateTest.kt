@@ -31,6 +31,27 @@ class MeshStateTest {
         } finally { own.delete(); carry.delete() }
     }
 
+    /** Прострочене й недописане — геть; живе лишається. Прострочений свій конверт тримав пошук сусідів увімкненим до перезапуску. */
+    @Test fun sweepKeepsOnlyLiving(): Unit = runBlocking {
+        files(); val alive = File(ctx.filesDir, "mesh/carry/test-alive-01.json"); val tmp = File(ctx.filesDir, "mesh/test-half-01.tmp"); val now = System.currentTimeMillis()
+        try {
+            own.writeText("""{"env":{"e":${now - 1000}}}"""); carry.writeText("""{"e":${now - 1000}}"""); alive.writeText("""{"i":"test-alive-01","e":${now + 1_000_000}}"""); tmp.writeText("{")
+            Mesh.sweep()
+            assertFalse(own.exists()); assertFalse(carry.exists()); assertFalse(tmp.exists()); assertTrue(alive.exists())
+            assertEquals(listOf("test-alive-01"), Mesh.toSend(emptySet()).map { it.optString("i") }.filter { it.startsWith("test-") }.toList())
+        } finally { listOf(own, carry, alive, tmp).forEach { it.delete() } }
+    }
+
+    /** Група: «усі мої конверти підтверджено» — ще не «дійшло всім», якщо комусь конверта й не складали. */
+    @Test fun groupTickNeedsEveryone(): Unit = runBlocking {
+        val g = "g" + "4".repeat(32); val id = ua.dvoie.chat.data.Repo.uuid(); val d = ua.dvoie.chat.data.Repo.dao
+        try {
+            d.insert(ua.dvoie.chat.data.Msg(id, g, true, "text", "всім", System.currentTimeMillis(), 0))
+            ua.dvoie.chat.data.Repo.meshState(Mesh.groupId(id, "u1"), true); assertEquals("одинадцятий ще не отримав", 0, d.msg(id)!!.status)
+            Mesh.whole(id); ua.dvoie.chat.data.Repo.meshState(Mesh.groupId(id, "u1"), true); assertEquals(2, d.msg(id)!!.status)
+        } finally { d.clearChat(g); sp.edit().remove("all_$id").commit() }
+    }
+
     @Test fun signOutForgetsServerKey(): Unit = runBlocking {
         val was = sp.all.filterKeys { it in setOf("kid", "rk", "kuid") }
         files()

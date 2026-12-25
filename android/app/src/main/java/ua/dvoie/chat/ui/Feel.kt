@@ -19,8 +19,11 @@ import androidx.compose.ui.composed
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.runtime.mutableStateOf
+import kotlinx.coroutines.launch
 import java.io.File
 import java.io.FileOutputStream
 import java.nio.ByteBuffer
@@ -104,12 +107,29 @@ object Prefs {
     val theme = mutableIntStateOf(0) // 0 як у системі, 1 світла, 2 темна
     /** Економія трафіку (слабкий зв'язок): менші фото, сильніше стиснення відео й голосу, без карток посилань. */
     val lowData = mutableStateOf(false)
+    /** Мобільний інтернет: більші за стільки мегабайтів файли чекають на дотик чи Wi‑Fi; 0 — качати все. */
+    val bigLimit = mutableIntStateOf(20)
+    /** Розмір тексту повідомлень: множник до шрифту телефона. Мамі — більший у чаті, не міняючи всього телефона. */
+    val chatScale = androidx.compose.runtime.mutableFloatStateOf(1f)
+    fun setChatScale(k: Float) { chatScale.floatValue = k.coerceIn(CHAT_SCALE); sp.edit().putFloat("chatScale", chatScale.floatValue).apply() }
+    val CHAT_SCALE = 0.85f..1.6f
+    /** Старі відео прибирати само ([ua.dvoie.chat.data.Space.auto]): старші за стільки днів; 0 — ніколи. */
+    val autoClean = mutableIntStateOf(0)
+    fun setAutoClean(days: Int) { autoClean.intValue = days; sp.edit().putInt("autoClean", days).apply() }
+    /** «Простий вигляд» ([Simple]): великі картки людей замість списку. */
+    val simple = mutableStateOf(false)
+    fun setSimple(on: Boolean) { simple.value = on; val e = sp.edit().putBoolean("simple", on)
+        if (on) { e.putFloat("scale_before", chatScale.floatValue).apply(); if (chatScale.floatValue < Simple.TEXT_SCALE) setChatScale(Simple.TEXT_SCALE) }
+        else { e.apply(); if (chatScale.floatValue == Simple.TEXT_SCALE) setChatScale(sp.getFloat("scale_before", 1f)) } }   // розмір, який потім вибрали самі, не чіпаємо
+    fun setBigLimit(mb: Int) { bigLimit.intValue = mb; sp.edit().putInt("bigLimit", mb).apply() }
     /**
      * Що видно в сповіщенні про повідомлення: 0 — ім'я й текст, 1 — лише хто написав, 2 — нічого («Нове повідомлення»).
      * -1 — людина не вибирала: з кодом на застосунок — лише ім'я (текст не світиться на екрані блокування), без коду — усе.
      */
     val notifContent = mutableIntStateOf(-1)
     fun notifLevel(): Int = notifContent.intValue.takeIf { it >= 0 } ?: if (AppLock.enabled.value) 1 else 0
+    /** Ім'я для сповіщення: вибрали «нічого не показувати» — без імені. Усі сповіщення беруть ім'я лише звідси (сторож `notif`). */
+    fun shown(name: String): String = if (notifLevel() > 1) ua.dvoie.chat.L("Хтось із близьких") else name
 
     /** Яку реакцію ставить подвійний дотик по повідомленню. */
     val doubleTap = mutableStateOf("❤️")
@@ -120,12 +140,19 @@ object Prefs {
         sounds.value = sp.getBoolean("sounds", true)
         haptics.value = sp.getBoolean("haptics", true)
         theme.intValue = sp.getInt("theme", 0)
-        lowData.value = sp.getBoolean("lowData", false)
+        lowData.value = sp.getBoolean("lowData", false); bigLimit.intValue = sp.getInt("bigLimit", 20); chatScale.floatValue = sp.getFloat("chatScale", 1f).coerceIn(CHAT_SCALE); simple.value = sp.getBoolean("simple", false); autoClean.intValue = sp.getInt("autoClean", 0)
         doubleTap.value = sp.getString("doubleTap", null) ?: "❤️"
         notifContent.intValue = sp.getInt("notifContent", -1)
+        loadChats()
+    }
+
+    /** Беззвучні й закріплені чати — з диска наново (змінився акаунт). */
+    internal fun loadChats() {
+        mutes.clear(); pins.clear()
         sp.getString("mutes", "")!!.split(";").mapNotNull { e -> e.split("=").takeIf { it.size == 2 } }
             .forEach { (k, v) -> v.toLongOrNull()?.let { mutes[k] = it } }
         chatPins.clear(); chatPins.addAll(sp.getString("chatPins", "")!!.split(",").filter { it.isNotBlank() })
+        gone.clear(); gone.addAll(sp.getString("gone", "")!!.split(",").filter { it.isNotBlank() })
         sp.getString("pins", "")!!.split(";").mapNotNull { e -> e.split("=").takeIf { it.size == 2 } }.forEach { (k, v) -> pins[k] = v }
     }
 
@@ -141,6 +168,15 @@ object Prefs {
 
     /** Чати, закріплені вгорі списку (лише на цьому телефоні). */
     val chatPins = androidx.compose.runtime.mutableStateListOf<String>()
+    /** Свої імена людей ([ua.dvoie.chat.data.Chat.alias]) — зашифровано: чат, який зникне разом з акаунтом, після входу знову матиме своє. */
+    private fun names(): org.json.JSONObject = sp.getString("aliases", null)?.let { s -> runCatching { org.json.JSONObject(String(ua.dvoie.chat.crypto.Crypto.ksOpen(s))) }.getOrNull() } ?: org.json.JSONObject()
+    fun aliasOf(chatId: String): String? = if (sp.contains("aliases")) names().optString(chatId).ifEmpty { null } else null
+    fun setAlias(chatId: String, name: String?) { val j = names(); if (name == null) { if (!j.has(chatId)) return; j.remove(chatId) } else j.put(chatId, name)
+        runCatching { sp.edit().putString("aliases", ua.dvoie.chat.crypto.Crypto.ksSeal(j.toString().toByteArray())).apply() } }
+    /** Прибрані зі списку чати («Видалити чат»): порожній такий не показуємо, а щойно людина напише — він знову на місці. Сам запис лишається, тож нічого не загубиться. */
+    val gone = androidx.compose.runtime.mutableStateListOf<String>()
+    fun setGone(chatId: String, on: Boolean) { if ((chatId in gone) == on) return; if (on) gone.add(chatId) else gone.remove(chatId); sp.edit().putString("gone", gone.joinToString(",")).apply() }
+    fun shown(r: ua.dvoie.chat.data.ChatRow) = r.lastTs != null || !r.chat.draft.isNullOrEmpty() || r.chat.chatId !in gone
     fun setChatPin(chatId: String, on: Boolean) {
         chatPins.remove(chatId); if (on) chatPins.add(chatId)
         sp.edit().putString("chatPins", chatPins.joinToString(",")).apply()
@@ -195,6 +231,9 @@ object Haptic {
         v, if (Build.VERSION.SDK_INT >= 30) HapticFeedbackConstants.REJECT else HapticFeedbackConstants.LONG_PRESS
     )
 
+    /** Дотик до віджета: екрана застосунку немає, вібруємо самі. */
+    fun quick(ctx: Context) { if (Prefs.haptics.value && !Quiet.active()) runCatching { Buzz.vibrator(ctx).vibrate(android.os.VibrationEffect.createOneShot(24, 150)) } }
+
     /** Довгий тап: відкрилось меню. */
     fun long(v: View) = play(v, HapticFeedbackConstants.LONG_PRESS)
 
@@ -209,7 +248,11 @@ object Haptic {
  * короткі, тихі, без різкої атаки, щоб не втомлювали.
  */
 object SoundFx {
-    private var pool: SoundPool? = null
+    @Volatile private var pool: SoundPool? = null
+    private val warming = java.util.concurrent.atomic.AtomicBoolean()
+    /** Тринадцять звуків розпаковує кодек — десята частина всієї роботи запуску. Тож трохи згодом, коли екран уже намальовано; пуш у фоні їх не потребує зовсім. */
+    fun warm(ctx: Context, after: Long = 0L) { if (warming.compareAndSet(false, true)) ua.dvoie.chat.data.Repo.scope.launch(kotlinx.coroutines.Dispatchers.IO) {
+        kotlinx.coroutines.delay(after); runCatching { init(ctx.applicationContext) }.onFailure { warming.set(false); ua.dvoie.chat.data.Repo.logError("sfx", it) } } }
     private var sendId = 0
     private var recvId = 0
     private var recStartId = 0
@@ -218,7 +261,7 @@ object SoundFx {
     private var trashId = 0
     private lateinit var am: AudioManager
 
-    fun init(ctx: Context) {
+    private fun init(ctx: Context) {
         am = ctx.getSystemService(AudioManager::class.java)
         val p = SoundPool.Builder().setMaxStreams(3).setAudioAttributes(
             AudioAttributes.Builder()
@@ -269,7 +312,7 @@ object SoundFx {
         return if (beep == null) hiss else tone(beep, beep, dur - 0.07) + hiss
     }
 
-    private fun allowed() = Prefs.sounds.value && !Quiet.active() && ::am.isInitialized && am.ringerMode == AudioManager.RINGER_MODE_NORMAL
+    internal fun allowed() = Prefs.sounds.value && !Quiet.active() && ::am.isInitialized && am.ringerMode == AudioManager.RINGER_MODE_NORMAL
 
     fun send() { if (allowed()) pool?.play(sendId, 0.55f, 0.55f, 1, 0, 1f) }
     fun receive() { if (allowed()) pool?.play(recvId, 0.6f, 0.6f, 1, 0, 1f) }
@@ -339,14 +382,15 @@ object SoundFx {
         }
     }
 
-    private fun writeWav(f: File, s: ShortArray) {
+    internal fun writeWav(f: File, s: ShortArray) {
         val data = s.size * 2
         val b = ByteBuffer.allocate(44 + data).order(ByteOrder.LITTLE_ENDIAN)
         b.put("RIFF".toByteArray()).putInt(36 + data).put("WAVE".toByteArray())
         b.put("fmt ".toByteArray()).putInt(16).putShort(1).putShort(1).putInt(RATE).putInt(RATE * 2).putShort(2).putShort(16)
         b.put("data".toByteArray()).putInt(data)
         s.forEach { b.putShort(it) }
-        FileOutputStream(f).use { it.write(b.array()) }
+        // спершу поруч: обірваний на півдорозі файл лишався б у кеші, і звук мовчав би назавжди
+        val t = File(f.parentFile, f.name + "." + System.nanoTime() + ".tmp"); FileOutputStream(t).use { it.write(b.array()) }; t.renameTo(f)
     }
 }
 
@@ -390,14 +434,19 @@ fun androidx.compose.ui.Modifier.fadeBottom(clear: androidx.compose.ui.unit.Dp, 
 
 /** Те саме, але висоту знизу читаємо лише під час малювання: клавіатура їде щокадру, а екран не перебудовується. */
 fun androidx.compose.ui.Modifier.fadeBottom(fade: androidx.compose.ui.unit.Dp, clear: androidx.compose.ui.unit.Density.() -> Float): androidx.compose.ui.Modifier =
-    this.graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen }
-        .drawWithContent {
-            drawContent()
+    this.drawWithContent {
             val end = size.height - clear()
             val start = end - fade.toPx()
-            drawRect(androidx.compose.ui.graphics.Brush.verticalGradient(
-                0f to androidx.compose.ui.graphics.Color.Black, 1f to androidx.compose.ui.graphics.Color.Transparent,
-                startY = start, endY = end), blendMode = androidx.compose.ui.graphics.BlendMode.DstIn)
+            // вище переходу — звичайне малювання; окрема картинка потрібна лише смужці в 36 dp, а не всьому екрану на кожному кадрі
+            clipRect(bottom = start) { this@drawWithContent.drawContent() }
+            drawIntoCanvas { cv ->
+                cv.saveLayer(androidx.compose.ui.geometry.Rect(0f, start, size.width, end), androidx.compose.ui.graphics.Paint())
+                clipRect(top = start, bottom = end) { this@drawWithContent.drawContent() }
+                drawRect(androidx.compose.ui.graphics.Brush.verticalGradient(
+                    0f to androidx.compose.ui.graphics.Color.Black, 1f to androidx.compose.ui.graphics.Color.Transparent,
+                    startY = start, endY = end), topLeft = androidx.compose.ui.geometry.Offset(0f, start), size = androidx.compose.ui.geometry.Size(size.width, end - start), blendMode = androidx.compose.ui.graphics.BlendMode.DstIn)
+                cv.restore()
+            }
         }
 
 /**

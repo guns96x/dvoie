@@ -1,0 +1,96 @@
+<!doctype html>
+<!-- Запрошення: /u/нікнейм. Є Dvoie — телефон відкриє його сам (assetlinks.json), і ця сторінка не з'явиться. Немає — ведемо в Google Play,
+     а нікнейм їде туди ж (referrer): після встановлення застосунок сам запропонує чат (data/Invite.kt). Нічого не рахуємо й нікуди не шлемо. -->
+<html lang="uk" data-title-en="You're invited to Dvoie">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Вас запрошують у Dvoie</title>
+<meta name="robots" content="noindex">
+<meta name="description" content="Dvoie — приватний месенджер для близьких: усе зашифровано, без реклами.">
+<meta property="og:title" content="Вас запрошують у Dvoie">
+<meta property="og:description" content="Приватний месенджер для близьких. Натисніть — і чат відкриється.">
+<meta property="og:image" content="https://dvoie-chat-1611.web.app/img/uk/poster.webp">
+<meta name="theme-color" content="#120F2B">
+<link rel="icon" href="/img/icon-192.png">
+<style>
+  :root { --bg:#0E0C22; --text:#F3F1FF; --muted:#B4AED6; --line:rgba(255,255,255,.12); --a1:#8B73FF; --a2:#E06BB0; }
+  * { box-sizing:border-box; }
+  [hidden] { display:none !important; }
+  html, body { height:100%; }
+  body { margin:0; background:var(--bg); color:var(--text); font:17px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; overflow-x:hidden; }
+  .glow { position:fixed; border-radius:50%; filter:blur(110px); pointer-events:none; }
+  main { position:relative; min-height:100%; max-width:460px; margin:0 auto; padding:44px 24px 90px; display:flex; flex-direction:column; justify-content:center; text-align:center; }
+  .face { width:112px; height:112px; border-radius:50%; margin:0 auto 20px; display:flex; align-items:center; justify-content:center; font-size:46px; font-weight:700;
+          background:linear-gradient(135deg,var(--a1),var(--a2)); box-shadow:0 18px 50px rgba(139,115,255,.45); }
+  h1 { font-size:32px; line-height:1.18; letter-spacing:-.6px; margin:0 0 10px; overflow-wrap:anywhere; }
+  .nick { background:linear-gradient(90deg,#C9B8FF,#FF8CC6); -webkit-background-clip:text; background-clip:text; color:transparent; }
+  p { color:var(--muted); margin:0 0 26px; }
+  .btn { display:block; width:100%; border:0; border-radius:18px; padding:17px 20px; font:inherit; font-weight:650; color:#fff; text-decoration:none; cursor:pointer;
+         background:linear-gradient(135deg,var(--a1),var(--a2)); box-shadow:0 14px 36px rgba(139,115,255,.4); }
+  .btn.ghost { margin-top:12px; background:rgba(255,255,255,.07); border:1px solid var(--line); box-shadow:none; font-weight:550; }
+  .btn:focus-visible { outline:3px solid #fff; outline-offset:3px; }
+  .hint { font-size:15px; margin:20px 0 0; }
+  footer { margin-top:34px; font-size:14px; color:var(--muted); }
+  footer a { color:var(--muted); }
+  @media (prefers-reduced-motion:no-preference) { .face { animation:in .7s cubic-bezier(.2,1.4,.4,1) both; } @keyframes in { from { transform:scale(.6); opacity:0; } } }
+</style>
+</head>
+<body>
+<div class="glow" style="width:420px;height:420px;left:-140px;top:-120px;background:rgba(139,115,255,.35)"></div>
+<div class="glow" style="width:360px;height:360px;right:-140px;bottom:-100px;background:rgba(224,107,176,.28)"></div>
+<main>
+  <div class="face" aria-hidden="true"></div>
+  <div data-lang="uk">
+    <h1><span class="nick"></span><br>запрошує вас у Dvoie</h1>
+    <p>Приватний месенджер для близьких: усе зашифровано, без реклами.</p>
+    <div class="android" hidden>
+      <a class="btn play">Встановити з Google Play</a>
+      <a class="btn ghost open">Уже маю Dvoie — відкрити чат</a>
+      <p class="hint">Після встановлення й входу чат відкриється сам.</p>
+    </div>
+    <div class="other" hidden>
+      <p>Dvoie поки є лише для Android. Відкрийте це посилання на Android-телефоні.</p>
+      <button class="btn copy" data-done="Скопійовано">Скопіювати посилання</button>
+    </div>
+    <footer><a href="/">Що таке Dvoie</a> · <a href="/privacy.html">Приватність</a></footer>
+  </div>
+  <div data-lang="en" hidden>
+    <h1><span class="nick"></span><br>invites you to Dvoie</h1>
+    <p>A private messenger for the people close to you: everything is encrypted, no ads.</p>
+    <div class="android" hidden>
+      <a class="btn play">Install from Google Play</a>
+      <a class="btn ghost open">I already have Dvoie — open the chat</a>
+      <p class="hint">Once you've installed it and signed in, the chat opens by itself.</p>
+    </div>
+    <div class="other" hidden>
+      <p>Dvoie is only available for Android so far. Open this link on an Android phone.</p>
+      <button class="btn copy" data-done="Copied">Copy the link</button>
+    </div>
+    <footer><a href="/">What is Dvoie</a> · <a href="/privacy.html">Privacy</a></footer>
+  </div>
+</main>
+<script>
+(function () {
+  var path = location.pathname; try { path = decodeURIComponent(path); } catch (e) {}
+  var m = /^\/u\/@?([A-Za-z0-9_]{3,24})\/?$/.exec(path);
+  if (!m) { location.replace('/'); return; }
+  var nick = m[1], all = function (s, f) { Array.prototype.forEach.call(document.querySelectorAll(s), f); };
+  var play = 'https://play.google.com/store/apps/details?id=ua.dvoie.chat&referrer=' + encodeURIComponent('u=' + nick);
+  all('.nick', function (e) { e.textContent = '@' + nick; });
+  all('.face', function (e) { e.textContent = nick.charAt(0).toUpperCase(); });
+  all('.play', function (e) { e.href = play; });
+  // схема dvoie:// — на випадок, коли телефон не перевірив адресу (старий Android, вимкнено в налаштуваннях)
+  all('.open', function (e) { e.href = 'intent://u/' + nick + '#Intent;scheme=dvoie;package=ua.dvoie.chat;S.browser_fallback_url=' + encodeURIComponent(play) + ';end'; });
+  var android = /android/i.test(navigator.userAgent);
+  all('.android', function (e) { e.hidden = !android; });
+  all('.other', function (e) { e.hidden = android; });
+  all('.copy', function (b) { b.addEventListener('click', function () {
+    var was = b.textContent, done = function () { b.textContent = b.getAttribute('data-done'); setTimeout(function () { b.textContent = was; }, 1600); };
+    if (navigator.clipboard) navigator.clipboard.writeText(location.href).then(done, function () {}); else { var t = document.createElement('textarea'); t.value = location.href; document.body.appendChild(t); t.select(); try { document.execCommand('copy'); done(); } catch (x) {} t.remove(); }
+  }); });
+})();
+</script>
+<script src="/lang.js"></script>
+</body>
+</html>

@@ -82,12 +82,15 @@ class DebugDrawerActivity : ComponentActivity() {
             android.util.Log.i("SIGTEST", log.toString())
             finish(); return
         }
+        // звіти про збої: --ez crashnow true — впасти; --ei freeze 6 — головний потік стоїть стільки секунд (12+ — ANR після дотику)
+        if (intent.getBooleanExtra("crashnow", false)) android.os.Handler(mainLooper).postDelayed({ error("тестове падіння: \"таємний текст\"") }, 900)
+        intent.getIntExtra("freeze", 0).takeIf { it > 0 }?.let { s -> android.os.Handler(mainLooper).postDelayed({ Thread.sleep(s * 1000L) }, 1500) }
         ua.dvoie.chat.ui.GoogleLogin.simulateHang = intent.getBooleanExtra("loginhang", false)   // вхід: система «не відповідає» (Xiaomi, Android 17)
         // loginghost — за 8 с після старту фокус забирає прозоре вікно, яке нічого не показує й не відповідає; закриває його «Назад»
         if (intent.getBooleanExtra("loginghost", false)) window.decorView.postDelayed({
             if (!isFinishing) android.app.Dialog(this, android.R.style.Theme_Translucent_NoTitleBar).apply { setContentView(android.view.View(context)); window?.clearFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND) }.show()
         }, 8_000)
-        if (intent.getBooleanExtra("fake", false)) {
+        if (intent.getBooleanExtra("fake", false) && !intent.getBooleanExtra("keep", false)) {   // keep — дані поклав сам тест, свої не додаємо
             // Імітуємо увійденого користувача з фото та чатом — як на справжньому телефоні.
             @Suppress("UNCHECKED_CAST")
             val f = ua.dvoie.chat.data.Repo::class.java.getDeclaredField("_me").apply { isAccessible = true }.get(ua.dvoie.chat.data.Repo)
@@ -257,7 +260,7 @@ class DebugDrawerActivity : ComponentActivity() {
                 } else if (i % 12 == 9) {
                     // кружечки — як у живих чатах (кожен видимий має прев'ю-відтворення; заміри плавності, GUIDE → «Плавність»)
                     val rv = java.io.File(dir, "round.mp4")
-                    if (!rv.exists() || rv.length() < 1000) runCatching { makeTestVideo(rv) }
+                    if (!rv.exists() || rv.length() < 1000) runCatching { makeTestVideo(this@DebugDrawerActivity, rv) }
                     dao.insert(ua.dvoie.chat.data.Msg("L$i", "a_b", me, "round", null, ts, 3, localPath = rv.path, mime = "video/mp4",
                         width = 480, height = 480, durationMs = 6000, seen = true, played = true))
                 } else dao.insert(ua.dvoie.chat.data.Msg("L$i", "a_b", me, "text", "Повідомлення №$i — трохи тексту, щоб стрічка була схожа на справжню", ts, 3, seen = true))
@@ -419,7 +422,7 @@ class DebugDrawerActivity : ComponentActivity() {
             // Тестовий кружечок 6 с (480×480): кольорове коло, що рухається, — щоб перевірити відтворення під час гортання
             val f = java.io.File(java.io.File(filesDir, "dbg").apply { mkdirs() }, "round.mp4")
             Thread {
-                if (!f.exists() || f.length() < 1000) runCatching { makeTestVideo(f) }.onFailure { android.util.Log.e("DBG", "video", it) }
+                if (!f.exists() || f.length() < 1000) runCatching { makeTestVideo(this, f) }.onFailure { android.util.Log.e("DBG", "video", it) }
                 kotlinx.coroutines.runBlocking {
                     ua.dvoie.chat.data.Repo.dao.insert(ua.dvoie.chat.data.Msg("RT1", "a_b", false, "round", null,
                         System.currentTimeMillis() - 10_000, 1, localPath = f.path, mime = "video/mp4", width = 480, height = 480, durationMs = 6000, seen = true))
@@ -479,6 +482,7 @@ class DebugDrawerActivity : ComponentActivity() {
                         screen("group/{id}") { ua.dvoie.chat.ui.GroupInfoScreen(nav, it.arguments!!.getString("id")!!) }
                         screen("settings/{sec}") { ua.dvoie.chat.ui.SettingsScreen(nav, it.arguments?.getString("sec")) }
                         screen("appearance") { ua.dvoie.chat.ui.AppearanceScreen(nav) }
+                        screen("space") { ua.dvoie.chat.ui.SpaceScreen(nav) }
                         screen("seal") { ua.dvoie.chat.ui.SealScreen(nav) }
                         screen("security") { ua.dvoie.chat.ui.SecurityScreen(nav) }
                         screen("unheard") { ua.dvoie.chat.ui.UnheardScreen(nav, null) }
@@ -486,9 +490,8 @@ class DebugDrawerActivity : ComponentActivity() {
                         screen("view/{id}") { ua.dvoie.chat.ui.MediaViewer(nav, it.arguments!!.getString("id")!!) }
                         screen("map/{id}") { ua.dvoie.chat.geo.MapScreen(nav, it.arguments!!.getString("id")!!) }
                     }
-                    val gen by ua.dvoie.chat.data.Repo.dbGen.collectAsState()
-                    LaunchedEffect(gen) { if (gen > 0) runCatching { nav.navigate("chats") { popUpTo(0) } } }
-                    if (ua.dvoie.chat.ui.AppLock.locked.value) ua.dvoie.chat.ui.LockScreen()
+                    ua.dvoie.chat.ui.FollowBase(nav)
+                    if (ua.dvoie.chat.ui.AppLock.covered) ua.dvoie.chat.ui.LockScreen()
                     else Box(Modifier.fillMaxSize()) { with(ua.dvoie.chat.ui.SavedHint) { Overlay() } }
                     return@DvoieTheme
                 }
@@ -509,46 +512,5 @@ class DebugDrawerActivity : ComponentActivity() {
 }
 
 /** Згенерувати тестове відео апаратним кодувальником (без камери). */
-private fun makeTestVideo(f: java.io.File) {
-    val w = 480; val h = 480
-    val fmt = android.media.MediaFormat.createVideoFormat("video/avc", w, h).apply {
-        setInteger(android.media.MediaFormat.KEY_COLOR_FORMAT, android.media.MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
-        setInteger(android.media.MediaFormat.KEY_BIT_RATE, 1_000_000)
-        setInteger(android.media.MediaFormat.KEY_FRAME_RATE, 30)
-        setInteger(android.media.MediaFormat.KEY_I_FRAME_INTERVAL, 1)
-    }
-    val enc = android.media.MediaCodec.createEncoderByType("video/avc")
-    enc.configure(fmt, null, null, android.media.MediaCodec.CONFIGURE_FLAG_ENCODE)
-    val surf = enc.createInputSurface(); enc.start()
-    val mux = android.media.MediaMuxer(f.path, android.media.MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
-    var track = -1; var started = false
-    val info = android.media.MediaCodec.BufferInfo()
-    fun drain(end: Boolean) {
-        if (end) enc.signalEndOfInputStream()
-        while (true) {
-            val i = enc.dequeueOutputBuffer(info, 10_000)
-            if (i == android.media.MediaCodec.INFO_TRY_AGAIN_LATER) { if (!end) return else continue }
-            if (i == android.media.MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) { track = mux.addTrack(enc.outputFormat); mux.start(); started = true; continue }
-            if (i < 0) continue
-            val buf = enc.getOutputBuffer(i)!!
-            if (info.flags and android.media.MediaCodec.BUFFER_FLAG_CODEC_CONFIG != 0) info.size = 0
-            if (info.size > 0 && started) mux.writeSampleData(track, buf, info)
-            enc.releaseOutputBuffer(i, false)
-            if (info.flags and android.media.MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) return
-        }
-    }
-    val p = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
-    for (n in 0 until 180) {
-        val cv = surf.lockHardwareCanvas()
-        cv.drawColor(android.graphics.Color.HSVToColor(floatArrayOf((n * 2f) % 360, 0.5f, 0.45f)))
-        p.color = android.graphics.Color.WHITE
-        cv.drawCircle(240f + 140f * kotlin.math.cos(n / 15.0).toFloat(), 240f + 140f * kotlin.math.sin(n / 15.0).toFloat(), 50f, p)
-        p.textSize = 90f; p.textAlign = android.graphics.Paint.Align.CENTER
-        cv.drawText("${n / 30 + 1}", 240f, 270f, p)
-        surf.unlockCanvasAndPost(cv)
-        drain(false)
-        Thread.sleep(33)
-    }
-    drain(true)
-    enc.stop(); enc.release(); mux.stop(); mux.release(); surf.release()
-}
+/** Тестовий кружечок 6 с (480×480) — готовий файл (src/debug/assets): створювати його щоразу — це 6–10 с на головному потоці, і Android казав «не відповідає» посеред тестів (25.12.2026). */
+private fun makeTestVideo(ctx: android.content.Context, f: java.io.File) = ctx.assets.open("round.mp4").use { i -> f.outputStream().use { i.copyTo(it) } }

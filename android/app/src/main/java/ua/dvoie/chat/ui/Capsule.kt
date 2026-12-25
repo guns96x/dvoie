@@ -93,10 +93,6 @@ object Capsules {
         }
     }
 
-    private fun plural(n: Long, one: String, few: String, many: String): String {
-        val m10 = n % 10; val m100 = n % 100
-        return "$n " + when { m10 == 1L && m100 != 11L -> one; m10 in 2..4 && m100 !in 12..14 -> few; else -> many }
-    }
 
     /** Запланувати перевірку на момент найближчого відкриття (після отримання капсули і при старті). */
     fun schedule(ctx: Context) {
@@ -133,8 +129,8 @@ object Capsules {
             val n = NotificationCompat.Builder(ctx, if (Quiet.active()) Quiet.channel(ctx) else CH)
                 .setSmallIcon(R.drawable.ic_notif).setColor(0xFFE0A84A.toInt())
                 .setContentTitle(L("📦 Капсула часу відкрилась"))
-                .setContentText(if (list.size > 1) L("{0}: {1} капсули — відкрийте чат", name, list.size) else L("Від {0} — відкрийте чат", name))
-                .setAutoCancel(true).setContentIntent(open).setSilent(Quiet.active()).build()
+                .setContentText(if (Prefs.notifLevel() > 1) L("Відкрийте Dvoie, щоб побачити") else if (list.size > 1) L("{0}: {1} капсули — відкрийте чат", Prefs.shown(name), list.size) else L("Від {0} — відкрийте чат", Prefs.shown(name)))
+                .setAutoCancel(true).setContentIntent(open).setSilent(Quiet.active() || Prefs.isMuted(chatId)).build()
             try { NotificationManagerCompat.from(ctx).notify(("cap$chatId").hashCode(), n) } catch (_: SecurityException) {}
         }
     }
@@ -235,7 +231,7 @@ fun CapsuleDialog(onDismiss: () -> Unit, onPick: (Long) -> Unit) {
                     }) { Text(L("Далі")) }
                 },
                 dismissButton = { TextButton(onDismiss) { Text(L("Скасувати")) } }
-            ) { DatePicker(st) }
+            ) { HideWhenLocked(); DatePicker(st) }
         }
         else -> {
             val d = day ?: return

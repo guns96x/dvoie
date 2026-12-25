@@ -35,7 +35,7 @@ object ListenQueue {
 
     fun ready(m: Msg) = PlaySoon.ready(m) && File(m.localPath!!).exists()
     /** Файл уже не дістати: немає ні на телефоні, ні в хмарі. */
-    fun gone(m: Msg, lost: Set<String>) = !ready(m) && (m.id in lost || m.remotePath == null || m.mediaKey == null)
+    fun gone(m: Msg, lost: Set<String>) = !ready(m) && (m.dl == ua.dvoie.chat.data.Space.GONE || m.id in lost || m.remotePath == null || m.mediaKey == null)
 
     /** Грати [list] підряд, починаючи з [from]. */
     fun start(list: List<String>, from: String) { ids = list; run(list.indexOf(from), first = true) }

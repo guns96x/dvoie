@@ -122,7 +122,7 @@ fun ActivityBar(chatId: String, peerName: String) {
 private fun TrackSheet(t: Music.Track, peerName: String, onDismiss: () -> Unit) {
     val c = LocalChat.current
     val ctx = LocalContext.current
-    ua.dvoie.chat.ui.GlassSheet(onDismissRequest = onDismiss, containerColor = c.card) {
+    ua.dvoie.chat.ui.GlassSheet(onDismissRequest = onDismiss, containerColor = c.card, scroll = true) {
         Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 24.dp, vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Cover(t, 200.dp)
             Spacer(Modifier.height(18.dp))
@@ -142,7 +142,7 @@ private fun GameSheet(g: Music.Track, peerName: String, onDismiss: () -> Unit) {
     val c = LocalChat.current
     val ctx = LocalContext.current
     val installed = remember(g.pkg) { ctx.packageManager.getLaunchIntentForPackage(g.pkg) != null }
-    ua.dvoie.chat.ui.GlassSheet(onDismissRequest = onDismiss, containerColor = c.card) {
+    ua.dvoie.chat.ui.GlassSheet(onDismissRequest = onDismiss, containerColor = c.card, scroll = true) {
         Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 24.dp, vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Cover(g, 120.dp, game = true)
             Spacer(Modifier.height(16.dp))

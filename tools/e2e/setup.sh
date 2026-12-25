@@ -19,8 +19,8 @@ if [ "$1" != "--no-build" ]; then
 fi
 # Сервер — з чистого аркуша: старий профіль на ньому + новий вхід = для решти «людина перевстановила застосунок»,
 # захист чекає на згоду, і листування стоїть (22.12.2026 так пішло 17 хв)
-curl -sf --retry 4 --retry-delay 2 --retry-all-errors -X DELETE "http://127.0.0.1:${FS_PORT:-8080}/emulator/v1/projects/dvoie-chat-1611/databases/(default)/documents" || { echo "локальний сервер не відповідає"; exit 1; }
-declare -A NAME=([0]=alice [10]=bob [11]=cat)
+[ -n "${E2E_KEEP:-}" ] || curl -sf --retry 4 --retry-delay 2 --retry-all-errors -X DELETE "http://127.0.0.1:${FS_PORT:-8080}/emulator/v1/projects/dvoie-chat-1611/databases/(default)/documents" || { echo "локальний сервер не відповідає"; exit 1; }
+L="${E2E_LANE:-}"; declare -A NAME=([0]=alice$L [10]=bob$L [11]=cat$L)   # друга смуга (lanes.sh) — інші люди
 # Заснулий емулятор (екран вимкнено) — Doze блокує мережу застосункам: «Failed to connect to /10.0.2.2:9099»
 adb shell svc power stayon true; adb shell input keyevent KEYCODE_WAKEUP; adb shell dumpsys deviceidle disable >/dev/null
 for u in 0 10 11; do
@@ -48,4 +48,4 @@ for u in 10 11 0; do   # вхід — лише для поточного кор�
   adb shell am force-stop --user $u $PKG
 done
 adb shell am switch-user 0
-echo "готово: alice(0), bob(10), cat(11) на локальному сервері"
+echo "готово: alice$L(0), bob$L(10), cat$L(11) на локальному сервері"

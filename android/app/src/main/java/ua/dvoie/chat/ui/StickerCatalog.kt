@@ -88,15 +88,18 @@ object StickerCatalog {
         }
     }
 
-    fun installed(ctx: Context, p: Pack) = StickerStore.packs(ctx).any { it.name == p.packName }
+    /** Увесь набір на телефоні. Перерваний посередині — ще ні: «Додати» докачає решту. */
+    fun installed(ctx: Context, p: Pack) = StickerStore.packs(ctx).firstOrNull { it.name == p.packName }?.let { it.stickers.size >= p.items.size } == true
 
     /** Завантажити набір на телефон. [progress] — скільки стікерів уже є. Повертає назву набору (або null — не вдалося). */
-    suspend fun install(ctx: Context, p: Pack, progress: (Int) -> Unit): String? = withContext(Dispatchers.IO) {
+    suspend fun install(ctx: Context, p: Pack, get: (String) -> ByteArray = { fetch(it, 500_000) }, progress: (Int) -> Unit): String? = withContext(Dispatchers.IO) {
         if (installed(ctx, p)) return@withContext p.packName
-        val name = MyStickers.create(ctx, p.title, fixed = p.packName)
-        var n = 0
+        val have = StickerStore.packs(ctx).firstOrNull { it.name == p.packName }?.stickers.orEmpty().map { it.id }.toSet()
+        val name = if (have.isEmpty()) MyStickers.create(ctx, p.title, fixed = p.packName) else p.packName
+        var n = have.size
         for (it in p.items) {
-            val ok = runCatching { MyStickers.addLottie(ctx, name, fetch(it.url, 500_000), it.emoji, id = it.cp) }.getOrDefault(false)
+            if (it.cp in have) continue
+            val ok = runCatching { MyStickers.addLottie(ctx, name, get(it.url), it.emoji, id = it.cp) }.getOrDefault(false)
             if (ok) { n++; withContext(Dispatchers.Main) { progress(n) } }
         }
         if (n == 0) { MyStickers.delete(ctx, name); null } else name

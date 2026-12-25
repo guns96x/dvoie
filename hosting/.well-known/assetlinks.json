@@ -1,0 +1,12 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "ua.dvoie.chat",
+      "sha256_cert_fingerprints": [
+        "D8:61:3D:E1:FE:02:D9:E6:67:A7:28:41:21:D5:03:54:41:7F:02:D6:47:29:28:73:2E:2D:3F:9D:40:71:76:C5"
+      ]
+    }
+  }
+]

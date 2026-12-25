@@ -1,5 +1,10 @@
 package ua.dvoie.chat.ui
 
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import ua.dvoie.chat.L
 
 import android.Manifest
@@ -87,24 +92,26 @@ fun ProfileHeader(
     var camUri by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<Uri?>(null) }
     val pager = rememberPagerState { photos.size.coerceAtLeast(1) }
 
+    val app = ctx.applicationContext
     fun upload(u: Uri) {
         busy = true
-        scope.launch {
-            val ok = Repo.setAvatar(u)
+        // не в межах екрана: вийшли з профілю, поки вантажиться, — і фото мовчки не змінювалось
+        Repo.scope.launch(kotlinx.coroutines.Dispatchers.Main) {
+            val ok = runCatching { Repo.setAvatar(u) }.getOrDefault(false)
             busy = false
-            if (!ok) android.widget.Toast.makeText(ctx, L("Не вдалося оновити фото"), android.widget.Toast.LENGTH_SHORT).show()
-            else pager.scrollToPage(0)
+            if (!ok) android.widget.Toast.makeText(app, L("Не вдалося оновити фото"), android.widget.Toast.LENGTH_LONG).show()
+            else scope.launch { pager.scrollToPage(0) }
         }
     }
     val gallery = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { it?.let(::upload) }
     val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok -> if (ok) camUri?.let(::upload) }
-    val camPerm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok -> if (ok) camUri?.let { camera.launch(it) } }
+    val camPerm = rememberAsk(L("Щоб зняти фото, потрібен доступ до камери")) { camUri?.let { camera.launch(it) } }
     fun shoot() {
         val f = File(File(ctx.cacheDir, "camera").apply { mkdirs() }, "avatar_${System.currentTimeMillis()}.jpg")
         val u = FileProvider.getUriForFile(ctx, ctx.packageName + ".files", f)
         camUri = u
         if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) camera.launch(u)
-        else camPerm.launch(Manifest.permission.CAMERA)
+        else camPerm(listOf(Manifest.permission.CAMERA))
     }
 
     val canExpand = photos.isNotEmpty()
@@ -120,7 +127,9 @@ fun ProfileHeader(
                 onClick = {
                     menu = false
                     val url = photos.getOrNull(if (expanded) pager.currentPage else 0) ?: return@DropdownMenuItem
-                    scope.launch { Repo.removeAvatar(url) }
+                    Repo.scope.launch(kotlinx.coroutines.Dispatchers.Main) {
+                        if (!runCatching { Repo.removeAvatar(url) }.getOrDefault(false)) android.widget.Toast.makeText(app, L("Не вдалося прибрати фото: немає зв'язку"), android.widget.Toast.LENGTH_LONG).show()
+                    }
                 })
         }
     }
@@ -129,9 +138,11 @@ fun ProfileHeader(
         if (expanded && canExpand) {
             // Розгорнута карусель фото
             Box(Modifier.fillMaxWidth().aspectRatio(1f)) {
-                HorizontalPager(pager, Modifier.fillMaxSize()) { i ->
+                var trying by remember { mutableStateOf(false) }   // притримали — приміряємо аватарку
+                HorizontalPager(pager, Modifier.fillMaxSize(), userScrollEnabled = !trying) { i ->
                     AsyncImage(photos[i], null, contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize().clickable { expanded = false })
+                        modifier = Modifier.fillMaxSize().pointerInput(Unit) { awaitEachGesture { awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial); try { do { val e = awaitPointerEvent(PointerEventPass.Initial) } while (e.changes.any { it.pressed }) } finally { trying = false } } }
+                            .combinedClickable(onLongClickLabel = L("Приміряти аватарку"), onLongClick = { trying = true; Haptic.threshold(view) }, onClick = { expanded = false }))
                 }
                 Box(Modifier.fillMaxWidth().height(110.dp).background(Brush.verticalGradient(listOf(Color(0x99000000), Color.Transparent))))
                 Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(130.dp)
@@ -149,6 +160,7 @@ fun ProfileHeader(
                     Text(name, color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.SemiBold, fontFamily = LocalDisplayFont.current)
                     if (sub.isNotBlank()) Text(sub, color = Color.White.copy(alpha = 0.85f), fontSize = 14.sp)
                 }
+                TryAvatar(trying, name, photos.getOrNull(pager.currentPage), seed)
             }
         } else {
             // Компактно: кругла аватарка з ім'ям

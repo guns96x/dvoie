@@ -30,8 +30,10 @@ import ua.dvoie.chat.data.Repo
 object Geo {
     data class Live(val lat: Double, val lng: Double, val acc: Float, val ts: Long, val until: Long)
 
-    fun init(ctx: Context) {
-        // MapLibre Native (BSD-2-Clause): векторна мапа; ініціалізація — до першої MapView
+    private var mapReady = false
+    /** MapLibre Native (BSD-2-Clause), векторна мапа: вмикаємо перед першою MapView, а не на старті — раніше її бібліотека вантажилась щоразу, навіть заради одного сповіщення. */
+    fun mapInit(ctx: Context) {
+        if (mapReady) return; mapReady = true
         runCatching {
             org.maplibre.android.MapLibre.getInstance(ctx)
             // без докладного журналу запитів (у ньому — адреси плиток із ключем)
@@ -42,6 +44,12 @@ object Geo {
     fun hasPermission(ctx: Context) =
         ContextCompat.checkSelfPermission(ctx, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
             ContextCompat.checkSelfPermission(ctx, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+
+    /** Чи ввімкнено геопозицію на самому телефоні (перемикач у шторці, а не дозвіл застосунку). Вимкнено — місця не дочекатись ніколи. */
+    fun enabled(ctx: Context): Boolean = runCatching { androidx.core.location.LocationManagerCompat.isLocationEnabled(ctx.getSystemService(android.location.LocationManager::class.java)) }.getOrDefault(true)
+    /** Скільки тому виміряно. Запасне «останнє відоме» місце може бути вчорашнім — надсилати його мовчки як «де я» не можна. */
+    fun age(l: Location): Long = ((android.os.SystemClock.elapsedRealtimeNanos() - l.elapsedRealtimeNanos) / 1_000_000L).coerceAtLeast(0L)
+    const val STALE = 3 * 60_000L
 
     /** Останнє відоме місце — без увімкнення GPS (може бути null або давнє). */
     @SuppressLint("MissingPermission")

@@ -1,0 +1,9 @@
+<!-- Як «Вікно» виглядає в переліку віджетів (до Android 12; далі — window_preview у res/layout) -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="160dp" android:height="160dp" android:viewportWidth="160" android:viewportHeight="160">
+    <path android:fillColor="#FF2A2350" android:pathData="M26 0h108a26 26 0 0 1 26 26v108a26 26 0 0 1-26 26h-108a26 26 0 0 1-26-26v-108a26 26 0 0 1 26-26z" />
+    <path android:fillColor="#FFFFC58A" android:pathData="M112 52a18 18 0 1 0 0.01 0z" />
+    <path android:fillColor="#FF5B4A9E" android:pathData="M0 116l38-44 30 30 26-22 66 50v4a26 26 0 0 1-26 26h-108a26 26 0 0 1-26-26z" />
+    <path android:fillColor="#FF3C3174" android:pathData="M0 134l54-30 40 22 34-14 32 18v4a26 26 0 0 1-26 26h-108a26 26 0 0 1-26-26z" />
+    <path android:fillColor="#FFFFFFFF" android:pathData="M16 128h52a3 3 0 0 1 0 6h-52a3 3 0 0 1 0-6zM16 141h34a2.5 2.5 0 0 1 0 5h-34a2.5 2.5 0 0 1 0-5z" />
+    <path android:fillColor="#FFFF7FB2" android:pathData="M137.500 134.800c2.200-2.100 4.500-4.700 4.500-8.100a8.200 8.200 0 0 0-8.200-8.200c-2.600 0-4.500 0.700-6.700 3-2.200-2.300-4.100-3-6.700-3a8.200 8.200 0 0 0-8.200 8.200c0 3.400 2.200 6 4.500 8.100l10.400 10.400z" />
+</vector>

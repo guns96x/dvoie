@@ -54,8 +54,20 @@ class MeshCryptoTest {
     @Test fun sanity() {
         val env = MeshCrypto.build("msg-123456789", now + MeshCrypto.DAY, "kid-abcdefgh", relay, pair, header, now)
         assertFalse("прострочене", MeshCrypto.sane(env, now + 2 * MeshCrypto.DAY))
-        assertFalse("забагато стрибків", MeshCrypto.sane(JSONObject(env.toString()).put("h", 17), now))
+        assertFalse("забагато стрибків", MeshCrypto.sane(JSONObject(env.toString()).put("h", MeshCrypto.MAX_HOPS + 1), now))
         assertFalse("поганий id", MeshCrypto.sane(JSONObject(env.toString()).put("i", "../x"), now))
         assertNotEquals(MeshCrypto.tag(pair, 1), MeshCrypto.tag(pair, 2))
+    }
+
+    /** «Дійшло до інтернету» й «адресат отримав» — різні токени: сервер другого не видасть, а носій не сплутає одне з іншим. */
+    @org.junit.Test fun twoKindsOfReceipts() {
+        val ck = MeshCrypto.random(32); val a = MeshCrypto.ackToken(ck); val g = MeshCrypto.gotToken(ck)
+        org.junit.Assert.assertNotEquals(a, g); org.junit.Assert.assertTrue(MeshCrypto.ackValid(MeshCrypto.commit(g), g)); org.junit.Assert.assertFalse(MeshCrypto.ackValid(MeshCrypto.commit(g), a))
+        val pk = MeshCrypto.random(32); val now = 1_800_000_000_000L
+        val e = MeshCrypto.build("0123456789abcdef", now + MeshCrypto.DAY, "kid_kid_kid", MeshCrypto.random(32), pk, org.json.JSONObject().put("chat", "a_b"), now)
+        val o = MeshCrypto.openDirect(e, pk)!!
+        org.junit.Assert.assertTrue(MeshCrypto.ackValid(e.getString("g"), o.got) && MeshCrypto.ackValid(e.getString("a"), o.ack) && !MeshCrypto.ackValid(e.getString("g"), o.ack))
+        org.junit.Assert.assertTrue("старий конверт без g — теж придатний", MeshCrypto.sane(org.json.JSONObject(e.toString()).apply { remove("g") }, now))
+        org.junit.Assert.assertTrue("довгий ланцюжок", MeshCrypto.sane(e.put("h", 60), now))
     }
 }

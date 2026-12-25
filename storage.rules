@@ -8,7 +8,8 @@ service firebase.storage {
         return request.auth != null && request.auth.uid in chatId.split('_');
       }
       allow read, delete: if isMember();
-      allow create: if isMember() && request.resource.size < 200 * 1024 * 1024;
+      // resource == null — файл ще не існує: чужий чи вже надісланий не переписати (docs/CHECK.md, напад на сервер)
+      allow create: if isMember() && resource == null && request.resource.size < 200 * 1024 * 1024;
       allow update: if false;
     }
     // Зашифровані медіа груп: читають і вивантажують учасники (склад — з документа групи у Firestore).
@@ -19,7 +20,8 @@ service firebase.storage {
           && request.auth.uid in firestore.get(/databases/(default)/documents/groups/$(gid)).data.members;
       }
       allow read: if inGroup();
-      allow create: if inGroup() && request.resource.size < 200 * 1024 * 1024;
+      // resource == null — файл ще не існує: чужий чи вже надісланий не переписати (docs/CHECK.md, напад на сервер)
+      allow create: if inGroup() && resource == null && request.resource.size < 200 * 1024 * 1024;
       allow update, delete: if false;
     }
     // Аватарки: бачать усі, хто увійшов; змінює лише власник.

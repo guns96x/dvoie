@@ -118,6 +118,23 @@ class MigrationTest {
         }
     }
 
+    /** 16 → 17: стиснута копія, чітке на сервері, відбиток файла. */
+    @Test fun migrate16to17() {
+        helper.createDatabase(db, 16).use { d -> d.execSQL(MSG.format("1", "Лишаюсь")) }
+        helper.runMigrationsAndValidate(db, 17, true, *ALL_MIGRATIONS).use { d ->
+            d.query("SELECT text, lite, hq, fileHash FROM messages").use { c -> c.moveToFirst(); assertEquals("Лишаюсь", c.getString(0)); assertEquals(0, c.getInt(1)); assertTrue(c.isNull(2) && c.isNull(3)) }
+        }
+    }
+
+    /** 17 → 18: своє ім'я для людини, лічильник змін у давньому. */
+    @Test fun migrate17to18() {
+        helper.createDatabase(db, 17).use { d -> d.execSQL(MSG.format("1", "Лишаюсь")) }
+        helper.runMigrationsAndValidate(db, 18, true, *ALL_MIGRATIONS).use { d ->
+            d.query("SELECT text FROM messages").use { c -> c.moveToFirst(); assertEquals("Лишаюсь", c.getString(0)) }
+            d.query("SELECT alias FROM chats").use { c -> assertTrue(c.count == 0) }; d.query("SELECT chatId, floor, n FROM deep").use { c -> assertEquals(0, c.count) }
+        }
+    }
+
     /** Після всіх міграцій застосунок відкриває базу своїм кодом і читає повідомлення. */
     @Test fun appOpensMigratedDb() {
         helper.createDatabase(db, 12).use { d ->

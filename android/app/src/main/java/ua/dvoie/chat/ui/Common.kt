@@ -12,8 +12,13 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.staticCompositionLocalOf
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -24,6 +29,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import java.text.SimpleDateFormat
@@ -230,20 +236,50 @@ private val avatarGradients = listOf(
     listOf(Color(0xFFFFD86B), Color(0xFFFFA63D)),
 )
 
-fun initials(name: String): String =
-    name.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }.take(2)
-        .joinToString("") { it.first().uppercase() }.ifEmpty { "?" }
+/**
+ * Розмір напису в рамці сталого розміру (шапка, нижня панель, вкладка, літери на обличчі): росте разом зі шрифтом телефона, але не більш як у [max] разів.
+ * Без межі на шрифті 200 % напис обрізався рамкою — саме в тих, кому великі літери найпотрібніші.
+ */
+@Composable
+internal fun spUpTo(size: Float, max: Float): androidx.compose.ui.unit.TextUnit = with(androidx.compose.ui.platform.LocalDensity.current) {
+    val most = (size * max).dp
+    if (size.sp.toDp() > most) most.toSp() else size.sp
+}
+/** Повідомлення — з вибраним розміром тексту ([Prefs.chatScale]); значки, поля й фото лишаються, які були. */
+@Composable
+internal fun ChatText(content: @Composable () -> Unit) {
+    val k = Prefs.chatScale.floatValue; val d = androidx.compose.ui.platform.LocalDensity.current
+    if (k == 1f) content() else androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalDensity provides remember(d.density, d.fontScale, k) { androidx.compose.ui.unit.Density(d.density, d.fontScale * k) }, content = content)
+}
+/** Підказка в однорядковому полі: довга — з «…», а не на два рядки, з яких видно півтора. */
+@Composable
+internal fun Hint(text: String, size: Float, color: Color) = Text(text, color = color, fontSize = size.sp, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+/** Одним рядком і цілком: не вміщується — дрібнішає від [size] до [least], і лише далі «…». */
+@Composable
+internal fun FitText(text: String, size: Float, least: Float, max: Float, style: androidx.compose.ui.text.TextStyle, modifier: Modifier = Modifier) = androidx.compose.foundation.text.BasicText(
+    text, modifier, style = style, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+    autoSize = androidx.compose.foundation.text.TextAutoSize.StepBased(minFontSize = spUpTo(least, 1f), maxFontSize = spUpTo(size, max), stepSize = 0.5.sp))
+
+/** Дві перші літери імені. Емодзі — це два знаки поспіль, і «перший» із них — пів значка: слова без літер пропускаємо, а саме емодзі показуємо цілим. */
+fun initials(name: String): String {
+    val words = name.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
+    val first = { w: String -> String(Character.toChars(w.codePointAt(0))).uppercase() }
+    return words.filter { it.first().isLetterOrDigit() }.take(2).ifEmpty { words.take(1) }.joinToString("", transform = first).ifEmpty { "?" }
+}
 
 @Composable
 fun Avatar(name: String, photo: String?, seed: String, size: Dp, modifier: Modifier = Modifier, online: Boolean = false) {
     val c = LocalChat.current
     // У стилях (Бурбон, Папір, Тактичний…) яскраві «цукеркові» кольори випадали з палітри — приглушуємо їх
     // до тону стилю (колір своїх бульбашок), лишаючи відтінок, щоб люди відрізнялись. В «Аврорі» — як були.
-    val g0 = avatarGradients[Math.floorMod(seed.hashCode(), avatarGradients.size)]
-    val g = if (c.look == null) g0 else g0.map { androidx.compose.ui.graphics.lerp(c.bubbleOut, it, 0.38f) }
+    val g = remember(seed, c.look, c.bubbleOut) {
+        val g0 = avatarGradients[Math.floorMod(seed.hashCode(), avatarGradients.size)]
+        if (c.look == null) g0 else g0.map { androidx.compose.ui.graphics.lerp(c.bubbleOut, it, 0.38f) }
+    }
+    val letters = remember(name) { initials(name) }
     Box(modifier.size(size)) {
         Box(Modifier.size(size).clip(CircleShape).background(Brush.linearGradient(g)), contentAlignment = Alignment.Center) {
-            Text(initials(name), color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = (size.value * 0.36f).sp)
+            spUpTo(size.value * 0.36f, 1f).let { Text(letters, color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = it, lineHeight = it, maxLines = 1, softWrap = false) }   // кружечок сталий — і літери теж
             if (!photo.isNullOrEmpty()) {
                 AsyncImage(photo, null, Modifier.size(size).clip(CircleShape), contentScale = ContentScale.Crop)
             }
@@ -272,11 +308,48 @@ fun dayLower(s: String): String = if (ua.dvoie.chat.I18n.lang == "uk") s.lowerca
 
 fun timeOf(ts: Long): String = java.time.Instant.ofEpochMilli(ts).atZone(java.time.ZoneId.systemDefault()).format(hm)
 
-fun sameDay(a: Long, b: Long): Boolean {
-    val ca = Calendar.getInstance().apply { timeInMillis = a }
-    val cb = Calendar.getInstance().apply { timeInMillis = b }
-    return ca.get(Calendar.YEAR) == cb.get(Calendar.YEAR) && ca.get(Calendar.DAY_OF_YEAR) == cb.get(Calendar.DAY_OF_YEAR)
+/** Номер місцевої доби. Без календарів: про «той самий день» кожен рядок чату питає кілька разів, а календар — це десяток об'єктів щоразу. */
+internal fun dayNo(ts: Long): Long = Math.floorDiv(ts + java.util.TimeZone.getDefault().getOffset(ts), 86_400_000L)
+fun sameDay(a: Long, b: Long): Boolean = dayNo(a) == dayNo(b)
+
+/**
+ * Значення одного ключа зі спільної мапи (хто в мережі, хід завантаження…). Екран перебудовується, лише коли змінилось саме воно:
+ * підписані на цілу мапу, усі бульбашки перемальовувались на кожен відсоток чужого файла.
+ */
+/** Екран не гасне, поки [on]: запис, рація, перегляд відео. Лічильник — причин буває кілька водночас, і перша, що скінчилась, не гасить екран решті. */
+@Composable
+internal fun KeepScreen(on: Boolean) {
+    val v = androidx.compose.ui.platform.LocalView.current
+    androidx.compose.runtime.DisposableEffect(v, on) {
+        if (on) { keepers[v] = (keepers[v] ?: 0) + 1; v.keepScreenOn = true }
+        onDispose { if (on) { val n = (keepers[v] ?: 1) - 1; if (n > 0) keepers[v] = n else { keepers.remove(v); v.keepScreenOn = false } } }
+    }
 }
+private val keepers = java.util.WeakHashMap<android.view.View, Int>()
+
+/**
+ * Попросити дозвіл і не мовчати, якщо відмовили: [why] — навіщо він. Система вже не питає (відмовили двічі: відповідь приходить миттєво) —
+ * відкриваємо налаштування застосунку. Раніше кнопка камери чи мікрофона після відмови просто нічого не робила.
+ */
+@Composable
+internal fun rememberAsk(why: String, onOk: () -> Unit = {}): (List<String>) -> Unit {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val at = remember { longArrayOf(0L) }
+    val ok by androidx.compose.runtime.rememberUpdatedState(onOk); val say by androidx.compose.runtime.rememberUpdatedState(why)
+    val l = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestMultiplePermissions()) { res ->
+        if (res.isEmpty()) return@rememberLauncherForActivityResult   // запит перервали — це не відмова
+        if (res.values.all { it }) { ok(); return@rememberLauncherForActivityResult }
+        android.widget.Toast.makeText(ctx, say, android.widget.Toast.LENGTH_LONG).show()
+        if (android.os.SystemClock.elapsedRealtime() - at[0] < 400) runCatching {
+            ctx.startActivity(android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.fromParts("package", ctx.packageName, null)).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+        }
+    }
+    return remember(l) { { p: List<String> -> at[0] = android.os.SystemClock.elapsedRealtime(); l.launch(p.toTypedArray()) } }
+}
+
+@Composable
+internal fun <K, V> kotlinx.coroutines.flow.StateFlow<Map<K, V>>.at(key: K): V? =
+    remember(this, key) { map { it[key] }.distinctUntilChanged() }.collectAsState(initial = value[key]).value
 
 fun listTime(ts: Long): String {
     val now = System.currentTimeMillis()
@@ -291,7 +364,7 @@ fun dayLabel(ts: Long): String {
     val now = System.currentTimeMillis()
     return when {
         sameDay(ts, now) -> L("Сьогодні")
-        sameDay(ts, now - 86_400_000L) -> L("Вчора")
+        dayNo(ts) == dayNo(now) - 1 -> L("Вчора")   // не «24 години тому»: у добу переведення годинника це різне
         Calendar.getInstance().apply { timeInMillis = ts }.get(Calendar.YEAR) ==
             Calendar.getInstance().get(Calendar.YEAR) -> fmtDate("d MMMM", ts)
         else -> fmtDate("d MMMM yyyy", ts)
@@ -309,13 +382,18 @@ fun lastSeenText(online: Boolean, lastSeen: Long): String = when {
 
 fun durText(ms: Long): String {
     val s = ms / 1000
-    return "%d:%02d".format(s / 60, s % 60)
+    return if (s < 3600) "%d:%02d".format(s / 60, s % 60) else "%d:%02d:%02d".format(s / 3600, s / 60 % 60, s % 60)
 }
+
+/** «1 повідомлення», «2 повідомлення», «5 повідомлень». */
+internal fun plural(n: Long, one: String, few: String, many: String): String { val a = n % 10; val b = n % 100
+    return "$n " + when { a == 1L && b != 11L -> one; a in 2..4 && b !in 12..14 -> few; else -> many } }
 
 fun sizeText(b: Long): String = when {
     b < 1024 -> L("{0} Б", b)
     b < 1024 * 1024 -> L("%.1f КБ").format(b / 1024f)
-    else -> L("%.1f МБ").format(b / 1048576f)
+    b < 1L shl 30 -> L("%.1f МБ").format(b / 1048576f)
+    else -> L("%.1f ГБ").format(b / 1073741824f)
 }
 
 /**

@@ -59,7 +59,8 @@ import kotlin.math.roundToInt
  * вантажаться в пам'ять наперед — поки гортаєш, наступні бульбашки вже готові.
  */
 object MediaPrefetch {
-    private val thumbs = android.util.LruCache<String, ImageBitmap>(300)
+    // 12 МБ, а не «300 штук»: штука буває від 40 до 260 КБ, і разом виходило до 78 МБ
+    private val thumbs = object : android.util.LruCache<String, ImageBitmap>(12 shl 20) { override fun sizeOf(key: String, value: ImageBitmap) = value.width * value.height * 4 }
     private val queued = java.util.Collections.synchronizedSet(HashSet<String>())
 
     fun clear() { thumbs.evictAll(); queued.clear() }
@@ -128,7 +129,7 @@ fun PrefetchMedia(listState: LazyListState, feed: ua.dvoie.chat.data.Albums.Feed
 @Composable
 fun BoxScope.DateScrubber(
     listState: LazyListState, msgs: List<Msg>, itemOffset: Int,
-    top: Dp, bottom: () -> Int,
+    top: Dp, bottom: () -> Int, speed: ScrollSpeed,
 ) {
     if (msgs.size < 40) return
     val c = LocalChat.current
@@ -137,36 +138,36 @@ fun BoxScope.DateScrubber(
     val scope = rememberCoroutineScope()
     var dragging by remember { mutableStateOf(false) }
     var dragFrac by remember { mutableFloatStateOf(0f) }
+    androidx.compose.runtime.DisposableEffect(dragging) { speed.scrub = dragging; onDispose { speed.scrub = false } }
     var areaH by remember { mutableFloatStateOf(1f) }
     var visible by remember { mutableStateOf(false) }
     LaunchedEffect(listState.isScrollInProgress, dragging) {
         if (listState.isScrollInProgress || dragging) visible = true else { delay(1500); visible = false }
     }
-    val alpha by animateFloatAsState(if (visible) 1f else 0f, tween(220), label = "scrub")
+    val alpha = animateFloatAsState(if (visible) 1f else 0f, tween(220), label = "scrub")
+    val seen by remember { androidx.compose.runtime.derivedStateOf { alpha.value > 0.01f } }
     val n = msgs.size
     val handlePx = with(dens) { 46.dp.toPx() }
+    // Місце ручки читає лише розкладка: раніше бігунок перебудовувався на кожному повідомленні під час гортання.
     // 0 — найновіше (низ), 1 — найстаріше (верх): стрічка перевернута
-    val frac = if (dragging) dragFrac else (listState.firstVisibleItemIndex - itemOffset).coerceIn(0, n - 1) / (n - 1f)
-    val idx = (frac * (n - 1)).roundToInt().coerceIn(0, n - 1)
-    val label = remember(idx, n) { dayLabel(msgs[idx].ts) }
-    var lastLabel by remember { mutableStateOf("") }
-    LaunchedEffect(label) { if (dragging && lastLabel.isNotEmpty() && label != lastLabel) Haptic.tick(view); lastLabel = label }
-    val y = ((1f - frac) * (areaH - handlePx)).roundToInt().coerceAtLeast(0)
+    val count by rememberUpdatedState(n); val skip by rememberUpdatedState(itemOffset)
+    val frac = remember { { if (dragging) dragFrac else (listState.firstVisibleItemIndex - skip).coerceIn(0, count - 1) / (count - 1f) } }
+    val y = { ((1f - frac()) * (areaH - handlePx)).roundToInt().coerceAtLeast(0) }
+    // біля найновіших ручка не потрібна: нове повідомлення саме зсуває стрічку, і вона накривала б його край
+    val away by remember { androidx.compose.runtime.derivedStateOf { listState.firstVisibleItemIndex > skip + 3 } }
 
     // Дотик ловить лише сама ручка (40×70 dp) і лише поки її видно: смуга на всю висоту забирала дотики праворуч від повідомлень —
     // у довгих чатах там не відкривалось меню й не виділялось
-    val from by rememberUpdatedState(frac)
     Box(
         Modifier.align(Alignment.TopEnd).padBottom(bottom, 8.dp).padding(top = top + 8.dp).width(40.dp).fillMaxHeight()
             .onSizeChanged { areaH = it.height.toFloat() }
     ) {
-        // біля найновіших ручка не потрібна: нове повідомлення саме зсуває стрічку, і вона накривала б його край
-        if (alpha > 0.01f && (dragging || listState.firstVisibleItemIndex > itemOffset + 3)) Box(
-            Modifier.align(Alignment.TopEnd).offset { IntOffset(0, y - 12.dp.roundToPx()) }.size(width = 40.dp, height = 70.dp)
-                .graphicsLayer { this.alpha = alpha }
+        if (seen && (dragging || away)) Box(
+            Modifier.align(Alignment.TopEnd).offset { IntOffset(0, y() - 12.dp.roundToPx()) }.size(width = 40.dp, height = 70.dp)
+                .graphicsLayer { this.alpha = alpha.value }
                 .pointerInput(n, itemOffset) {
                     detectVerticalDragGestures(
-                        onDragStart = { dragFrac = from; dragging = true },
+                        onDragStart = { dragFrac = frac(); dragging = true },
                         onDragEnd = { dragging = false }, onDragCancel = { dragging = false },
                     ) { ch, dy ->
                         ch.consume()
@@ -181,12 +182,18 @@ fun BoxScope.DateScrubber(
         }
     }
     // Дата поруч із ручкою, поки тягнеш
-    if (dragging) Text(
-        label + "  ·  " + timeOf(msgs[idx].ts), color = c.text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
-        modifier = Modifier.align(Alignment.TopEnd)
-            .padding(top = top + 8.dp, end = 52.dp)
-            .offset { IntOffset(0, y + 6.dp.roundToPx()) }
-            .glass(Rd.s, strong = true, depth = 10.dp, opaque = true)
-            .padding(horizontal = 14.dp, vertical = 7.dp)
-    )
+    if (dragging) {
+        val idx = (dragFrac * (n - 1)).roundToInt().coerceIn(0, n - 1)
+        val label = remember(idx, n) { dayLabel(msgs[idx].ts) }
+        var last by remember { mutableStateOf(label) }
+        LaunchedEffect(label) { if (label != last) Haptic.tick(view); last = label }
+        Text(
+            label + "  ·  " + timeOf(msgs[idx].ts), color = c.text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
+            modifier = Modifier.align(Alignment.TopEnd)
+                .padding(top = top + 8.dp, end = 52.dp)
+                .offset { IntOffset(0, y() + 6.dp.roundToPx()) }
+                .glass(Rd.s, strong = true, depth = 10.dp, opaque = true)
+                .padding(horizontal = 14.dp, vertical = 7.dp)
+        )
+    }
 }

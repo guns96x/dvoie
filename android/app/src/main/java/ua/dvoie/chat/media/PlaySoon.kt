@@ -20,7 +20,7 @@ object PlaySoon {
     var wanted by mutableStateOf<String?>(null); private set
     private var at = 0L
 
-    fun can(m: Msg) = m.type in KINDS && !m.once && m.openAt <= System.currentTimeMillis() && !ready(m) && m.remotePath != null && m.mediaKey != null
+    fun can(m: Msg) = m.type in KINDS && !m.once && m.openAt <= System.currentTimeMillis() && !ready(m) && m.dl != ua.dvoie.chat.data.Space.GONE && m.remotePath != null && m.mediaKey != null
     fun ready(m: Msg) = m.localPath != null && m.dl == 0
 
     /** Дотик по ще не завантаженому; вдруге — передумали. */

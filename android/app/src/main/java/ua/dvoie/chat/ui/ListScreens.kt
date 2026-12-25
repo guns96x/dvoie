@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -33,6 +34,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -80,6 +82,8 @@ import androidx.navigation.NavController
 import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
@@ -113,7 +117,7 @@ fun TopBar(
         Box(Modifier.weight(1f)) {
             androidx.compose.runtime.CompositionLocalProvider(
                 androidx.compose.material3.LocalTextStyle provides androidx.compose.material3.LocalTextStyle.current.copy(
-                    fontSize = 20.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.3).sp, color = c.text, fontFamily = LocalDisplayFont.current)
+                    fontSize = spUpTo(20f, 1.25f), fontWeight = FontWeight.SemiBold, letterSpacing = (-0.3).sp, color = c.text, fontFamily = LocalDisplayFont.current)
             ) { title() }
         }
         actions()
@@ -123,7 +127,7 @@ fun TopBar(
 /** Шапка з текстовим заголовком — однакова на всіх другорядних екранах. */
 @Composable
 fun ScreenHeader(title: String, onBack: () -> Unit, actions: @Composable () -> Unit = {}) {
-    TopBar(title = { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis) }, onBack = onBack, actions = actions)
+    TopBar(title = { FitText(title, 20f, 15f, 1.25f, androidx.compose.material3.LocalTextStyle.current) }, onBack = onBack, actions = actions)
 }
 
 @Composable
@@ -138,36 +142,97 @@ internal fun StillTicks(status: Int, tint: Color, size: Int = 16) {
     }
 }
 
+/**
+ * Код під примусом чи основний код перемкнули базу — усі екрани заново, від списку чатів. Лише коли вона справді змінилась відтоді, як їх побудовано:
+ * раніше дивились, чи змінювалась вона колись за сеанс, і кожен поворот екрана викидав із чату разом із недописаною правкою, а дотик до сповіщення вів
+ * на список замість чату (24.12.2026).
+ */
+@Composable
+internal fun FollowBase(nav: NavController) {
+    val gen by Repo.dbGen.collectAsState()
+    var shown by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(Repo.base()) }
+    LaunchedEffect(gen) {
+        if (!Repo.sameBase(shown)) {
+            runCatching { nav.navigate("chats") { popUpTo(0) } }; shown = Repo.base()
+            // попередній екран ще згасає — замок відкриваємо, коли від нього нічого не лишилось
+            kotlinx.coroutines.withTimeoutOrNull(1_200) { nav.visibleEntries.first { it.size <= 1 && it.lastOrNull()?.destination?.route == "chats" } }
+            androidx.compose.runtime.withFrameNanos { }
+        }
+        AppLock.turning.value = false
+    }
+}
+
+/**
+ * Останній показаний список: після «Назад» він на місці з першого кадру. Раніше на мить з'являлось «Почнімо розмову», ніби всі чати зникли.
+ * Лише для тієї самої бази: код під примусом відкриває іншу.
+ */
+internal object LastRows {
+    @Volatile private var of: Any? = null; @Volatile private var rows: List<ChatRow>? = null
+    fun get(dao: Any) = rows.takeIf { of === dao }
+    fun keep(dao: Any, r: List<ChatRow>) { rows = null; of = dao; rows = r }
+    fun clear() { of = null; rows = null }
+}
+
 @Composable
 fun ChatListScreen(nav: NavController) {
-    val all by remember(Repo.dao) { Repo.dao.chatRows() }.collectAsState(initial = emptyList())
+    val dao = Repo.dao
+    val loaded = remember(dao) { dao.chatRows() }.collectAsState(initial = LastRows.get(dao)).value   // null — ще читається
+    androidx.compose.runtime.SideEffect { if (loaded != null) { LastRows.keep(dao, loaded); Frames.ready("") } }
+    val goneNow = Prefs.gone.size; val all = remember(loaded, goneNow) { loaded.orEmpty().filter(Prefs::shown) }
+    LaunchedEffect(loaded) { loaded?.forEach { if (it.lastTs != null && it.chat.chatId in Prefs.gone) Prefs.setGone(it.chat.chatId, false) } }   // написали — чат знову звичайний
     // закріплені — вгорі, решта за часом
     val pins = Prefs.chatPins.toList()
     val rows = remember(all, pins) { if (pins.isEmpty()) all else all.sortedByDescending { it.chat.chatId in pins } }
     var peek by remember { mutableStateOf<String?>(null) }
     var muteFor by remember { mutableStateOf<String?>(null) }
-    var clearFor by remember { mutableStateOf<ChatRow?>(null) }
-    val typing by Repo.typing.collectAsState()
+    var clearFor by remember { mutableStateOf<ChatRow?>(null) }; var removeFor by remember { mutableStateOf<ChatRow?>(null) }
+    var link by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    if (link) MyLinkSheet { link = false }
+    var restore by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    if (restore) RestoreSheet { restore = false }
     val c = LocalChat.current
 
-    LaunchedEffect(Unit) { Repo.startSync() }
+    LaunchedEffect(Unit) { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { Repo.startSync() } }
     val sctx = LocalContext.current
     LaunchedEffect(rows.map { it.chat.chatId to it.chat.peerPhoto }) {
-        if (rows.isNotEmpty()) runCatching { Shortcuts.publish(sctx, rows.map { it.chat }) }
+        if (rows.isNotEmpty()) kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { Shortcuts.publish(sctx, rows.map { it.chat }) } }
     }
 
-    val presence by Repo.presence.collectAsState()
     val me = Firebase.auth.currentUser
     val ctx = LocalContext.current
     var askBattery by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) {
+    // Лише коли вже є з ким листуватись: новачка й так зустрічає запит на сповіщення, два вікна поспіль він закриває не читаючи
+    LaunchedEffect(rows.isNotEmpty()) {
+        if (rows.isEmpty()) return@LaunchedEffect
         val pm = ctx.getSystemService(PowerManager::class.java)
         val prefs = ctx.getSharedPreferences("app", android.content.Context.MODE_PRIVATE)
-        if (!pm.isIgnoringBatteryOptimizations(ctx.packageName) && !prefs.getBoolean("battery_asked", false)) {
+        // нічого не змінилось — нагадуємо ще раз за три дні, і на цьому все
+        val times = prefs.getInt("battery_times", if (prefs.getBoolean("battery_asked", false)) 1 else 0); val last = prefs.getLong("battery_at", 0L)
+        if (!pm.isIgnoringBatteryOptimizations(ctx.packageName) && times < 2 && System.currentTimeMillis() - last > 3 * 86_400_000L) {
             delay(1500); askBattery = true
-            prefs.edit().putBoolean("battery_asked", true).apply()
+            prefs.edit().putBoolean("battery_asked", true).putInt("battery_times", times + 1).putLong("battery_at", System.currentTimeMillis()).apply()
         }
     }
+
+    // до простого вигляду, а не після: там вікно не показувалось, хоч і рахувалось показаним, — і телефон мами міг тихо приспати Dvoie (25.12.2026)
+    if (askBattery) {
+        GlassDialog(
+            onDismissRequest = { askBattery = false },
+            containerColor = c.card,
+            title = { Text(L("Миттєві сповіщення")) },
+            text = { Text((if (ua.dvoie.chat.BuildConfig.PLAY) L("Відкриється сторінка Dvoie: виберіть «Акумулятор» → «Без обмежень».") + "\n\n" else "") + L("Щоб отримувати повідомлення одразу, навіть коли застосунок закрито, дозвольте Dvoie працювати без обмежень батареї.")) },
+            confirmButton = {
+                TextButton({
+                    askBattery = false
+                    runCatching { ctx.startActivity(batteryIntent(ctx)) }
+                }) { Text(L("Дозволити")) }
+            },
+            dismissButton = { TextButton({ askBattery = false }) { Text(L("Пізніше")) } }
+        )
+    }
+
+    var news by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }; NewsHost(nav, news) { news = false }
+    if (Prefs.simple.value) { SimpleHome(nav, rows, loaded != null) { link = true }; return }
 
     val drawer = androidx.compose.material3.rememberDrawerState(androidx.compose.material3.DrawerValue.Closed)
     val dscope = rememberCoroutineScope()
@@ -186,8 +251,8 @@ fun ChatListScreen(nav: NavController) {
     androidx.activity.compose.BackHandler(enabled = query != null && !drawer.isOpen) { query = null }
     val activeFilter = if (tab == 0 && query == null) filter else InboxFilter.ALL
     val term = query.orEmpty().trim().removePrefix("@")
-    val visibleRows = remember(rows, activeFilter, term) {
-        if (term.isNotEmpty()) rows.filter {
+    val visibleRows = remember(rows, loaded, activeFilter, term) {
+        if (term.isNotEmpty()) loaded.orEmpty().filter {   // і прибраний зі списку чат: шукають саме того, кого не видно
             it.chat.peerName.contains(term, ignoreCase = true) || it.chat.peerUsername.contains(term, ignoreCase = true)
         } else when (activeFilter) {
             InboxFilter.ALL -> rows
@@ -195,6 +260,8 @@ fun ChatListScreen(nav: NavController) {
             InboxFilter.GROUPS -> rows.filter { it.chat.isGroup }
         }
     }
+    val found = rememberFound(dao, if (tab == 0) term else "")
+    val byChat = remember(rows) { rows.associateBy { it.chat.chatId } }
     AuroraBackground(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize().statusBarsPadding()) {
             val meP by Repo.me.collectAsState()
@@ -233,11 +300,16 @@ fun ChatListScreen(nav: NavController) {
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).clip(CircleShape)
                         .background(c.card).focusRequester(focus).padding(horizontal = 20.dp, vertical = 12.dp),
                     decorationBox = { inner ->
-                        if (query.isNullOrEmpty()) Text(L("Ім’я або нікнейм у чатах"), color = c.secondary, fontSize = 17.sp)
+                        if (query.isNullOrEmpty()) Hint(L("Люди, групи, повідомлення"), 17f, c.secondary)
                         inner()
                     })
             } else if (tab == 0) InboxFilters(filter, rows.count { it.unread > 0 }) { filter = it }
             MiniPlayer { nav.navigate("chat/$it") }
+            if (query == null) CrashCard(nav)
+            if (query == null && tab == 0 && rows.isNotEmpty() && ua.dvoie.chat.data.Reports.ask.value == null) NewsCard { news = true }
+            if (query == null && rows.isNotEmpty()) NotifOffCard()
+            val calm = remember { !News.fresh.value }   // дві картки разом займали пів екрана: про копію нагадаємо, коли «Що нового» вже переглянуто
+            if (query == null && tab == 0) { ComeBackCard { restore = true }; if (calm) NoBackupCard { nav.navigate("settings/backup") } }
             // Обрані: швидкий доступ до розмов
             if (!c.scenic && query == null && filter == InboxFilter.ALL && tab == 0 && rows.size > 6) {
                 androidx.compose.foundation.lazy.LazyRow(
@@ -253,7 +325,7 @@ fun ChatListScreen(nav: NavController) {
                             Box(Modifier.size(62.dp).softShadow(CircleShape, 8.dp, Aurora.shadow(c)).clip(CircleShape).background(ring).padding(2.5.dp).clip(CircleShape)
                                 .background(Aurora.base(c)).padding(2.dp)) {
                                 Avatar(r.chat.peerName, r.chat.peerPhoto, r.chat.peerUid, 53.dp,
-                                    online = presence[r.chat.peerUid]?.online == true)
+                                    online = Repo.presence.at(r.chat.peerUid)?.online == true)
                             }
                             Spacer(Modifier.height(4.dp))
                             Text(r.chat.peerName.substringBefore(' '), fontSize = 12.sp, color = c.text,
@@ -266,10 +338,10 @@ fun ChatListScreen(nav: NavController) {
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 Box(Modifier.fillMaxSize().fadeBottom(WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 62.dp)) {
                     if (tab == 1) CallsTab(nav)
-                    else if (term.isNotEmpty() && visibleRows.isEmpty()) {
+                    else if (term.isNotEmpty() && visibleRows.isEmpty() && (term.length < 2 || found?.done == true && found.hits.none { it.chatId in byChat })) {
                         // угорі, а не по центру: центр закриває клавіатура
                         Column(Modifier.fillMaxWidth().padding(8.dp)) {
-                            Text(L("Чатів не знайдено"), color = c.secondary, modifier = Modifier.padding(12.dp))
+                            Text(L("Нічого не знайдено"), color = c.secondary, modifier = Modifier.padding(12.dp))
                             FindInDvoie(term) { Home.seed = term; nav.navigate("search") }
                         }
                     }
@@ -277,9 +349,10 @@ fun ChatListScreen(nav: NavController) {
                         Text(if (activeFilter == InboxFilter.UNREAD) L("Немає непрочитаних чатів") else L("Тут з’являться ваші групи"),
                             color = c.secondary, modifier = Modifier.align(Alignment.Center).padding(24.dp))
                     }
+                    else if (loaded == null) Unit   // ще читається — порожньо, а не «чатів немає»
                     else if (rows.isEmpty()) {
                         Column(
-                            Modifier.fillMaxSize().padding(32.dp),
+                            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(start = 32.dp, end = 32.dp, top = 24.dp, bottom = 110.dp),
                             verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally
                         ) {
                             Box(Modifier.size(88.dp).clip(CircleShape).background(c.brand), contentAlignment = Alignment.Center) {
@@ -289,9 +362,13 @@ fun ChatListScreen(nav: NavController) {
                             Text(L("Почнімо розмову"), fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = c.text)
                             Spacer(Modifier.height(8.dp))
                             Text(
-                                L("Знайдіть людину за нікнеймом або поштою Google. Листування бачитимуть лише його учасники."),
+                                L("Запросіть близьку людину посиланням або знайдіть її за нікнеймом. Листування бачитимуть лише його учасники."),
                                 color = c.secondary, textAlign = TextAlign.Center
                             )
+                            Spacer(Modifier.height(24.dp))
+                            BigAction(Lu.QrCode, L("Запросити посиланням"), main = true) { link = true }
+                            Spacer(Modifier.height(10.dp))
+                            BigAction(Lu.Search, L("Знайти за нікнеймом"), main = false) { nav.navigate("search") }
                         }
                     } else androidx.compose.runtime.key(activeFilter, term.isEmpty()) {
                         val ls = androidx.compose.foundation.lazy.rememberLazyListState()
@@ -303,12 +380,16 @@ fun ChatListScreen(nav: NavController) {
                                 bottom = 96.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding())
                         ) {
                             items(visibleRows, key = { it.chat.chatId }) { r ->
-                                val isTyping = System.currentTimeMillis() - (typing[r.chat.chatId] ?: 0) < 6000
+                                val isTyping = Repo.typing.at(r.chat.chatId) != null   // гасить сам Repo за 6 с
                                 Box(Modifier.animateItem(placementSpec = androidx.compose.animation.core.spring(dampingRatio = 0.85f, stiffness = 380f))) {
-                                    ChatRowItem(r, isTyping, presence[r.chat.peerUid]?.online == true, onLong = { peek = r.chat.chatId }) { Repo.chatSeen[r.chat.chatId] = r.chat; nav.navigate("chat/${r.chat.chatId}") }
+                                    ChatRowItem(r, isTyping, Repo.presence.at(r.chat.peerUid)?.online == true, onLong = { peek = r.chat.chatId }) { Repo.chatSeen[r.chat.chatId] = r.chat; nav.navigate("chat/${r.chat.chatId}") }
                                 }
                             }
                             if (term.isNotEmpty()) item(key = "find") { FindInDvoie(term) { Home.seed = term; nav.navigate("search") } }
+                            foundMessages(found, byChat, term) { h ->
+                                ChatJump.memory = 0L; ChatJump.pending = h.id; byChat[h.chatId]?.let { Repo.chatSeen[h.chatId] = it.chat }
+                                nav.navigate("chat/${h.chatId}")
+                            }
                         }
                     }
                 }
@@ -320,24 +401,83 @@ fun ChatListScreen(nav: NavController) {
     }
 
     peek?.let { id -> all.firstOrNull { it.chat.chatId == id } }?.let { r ->
-        ChatPeek(r, nav, onDismiss = { peek = null }, onMute = { peek = null; muteFor = r.chat.chatId }, onClear = { peek = null; clearFor = r })
+        ChatPeek(r, nav, onDismiss = { peek = null }, onMute = { peek = null; muteFor = r.chat.chatId }, onClear = { peek = null; clearFor = r }, onRemove = { peek = null; removeFor = r })
     }
     muteFor?.let { MuteDialog(it) { muteFor = null } }
     clearFor?.let { ClearDialog(it.chat.chatId, it.chat.peerName) { clearFor = null } }
-    if (askBattery) {
-        GlassDialog(
-            onDismissRequest = { askBattery = false },
-            containerColor = c.card,
-            title = { Text(L("Миттєві сповіщення")) },
-            text = { Text(L("Щоб отримувати повідомлення одразу, навіть коли застосунок закрито, дозвольте Dvoie працювати без обмежень батареї.")) },
-            confirmButton = {
-                TextButton({
-                    askBattery = false
-                    runCatching { ctx.startActivity(batteryIntent(ctx)) }
-                }) { Text(L("Дозволити")) }
-            },
-            dismissButton = { TextButton({ askBattery = false }) { Text(L("Пізніше")) } }
-        )
+    removeFor?.let { ClearDialog(it.chat.chatId, it.chat.peerName, remove = true) { removeFor = null } }
+}
+
+/**
+ * Людина вже користувалась Dvoie, а листування на цьому телефоні немає (новий телефон, перевстановлення). Порожньо — і здається, що все пропало.
+ * Кажемо, де воно може бути, і ведемо просто до відновлення ([RestoreSheet]): раніше до нього було чотири екрани.
+ */
+@Composable
+private fun ComeBackCard(onRestore: () -> Unit) {
+    val c = LocalChat.current; val view = LocalView.current
+    val on = Repo.restoreOffer.value && !Repo.inDecoy
+    androidx.compose.animation.AnimatedVisibility(on, enter = androidx.compose.animation.expandVertically() + androidx.compose.animation.fadeIn(), exit = androidx.compose.animation.shrinkVertically() + androidx.compose.animation.fadeOut()) {
+        Column(Modifier.padding(horizontal = 14.dp, vertical = 6.dp).fillMaxWidth().glass(Rd.m, strong = true, depth = 10.dp).padding(start = 16.dp, end = 10.dp, top = 12.dp, bottom = 6.dp)) {
+            Text(L("З поверненням! Повернути листування?"), color = c.text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+            Text(L("На сервері його немає — лише у вашій резервній копії: Google Диск, Dropbox або файл."), color = c.secondary, fontSize = 14.sp, lineHeight = 19.sp, modifier = Modifier.padding(top = 2.dp))
+            Row(Modifier.align(Alignment.End)) {
+                TextButton({ Haptic.tick(view); Repo.offerRestore(false) }) { Text(L("Копії немає"), color = c.secondary) }
+                TextButton({ Haptic.tick(view); onRestore() }) { Text(L("Відновити")) }
+            }
+        }
+    }
+}
+
+/**
+ * Листування за тижні лежить лише тут: телефон загубиться — і його не повернути. Раніше копію застосунок згадував тільки при виході з акаунта. Раз на два місяці й лише
+ * тим, у кого справді є що берегти.
+ */
+@Composable
+private fun NoBackupCard(onOpen: () -> Unit) {
+    val c = LocalChat.current; val ctx = LocalContext.current; val view = LocalView.current; val v = ua.dvoie.chat.data.Backup.prefsVersion.intValue
+    val sp = remember { ctx.getSharedPreferences("app", android.content.Context.MODE_PRIVATE) }; val B = ua.dvoie.chat.data.Backup
+    fun may() = !Repo.inDecoy && !Repo.restoreOffer.value && (B.dest(ctx) == ua.dvoie.chat.data.Backup.Dest.NONE || !B.hasPassword(ctx)) && System.currentTimeMillis() - sp.getLong("backup_card", 0L) > 60 * 86_400_000L
+    // Чи є що берегти, порахували минулого разу: рахувати зараз — це запит до бази, і картка виїжджала вже над показаним списком, просто з-під пальця, — щоразу, коли вертаєшся з чату (25.12.2026)
+    var on by remember { mutableStateOf(sp.getBoolean("backup_due", false) && may()) }
+    LaunchedEffect(v, Repo.dao) {
+        if (Repo.inDecoy) { on = false; return@LaunchedEffect }
+        val now = System.currentTimeMillis(); val much = (Repo.dao.firstTs() ?: now) < now - 7 * 86_400_000L && Repo.dao.countAll() >= 100
+        sp.edit().putBoolean("backup_due", much).apply(); if (!much || !may()) on = false
+    }
+    androidx.compose.animation.AnimatedVisibility(on, enter = androidx.compose.animation.expandVertically() + androidx.compose.animation.fadeIn(), exit = androidx.compose.animation.shrinkVertically() + androidx.compose.animation.fadeOut()) {
+        Column(Modifier.padding(horizontal = 14.dp, vertical = 6.dp).fillMaxWidth().glass(Rd.m, strong = true, depth = 10.dp).padding(start = 16.dp, end = 10.dp, top = 12.dp, bottom = 6.dp)) {
+            Text(L("Листування є лише на цьому телефоні"), color = c.text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+            Text(L("Загубиться чи зламається — повернути зможе тільки копія. Увімкніть її раз, далі вона робиться сама."), color = c.secondary, fontSize = 14.sp, lineHeight = 19.sp, modifier = Modifier.padding(top = 3.dp))
+            fun later() { sp.edit().putLong("backup_card", System.currentTimeMillis()).apply(); on = false }
+            Row(Modifier.align(Alignment.End)) {
+                TextButton({ Haptic.tick(view); later() }) { Text(L("Пізніше"), color = c.secondary) }
+                TextButton({ Haptic.tick(view); later(); onOpen() }) { Text(L("Увімкнути копію")) }
+            }
+        }
+    }
+}
+
+/** Сповіщення заборонено — людина не дізнається про жодне повідомлення й думатиме, що застосунок зламаний. Кажемо прямо; «Не нагадувати» — назавжди. */
+@Composable
+internal fun NotifOffCard() {
+    val c = LocalChat.current; val ctx = LocalContext.current; val view = LocalView.current
+    val sp = remember { ctx.getSharedPreferences("app", android.content.Context.MODE_PRIVATE) }
+    fun blocked() = !sp.getBoolean("notif_card_off", false) && !androidx.core.app.NotificationManagerCompat.from(ctx).areNotificationsEnabled()
+    var off by remember { mutableStateOf(blocked()) }   // з першого кадру: інакше картка зсувала вже показаний список
+    val life = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    DisposableEffect(life) {
+        val o = androidx.lifecycle.LifecycleEventObserver { _, e -> if (e == androidx.lifecycle.Lifecycle.Event.ON_RESUME) off = blocked() }
+        life.lifecycle.addObserver(o); onDispose { life.lifecycle.removeObserver(o) }
+    }
+    androidx.compose.animation.AnimatedVisibility(off, enter = androidx.compose.animation.expandVertically() + androidx.compose.animation.fadeIn(), exit = androidx.compose.animation.shrinkVertically() + androidx.compose.animation.fadeOut()) {
+        Column(Modifier.padding(horizontal = 14.dp, vertical = 6.dp).fillMaxWidth().glass(Rd.m, strong = true, depth = 10.dp).padding(start = 16.dp, end = 10.dp, top = 12.dp, bottom = 6.dp)) {
+            Text(L("Сповіщення вимкнено"), color = c.text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+            Text(L("Нові повідомлення й дзвінки ви побачите, лише коли самі відкриєте Dvoie."), color = c.secondary, fontSize = 14.sp, lineHeight = 19.sp, modifier = Modifier.padding(top = 3.dp))
+            Row(Modifier.align(Alignment.End)) {
+                TextButton({ Haptic.tick(view); off = false; sp.edit().putBoolean("notif_card_off", true).apply() }) { Text(L("Не нагадувати"), color = c.secondary) }
+                TextButton({ Haptic.tick(view); runCatching { ctx.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, ctx.packageName)) } }) { Text(L("Увімкнути")) }
+            }
+        }
     }
 }
 
@@ -391,10 +531,10 @@ private fun CallsTab(nav: NavController) {
     val c = LocalChat.current
     val ctx = LocalContext.current
     val calls by remember(Repo.dao) { Repo.dao.calls() }.collectAsState(initial = emptyList())
-    val rows by remember(Repo.dao) { Repo.dao.chatRows() }.collectAsState(initial = emptyList())
+    val rows by remember(Repo.dao) { Repo.dao.chatRows() }.collectAsState(initial = LastRows.get(Repo.dao).orEmpty())
     val chats = remember(rows) { rows.associateBy { it.chat.chatId } }
     var pending by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
-    val perms = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestMultiplePermissions()) { res ->
+    val perms = rememberAsk(L("Для дзвінка потрібен доступ до мікрофона, а для відео — й до камери")) {
         val p = pending
         if (p != null && ua.dvoie.chat.call.CallManager.allowed(ctx, p.second)) chats[p.first]?.let { ua.dvoie.chat.call.CallManager.startOutgoing(ctx, p.first, it.chat.peerUid, p.second) }
     }
@@ -403,7 +543,7 @@ private fun CallsTab(nav: NavController) {
         val need = buildList { add(android.Manifest.permission.RECORD_AUDIO); if (video) add(android.Manifest.permission.CAMERA) }
             .filter { androidx.core.content.ContextCompat.checkSelfPermission(ctx, it) != android.content.pm.PackageManager.PERMISSION_GRANTED }
         pending = chatId to video
-        if (need.isEmpty()) ua.dvoie.chat.call.CallManager.startOutgoing(ctx, chatId, peer, video) else perms.launch(need.toTypedArray())
+        if (need.isEmpty()) ua.dvoie.chat.call.CallManager.startOutgoing(ctx, chatId, peer, video) else perms(need)
     }
     if (calls.isEmpty()) {
         Column(Modifier.fillMaxSize().padding(32.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
@@ -502,26 +642,25 @@ private fun ChatRowItem(r: ChatRow, typing: Boolean, online: Boolean, onLong: ()
             }
             Spacer(Modifier.height(4.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
+                PeekLine(
                     androidx.compose.ui.text.buildAnnotatedString {
                         if (draft != null) {
                             pushStyle(androidx.compose.ui.text.SpanStyle(color = Color(0xFFE5484D))); append(L("Чернетка: ")); pop()
                         } else if (r.lastFromMe == true && !typing && r.lastType != "sys") append(L("Ви: "))
                         else if (author != null) { pushStyle(androidx.compose.ui.text.SpanStyle(color = c.text.copy(alpha = 0.85f))); append("$author: "); pop() }
-                        append(preview)
+                        append(preview.replace('\n', ' '))
                     },
-                    color = if (typing) c.accent else if (r.unread > 0) c.text.copy(alpha = 0.92f) else c.secondary, fontSize = 14.5.sp,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f)
+                    if (typing) c.accent else if (r.unread > 0) c.text.copy(alpha = 0.92f) else c.secondary, 14.5.sp, Modifier.weight(1f)
                 )
                 if (r.unread > 0) {
                     Spacer(Modifier.width(8.dp))
                     Box(
                         Modifier.hopOnMore(r.unread).clip(CircleShape).background(if (Prefs.isMuted(r.chat.chatId)) androidx.compose.ui.graphics.SolidColor(c.secondary)
-                            else androidx.compose.ui.graphics.SolidColor(c.accent)).padding(horizontal = 8.dp, vertical = 2.dp)
+                            else androidx.compose.ui.graphics.SolidColor(c.accent)).padding(horizontal = 8.dp, vertical = 3.dp)
                             .widthIn(min = 8.dp),
                         contentAlignment = Alignment.Center
                     ) {
-                        RollingCount(r.unread, if (Prefs.isMuted(r.chat.chatId)) c.list else c.onAccent)
+                        RollingCount(r.unread, if (Prefs.isMuted(r.chat.chatId)) c.list else c.onAccent, spUpTo(12f, 1.4f))   // кружечок, а не високий стовпчик
                     }
                 }
             }
@@ -540,6 +679,7 @@ fun SearchScreen(nav: NavController) {
     val focus = remember { FocusRequester() }
     val ctx = LocalContext.current
     var myNick by remember { mutableStateOf<String?>(null) }   // для запрошення: щоб без мережі дотик не чекав
+    var link by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
 
     LaunchedEffect(Unit) { focus.requestFocus() }
     LaunchedEffect(Unit) { myNick = runCatching { Repo.myProfile() }.getOrNull()?.username }
@@ -563,7 +703,7 @@ fun SearchScreen(nav: NavController) {
                     cursorBrush = SolidColor(c.accent),
                     modifier = Modifier.fillMaxWidth().focusRequester(focus),
                     decorationBox = { inner ->
-                        if (q.isEmpty()) Text(L("Нікнейм або пошта"), color = c.onHeader.copy(alpha = 0.6f), fontSize = 18.sp)
+                        if (q.isEmpty()) Hint(L("Нікнейм або пошта"), 18f, c.onHeader.copy(alpha = 0.6f))
                         inner()
                     }
                 )
@@ -582,6 +722,17 @@ fun SearchScreen(nav: NavController) {
                 Text(L("Родина, друзі — до {0} людей", ua.dvoie.chat.data.Groups.MAX), color = c.secondary, fontSize = 13.sp)
             }
         }
+        if (q.isBlank()) Row(
+            Modifier.fillMaxWidth().clickable { link = true }.padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(Modifier.size(48.dp).clip(CircleShape).background(c.brand), contentAlignment = Alignment.Center) { Icon(Lu.QrCode, null, tint = Color.White, modifier = Modifier.size(24.dp)) }
+            Spacer(Modifier.width(12.dp))
+            Column {
+                Text(L("Моє посилання й QR-код"), fontWeight = FontWeight.SemiBold, fontSize = 16.sp, color = c.text)
+                Text(L("Хай напишуть вам — без пошуку нікнейма"), color = c.secondary, fontSize = 13.sp)
+            }
+        }
+        if (link) MyLinkSheet { link = false }
         if (busy) Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
         error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(16.dp)) }
         if (!busy && q.trim().length >= 3 && results.isEmpty() && error == null) {
@@ -608,7 +759,7 @@ fun SearchScreen(nav: NavController) {
                                 val id = Repo.openChatWith(p)
                                 // подвійний тап не відкриває той самий чат двічі (інакше «Назад» веде в його ж копію)
                                 nav.navigate("chat/$id") { popUpTo("chats"); launchSingleTop = true }
-                            } catch (e: Exception) { error = e.message }
+                            } catch (e: Exception) { error = ua.dvoie.chat.data.human(e, "open-chat") }
                         }
                     }.padding(horizontal = 12.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically
@@ -632,11 +783,30 @@ fun SettingsScreen(nav: NavController, section: String? = null) {
     var profile by remember { mutableStateOf<Repo.Profile?>(null) }
     var editing by remember { mutableStateOf(false) }
     var confirmOut by remember { mutableStateOf(false) }
+    var leaving by remember { mutableStateOf(false) }   // вихід триває
     var deleteAsk by remember { mutableStateOf(false) }
     var checkNotif by remember { mutableStateOf(false) }
     var contentDlg by remember { mutableStateOf(false) }
-    var showErrors by remember { mutableStateOf(false) }
     var showLang by remember { mutableStateOf(false) }
+    var link by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    if (link) MyLinkSheet { link = false }
+    var simple by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    if (simple) SimpleSheet { simple = false }
+    var news by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }; NewsHost(nav, news) { news = false }
+    var bigDlg by remember { mutableStateOf(false) }
+    if (bigDlg) GlassDialog(onDismissRequest = { bigDlg = false }, title = { Text(L("Автозавантаження на мобільному інтернеті")) }, text = {
+        Column {
+            Text(L("Більші файли чекатимуть на ваш дотик або Wi‑Fi."), color = c.secondary, fontSize = 14.sp, modifier = Modifier.padding(bottom = 8.dp))
+            listOf(5, 20, 50, 0).forEach { mb ->
+                Row(Modifier.fillMaxWidth().clip(Rd.s).selectable(Prefs.bigLimit.intValue == mb, role = androidx.compose.ui.semantics.Role.RadioButton) {
+                    Prefs.setBigLimit(mb); bigDlg = false; Repo.scheduleDownloads(); Repo.scope.launch { Repo.downloadPending() }
+                }.padding(vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
+                    androidx.compose.material3.RadioButton(Prefs.bigLimit.intValue == mb, null, colors = androidx.compose.material3.RadioButtonDefaults.colors(selectedColor = c.accent, unselectedColor = c.secondary))
+                    Text(if (mb > 0) L("До {0} МБ", mb) else L("Без обмежень"), color = c.text, fontSize = 16.sp, modifier = Modifier.padding(start = 10.dp))
+                }
+            }
+        }
+    }, confirmButton = { TextButton({ bigDlg = false }) { Text(L("Готово")) } })
     LaunchedEffect(editing) { if (!editing) { profile = runCatching { Repo.myProfile() }.getOrNull(); Repo.refreshMe() } }
 
     val ctx = LocalContext.current
@@ -680,13 +850,14 @@ fun SettingsScreen(nav: NavController, section: String? = null) {
         if (section == null) {
             // ---- Головна: профіль і категорії (як у Telegram) ----
             ProfileHeader(meP?.name ?: profile?.name ?: "", if (profile != null) "@${profile!!.username}" else "", meP?.photos.orEmpty(), user?.uid ?: "",
-                editable = true, progress = progress, showBack = false) { nav.back() }
+                editable = true, progress = progress, showBack = Prefs.simple.value) { nav.back() }
             // головна функція — нагорі (docs/MESH.md)
             MeshSettingsGroup()
             SettingsGroup(null) {
                 SettingsItem(Lu.User, L("Акаунт"), L("Профіль, шифрування, вихід"), Color(0xFF7C5CFF)) { nav.navigate("settings/account") }
                 SettingsItem(Lu.BellRing, L("Сповіщення і звуки"), L("Мелодії, звуки в чаті, вібрація"), Color(0xFFF2B33D)) { nav.navigate("settings/notif") }
-                SettingsItem(Lu.Palette, L("Теми й кольори"), themeSub, Color(0xFF5B6CFF)) { nav.navigate("appearance") }
+                SettingsItem(Lu.Palette, L("Теми й кольори"), themeSub + " · " + L("розмір тексту, фон"), Color(0xFF5B6CFF)) { nav.navigate("appearance") }
+                SettingsItem(Lu.Smile, L("Простий вигляд"), if (Prefs.simple.value) L("Увімкнено: великі картки й кнопки") else L("Великі картки й кнопки — для мами чи дідуся"), Color(0xFF2BB673)) { Haptic.tick(view); simple = true }
                 SettingsItem(Lu.LayoutGrid, L("Панель чату"), L("Кнопки під шапкою чату: які, де і як"), Color(0xFFE5508C)) { nav.navigate("settings/panel") }
                 SettingsItem(Lu.Shield, L("Конфіденційність і безпека"), if (AppLock.enabled.value) L("Код-пароль увімкнено") else L("Код-пароль, відбиток, скріншоти"), Color(0xFF3A8DFF), divider = false) { nav.navigate("security") }
             }
@@ -694,15 +865,17 @@ fun SettingsScreen(nav: NavController, section: String? = null) {
                 ToggleItem(Lu.Gauge, L("Економія трафіку"), L("Менші фото й відео, легші голосові"),
                     Prefs.lowData.value, Color(0xFF12A97A)) { Prefs.setLowData(it); Haptic.tick(view) }
                 RowDivider()
+                SettingsItem(Lu.Download, L("Автозавантаження"), Prefs.bigLimit.intValue.let { if (it > 0) L("Мобільний інтернет — до {0} МБ, Wi‑Fi — усе", it) else L("Усе й завжди") }, Color(0xFF3A8DFF)) { bigDlg = true }
+                SettingsItem(Lu.HardDrive, L("Місце на телефоні"), L("Що скільки займає і як звільнити"), Color(0xFF3AA6B9)) { nav.navigate("space") }
                 SettingsItem(Lu.Moon, L("Тихий режим"), Quiet.label(), Color(0xFF6C5CE7)) { nav.navigate("settings/quiet") }
                 SettingsItem(Lu.CloudUpload, L("Резервна копія"), ua.dvoie.chat.data.Backup.summary(), Color(0xFF3A8DFF), divider = false) { nav.navigate("settings/backup") }
             }
             SettingsGroup(null) {
                 SettingsItem(Lu.AudioLines, L("Зараз грає"), L("Ділитися музикою та іграми"), Color(0xFFE5508C)) { nav.navigate("settings/activity") }
                 SettingsItem(Lu.Lightbulb, L("Ідеї та помилки"), L("Пропозиції та повідомлення про помилки"), Color(0xFFF2B33D)) { nav.navigate("settings/feedback") }
-                SettingsItem(Lu.UserPlus, L("Розповісти про Dvoie"), L("Запросити близьких посиланням"), Color(0xFF3A8DFF)) { Haptic.tick(view); inviteToDvoie(ctx, profile?.username) }
+                SettingsItem(Lu.QrCode, L("Запросити в Dvoie"), L("Ваше посилання й QR-код"), Color(0xFF3A8DFF)) { Haptic.tick(view); link = true }
                 if (ua.dvoie.chat.BuildConfig.PLAY) SettingsItem(Lu.Star, L("Оцінити в Google Play"), L("Достатньо короткого опису"), Color(0xFFFF8A3D)) { Haptic.tick(view); rateInPlay(ctx) }
-                SettingsItem(Lu.Info, L("Застосунок"), L("Версія {0} · журнал помилок", ua.dvoie.chat.BuildConfig.VERSION_NAME), Color(0xFF14B8A6), divider = false) { nav.navigate("settings/app") }
+                SettingsItem(Lu.Info, L("Застосунок"), L("Мова · версія {0}", ua.dvoie.chat.BuildConfig.VERSION_NAME), Color(0xFF14B8A6), divider = false) { nav.navigate("settings/app") }
             }
             footer()
         } else {
@@ -769,6 +942,7 @@ fun SettingsScreen(nav: NavController, section: String? = null) {
                 "quiet" -> QuietSettings()
                 "panel" -> PanelSettings()
                 "feedback" -> FeedbackSettings()
+                "reports" -> ReportsSettings(nav)
                 "licenses" -> LicensesSettings()
                 "backup" -> BackupSettings()
                 else -> {
@@ -778,7 +952,13 @@ fun SettingsScreen(nav: NavController, section: String? = null) {
                             ua.dvoie.chat.I18n.choice.value.let { ch -> if (ch.isEmpty()) L("Як у системі") + " · " + (ua.dvoie.chat.I18n.names[ua.dvoie.chat.I18n.lang] ?: ua.dvoie.chat.I18n.lang) else ua.dvoie.chat.I18n.names[ch] ?: ch },
                             Color(0xFF3A8DFF)) { showLang = true }
                         RowDivider()
-                        SettingsItem(Lu.Bug, L("Журнал помилок"), L("Опис збою для розробника"), Color(0xFF8E8BA6)) { showErrors = true }
+                        val rep by ua.dvoie.chat.data.Reports.items.collectAsState()
+                        SettingsItem(Lu.Sparkles, L("Що нового"), L("Найпомітніше в цій версії"), Color(0xFF7C5CFF)) { Haptic.tick(view); news = true }
+                        SettingsItem(Lu.Bug, L("Звіти про збої"), when {
+                            !ua.dvoie.chat.data.Reports.enabled.value -> L("Не надсилаються")
+                            rep.isEmpty() -> L("Збоїв не було")
+                            else -> L("Надсилаються автоматично")
+                        }, Color(0xFF8E8BA6)) { nav.navigate("settings/reports") }
                         ToggleItem(Lu.TrendingUp, L("Анонімна статистика"), L("Без вмісту листування"),
                             ua.dvoie.chat.data.Metrics.enabled.value, Color(0xFF14B8A6)) { ua.dvoie.chat.data.Metrics.setEnabled(it) }
                         RowDivider()
@@ -794,24 +974,44 @@ fun SettingsScreen(nav: NavController, section: String? = null) {
             Spacer(Modifier.navigationBarsPadding().height(if (section == null) 96.dp else 16.dp))
         }
     }
-    if (section != null) PinnedBackBar(when (section) { "account" -> L("Акаунт"); "notif" -> L("Сповіщення і звуки"); "activity" -> L("Зараз грає"); "quiet" -> L("Тихий режим"); "panel" -> L("Панель чату"); "feedback" -> L("Ідеї та помилки"); "licenses" -> L("Ліцензії"); "backup" -> L("Резервна копія"); else -> L("Застосунок") },
+    if (section != null) PinnedBackBar(when (section) { "account" -> L("Акаунт"); "notif" -> L("Сповіщення і звуки"); "activity" -> L("Зараз грає"); "quiet" -> L("Тихий режим"); "panel" -> L("Панель чату"); "feedback" -> L("Ідеї та помилки"); "reports" -> L("Звіти про збої"); "licenses" -> L("Ліцензії"); "backup" -> L("Резервна копія"); else -> L("Застосунок") },
         { 1f }, { nav.back() }, Modifier.align(Alignment.TopCenter))
     if (section == null) {
         PinnedBackBar(meP?.name ?: profile?.name ?: L("Налаштування"), progress, null, Modifier.align(Alignment.TopCenter))
-        AppDock(nav, 3, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 12.dp))
+        if (!Prefs.simple.value) AppDock(nav, 3, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 12.dp))
     }
     }
     if (checkNotif) NotifCheckDialog { checkNotif = false }
-    if (showErrors) ErrorsDialog { showErrors = false }
     if (showLang) LanguageDialog { showLang = false }
-    if (confirmOut) {        GlassDialog(
+    if (leaving) GlassDialog(
+        onDismissRequest = {},
+        title = { Text(L("Виходимо…")) },
+        text = { Row(verticalAlignment = Alignment.CenterVertically) {
+            androidx.compose.material3.CircularProgressIndicator(Modifier.size(22.dp), color = c.accent, strokeWidth = 2.5.dp); Spacer(Modifier.width(14.dp))
+            Text(L("Прибираємо листування з цього телефона. Кілька секунд."))
+        } },
+        confirmButton = {},
+    )
+    if (confirmOut) {
+        GlassDialog(
             onDismissRequest = { confirmOut = false },
             title = { Text(L("Вийти з акаунта?")) },
-            text = { Text(L("Усі повідомлення й медіа на цьому телефоні буде видалено без можливості відновлення.")) },
+            text = {
+                // єдине, що поверне листування, — копія: кажемо, чи вона є, до того, як усе зникне
+                val last = remember { ua.dvoie.chat.data.Backup.lastOk(ctx) }
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(L("Усі повідомлення й медіа на цьому телефоні буде видалено без можливості відновлення."))
+                    if (last > 0) Text(L("Остання резервна копія: {0}. Новіше за неї не повернеться.", dayLower(dayLabel(last)) + ", " + timeOf(last)))
+                    else Text(L("Резервної копії немає."), color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.SemiBold)
+                    Text(L("Спершу зробити копію"), color = c.accent, fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.clip(Rd.s).clickable { confirmOut = false; nav.navigate("settings/backup") }.padding(vertical = 6.dp))
+                }
+            },
             confirmButton = {
                 TextButton({
-                    confirmOut = false
-                    scope.launch { Repo.signOut(); nav.navigate("signin") { popUpTo(0) } }
+                    confirmOut = false; leaving = true
+                    // не в межах екрана: повернули телефон чи натиснули «Назад» — вихід однаково доведеться до кінця (далі поведе MainActivity за Repo.outs)
+                    Repo.scope.launch { try { Repo.signOut() } finally { leaving = false } }
                 }) { Text(L("Вийти"), color = MaterialTheme.colorScheme.error) }
             },
             dismissButton = { TextButton({ confirmOut = false }) { Text(L("Скасувати")) } }
@@ -834,11 +1034,11 @@ private fun NotifCheckDialog(onClose: () -> Unit) {
     val brand = android.os.Build.MANUFACTURER.lowercase()
     val aggressive = listOf("xiaomi", "redmi", "poco", "huawei", "honor", "oppo", "vivo", "realme", "oneplus", "samsung", "meizu").any { it in brand }
     GlassDialog(
-        onDismissRequest = onClose,
+        onDismissRequest = onClose, scroll = false,
         containerColor = c.card,
         title = { Text(L("Перевірка сповіщень")) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 CheckRow(h.permission, L("Сповіщення дозволені"), L("Відкрити")) {
                     ctx.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, ctx.packageName))
                 }
@@ -846,6 +1046,17 @@ private fun NotifCheckDialog(onClose: () -> Unit) {
                     ctx.startActivity(Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
                         .putExtra(Settings.EXTRA_APP_PACKAGE, ctx.packageName)
                         .putExtra(Settings.EXTRA_CHANNEL_ID, h.blocked))
+                }
+                CheckRow(h.calls, L("Дзвінки зі звуком і вгорі екрана"), L("Відкрити")) {
+                    ctx.startActivity(Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
+                        .putExtra(Settings.EXTRA_APP_PACKAGE, ctx.packageName).putExtra(Settings.EXTRA_CHANNEL_ID, h.callsId))
+                }
+                // Android 14+ дає цей дозвіл не всім: без нього дзвінок на заблокованому телефоні — лише рядок у шторці
+                if (android.os.Build.VERSION.SDK_INT >= 34) CheckRow(h.full, L("Дзвінок на весь екран, коли телефон заблоковано"), L("Дозволити")) {
+                    ctx.startActivity(Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, Uri.parse("package:" + ctx.packageName)))
+                }
+                if (android.os.Build.VERSION.SDK_INT >= 31) CheckRow(h.exact, L("Нагадування хвилина в хвилину"), L("Дозволити")) {
+                    ctx.startActivity(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.parse("package:" + ctx.packageName)))
                 }
                 // Тиша в самому Dvoie — часта причина «сповіщення не працюють»
                 val quiet = remember(tick) { Quiet.active() }
@@ -931,20 +1142,25 @@ internal fun RowDivider() {
     Box(Modifier.padding(start = 56.dp).fillMaxWidth().height(0.6.dp).background(LocalChat.current.divider))
 }
 
+/** Пояснення в налаштуваннях: звичайно до двох рядків, з великим шрифтом — скільки треба, щоб дочитати. */
+@Composable
+private fun subLines() = if (androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.3f) 6 else 2
+
 @Composable
 internal fun ToggleItem(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, sub: String, value: Boolean, tint: Color, onChange: (Boolean) -> Unit) {
     val c = LocalChat.current
     // щільно: перемикач без обов'язкової «зони дотику» 48 dp (дотик і так ловить увесь рядок), підпис — до двох рядків
-    Row(Modifier.fillMaxWidth().clickable { onChange(!value) }.padding(start = 14.dp, end = 10.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+    // назва й стан — одним рядком і для TalkBack: «Без звуку, перемикач, увімкнено»
+    Row(Modifier.fillMaxWidth().toggleable(value, role = androidx.compose.ui.semantics.Role.Switch, onValueChange = onChange).padding(start = 14.dp, end = 10.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         IconTile(icon, tint)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
-            Text(title, fontSize = 15.5.sp, lineHeight = 19.sp, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (sub.isNotEmpty()) Text(sub, color = c.secondary, fontSize = 12.5.sp, lineHeight = 15.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(title, fontSize = 15.5.sp, lineHeight = 19.sp, color = c.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            if (sub.isNotEmpty()) Text(sub, color = c.secondary, fontSize = 12.5.sp, lineHeight = 15.sp, maxLines = subLines(), overflow = TextOverflow.Ellipsis)
         }
         Spacer(Modifier.width(8.dp))
         androidx.compose.runtime.CompositionLocalProvider(androidx.compose.material3.LocalMinimumInteractiveComponentSize provides 0.dp) {
-        Switch(value, onChange, modifier = Modifier.graphicsLayer { scaleX = 0.82f; scaleY = 0.82f }, colors = SwitchDefaults.colors(
+        Switch(value, null, modifier = Modifier.graphicsLayer { scaleX = 0.82f; scaleY = 0.82f }, colors = SwitchDefaults.colors(
             checkedThumbColor = c.onAccent, checkedTrackColor = c.accent, checkedBorderColor = Color.Transparent,
             uncheckedThumbColor = Color.White, uncheckedTrackColor = c.secondary.copy(alpha = 0.32f), uncheckedBorderColor = c.secondary.copy(alpha = 0.5f)))
         }
@@ -953,6 +1169,27 @@ internal fun ToggleItem(icon: androidx.compose.ui.graphics.vector.ImageVector, t
 
 @Composable
 fun notifLevelLabel(l: Int) = when (l) { 0 -> L("Ім'я й текст"); 1 -> L("Лише хто написав"); else -> L("Без деталей: лише «Нове повідомлення»") }
+
+/** Своє ім'я для людини — видно лише мені. */
+@Composable
+private fun RenameDialog(now: String, own: Boolean, onDismiss: () -> Unit, onSave: (String?) -> Unit) {
+    var v by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(now) }
+    GlassDialog(onDismissRequest = onDismiss, title = { Text(L("Як записати?")) },
+        text = { Column { androidx.compose.material3.OutlinedTextField(v, { v = it.take(60) }, singleLine = true, modifier = Modifier.fillMaxWidth(), keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.Words))
+            Text(L("Це ім'я бачите лише ви: у списку, сповіщеннях і дзвінках."), color = LocalChat.current.secondary, fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp)) } },
+        confirmButton = { TextButton({ onSave(v) }, enabled = v.isNotBlank()) { Text(L("Зберегти")) } },
+        dismissButton = { TextButton({ if (own) onSave(null) else onDismiss() }) { Text(if (own) L("Як у профілі") else L("Скасувати")) } })
+}
+
+/** Дія вгорі профілю: значок і назва, чверть ширини. */
+@Composable
+private fun androidx.compose.foundation.layout.RowScope.PeerAction(icon: androidx.compose.ui.graphics.vector.ImageVector, text: String, onClick: () -> Unit) {
+    val c = LocalChat.current
+    Column(Modifier.weight(1f).glass(Rd.m, strong = true, depth = 8.dp).clickable(onClick = onClick).padding(vertical = 11.dp, horizontal = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Icon(icon, null, tint = c.accent, modifier = Modifier.size(22.dp)); Spacer(Modifier.height(5.dp))
+        FitText(text, 13f, 10f, 1.25f, androidx.compose.material3.LocalTextStyle.current.copy(color = c.text, textAlign = TextAlign.Center))
+    }
+}
 
 /** «Вміст сповіщень»: що видно на екрані блокування й у шторці. */
 @Composable
@@ -990,8 +1227,8 @@ internal fun SettingsItem(
         IconTile(icon, tint)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
-            Text(title, fontSize = 15.5.sp, lineHeight = 19.sp, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (sub.isNotEmpty()) Text(sub, color = c.secondary, fontSize = 12.5.sp, lineHeight = 15.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(title, fontSize = 15.5.sp, lineHeight = 19.sp, color = c.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            if (sub.isNotEmpty()) Text(sub, color = c.secondary, fontSize = 12.5.sp, lineHeight = 15.sp, maxLines = subLines(), overflow = TextOverflow.Ellipsis)
         }
         if (chevron) Icon(Lu.ChevronRight, null, tint = c.secondary.copy(alpha = 0.55f), modifier = Modifier.size(18.dp))
     }
@@ -1002,10 +1239,9 @@ internal fun SettingsItem(
 fun PeerScreen(nav: NavController, chatId: String) {
     val c = LocalChat.current
     val chat by remember(Repo.dao, chatId) { Repo.dao.chatFlow(chatId) }.collectAsState(initial = null)
-    val presence by Repo.presence.collectAsState()
     val scope = rememberCoroutineScope()
     val ch = chat ?: return
-    val pr = presence[ch.peerUid]
+    val pr = Repo.presence.at(ch.peerUid)
     // Код безпеки: з ключів Signal (номер безпеки Signal, 60 цифр), а поки сесії Signal ще немає — зі старих ключів.
     val rev = ua.dvoie.chat.signal.Sig.rev.intValue
     val sigPeer = remember(ch.peerKey, ch.keyChanged, rev) { ua.dvoie.chat.signal.Sig.peerIdentity(ch.peerUid) }
@@ -1017,12 +1253,11 @@ fun PeerScreen(nav: NavController, chatId: String) {
         if (sigPeer != null) ua.dvoie.chat.signal.Sig.safetyNumber(myUid, ch.peerUid)?.chunked(5).orEmpty()
         else runCatching { Crypto.safetyCode(Crypto.publicKey(), Crypto.b64d(ch.peerKey)) }.getOrDefault(emptyList())
     }
-    var showCode by remember { mutableStateOf(!ch.verified || ch.keyChanged) }
+    var showCode by remember { mutableStateOf(ch.keyChanged) }   // шістдесят цифр — лише коли є що вирішувати; решті досить рядка «Код безпеки»
     var tab by remember { mutableStateOf(0) }
     val pick = remember { MsgPick() }
     val ctx = LocalContext.current
-    val all by remember(Repo.dao, chatId) { Repo.dao.messages(chatId).distinctUntilChanged().flowOn(kotlinx.coroutines.Dispatchers.Default) }.collectAsState(initial = emptyList())
-    val media = remember(all) { PeerMediaData.from(all) }
+    val (all, media) = rememberMedia(chatId)
     val peerP by androidx.compose.runtime.produceState<Repo.Profile?>(null, ch.peerUid) { value = runCatching { Repo.fetchProfile(ch.peerUid) }.getOrNull() }
     val ls = androidx.compose.foundation.lazy.rememberLazyListState()
     val range = with(androidx.compose.ui.platform.LocalDensity.current) { 170.dp.toPx() }
@@ -1038,6 +1273,20 @@ fun PeerScreen(nav: NavController, chatId: String) {
                 Column(Modifier.fillMaxWidth().glass(Rd.m, strong = true, depth = 8.dp).padding(14.dp)) {
                     Text("@${ch.peerUsername}", color = c.accent, fontSize = 16.sp)
                     Text(L("Нікнейм"), color = c.secondary, fontSize = 13.sp)
+                    var naming by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+                    Row(Modifier.padding(top = 10.dp).fillMaxWidth().clip(Rd.s).clickable { naming = true }.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(if (ch.alias != null) L("У профілі: {0}", ch.realName) else L("Записати по-своєму: «Мама», «Оля з роботи»…"), color = c.text, fontSize = 14.5.sp, modifier = Modifier.weight(1f))
+                        Icon(Lu.Pencil, L("Змінити ім'я"), tint = c.accent, modifier = Modifier.size(18.dp))
+                    }
+                    if (naming) RenameDialog(ch.alias ?: ch.peerName, ch.alias != null, { naming = false }) { naming = false; Repo.rename(chatId, it) }
+                }
+                Spacer(Modifier.height(10.dp))
+                val mute = Prefs.isMuted(chatId); val hv = LocalView.current
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    fun chat(call: Boolean?) { Haptic.tick(hv); if (call != null) CallSoon.wanted = chatId to call; nav.navigate("chat/$chatId") { popUpTo("chats"); launchSingleTop = true } }
+                    PeerAction(Lu.MessageCircle, L("Написати")) { chat(null) }
+                    if (!ua.dvoie.chat.data.Blocks.isBlocked(ch.peerUid)) { PeerAction(Lu.Phone, L("Дзвінок")) { chat(false) }; PeerAction(Lu.Video, L("Відео")) { chat(true) } }
+                    PeerAction(if (mute) Lu.BellOff else Lu.Bell, if (mute) L("Без звуку") else L("Звук")) { Haptic.tick(hv); Prefs.setMute(chatId, if (mute) 0 else Long.MAX_VALUE) }
                 }
                 Spacer(Modifier.height(10.dp))
                 // Шифрування — компактно; розгортається тапом
@@ -1074,25 +1323,20 @@ fun PeerScreen(nav: NavController, chatId: String) {
                         }
                     }
                 }
+                Spacer(Modifier.height(10.dp))
+                Row(Modifier.fillMaxWidth().glass(Rd.m, strong = true, depth = 8.dp).clickable { pinWindow(ctx, chatId) }.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Lu.Image, null, tint = c.accent); Spacer(Modifier.width(10.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(L("«Вікно» на головний екран"), color = c.text, fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
+                        Text(L("Останнє фото від цієї людини — просто на екрані телефона"), color = c.secondary, fontSize = 13.sp)
+                    }
+                }
                 Spacer(Modifier.height(16.dp))
             }
         }
         // Вкладки, як у Telegram
-        item {
-            val tabs = listOf(L("Медіа") to media.media.size, L("Файли") to media.files.size, L("Посилання") to media.links.size, L("Голосові") to media.voices.size)
-            Row(Modifier.padding(horizontal = 14.dp).fillMaxWidth().glass(Rd.s, strong = true, depth = 8.dp).padding(3.dp)) {
-                tabs.forEachIndexed { i, (l, n) ->
-                    val sel = tab == i
-                    Column(Modifier.weight(1f).clip(RoundedCornerShape(11.dp)).background(if (sel) c.brand else SolidColor(Color.Transparent))
-                        .clickable { tab = i }.padding(vertical = 7.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(l, color = if (sel) Color.White else c.text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
-                        Text("$n", color = if (sel) Color.White.copy(alpha = 0.8f) else c.secondary, fontSize = 11.sp)
-                    }
-                }
-            }
-            Spacer(Modifier.height(8.dp))
-        }
-        peerMediaTab(tab, media, nav, ctx, ch.peerName, pick)
+        item { MediaTabs(media, tab) { tab = it } }
+        peerMediaTab(tab, media, nav, ctx, { ch.peerName }, pick)
         item { BlockReportRows(chatId, ch.peerUid, ch.peerName) }
         item { Spacer(Modifier.navigationBarsPadding().height(if (pick.on) 96.dp else 24.dp)) }
     }
@@ -1101,39 +1345,33 @@ fun PeerScreen(nav: NavController, chatId: String) {
     }
 }
 
+/** Уся історія чату й розкладене з неї: фото, файли, посилання, голосові. Розбір — у фоні: на великій історії це десята секунди. */
+@Composable
+internal fun rememberMedia(chatId: String): Pair<List<ua.dvoie.chat.data.Msg>, PeerMediaData> = remember(Repo.dao, chatId) {
+    Repo.dao.messages(chatId).distinctUntilChanged().map { it to PeerMediaData.from(it) }.flowOn(kotlinx.coroutines.Dispatchers.Default) }.collectAsState(initial = remember { emptyList<ua.dvoie.chat.data.Msg>().let { it to PeerMediaData.from(it) } }).value
 
 @Composable
-private fun ErrorsDialog(onClose: () -> Unit) {
-    val c = LocalChat.current
-    val errs by androidx.compose.runtime.produceState<List<Triple<Long, String, String>>?>(null) {
-        value = runCatching { Repo.recentErrors() }.getOrDefault(emptyList())
-    }
-    GlassDialog(
-        onDismissRequest = onClose, containerColor = c.card,
-        title = { Text(L("Журнал помилок")) },
-        text = {
-            val l = errs
-            when {
-                l == null -> Text(L("Завантажую…"), color = c.secondary)
-                l.isEmpty() -> Text(L("Помилок немає"), color = c.secondary)
-                else -> LazyColumn(Modifier.heightIn(max = 420.dp).fillMaxWidth()) {
-                    items(l.size) { i ->
-                        val (ts, where, msg) = l[i]
-                        Column(Modifier.padding(vertical = 6.dp)) {
-                            Text(dayLabel(ts) + L(" о ") + timeOf(ts) + " · " + where, color = c.accent, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                            Text(msg.take(300), color = c.text, fontSize = 12.sp)
-                        }
+internal fun MediaTabs(media: PeerMediaData, tab: Int, onTab: (Int) -> Unit) {
+            val c = LocalChat.current
+            val tabs = listOf(L("Медіа") to media.media.size, L("Файли") to media.files.size, L("Посилання") to media.links.size, L("Голосові") to media.voices.size)
+            Row(Modifier.padding(horizontal = 14.dp).fillMaxWidth().glass(Rd.s, strong = true, depth = 8.dp).padding(3.dp)) {
+                tabs.forEachIndexed { i, (l, n) ->
+                    val sel = tab == i
+                    Column(Modifier.weight(1f).clip(RoundedCornerShape(11.dp)).background(if (sel) c.brand else SolidColor(Color.Transparent))
+                        .clickable { onTab(i) }.padding(vertical = 7.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                        // чверть екрана на назву: довша («Voice messages») дрібнішає, а не обривається на півслові
+                        FitText(l, 13f, 9.5f, 1.2f, androidx.compose.material3.LocalTextStyle.current.copy(color = if (sel) Color.White else c.text, fontWeight = FontWeight.SemiBold), Modifier.padding(horizontal = 3.dp))
+                        Text("$n", color = if (sel) Color.White.copy(alpha = 0.8f) else c.secondary, fontSize = 11.sp)
                     }
                 }
             }
-        },
-        confirmButton = { TextButton(onClose) { Text(L("Закрити")) } }
-    )
+            Spacer(Modifier.height(8.dp))
 }
+
 
 /** Зняти обмеження батареї: на сайті — прямий системний запит; у Google Play — сторінка налаштувань (прямий запит Play не пропускає). */
 internal fun batteryIntent(ctx: android.content.Context): Intent =
-    if (ua.dvoie.chat.BuildConfig.PLAY) Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
+    if (ua.dvoie.chat.BuildConfig.PLAY) Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + ctx.packageName))   // загальний список змушував шукати там Dvoie
     else Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:" + ctx.packageName))
 
 /** Вибір мови інтерфейсу: «Як у системі» + мови, для яких є словник (assets/i18n). Після вибору застосунок перезапускається. */
@@ -1145,7 +1383,7 @@ private fun LanguageDialog(onClose: () -> Unit) {
     val cur = ua.dvoie.chat.I18n.choice.value
     GlassDialog(
         onDismissRequest = onClose, containerColor = c.card,
-        title = { Text("Мова · Language") },
+        title = { Text("Мова · Language") },   // guard:hard-text назва двома мовами навмисно: її шукає той, хто не читає українською
         text = {
             Column {
                 (listOf("") + langs).forEach { code ->

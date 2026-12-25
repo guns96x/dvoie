@@ -23,13 +23,17 @@ async function tokensOf(uid) {
   return (snap.exists && snap.data().tokens) || [];
 }
 
-async function push(uid, data, ttlSeconds) {
+/**
+ * [urgent] — розбудити телефон негайно. Лише для того, що людина побачить чи почує зараз: повідомлення, дзвінок, нове в «Спільному», нагадування.
+ * Google рахує термінові пуші без сповіщення (кожна галочка в покупках) і знижує терміновість УСІМ пушам застосунку — разом із дзвінками.
+ */
+async function push(uid, data, ttlSeconds, urgent = true) {
   const tokens = await tokensOf(uid);
   if (!tokens.length) { console.warn("push: немає FCM-токенів", uid.slice(0, 6), data.type); return; }
   const res = await admin.messaging().sendEachForMulticast({
     tokens,
     data,
-    android: { priority: "high", ttl: ttlSeconds * 1000 },
+    android: { priority: urgent ? "high" : "normal", ttl: ttlSeconds * 1000 },
   });
   console.log("push", data.type, "to", uid.slice(0, 6), "tokens", tokens.length, "ok", res.successCount, "fail", res.failureCount,
     res.responses.filter((r) => r.error).map((r) => r.error.code).join(","));
@@ -180,18 +184,6 @@ async function buildPack(name) {
   return doc;
 }
 
-// Перебудова старих пакетів (до підтримки відеостікерів). Захищено ключем із .env.
-exports.rebuildPacks = onRequest({ invoker: "public", timeoutSeconds: 540, memory: "2GiB", cpu: 2 }, async (req, res) => {
-  if (!process.env.REBUILD_KEY || req.query.key !== process.env.REBUILD_KEY) { res.status(403).end(); return; }
-  const snap = await db.collection("packs").get();
-  const done = [];
-  for (const d of snap.docs) {
-    if (d.data().v === PACK_VERSION) continue;
-    try { await buildPack(d.id); done.push(d.id); } catch (e) { done.push(d.id + ": " + e.message); }
-  }
-  res.json({ rebuilt: done });
-});
-
 /** webm (VP9 + альфа) → анімований WebP із прозорістю через ffmpeg. */
 async function webmToWebp(buf) {
   const ffmpeg = require("ffmpeg-static");
@@ -289,11 +281,32 @@ exports.diag = onRequest({ invoker: "public", memory: "256MiB", maxInstances: 3 
   if (diagSeen.size > 5000) for (const [k, v] of diagSeen) if (!v.length || now - v[v.length - 1] > 600000) diagSeen.delete(k);
   const b = typeof req.body === "object" && req.body ? req.body : {};
   const str = (v, n) => String(v == null ? "" : v).slice(0, n);
+  // мітка — випадкова, її вигадує сам телефон (Metrics.tag): до акаунта не прив'язати навіть нам. Старі версії її не шлють — тоді відбиток uid
+  const label = /^[0-9a-f]{8}$/.test(String(b.w || "")) ? String(b.w) : who;
   const entry = {
-    diag: str(b.k, 12) || "err", who, app: str(b.app, 24), vc: Number(b.vc) || 0, device: str(b.device, 60), sdk: Number(b.sdk) || 0,
+    diag: str(b.k, 12) || "err", who: label, app: str(b.app, 24), vc: Number(b.vc) || 0, device: str(b.device, 60), sdk: Number(b.sdk) || 0,
     where: str(b.where, 80), msg: str(b.msg, 400), stack: str(b.stack, 4000), text: str(b.text, 2000), t: Number(b.t) || now,
   };
   console.warn(JSON.stringify(entry));
+  res.status(204).end();
+});
+
+// Не може ввійти: входу немає, тож немає й токена, а звичайний diag без нього не приймає. Без цієї адреси про людину, яка так і не ввійшла, ніхто б не дізнався.
+// Приймаємо лише код невдачі, модель і версію — латиницею й коротко: ні текстів, ні міток людини. Адресу в журнал не пишемо, вона лише стримує спам у пам'яті.
+const troubleSeen = new Map();
+exports.signinTrouble = onRequest({ invoker: "public", memory: "256MiB", maxInstances: 2 }, (req, res) => {
+  // адреса — остання в переліку: її дописує Google, а все перед нею може вигадати той, хто надсилає
+  const now = Date.now(), from = String(req.headers["x-forwarded-for"] || req.ip || "?").split(",").pop().trim();
+  const mine = (troubleSeen.get(from) || []).filter((t) => now - t < 600000);
+  if (req.method !== "POST" || mine.length >= 10 || troubleSeen.size > 2000) {
+    if (troubleSeen.size > 2000) for (const [k, v] of troubleSeen) if (now - v[v.length - 1] > 600000) troubleSeen.delete(k);
+    res.status(req.method === "POST" ? 429 : 405).end(); return;
+  }
+  mine.push(now); troubleSeen.set(from, mine);
+  const b = typeof req.body === "object" && req.body ? req.body : {};
+  const word = (v, n) => String(v == null ? "" : v).replace(/[^\w .:()+,/-]/g, "").slice(0, n) || "?";   // зайві знаки прибираємо, а не весь код: з «?» причини не видно
+  console.warn(JSON.stringify({ diag: "login", who: "-", app: word(b.app, 24), vc: Number(b.vc) || 0, device: word(b.device, 60), sdk: Number(b.sdk) || 0,
+    why: word(b.why, 80), n: Math.min(Math.max(Number(b.n) || 1, 1), 99), t: now }));
   res.status(204).end();
 });
 
@@ -354,6 +367,8 @@ exports.cleanupDeleted = onSchedule("every day 03:30", async () => {
   }
 });
 
+const { noteUrgent } = require("./urgent");
+
 // Спільне: нове, змінене чи видалене — будимо телефон партнера, щоб він оновив/скасував будильник нагадування.
 // Вміст зашифрований, сервер його не бачить.
 exports.onNote = onDocumentWritten("chats/{chatId}/notes/{noteId}", async (event) => {
@@ -362,12 +377,13 @@ exports.onNote = onDocumentWritten("chats/{chatId}/notes/{noteId}", async (event
   const members = event.params.chatId.split("_");
   const action = !before ? "create" : !after ? "delete" : "update";
   const base = { type: "note", chatId: event.params.chatId, noteId: event.params.noteId, action };
+  const urgent = noteUrgent(before, after);
   if (after) {
     const peer = members.find((u) => u !== after.author);
-    if (peer) await push(peer, { ...base, kind: String(after.kind || "note") }, 24 * 3600);
+    if (peer) await push(peer, { ...base, kind: String(after.kind || "note") }, 24 * 3600, urgent);
   } else {
     // Хто видалив — невідомо; обом (на телефоні того, хто видалив, це просто нічого не змінить).
-    await Promise.all(members.map((u) => push(u, base, 24 * 3600)));
+    await Promise.all(members.map((u) => push(u, base, 24 * 3600, urgent)));
   }
 });
 
@@ -381,7 +397,7 @@ exports.onGroupNote = onDocumentWritten("groups/{gid}/notes/{noteId}", async (ev
   const base = { type: "note", chatId: event.params.gid, noteId: event.params.noteId, action };
   const to = after ? members.filter((u) => u !== after.author) : members;
   const data = after ? { ...base, kind: String(after.kind || "note") } : base;
-  await Promise.all(to.map((u) => push(u, data, 24 * 3600).catch((e) => console.warn("onGroupNote", e.message))));
+  await Promise.all(to.map((u) => push(u, data, 24 * 3600, noteUrgent(before, after)).catch((e) => console.warn("onGroupNote", e.message))));
 });
 
 // Групу видалено — її спільне (зашифроване) теж прибираємо: підколекції Firestore самі не зникають.

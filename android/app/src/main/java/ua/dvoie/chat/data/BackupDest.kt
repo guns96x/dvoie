@@ -8,6 +8,7 @@ import android.provider.DocumentsContract
 import com.google.android.gms.auth.api.identity.AuthorizationRequest
 import com.google.android.gms.auth.api.identity.Identity
 import com.google.android.gms.common.api.Scope
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.tasks.await
 import org.json.JSONObject
 import ua.dvoie.chat.crypto.Crypto
@@ -32,10 +33,14 @@ data class RemoteCopy(val id: String, val name: String, val size: Long, val time
  *                Потрібен ключ застосунку DROPBOX_KEY у keys.properties (див. docs/GUIDE.md).
  */
 interface BackupDest {
-    suspend fun upload(file: File, name: String, progress: (Float) -> Unit)
+    /** [mark] — де зупинились: Android дає фоновій роботі 10 хвилин, і велика копія з фото вантажиться кількома заходами. */
+    suspend fun upload(file: File, name: String, mark: Mark, progress: (Float) -> Unit)
     suspend fun list(): List<RemoteCopy>
     suspend fun open(c: RemoteCopy): InputStream
     suspend fun delete(c: RemoteCopy)
+
+    /** Пам'ять вивантаження між запусками: адреса чи номер сеансу в хмарі. */
+    interface Mark { var value: String? }
 
     companion object {
         fun of(ctx: Context): BackupDest? = when (Backup.dest(ctx)) {
@@ -51,10 +56,13 @@ interface BackupDest {
         private val cr get() = ctx.contentResolver
         private val docId get() = DocumentsContract.getTreeDocumentId(tree)
 
-        override suspend fun upload(file: File, name: String, progress: (Float) -> Unit) {
+        override suspend fun upload(file: File, name: String, mark: Mark, progress: (Float) -> Unit) {
             val parent = DocumentsContract.buildDocumentUriUsingTree(tree, docId)
-            val doc = DocumentsContract.createDocument(cr, parent, "application/octet-stream", name) ?: error(L("Папка не дозволяє створити файл"))
-            cr.openOutputStream(doc)?.use { out -> copyWithProgress(file, out, progress) } ?: error(L("Не вдалося записати у папку"))
+            val doc = DocumentsContract.createDocument(cr, parent, "application/octet-stream", name) ?: say(L("Папка не дозволяє створити файл"))
+            // обірвалось посередині — обрізаний файл прибираємо: він найновіший за ім'ям, і кілька таких витіснили б справжні копії (24.12.2026)
+            val alive = kotlinx.coroutines.currentCoroutineContext()
+            try { cr.openOutputStream(doc)?.use { out -> copyWithProgress(file, out, alive, progress) } ?: say(L("Не вдалося записати у папку")) }
+            catch (e: Throwable) { runCatching { DocumentsContract.deleteDocument(cr, doc) }; throw e }
         }
 
         override suspend fun list(): List<RemoteCopy> {
@@ -71,7 +79,7 @@ interface BackupDest {
         }
 
         override suspend fun open(c: RemoteCopy): InputStream =
-            cr.openInputStream(DocumentsContract.buildDocumentUriUsingTree(tree, c.id)) ?: error(L("Файл недоступний"))
+            cr.openInputStream(DocumentsContract.buildDocumentUriUsingTree(tree, c.id)) ?: say(L("Файл недоступний"))
 
         override suspend fun delete(c: RemoteCopy) { DocumentsContract.deleteDocument(cr, DocumentsContract.buildDocumentUriUsingTree(tree, c.id)) }
     }
@@ -87,9 +95,12 @@ interface BackupDest {
         /** Токен без показу вікон (доступ уже надано під час підключення в налаштуваннях). */
         private suspend fun token(): String {
             val r = Identity.getAuthorizationClient(ctx).authorize(request()).await()
-            if (r.hasResolution()) error(L("Потрібно знову підключити Google Диск у налаштуваннях копії"))
-            return r.accessToken ?: error(L("Google не видав доступ до Диска"))
+            if (r.hasResolution()) say(L("Потрібно знову підключити Google Диск у налаштуваннях копії"))
+            return r.accessToken ?: say(L("Google не видав доступ до Диска"))
         }
+
+        /** Токен живе до години, а копія на кілька гігабайтів їде довше: на кожне перепідключення — новий. */
+        private fun fresh() = kotlinx.coroutines.runBlocking { token() }
 
         private suspend fun folderId(t: String): String {
             val q = URLEncoder.encode("name = '$FOLDER' and mimeType = 'application/vnd.google-apps.folder' and trashed = false", "UTF-8")
@@ -99,24 +110,50 @@ interface BackupDest {
                 JSONObject().put("name", FOLDER).put("mimeType", "application/vnd.google-apps.folder")).getString("id")
         }
 
-        override suspend fun upload(file: File, name: String, progress: (Float) -> Unit) {
-            val t = token()
-            val meta = JSONObject().put("name", name).put("parents", org.json.JSONArray().put(folderId(t)))
-            // відновлюване вивантаження: спершу отримуємо адресу сесії, потім шлемо файл потоком
-            val init = Http.open("POST", "https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable", t).apply {
-                setRequestProperty("Content-Type", "application/json; charset=UTF-8")
-                setRequestProperty("X-Upload-Content-Type", "application/octet-stream")
-                setRequestProperty("X-Upload-Content-Length", file.length().toString())
-                doOutput = true; outputStream.use { it.write(meta.toString().toByteArray()) }
+        /** Скільки байтів сеанс уже має; null — сеанс застарів (живе тиждень), −1 — файл уже цілий. */
+        private fun have(session: String, size: Long): Long? {
+            val c = (URL(session).openConnection() as HttpURLConnection).apply { requestMethod = "PUT"; connectTimeout = 30_000; readTimeout = 60_000; doOutput = true; setFixedLengthStreamingMode(0); setRequestProperty("Content-Range", "bytes */$size") }
+            c.outputStream.close()
+            return when (c.responseCode) { 200, 201 -> -1L; 308 -> c.getHeaderField("Range")?.substringAfter('-')?.toLongOrNull()?.plus(1) ?: 0L; 404, 410 -> null; else -> { Http.check(c); null } }
+        }
+
+        override suspend fun upload(file: File, name: String, mark: Mark, progress: (Float) -> Unit) {
+            val alive = kotlinx.coroutines.currentCoroutineContext(); val size = file.length()
+            // відновлюване вивантаження: спершу адреса сеансу, потім файл потоком. Обірвалось — питаємо, скільки дійшло, і шлемо решту
+            var from = mark.value?.let { have(it, size) }
+            if (from == -1L) return
+            if (from == null) {
+                val t = token()
+                val meta = JSONObject().put("name", name).put("parents", org.json.JSONArray().put(folderId(t)))
+                val init = Http.open("POST", "https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable", t).apply {
+                    setRequestProperty("Content-Type", "application/json; charset=UTF-8")
+                    setRequestProperty("X-Upload-Content-Type", "application/octet-stream")
+                    setRequestProperty("X-Upload-Content-Length", size.toString())
+                    doOutput = true; outputStream.use { it.write(meta.toString().toByteArray()) }
+                }
+                Http.check(init)
+                mark.value = init.getHeaderField("Location") ?: say(L("Google Диск не прийняв файл")); from = 0L
             }
-            Http.check(init)
-            val loc = init.getHeaderField("Location") ?: error(L("Google Диск не прийняв файл"))
-            val put = (URL(loc).openConnection() as HttpURLConnection).apply {
-                requestMethod = "PUT"; doOutput = true; setFixedLengthStreamingMode(file.length())
-                setRequestProperty("Content-Type", "application/octet-stream"); connectTimeout = 30_000; readTimeout = 120_000
+            val session = mark.value!!; var fails = 0
+            while (true) {
+                val at = from!!
+                try {
+                    val put = (URL(session).openConnection() as HttpURLConnection).apply {
+                        requestMethod = "PUT"; doOutput = true; setFixedLengthStreamingMode(size - at)
+                        if (at > 0) setRequestProperty("Content-Range", "bytes $at-${size - 1}/$size")
+                        setRequestProperty("Content-Type", "application/octet-stream"); connectTimeout = 30_000; readTimeout = 120_000
+                    }
+                    put.outputStream.use { copyWithProgress(file, it, alive, progress, at) }
+                    Http.check(put); return
+                } catch (e: java.io.IOException) {
+                    // обрив зв'язку: кілька разів поспіль без поступу — тоді вже наступним запуском
+                    kotlinx.coroutines.delay(2_000L shl fails.coerceAtMost(4))
+                    val now = runCatching { have(session, size) }.getOrElse { if (it is java.io.IOException) at else throw it } ?: throw e
+                    if (now == -1L) return
+                    if (now > at) fails = 0 else if (++fails >= 4) throw e
+                    from = now
+                }
             }
-            put.outputStream.use { copyWithProgress(file, it, progress) }
-            Http.check(put)
         }
 
         override suspend fun list(): List<RemoteCopy> {
@@ -131,8 +168,7 @@ interface BackupDest {
         }
 
         override suspend fun open(c: RemoteCopy): InputStream {
-            val conn = Http.open("GET", "https://www.googleapis.com/drive/v3/files/${c.id}?alt=media", token())
-            Http.check(conn); return conn.inputStream
+            return Resuming { at -> Http.part(Http.open("GET", "https://www.googleapis.com/drive/v3/files/${c.id}?alt=media", fresh()), at) }
         }
 
         override suspend fun delete(c: RemoteCopy) { Http.check(Http.open("DELETE", "https://www.googleapis.com/drive/v3/files/${c.id}", token())) }
@@ -144,12 +180,12 @@ interface BackupDest {
             val key: String get() = ua.dvoie.chat.BuildConfig.DROPBOX_KEY
             val available get() = key.isNotEmpty()
             val redirect get() = "db-$key://1/connect"
-            private fun sp(ctx: Context) = ctx.getSharedPreferences("backup", Context.MODE_PRIVATE)
+            private fun sp(ctx: Context) = Backup.sp(ctx)
 
             /** Адреса входу в Dropbox (PKCE): відкриваємо в браузері, відповідь прийде в [ua.dvoie.chat.DropboxAuthActivity]. */
             fun authUrl(ctx: Context): String {
                 val verifier = Crypto.b64url(ByteArray(48).also { SecureRandom().nextBytes(it) })
-                sp(ctx).edit().putString("dbxVerifier", verifier).apply()
+                Backup.own(ctx); sp(ctx).edit().putString("dbxVerifier", verifier).apply()
                 val challenge = Crypto.b64url(MessageDigest.getInstance("SHA-256").digest(verifier.toByteArray()))
                 return "https://www.dropbox.com/oauth2/authorize?client_id=$key&response_type=code&token_access_type=offline" +
                     "&code_challenge=$challenge&code_challenge_method=S256&redirect_uri=" + URLEncoder.encode(redirect, "UTF-8")
@@ -157,10 +193,10 @@ interface BackupDest {
 
             /** Обміняти код з браузера на постійний (refresh) токен. */
             suspend fun finishAuth(ctx: Context, code: String) {
-                val verifier = sp(ctx).getString("dbxVerifier", null) ?: error(L("Почніть підключення Dropbox заново"))
+                val verifier = sp(ctx).getString("dbxVerifier", null) ?: say(L("Почніть підключення Dropbox заново"))
                 val j = Http.form("https://api.dropboxapi.com/oauth2/token", mapOf("code" to code, "grant_type" to "authorization_code",
                     "client_id" to key, "code_verifier" to verifier, "redirect_uri" to redirect))
-                val refresh = j.optString("refresh_token").ifEmpty { error(L("Dropbox не видав доступ")) }
+                val refresh = j.optString("refresh_token").ifEmpty { say(L("Dropbox не видав доступ")) }
                 sp(ctx).edit().putString("dbxRefresh", Crypto.b64e(Backup.wrap(refresh.toByteArray()))).remove("dbxVerifier").apply()
                 Backup.setDest(ctx, Backup.Dest.DROPBOX)
             }
@@ -170,44 +206,48 @@ interface BackupDest {
         }
 
         private suspend fun token(): String {
-            val enc = sp(ctx).getString("dbxRefresh", null) ?: error(L("Підключіть Dropbox у налаштуваннях копії"))
+            val enc = sp(ctx).getString("dbxRefresh", null) ?: say(L("Підключіть Dropbox у налаштуваннях копії"))
             val refresh = String(Backup.unwrap(Crypto.b64d(enc)))
             return Http.form("https://api.dropboxapi.com/oauth2/token", mapOf("grant_type" to "refresh_token", "refresh_token" to refresh, "client_id" to key))
-                .optString("access_token").ifEmpty { error(L("Dropbox відмовив — підключіть заново")) }
+                .optString("access_token").ifEmpty { say(L("Dropbox відмовив — підключіть заново")) }
         }
 
         private fun content(url: String, t: String, arg: JSONObject) = Http.open("POST", url, t).apply {
             setRequestProperty("Dropbox-API-Arg", Http.asciiJson(arg)); setRequestProperty("Content-Type", "application/octet-stream")
         }
 
-        override suspend fun upload(file: File, name: String, progress: (Float) -> Unit) {
-            val t = token()
+        override suspend fun upload(file: File, name: String, mark: Mark, progress: (Float) -> Unit) {
+            val t = token(); val alive = kotlinx.coroutines.currentCoroutineContext()
             val size = file.length()
-            val part = 120L shl 20   // Dropbox приймає до 150 МБ за раз — більші файли шлемо сесією шматками
+            val part = 48L shl 20   // Dropbox приймає до 150 МБ за раз; більші файли — сеансом, шматками, щоб обрив коштував один шматок, а не все
             if (size <= part) {
                 val c = content("https://content.dropboxapi.com/2/files/upload", t, JSONObject().put("path", "/$name").put("mode", "overwrite").put("mute", true))
                 c.doOutput = true; c.setFixedLengthStreamingMode(size)
-                c.outputStream.use { copyWithProgress(file, it, progress) }; Http.check(c); return
+                c.outputStream.use { copyWithProgress(file, it, alive, progress) }; Http.check(c); return
             }
-            file.inputStream().use { input ->
-                val buf = ByteArray(1 shl 20)
-                fun sendChunk(conn: HttpURLConnection, len: Long) {
-                    conn.doOutput = true; conn.setFixedLengthStreamingMode(len)
-                    conn.outputStream.use { o -> var left = len; while (left > 0) { val n = input.read(buf, 0, minOf(buf.size.toLong(), left).toInt()); if (n < 0) break; o.write(buf, 0, n); left -= n } }
+            java.io.RandomAccessFile(file, "r").use { input ->
+                val buf = ByteArray(1 shl 18)
+                fun sendChunk(conn: HttpURLConnection, from: Long, len: Long) {
+                    input.seek(from); conn.doOutput = true; conn.setFixedLengthStreamingMode(len)
+                    conn.outputStream.use { o -> var left = len; while (left > 0) { alive.ensureActive(); val n = input.read(buf, 0, minOf(buf.size.toLong(), left).toInt()); if (n < 0) break; o.write(buf, 0, n); left -= n } }
                     Http.check(conn)
                 }
-                val start = content("https://content.dropboxapi.com/2/files/upload_session/start", t, JSONObject().put("close", false))
-                sendChunk(start, part)
-                val session = JSONObject(start.inputStream.bufferedReader().readText()).getString("session_id")
-                var off = part
+                // «сеанс|скільки вже там» — з минулого заходу
+                var session = mark.value?.substringBefore('|'); var off = mark.value?.substringAfter('|')?.toLongOrNull() ?: 0L
+                if (session == null || off !in part..size) {
+                    val start = content("https://content.dropboxapi.com/2/files/upload_session/start", t, JSONObject().put("close", false))
+                    sendChunk(start, 0, part)
+                    session = JSONObject(start.inputStream.bufferedReader().readText()).getString("session_id"); off = part; mark.value = "$session|$off"
+                }
+                progress(off.toFloat() / size)
                 while (size - off > part) {
                     sendChunk(content("https://content.dropboxapi.com/2/files/upload_session/append_v2", t,
-                        JSONObject().put("cursor", JSONObject().put("session_id", session).put("offset", off)).put("close", false)), part)
-                    off += part; progress(off.toFloat() / size)
+                        JSONObject().put("cursor", JSONObject().put("session_id", session).put("offset", off)).put("close", false)), off, part)
+                    off += part; mark.value = "$session|$off"; progress(off.toFloat() / size)
                 }
                 sendChunk(content("https://content.dropboxapi.com/2/files/upload_session/finish", t, JSONObject()
                     .put("cursor", JSONObject().put("session_id", session).put("offset", off))
-                    .put("commit", JSONObject().put("path", "/$name").put("mode", "overwrite").put("mute", true))), size - off)
+                    .put("commit", JSONObject().put("path", "/$name").put("mode", "overwrite").put("mute", true))), off, size - off)
                 progress(1f)
             }
         }
@@ -223,9 +263,7 @@ interface BackupDest {
 
         override suspend fun open(c: RemoteCopy): InputStream {
             // download — без тіла й без Content-Type, аргумент лише в заголовку
-            val conn = Http.open("POST", "https://content.dropboxapi.com/2/files/download", token())
-            conn.setRequestProperty("Dropbox-API-Arg", Http.asciiJson(JSONObject().put("path", c.id)))
-            Http.check(conn); return conn.inputStream
+            return Resuming { at -> Http.part(Http.open("POST", "https://content.dropboxapi.com/2/files/download", kotlinx.coroutines.runBlocking { token() }).apply { setRequestProperty("Dropbox-API-Arg", Http.asciiJson(JSONObject().put("path", c.id))) }, at) }
         }
 
         override suspend fun delete(c: RemoteCopy) {
@@ -234,10 +272,30 @@ interface BackupDest {
     }
 }
 
-private fun copyWithProgress(file: File, out: java.io.OutputStream, progress: (Float) -> Unit) {
-    val total = file.length().coerceAtLeast(1); var done = 0L; val buf = ByteArray(1 shl 16); var lastP = 0f
+/** Завантаження копії, яке переживає обриви: продовжує з того самого місця. Без цього відновлення гігабайтної копії на слабкому Wi‑Fi щоразу починалось спочатку. */
+private class Resuming(private val from: (Long) -> InputStream) : InputStream() {
+    private var s = from(0L); private var at = 0L; private var fails = 0
+    override fun read(): Int { val b = ByteArray(1); return if (read(b, 0, 1) < 0) -1 else b[0].toInt() and 0xFF }
+    override fun read(b: ByteArray, off: Int, len: Int): Int {
+        while (true) try {
+            return s.read(b, off, len).also { if (it > 0) { at += it; fails = 0 } }
+        } catch (e: java.io.IOException) {
+            if (++fails > 6) throw e
+            runCatching { s.close() }; Thread.sleep(1_000L shl fails.coerceAtMost(5))
+            // «зачекайте» від сховища (429, 5xx) — такий самий обрив: одна відповідь не має губити гігабайти вже відновленого
+            try { s = from(at) } catch (x: Exception) { if (fails >= 6 || x !is java.io.IOException && x !is Busy) throw x }
+        }
+    }
+    override fun close() = s.close()
+}
+
+/** [alive] — роботу спинили: кидаємо файл одразу, а не дотягуємо гігабайти, яких уже ніхто не чекає. */
+private fun copyWithProgress(file: File, out: java.io.OutputStream, alive: kotlin.coroutines.CoroutineContext, progress: (Float) -> Unit, from: Long = 0L) {
+    val total = file.length().coerceAtLeast(1); var done = from; val buf = ByteArray(1 shl 16); var lastP = 0f
     file.inputStream().use { input ->
+        input.channel.position(from)
         while (true) {
+            alive.ensureActive()
             val n = input.read(buf); if (n < 0) break
             out.write(buf, 0, n); done += n
             val p = done.toFloat() / total
@@ -257,14 +315,24 @@ private object Http {
     fun check(c: HttpURLConnection) {
         val code = c.responseCode
         if (code !in 200..299) {
-            val body = runCatching { c.errorStream?.bufferedReader()?.readText() }.getOrNull().orEmpty().take(300)
-            error(when (code) {
-                401 -> L("Доступ до сховища закінчився — підключіть заново")
-                403 -> if (body.contains("accessNotConfigured") || body.contains("has not been used")) L("Google Drive API не ввімкнено в проєкті (див. посібник)") else L("Сховище відмовило в доступі")
-                507, 413 -> L("У сховищі закінчилось місце")
-                else -> L("Помилка сховища {0} {1}", code, body.take(120))
-            })
+            val body = runCatching { c.errorStream?.bufferedReader()?.readText() }.getOrNull().orEmpty().take(600)
+            // Тут саме say(), а не error(): інакше людина бачила «щось пішло не так» замість «закінчилось місце» чи «підключіть заново»
+            when {
+                body.contains("storageQuotaExceeded") || body.contains("insufficient_space") || code == 507 || code == 413 -> say(L("У сховищі закінчилось місце"))
+                code == 401 || body.contains("invalid_grant") || body.contains("expired_access_token") -> say(L("Доступ до сховища закінчився — підключіть заново"))
+                code == 429 || code >= 500 || body.contains("rateLimitExceeded") || body.contains("RateLimitExceeded") -> throw Busy(L("Сховище зараз не відповідає. Спробуйте за кілька хвилин"))
+                body.contains("accessNotConfigured") || body.contains("has not been used") -> say(L("Google Drive API не ввімкнено в проєкті (див. посібник)"))
+                code == 403 -> say(L("Сховище відмовило в доступі"))
+                else -> { Repo.logError("backup-http", Tech("HTTP $code")); say(L("Помилка сховища {0}", code)) }
+            }
         }
+    }
+    /** Вміст від [at]-го байта; сервер не вміє — пропускаємо початок самі. */
+    fun part(c: HttpURLConnection, at: Long): InputStream {
+        if (at > 0) c.setRequestProperty("Range", "bytes=$at-")
+        check(c); val s = c.inputStream
+        if (at > 0 && c.responseCode != 206) { var left = at; while (left > 0) { val n = s.skip(left); if (n <= 0) { if (s.read() < 0) throw java.io.EOFException(); left-- } else left -= n } }
+        return s
     }
 
     fun json(method: String, url: String, token: String?, body: JSONObject? = null): JSONObject {

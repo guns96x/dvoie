@@ -1,0 +1,20 @@
+# Рев'ю 24.12.2026, сторона alice: код під примусом у bob посеред завантаження; запізніле «вилучено» не наздоганяє повернутого в групу; новинки
+send bob Готуюсь @R
+expect bob Готовий @R
+bigfile bob 45000
+expect bob Файл цілий @R
+group Повернення-@R bob,cat
+send g:Повернення-@R Усім привіт @R
+expect bob Бачу групу @R
+gmiss g:Повернення-@R bob
+gremove Повернення-@R bob
+sleep 3
+gmiss off
+gadd Повернення-@R bob
+sleep 45
+send g:Повернення-@R Після повернення @R
+expect bob Я знову тут @R
+bynick bob
+nonick nobody_@R
+albumcap bob Ми на морі @R
+expect bob Підпис бачу @R

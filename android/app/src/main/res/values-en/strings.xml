@@ -4,4 +4,6 @@
     <string name="quiet_tile">Quiet mode</string>
     <string name="now_playing_label">Dvoie — now playing</string>
     <string name="calc_name">Calculator</string>
+    <string name="window_label">Window</string>
+    <string name="window_about">The latest photo from someone close, right on your home screen. The heart sends a touch without opening the app.</string>
 </resources>

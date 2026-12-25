@@ -1,0 +1,3 @@
+expectgroup Файли-@R 3
+expectimage g:Файли-@R
+expect g:Файли-@R Знайшовся @R

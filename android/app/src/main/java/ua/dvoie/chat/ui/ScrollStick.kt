@@ -93,6 +93,9 @@ class ScrollSpeed {
     var asked = 0f
     /** Маніпулятор тримають — показуємо, на якому дні й годині стрічка ([ScrollWhen]). */
     var held by mutableStateOf(false)
+    /** Тягнуть ручку праворуч (дата — біля неї) або висить велика дата посередині: тоді дати в шапці немає — на межі доби вони показували різні дні. */
+    var scrub by mutableStateOf(false)
+    var plate by mutableStateOf(false)
 }
 
 /** Швидкість рахуємо за тим, як справді зсунулись повідомлення, — однаково для маніпулятора, кнопки «Вниз» і змаху. */
@@ -190,12 +193,12 @@ fun BoxScope.ScrollWhen(list: LazyListState, s: ScrollSpeed, top: Dp, timeAt: (I
     var ts by remember { mutableLongStateOf(0L) }
     var on by remember { mutableStateOf(false) }
     LaunchedEffect(list) {
-        snapshotFlow { s.held || s.k > 0.15f }.collectLatest { go ->
-            if (!go) { delay(900); on = false; return@collectLatest }
+        snapshotFlow { if (s.scrub) 0 else if (s.held || s.k > 0.15f) 2 else 1 }.collectLatest { go ->
+            if (go < 2) { if (go == 1) delay(900); on = false; s.plate = false; return@collectLatest }
             while (true) {
                 val vis = list.layoutInfo.visibleItemsInfo
                 // найближчий до середини рядок, що є повідомленням (не «друкує…»)
-                vis.getOrNull(vis.size / 2)?.let { at(it.index) }?.let { ts = it; on = true }
+                vis.getOrNull(vis.size / 2)?.let { at(it.index) }?.let { ts = it; on = true; s.plate = true }
                 delay(60)   // частіше цифри миготять, а не читаються
             }
         }
@@ -257,6 +260,7 @@ fun BoxScope.ScrollStick(list: LazyListState, flow: ScrollSpeed, show: Boolean, 
     val open = animateFloatAsState(if (held) 1f else 0f, spring(0.7f, Spring.StiffnessMediumLow), label = "well")
     val lean = animateFloatAsState(pull, if (held) spring(1f, 2500f) else spring(0.45f, 500f), label = "bubble")
 
+    val fine = remember { FineDrive() }
     fun speed(p: Float) = sign(p) * (0.06f * abs(p) + 0.94f * abs(p).pow(2.4f)) * TOP_SPEED * density
 
     fun toBottom() {
@@ -280,6 +284,7 @@ fun BoxScope.ScrollStick(list: LazyListState, flow: ScrollSpeed, show: Boolean, 
     }
 
     fun startDrive() {
+        fine.k = 0f
         drive?.cancel()
         drive = scope.launch {
             list.scroll(MutatePriority.UserInput) {
@@ -287,7 +292,7 @@ fun BoxScope.ScrollStick(list: LazyListState, flow: ScrollSpeed, show: Boolean, 
                 while (isActive) {
                     val t = withFrameNanos { it }; val dt = ((t - t0) / 1e9f).coerceIn(0f, 0.05f); t0 = t
                     // тримають — швидкість іде за бульбашкою; відпустили — згасає за чверть секунди
-                    v = if (held) v + (speed(pull) - v) * (1f - exp(-dt / 0.05f)) else v * exp(-dt / 0.11f)
+                    v = if (held) v + (speed(pull) * fine.speed - v) * (1f - exp(-dt / 0.05f)) else v * exp(-dt / 0.11f)
                     if (!held && abs(v) < 40f * density) break
                     flow.asked = abs(v) / density
                     if (v != 0f) scrollBy(v * dt)
@@ -296,6 +301,7 @@ fun BoxScope.ScrollStick(list: LazyListState, flow: ScrollSpeed, show: Boolean, 
         }.also { j -> j.invokeOnCompletion { flow.asked = 0f } }
     }
 
+    val slow by remember { derivedStateOf { fine.k == 1f } }
     val seen by remember { derivedStateOf { appear.value >= 0.01f } }
     val well by remember { derivedStateOf { open.value > 0.02f } }
     val step by remember { derivedStateOf { (lean.value * 8).roundToInt() / 8f } }   // колір і кількість стрілок — сходинками
@@ -305,10 +311,10 @@ fun BoxScope.ScrollStick(list: LazyListState, flow: ScrollSpeed, show: Boolean, 
     var hint by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         val p = ctx.getSharedPreferences("ui", Context.MODE_PRIVATE); val n = p.getInt("stickHint", 0)
-        if (n < 2) { delay(700); p.edit().putInt("stickHint", n + 1).apply(); hint = true; delay(4500); hint = false }
+        if (n < 3) { delay(700); p.edit().putInt("stickHint", n + 1).apply(); hint = true; delay(4500); hint = false }
     }
     if (hint && !held) Text(
-        L("Торкніться, щоб перейти донизу. Потягніть угору або вниз, щоб гортати: чим далі, тим швидше"), color = c.text, fontSize = 13.sp, lineHeight = 17.sp,
+        L("Торкніться, щоб перейти донизу. Потягніть угору або вниз, щоб гортати: чим далі, тим швидше. Відведіть палець ліворуч — точніше"), color = c.text, fontSize = 13.sp, lineHeight = 17.sp,
         modifier = Modifier.align(Alignment.BottomEnd).padBottom(bottom, 8.dp).padding(end = 68.dp).widthIn(max = 220.dp)
             .glass(Rd.m, strong = true, depth = 10.dp, opaque = true).padding(horizontal = 12.dp, vertical = 8.dp)
     )
@@ -324,6 +330,7 @@ fun BoxScope.ScrollStick(list: LazyListState, flow: ScrollSpeed, show: Boolean, 
                     val d = awaitFirstDown(); d.consume()
                     drive?.cancel()
                     var y = 0f; var finger = true; var cancelled = false
+                    fun side(e: androidx.compose.ui.input.pointer.PointerInputChange) { if (fine.move((d.position.x - e.position.x) / density)) Haptic.threshold(view) }
                     fun grab() { held = true; flow.held = true; hint = false; Haptic.confirm(view); startDrive() }
                     // коротке торкання — «Вниз»; потягнули чи притримали — маніпулятор
                     val early = withTimeoutOrNullCompat(220) {
@@ -346,9 +353,9 @@ fun BoxScope.ScrollStick(list: LazyListState, flow: ScrollSpeed, show: Boolean, 
                             val e = awaitPointerEvent().changes.firstOrNull { it.id == d.id } ?: break
                             e.consume()
                             if (!e.pressed) break
-                            y = d.position.y - e.position.y
+                            y = d.position.y - e.position.y; side(e)
                         }
-                    } finally { held = false; flow.held = false; pull = 0f }
+                    } finally { held = false; flow.held = false; pull = 0f; scope.launch { fine.release() } }
                 }
             },
         contentAlignment = Alignment.Center
@@ -367,7 +374,7 @@ fun BoxScope.ScrollStick(list: LazyListState, flow: ScrollSpeed, show: Boolean, 
         Box(
             Modifier.offset { IntOffset(0, (-sign(lean.value) * abs(lean.value).pow(0.7f) * 48.dp.toPx()).roundToInt()) }.size(44.dp)
                 // бульбашка пружно витягується в бік руху
-                .graphicsLayer { scaleX = 1f - 0.16f * live(); scaleY = 1f + 0.18f * live() }
+                .graphicsLayer { scaleX = 1f - 0.16f * live() - 0.13f * fine.k; scaleY = 1f + 0.18f * live() }
                 .glass(CircleShape, strong = true, depth = 10.dp)
                 .drawBehind { drawRect(c.accent.copy(alpha = 0.75f * live())) },
             contentAlignment = Alignment.Center
@@ -377,6 +384,8 @@ fun BoxScope.ScrollStick(list: LazyListState, flow: ScrollSpeed, show: Boolean, 
             val n = when { a > 0.66f -> 3; a > 0.3f -> 2; else -> 1 }   // більше стрілок — швидше
             repeat(n) { i -> Icon(icon, null, tint = tint, modifier = Modifier.offset(y = ((i - (n - 1) / 2f) * 8).dp).size(22.dp)) }
         }
+        if (held && slow) Text("¼×", color = c.accent, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.offset(x = (-46).dp).glass(Rd.s, strong = true, opaque = true).padding(horizontal = 7.dp, vertical = 2.dp))
         if (unread > 0 && !held) Box(Modifier.align(Alignment.TopCenter).offset(y = (-10).dp).clip(Rd.s).background(c.brand).padding(horizontal = 7.dp, vertical = 1.dp)) {
             RollingCount(unread, c.onBrand, max = 99)
         }

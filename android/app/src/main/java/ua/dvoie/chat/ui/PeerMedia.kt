@@ -58,7 +58,7 @@ data class PeerMediaData(val media: List<Msg>, val files: List<Msg>, val links: 
 }
 
 /** Довгий дотик — вибрати, далі дотики додають і знімають; дії — [PickBar] (перейти в чат, переслати, зберегти, поділитися). */
-fun LazyListScope.peerMediaTab(tab: Int, d: PeerMediaData, nav: NavController, ctx: android.content.Context, peerName: String, pick: MsgPick) {
+fun LazyListScope.peerMediaTab(tab: Int, d: PeerMediaData, nav: NavController, ctx: android.content.Context, /** Чиє це: у парі — співрозмовник, у групі — сам автор. */ who: (Msg) -> String, pick: MsgPick) {
     val empty = when (tab) { 0 -> d.media.isEmpty(); 1 -> d.files.isEmpty(); 2 -> d.links.isEmpty(); else -> d.voices.isEmpty() }
     if (empty) {
         item {
@@ -75,7 +75,7 @@ fun LazyListScope.peerMediaTab(tab: Int, d: PeerMediaData, nav: NavController, c
                     rows[r].forEach { m ->
                         Box(Modifier.weight(1f).aspectRatio(1f).testTag("media").padding(vertical = 1.dp).clip(RoundedCornerShape(4.dp))
                             .background(LocalChat.current.card).pickable(pick, m) { if (m.type == "round") openInChat(nav, m) else openMedia(ctx, nav, m) }) {
-                            AsyncImage(File(m.localPath!!), null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()
+                            AsyncImage(File(m.localPath!!), (if (m.fromMe) L("Ви") else who(m)) + ": " + ua.dvoie.chat.push.Notifier.preview(m) + ", " + dayLower(dayLabel(m.ts)), contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()
                                 .then(if (m.type == "round") Modifier.clip(CircleShape) else Modifier))
                             if (m.type != "image") Row(Modifier.align(Alignment.BottomStart).padding(4.dp).clip(RoundedCornerShape(6.dp))
                                 .background(LocalChat.current.scrim).padding(horizontal = 4.dp, vertical = 1.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -91,25 +91,25 @@ fun LazyListScope.peerMediaTab(tab: Int, d: PeerMediaData, nav: NavController, c
         }
         1 -> items(d.files.size) { i ->
             val m = d.files[i]
-            RowItem(Lu.File, m.fileName ?: L("Файл"), sizeText(m.fileSize) + " · " + dayLower(dayLabel(m.ts)) + " · " + (if (m.fromMe) L("ви") else peerName), pick = pick, m = m) {
+            RowItem(Lu.File, m.fileName ?: L("Файл"), sizeText(m.fileSize) + " · " + dayLower(dayLabel(m.ts)) + " · " + (if (m.fromMe) L("ви") else who(m)), pick = pick, m = m) {
                 openMedia(ctx, nav, m)
             }
         }
         2 -> items(d.links.size) { i ->
             val (url, m) = d.links[i]
-            RowItem(Lu.Link, url.removePrefix("https://").removePrefix("http://").removePrefix("www."),
-                dayLower(dayLabel(m.ts)) + " · " + (if (m.fromMe) L("ви") else peerName), pick = pick, m = m) {
+            RowItem(Lu.Link, url.removePrefix("https://").removePrefix("http://").removePrefix("www."),   // guard:http лише прибираємо початок адреси з напису
+                dayLower(dayLabel(m.ts)) + " · " + (if (m.fromMe) L("ви") else who(m)), pick = pick, m = m) {
                 runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(if (url.startsWith("http")) url else "https://$url")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
             }
         }
         else -> items(d.voices.size) { i ->
             val m = d.voices[i]
-            val st by ua.dvoie.chat.media.AudioPlayer.state.collectAsState()
-            val playing = st.id == m.id && st.playing
-            RowItem(if (playing) Lu.PauseFill else Lu.PlayFill, (if (m.fromMe) L("Ви") else peerName) + " · " + durText(m.durationMs),
+            val now by ua.dvoie.chat.media.AudioPlayer.now.collectAsState()
+            val playing = now.id == m.id && now.playing
+            RowItem(if (playing) Lu.PauseFill else Lu.PlayFill, (if (m.fromMe) L("Ви") else who(m)) + " · " + durText(m.durationMs),
                 dayLower(dayLabel(m.ts)) + L(" о ") + timeOf(m.ts), round = true, pick = pick, m = m) {
                 if (!m.fromMe) ua.dvoie.chat.data.Repo.markPlayed(m.id)
-                m.localPath?.let { ua.dvoie.chat.media.AudioPlayer.toggle(m.id, it, if (m.fromMe) L("Ви") else peerName, m.chatId) }
+                m.localPath?.let { ua.dvoie.chat.media.AudioPlayer.toggle(m.id, it, if (m.fromMe) L("Ви") else who(m), m.chatId) }
             }
         }
     }

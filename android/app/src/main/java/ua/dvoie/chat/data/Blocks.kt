@@ -35,8 +35,9 @@ object Blocks {
         ABUSE("abuse", L("Неприйнятний вміст")), CHILD("child", L("Вміст щодо дітей")), OTHER("other", L("Інше")),
     }
 
-    suspend fun report(chatId: String, peerUid: String, reason: Reason, comment: String, withMessages: Boolean) {
-        val me = Repo.uid ?: error(L("Спершу увійдіть в акаунт"))
+    /** true — сервер отримав; false — зв'язку немає, піде само, щойно з'явиться. */
+    suspend fun report(chatId: String, peerUid: String, reason: Reason, comment: String, withMessages: Boolean): Boolean {
+        val me = Repo.uid ?: say(L("Спершу увійдіть в акаунт"))
         val doc = hashMapOf<String, Any>(
             "peer" to peerUid, "chat" to chatId, "reason" to reason.id, "comment" to comment.take(2000),
             "ts" to System.currentTimeMillis(), "app" to ua.dvoie.chat.BuildConfig.VERSION_NAME,
@@ -50,8 +51,9 @@ object Blocks {
             }
             doc["evidence"] = last
         }
-        FirebaseFirestore.getInstance().collection("users").document(me).collection("private")
-            .document("report_" + System.currentTimeMillis()).set(doc).await()
+        val got = FirebaseFirestore.getInstance().collection("users").document(me).collection("private")
+            .document("report_" + System.currentTimeMillis()).set(doc).orLater(8_000)
         Metrics.count("report_" + reason.id)
+        return got
     }
 }

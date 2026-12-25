@@ -47,6 +47,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
@@ -62,7 +64,8 @@ import java.io.File
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AttachSheet(onDismiss: () -> Unit, onMedia: (List<Uri>) -> Unit, onFile: () -> Unit, onLocation: () -> Unit = {},
-                onLater: (() -> Unit)? = null) {                     // «Пізніше»: наступне повідомлення будь-якого типу — у свій час
+                /** «Ім'я\\nномер» вибраного в телефонній книзі. */ onContact: ((String) -> Unit)? = null,
+                onPlan: (() -> Unit)? = null, onLater: (() -> Unit)? = null) {                     // «Пізніше»: наступне повідомлення будь-якого типу — у свій час
     val ctx = LocalContext.current
     val c = LocalChat.current
     // rememberSaveable: поки відкрита камера, система могла вивантажити застосунок — без цього знімок губився
@@ -74,19 +77,23 @@ fun AttachSheet(onDismiss: () -> Unit, onMedia: (List<Uri>) -> Unit, onFile: () 
         val u = camUri
         if (ok && u != null) { onMedia(listOf(u)); onDismiss() }
     }
-    val camPerm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
-        if (ok) camUri?.let { camera.launch(it) }
+    // Вибирає сама телефонна книга й дає нам лише цей один номер: дозволу на всі контакти не просимо
+    val contact = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
+        val said = r.data?.data?.let { u -> runCatching { ctx.contentResolver.query(u, arrayOf(android.provider.ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME, android.provider.ContactsContract.CommonDataKinds.Phone.NUMBER), null, null, null)
+            ?.use { q -> if (q.moveToFirst()) contactText(q.getString(0), q.getString(1)) else null } }.getOrNull() }
+        if (said != null) { onContact?.invoke(said); onDismiss() }
     }
+    val camPerm = rememberAsk(L("Щоб зняти фото, потрібен доступ до камери")) { camUri?.let { camera.launch(it) } }
     fun openCamera() {
         val dir = File(ctx.cacheDir, "camera").apply { mkdirs() }
         val f = File(dir, "photo_${System.currentTimeMillis()}.jpg")
         val u = FileProvider.getUriForFile(ctx, ctx.packageName + ".files", f)
         camUri = u
         if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) camera.launch(u)
-        else camPerm.launch(Manifest.permission.CAMERA)
+        else camPerm(listOf(Manifest.permission.CAMERA))
     }
 
-    GlassSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = c.card) {
+    GlassSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = c.card, scroll = true) {
         Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(start = 14.dp, end = 14.dp, top = 8.dp, bottom = 16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -100,8 +107,21 @@ fun AttachSheet(onDismiss: () -> Unit, onMedia: (List<Uri>) -> Unit, onFile: () 
                 AttachTile(3, 1f, 92, Lu.MapPin, L("Геопозиція")) { onDismiss(); onLocation() }
                 if (onLater != null) AttachTile(4, 1f, 92, Lu.Clock, L("Пізніше")) { onDismiss(); onLater() }
             }
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (onPlan != null) AttachTile(5, 2.1f, 76, Lu.CalendarSearch, L("Коли зустрінемось?"), L("Кожен позначить, коли йому зручно")) { onDismiss(); onPlan() }
+                if (onContact != null) AttachTile(6, 1f, 76, Lu.User, L("Контакт")) {
+                    runCatching { contact.launch(android.content.Intent(android.content.Intent.ACTION_PICK, android.provider.ContactsContract.CommonDataKinds.Phone.CONTENT_URI)) }
+                        .onFailure { android.widget.Toast.makeText(ctx, L("На телефоні немає застосунку «Контакти»"), android.widget.Toast.LENGTH_SHORT).show() }
+                }
+            }
         }
     }
+}
+
+/** Контакт — звичайним текстом: номер у ньому натискається в усіх версіях, і його видно в пошуку. null — номера немає. */
+internal fun contactText(name: String?, number: String?): String? {
+    val n = number?.replace(Regex("[^+\\d() -]"), "")?.trim()?.ifEmpty { null } ?: return null
+    return "👤 " + (name?.replace(Regex("[*_~`|\\n]"), " ")?.trim()?.take(80)?.ifEmpty { null }?.let { "$it\n" } ?: "") + n
 }
 
 /** Плитка меню: рівна поверхня, значок у кружку, підпис. З'являються одна за одною й пружно, під пальцем трохи втискаються. */

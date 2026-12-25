@@ -29,10 +29,14 @@ internal fun MeshSettingsGroup() {
     }
     SettingsGroup(L("Без інтернету")) {
         val on = Mesh.on.value
+        val btOn = remember(Mesh.near.intValue, on, Mesh.trouble.value) { ctx.getSystemService(android.bluetooth.BluetoothManager::class.java)?.adapter?.isEnabled != false }
         val sub = when {
-            denied -> L("Потрібен дозвіл «Пристрої поблизу»")
+            denied || on && Mesh.trouble.value == "perm" -> if (MeshPerms.needsPlace(ctx)) L("Потрібна точна геопозиція: на цій версії Android без неї телефони поруч не знайти") else L("Потрібен дозвіл «Пристрої поблизу»")
+            on && !btOn -> L("Bluetooth вимкнено: без нього телефони не знайдуть одне одного")
+            on && Mesh.trouble.value != null -> L("Радіо не запустилося. Вимкніть і ввімкніть Bluetooth")
             !on -> L("Доставляє повідомлення через пристрої з Dvoie поблизу, коли немає інтернету")
             else -> buildList {
+                if (Mesh.near.intValue > 0) add(L("на зв'язку: {0}", Mesh.near.intValue))
                 if (Mesh.waiting.intValue > 0) add(L("очікують доставки: {0}", Mesh.waiting.intValue))
                 if (Mesh.carrying.intValue > 0) add(L("передається для інших: {0}", Mesh.carrying.intValue))
                 if (Mesh.helped.intValue > 0) add(L("доставлено для інших: {0}", Mesh.helped.intValue))

@@ -1,0 +1,7 @@
+# Сторона cat: файл пропав і тут, і на сервері
+expectgroup Файли-@R 3
+expectimage g:Файли-@R
+sleep 5
+losefile g:Файли-@R
+expectfound g:Файли-@R
+send g:Файли-@R Знайшовся @R

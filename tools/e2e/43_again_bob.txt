@@ -1,0 +1,12 @@
+# Сторона bob
+expect alice Готуюсь @R
+send alice Готовий @R
+decoydl alice
+send alice Файл цілий @R
+expect g:Повернення-@R Усім привіт @R
+send alice Бачу групу @R
+expect g:Повернення-@R Після повернення @R
+expectrole Повернення-@R member
+send alice Я знову тут @R
+expectcap alice Ми на морі @R
+send alice Підпис бачу @R

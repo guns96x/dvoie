@@ -35,6 +35,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateListOf
@@ -94,6 +95,8 @@ internal fun NoteCard(i: Shared.Item, now: Long, modifier: Modifier = Modifier, 
     val body = full.substringAfter('\n', "")
     val rows = d.rows
     val got = rows.objects().count { it.optBoolean("d") }
+    val leaving = remember(i.id) { androidx.compose.runtime.mutableStateListOf<Int>() }   // щойно закреслене: рядок зникає, коли риска дійшла кінця
+    val strike = androidx.compose.runtime.rememberCoroutineScope()
     Column(modifier.fillMaxWidth().glass(RoundedCornerShape(22.dp), strong = true, depth = 8.dp)
         .combinedClickable(onLongClick = { Haptic.threshold(view); menu = true }) { onEdit() }.padding(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 8.dp).animateContentSize()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -133,13 +136,23 @@ internal fun NoteCard(i: Shared.Item, now: Long, modifier: Modifier = Modifier, 
             for (n in 0 until rows.length()) {
                 val o = rows.optJSONObject(n) ?: continue
                 val on = o.optBoolean("d")
-                if (remaining && on && got < rows.length()) continue
+                if (remaining && on && got < rows.length() && n !in leaving) continue
                 Row(Modifier.fillMaxWidth().padding(end = 8.dp).heightIn(min = 44.dp).clip(RoundedCornerShape(12.dp))
-                    .toggleable(on, role = Role.Checkbox) { Haptic.tick(view); onToggle(n, it) }.padding(horizontal = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                    .toggleable(on, role = Role.Checkbox) { Haptic.tick(view); onToggle(n, it); if (remaining && it) { leaving.add(n); strike.launch { delay(320); leaving.remove(n) } } }.padding(horizontal = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                     Icon(if (on) Lu.SquareCheck else Lu.Square, null, tint = if (on) c.accent else c.secondary, modifier = Modifier.size(22.dp))
                     Spacer(Modifier.width(9.dp))
-                    Text(o.optString("t"), color = if (on) c.secondary else c.text, fontSize = 15.sp, textDecoration = if (on) TextDecoration.LineThrough else null)
+                    StrikeText(o.optString("t"), on, if (on) c.secondary else c.text, 15.sp)
                 }
+            }
+        }
+        val who = ua.dvoie.chat.data.Care.who(d)
+        if (who.isNotEmpty() && i.space != null && at > 0) {
+            val did by remember(i.space, i.id) { ua.dvoie.chat.data.Repo.dao.lastDidFlow(i.space, ua.dvoie.chat.data.Care.like(i.id)) }.collectAsState(initial = null); val ch = chat ?: remember(i.space) { ua.dvoie.chat.data.Repo.chatSeen[i.space] }
+            val ctx = androidx.compose.ui.platform.LocalContext.current.applicationContext
+            Row(Modifier.fillMaxWidth().padding(start = 2.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(Lu.CircleCheck, null, tint = if (did != null) Color(0xFF2BB673) else c.secondary, modifier = Modifier.size(16.dp)); Spacer(Modifier.width(7.dp))
+                Text(did?.let { L("Зроблено: {0} о {1}", dayLower(dayLabel(it)), timeOf(it)) } ?: L("Підтверджує: {0}", ch?.let { careName(it, who) } ?: "…"), color = c.secondary, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                if (who == ua.dvoie.chat.data.Repo.uid && now - (did ?: 0L) > 2 * 3_600_000L) TextButton({ Haptic.confirm(view); ua.dvoie.chat.data.Repo.scope.launch { ua.dvoie.chat.data.Care.confirm(ctx, i.space, i.id, i.full()) } }) { Text(L("Зроблено")) }
             }
         }
         if (author != null) Text(author + " · " + dayLower(dayLabel(i.ts)), color = c.secondary, fontSize = 12.sp, modifier = Modifier.padding(start = 2.dp, top = 4.dp))
@@ -188,7 +201,8 @@ internal fun NoteEditor(draft: NoteDraft, chats: List<Chat> = emptyList(), fixed
     var newItem by remember { mutableStateOf("") }
     var at by remember { mutableLongStateOf(d?.optLong("at")?.takeIf { it > 0 } ?: if (draft.kind == "reminder") nextHour() else 0L) }
     var rep by remember { mutableStateOf(Repeat.of(d?.optString("rep"))) }
-    var space by remember { mutableStateOf(draft.space) }
+    var space by remember { mutableStateOf(draft.space) }; var who by remember { mutableStateOf(d?.optString("who").orEmpty()) }; var pickCare by remember { mutableStateOf(false) }
+    val spaceChat = chats.firstOrNull { it.chatId == space }; val asks = !isList && at > 0 && spaceChat != null
     var pickTime by remember { mutableStateOf(false) }
     var pickWho by remember { mutableStateOf(false) }
     val style = TextStyle(color = c.text, fontSize = 16.sp, lineHeight = 22.sp, fontFamily = Onest)
@@ -200,7 +214,7 @@ internal fun NoteEditor(draft: NoteDraft, chats: List<Chat> = emptyList(), fixed
             decorationBox = { inner -> Box { if (v.isEmpty()) Text(hint, color = c.secondary, fontSize = 16.sp); inner() } })
     fun addRow() { if (newItem.isNotBlank()) { list.add(newItem.trim() to false); newItem = "" } }
     GlassDialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = onDismiss, scroll = false,
         title = { Text(when { isList -> L("Список"); at > 0 -> L("Нагадування"); else -> L("Нотатка") }) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -219,31 +233,56 @@ internal fun NoteEditor(draft: NoteDraft, chats: List<Chat> = emptyList(), fixed
                         field(newItem, L("Додати пункт"), Modifier.weight(1f), next = ::addRow) { newItem = it }
                         IconButton(::addRow) { Icon(Lu.Plus, L("Додати"), tint = c.accent) }
                     }
+                    // «Молоко вже є»: лише підказка — додати ще одне можна
+                    val twin = Smart.already(list, newItem)
+                    if (twin >= 0) SmartBand(if (list[twin].second) L("Уже куплено: {0}", list[twin].first) else L("Уже в списку: {0}", list[twin].first), if (list[twin].second) L("Повернути") else L("Не додавати")) {
+                        if (list[twin].second) list[twin] = list[twin].first to false
+                        newItem = ""
+                    }
                 }
                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                     NoteChip(Lu.AlarmClock, if (at > 0) whenLabel(PhraseTime.next(at, rep), rep) else L("Нагадати"), at > 0, onX = if (at > 0) { { at = 0; rep = Repeat.NONE } } else null) { pickTime = true }
                     // чужий запис у свій простір не забираємо
                     if (!fixed && (old?.space == null || old.mine)) SpaceChip(space, chats) { pickWho = true }
+                    // спільне й з годиною — можна просити підтвердження («Мамо, ліки»)
+                    if (asks) NoteChip(Lu.CircleCheck, if (who.isEmpty()) L("Підтвердження") else L("Підтверджує: {0}", careName(spaceChat!!, who)), who.isNotEmpty(), onX = if (who.isNotEmpty()) { { who = "" } } else null, offLabel = L("Без підтвердження")) { pickCare = true }
                 }
             }
         },
         confirmButton = {
             TextButton(enabled = if (isList) newItem.isNotBlank() || title.isNotBlank() || list.any { it.first.isNotBlank() } else text.isNotBlank(), onClick = {
                 addRow()
-                if (isList) onSave(space, "list", listNote(title, list, at, rep, pin)) else textNote(text, at, rep, pin).let { (k, j) -> onSave(space, k, j) }
+                if (isList) onSave(space, "list", listNote(title, list, at, rep, pin)) else textNote(text, at, rep, pin).let { (k, j) -> onSave(space, k, if (asks && who.isNotEmpty()) j.put("who", who).put("by", d?.optString("by")?.takeIf { it.isNotEmpty() && d.optString("who") == who } ?: ua.dvoie.chat.data.Repo.uid.orEmpty()).put("tz", d?.optString("tz")?.ifEmpty { null } ?: java.time.ZoneId.systemDefault().id) else j) }
             }) { Text(L("Зберегти")) }
         },
         dismissButton = { TextButton(onDismiss) { Text(L("Скасувати")) } }
     )
     if (pickTime) WhenDialog(at, rep, { pickTime = false }) { a, r -> pickTime = false; at = a; rep = r }
-    if (pickWho) SpacePicker(space, chats, { pickWho = false }, onNewGroup) { pickWho = false; space = it }
+    if (pickWho) SpacePicker(space, chats, { pickWho = false }, onNewGroup) { pickWho = false; if (it != space) who = ""; space = it }
+    if (pickCare && spaceChat != null) CarePicker(spaceChat, { pickCare = false }) { who = it; pickCare = false }
+}
+
+private fun careName(ch: Chat, uid: String) = if (uid == ua.dvoie.chat.data.Repo.uid || uid == "me") L("я") else if (ch.isGroup) memberName(Groups.members(ch).firstOrNull { it.uid == uid }) else ch.peerName
+
+/** Хто має зробити й підтвердити ([ua.dvoie.chat.data.Care]). */
+@Composable
+private fun CarePicker(ch: Chat, onDismiss: () -> Unit, onPick: (String) -> Unit) {
+    val c = LocalChat.current; val ctx = androidx.compose.ui.platform.LocalContext.current.applicationContext; val me = ua.dvoie.chat.data.Repo.uid ?: "me"
+    val people = remember(ch) { (if (ch.isGroup) Groups.members(ch).filter { it.uid != me && it.role != "left" }.map { it.uid to memberName(it) } else listOf(ch.peerUid to ch.peerName)) + (me to L("Я")) }
+    GlassDialog(onDismissRequest = onDismiss, title = { Text(L("Хто має зробити?")) }, text = { Column {
+        Text(L("Цій людині прийде нагадування й повториться ще тричі, доки вона не натисне «Зроблено».") + " " + (if (ch.isGroup) L("Якщо за пів години не натисне, дізнаєтесь ви.") else L("Якщо за пів години не натисне, дізнається друга людина.")), color = c.secondary, fontSize = 14.sp, lineHeight = 19.sp, modifier = Modifier.padding(bottom = 8.dp))
+        people.forEach { (u, name) -> Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).clickable(role = Role.Button) { ua.dvoie.chat.data.Metrics.count("care_set"); onPick(u)
+            // у старої версії кнопки «Зроблено» немає: нагадування задзвонить, а підтвердження не прийде
+            ua.dvoie.chat.data.Repo.scope.launch { if (ua.dvoie.chat.data.Repo.canConfirm(u) == false) kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) { android.widget.Toast.makeText(ctx, L("{0}: стара версія Dvoie — підтвердити зможе лише після оновлення", name), android.widget.Toast.LENGTH_LONG).show() } }
+        }.heightIn(min = 48.dp).padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) { Avatar(name, if (ch.isGroup || u == me) null else ch.peerPhoto, u, 32.dp); Spacer(Modifier.width(12.dp)); Text(name, color = c.text, fontSize = 16.sp) } } } },
+        confirmButton = {}, dismissButton = { TextButton(onDismiss) { Text(L("Скасувати")) } })
 }
 
 /** Рівна година, до якої лишилося більше години. */
-private fun nextHour(): Long = System.currentTimeMillis().let { it - it % 3_600_000L + 2 * 3_600_000L }
+internal fun nextHour(): Long = System.currentTimeMillis().let { it - it % 3_600_000L + 2 * 3_600_000L }
 
 /** «через 2 год 15 хв» — щоб вибраний час було видно без підрахунків. */
-private fun inLabel(ms: Long): String {
+internal fun inLabel(ms: Long): String {
     val m = (ms + 30_000) / 60_000
     return when {
         m < 60 -> L("через {0} хв", m)
