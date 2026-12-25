@@ -685,7 +685,8 @@ class Journeys {
                 val clip = kotlinx.coroutines.runBlocking { dao.markPlayed("RT1"); dao.markPlayed("RT2"); dao.msg("RT1")!! }
                 put(ua.dvoie.chat.data.Msg("UP1", "a_b", false, "voice", null, now - 5_000, 1, seen = true, durationMs = 2_500, waveform = wave, localPath = wav("up1.wav", 2_500)),
                     ua.dvoie.chat.data.Msg("UP2", "a_b", false, "voice", null, now - 4_000, 1, seen = true, durationMs = 9_000, waveform = wave),
-                    clip.copy(id = "UP3", ts = now - 3_000, played = false),
+                    // пів хвилини, а не 6 с: натиск у тесті чекає, доки екран затихне, і на забитому комп'ютері короткий кружечок встигав дограти раніше (25.12.2026)
+                    clip.copy(id = "UP3", ts = now - 3_000, played = false, durationMs = 30_000, localPath = java.io.File(InstrumentationRegistry.getInstrumentation().targetContext.filesDir, "up3.mp4").also { f -> InstrumentationRegistry.getInstrumentation().targetContext.assets.open("round_long.mp4").use { i -> f.outputStream().use { i.copyTo(it) } } }.path),
                     ua.dvoie.chat.data.Msg("UP4", "a_b", false, "voice", null, now - 2_000, 1, seen = true, durationMs = 65_000, waveform = wave, localPath = wav("up4.wav", 65_000)))
                 rule.waitText(t("Слухати все")); J.shot("unheard_list")
                 rule.waitText(t("Слухати все")).performClick()

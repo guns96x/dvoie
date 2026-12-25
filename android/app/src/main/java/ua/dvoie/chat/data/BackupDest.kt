@@ -68,8 +68,10 @@ interface BackupDest {
         override suspend fun list(): List<RemoteCopy> {
             val kids = DocumentsContract.buildChildDocumentsUriUsingTree(tree, docId)
             val out = ArrayList<RemoteCopy>()
-            cr.query(kids, arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID, DocumentsContract.Document.COLUMN_DISPLAY_NAME,
-                DocumentsContract.Document.COLUMN_SIZE, DocumentsContract.Document.COLUMN_LAST_MODIFIED), null, null, null)?.use { c ->
+            // папки вже немає (карту вийняли, хмарний застосунок видалили) — система мовчки дає null, і це читалось як «копій ще немає»
+            val rows = runCatching { cr.query(kids, arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID, DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+                DocumentsContract.Document.COLUMN_SIZE, DocumentsContract.Document.COLUMN_LAST_MODIFIED), null, null, null) }.getOrNull() ?: say(L("Папка недоступна. Виберіть її ще раз"))
+            rows.use { c ->
                 while (c.moveToNext()) {
                     val n = c.getString(1) ?: continue
                     if (n.endsWith(".dvb")) out += RemoteCopy(c.getString(0), n, c.getLong(2), c.getLong(3))
@@ -198,7 +200,7 @@ interface BackupDest {
                     "client_id" to key, "code_verifier" to verifier, "redirect_uri" to redirect))
                 val refresh = j.optString("refresh_token").ifEmpty { say(L("Dropbox не видав доступ")) }
                 sp(ctx).edit().putString("dbxRefresh", Crypto.b64e(Backup.wrap(refresh.toByteArray()))).remove("dbxVerifier").apply()
-                Backup.setDest(ctx, Backup.Dest.DROPBOX)
+                Backup.connected(ctx, Backup.Dest.DROPBOX)
             }
 
             fun connected(ctx: Context) = sp(ctx).getString("dbxRefresh", null) != null
@@ -305,6 +307,23 @@ private fun copyWithProgress(file: File, out: java.io.OutputStream, alive: kotli
     progress(1f)
 }
 
+/**
+ * Відмова хмари: що сказати людині й що повідомити нам. Людині — саме [Said], а не «щось пішло не так»: «закінчилось місце» чи «підключіть заново» вона виправить сама.
+ * А нашої вади не виправить і не розкаже: 25.12.2026 виявилось, що Google Drive API в проєкті не ввімкнено, копія на Диск не йшла ні в кого, — і жодного звіту.
+ */
+internal fun refusal(code: Int, body: String): Pair<Said, String?> {
+    val why = Regex("\"(?:reason|error_summary|\\.tag)\"\\s*:\\s*\"([A-Za-z_/.]{3,60})").find(body)?.groupValues?.get(1) ?: "без причини"   // лише кодове слово хмари
+    return when {
+        body.contains("storageQuotaExceeded") || body.contains("insufficient_space") || code == 507 || code == 413 -> Said(L("У сховищі закінчилось місце")) to null
+        code == 401 || body.contains("invalid_grant") || body.contains("expired_access_token") -> Said(L("Доступ до сховища закінчився — підключіть заново")) to null
+        code == 429 || code >= 500 || body.contains("rateLimitExceeded") || body.contains("RateLimitExceeded") -> Busy(L("Сховище зараз не відповідає. Спробуйте за кілька хвилин")) to null
+        body.contains("accessNotConfigured") || body.contains("SERVICE_DISABLED") || body.contains("has not been used") ->
+            Said(L("Google Диск поки не приймає копій від Dvoie. Виправити це маємо ми, а не ви. Тим часом виберіть сховище «Папка»")) to "службу Google у проєкті вимкнено: HTTP $code $why"
+        code == 403 -> Said(L("Сховище відмовило в доступі")) to "HTTP 403 $why"
+        else -> Said(L("Помилка сховища {0}", code)) to "HTTP $code $why"
+    }
+}
+
 /** Мінімальний HTTP для хмар (без зайвих бібліотек). */
 private object Http {
     fun open(method: String, url: String, token: String?): HttpURLConnection = (URL(url).openConnection() as HttpURLConnection).apply {
@@ -316,15 +335,7 @@ private object Http {
         val code = c.responseCode
         if (code !in 200..299) {
             val body = runCatching { c.errorStream?.bufferedReader()?.readText() }.getOrNull().orEmpty().take(600)
-            // Тут саме say(), а не error(): інакше людина бачила «щось пішло не так» замість «закінчилось місце» чи «підключіть заново»
-            when {
-                body.contains("storageQuotaExceeded") || body.contains("insufficient_space") || code == 507 || code == 413 -> say(L("У сховищі закінчилось місце"))
-                code == 401 || body.contains("invalid_grant") || body.contains("expired_access_token") -> say(L("Доступ до сховища закінчився — підключіть заново"))
-                code == 429 || code >= 500 || body.contains("rateLimitExceeded") || body.contains("RateLimitExceeded") -> throw Busy(L("Сховище зараз не відповідає. Спробуйте за кілька хвилин"))
-                body.contains("accessNotConfigured") || body.contains("has not been used") -> say(L("Google Drive API не ввімкнено в проєкті (див. посібник)"))
-                code == 403 -> say(L("Сховище відмовило в доступі"))
-                else -> { Repo.logError("backup-http", Tech("HTTP $code")); say(L("Помилка сховища {0}", code)) }
-            }
+            val (e, tell) = refusal(code, body); tell?.let { Repo.logError("backup-http", Tech(it)) }; throw e
         }
     }
     /** Вміст від [at]-го байта; сервер не вміє — пропускаємо початок самі. */

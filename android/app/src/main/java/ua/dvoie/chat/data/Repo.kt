@@ -44,6 +44,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.tasks.asDeferred
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
@@ -1788,7 +1789,18 @@ object Repo {
     /** Передачі, які ми зупинили, але останній шматок ще в дорозі: повідомлення → задача. */
     private val stopping = java.util.concurrent.ConcurrentHashMap<String, com.google.firebase.storage.StorageTask<com.google.firebase.storage.UploadTask.TaskSnapshot>>()
     /** Зв'язок такий, що файл ітиме хвилинами: краще спершу стиснута копія. */
-    private class TooSlow : java.io.IOException("too slow")
+    internal class TooSlow : java.io.IOException("too slow")
+
+    /**
+     * Дочекатися вивантаження: скільки байтів прийняв сервер. [slow] — видно, що йде надто повільно: кидаємо [TooSlow] негайно, а не коли SDK Сховища нарешті «скасується».
+     * Він дотягує поточний шматок (на «E» — ще десятки секунд), а тоді каже про скасування своїм StorageException, а не CancellationException: замість легкої копії
+     * виходила «помилка», і кружечок чекав повтору (звіти з 2.23.2, 25.12.2026).
+     */
+    internal suspend fun uploaded(task: com.google.firebase.storage.StorageTask<com.google.firebase.storage.UploadTask.TaskSnapshot>, slow: kotlinx.coroutines.Deferred<Unit>): Long? {
+        val done = task.asDeferred()
+        return try { kotlinx.coroutines.selects.select { slow.onAwait { throw TooSlow() }; done.onAwait { it.metadata?.sizeBytes } } }
+        catch (e: com.google.firebase.storage.StorageException) { throw if (slow.isCompleted) TooSlow() else e }
+    }
 
     /** Зашифрувати файл повідомлення й вивантажити. [watch] — кинути [TooSlow], якщо за 12 с видно, що це надовго. */
     private suspend fun upload(m: Msg, watch: Boolean): Up {
@@ -1806,7 +1818,7 @@ object Repo {
         // інтернет) не допише й не перезапише файл нової — отримувач не отримає суміш, яку не розшифрувати
         val name = "${m.id}_${System.currentTimeMillis().toString(36)}"
         val path = half?.path ?: if (Groups.isGroupId(m.chatId)) "gmedia/${m.chatId}/$name" else "media/${m.chatId}/$name"
-        val hash: String; var slow = false; var eye: Job? = null
+        val hash: String; val slow = kotlinx.coroutines.CompletableDeferred<Unit>(); var eye: Job? = null
         var kept = half != null    // почате записано: обірвемось — є з чого продовжити
         var later = false          // …і саме так і сталося: зашифрований файл не чіпаємо
         try {
@@ -1833,12 +1845,12 @@ object Repo {
             // Загубилась лише остання відповідь («terminated the upload session»): файл уже в хмарі цілий, а повтор завершення
             // правила відхиляють (перезапис заборонено). Питаємо сервер, а не вантажимо все наново — так було з кружечками (diag 12.12)
             // Продовжуємо почате — не стежимо: після перерви SDK мовчить, доки не піде перший шматок, і «нуль за 12 с» скасував би сеанс разом з усім, що вже в хмарі
-            eye = if (!watch || half != null || expected < 60_000) null else scope.launch { delay(12_000); if (Net.online.value && Net.crawling(gone, expected, 12_000)) { slow = true; Net.sent(maxOf(gone, 20_001), maxOf(12_000L, 12_000L * 20_001 / gone.coerceAtLeast(4_000))); task.cancel() } }
-            val reported = try { task.await().metadata?.sizeBytes }
+            eye = if (!watch || half != null || expected < 60_000) null else scope.launch { delay(12_000); if (Net.online.value && Net.crawling(gone, expected, 12_000)) { Net.sent(maxOf(gone, 20_001), maxOf(12_000L, 12_000L * 20_001 / gone.coerceAtLeast(4_000))); slow.complete(Unit); task.cancel() } }
+            val reported = try { uploaded(task, slow) }
             catch (e: CancellationException) {
                 // pause, а не cancel: скасування стирає почате й на сервері. «Надто повільно» — саме скасували, продовжувати там нічого
-                if (kept && !slow) { later = true; stopping[m.id] = task; task.pause() } else task.cancel()
-                if (slow) throw TooSlow(); throw e
+                if (kept && !slow.isCompleted) { later = true; stopping[m.id] = task; task.pause() } else task.cancel()
+                throw e
             }
             catch (e: com.google.firebase.storage.StorageException) {
                 // Після помилки завершення довіряємо лише підтвердженню зі сховища.

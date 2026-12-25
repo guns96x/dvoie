@@ -34,6 +34,13 @@ object J {
     /** Команда оболонки, і саме до кінця: з `.close()` тест ішов далі, а система її ще не виконала (25.12.2026: дозвіл на віджет прийшов через 0,9 с). */
     fun sh(cmd: String) { InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand(cmd).use { android.os.ParcelFileDescriptor.AutoCloseInputStream(it).readBytes() } }
 
+    /** Шрифт і щільність усього телефона, як у його налаштуваннях: нижні панелі й діалоги живуть в окремих вікнах, і LocalDensity тесту до них не доходить —
+     *  «великим шрифтом» їх не відкривав жоден тест (25.12.2026). Ставити до запуску екрана, наприкінці — без нічого. */
+    fun screen(font: Float = 1f, dpi: Int = 0) { sh("settings put system font_scale $font"); sh(if (dpi == 0) "wm density reset" else "wm density $dpi"); Thread.sleep(700) }
+
+    /** Мова застосунку на час тесту: емулятор англійський, а люди здебільшого читають українською, і слова там довші. "" — як у системі. */
+    fun lang(code: String) { val c = InstrumentationRegistry.getInstrumentation().targetContext; c.getSharedPreferences("i18n", 0).edit().putString("lang", code).commit(); ua.dvoie.chat.I18n.init(c) }
+
     /** Дочекатися тексту (підрядок) на екрані й повернути перший такий вузол. */
     fun ComposeTestRule.waitText(s: String, timeout: Long = WAIT): SemanticsNodeInteraction {
         waitUntil(timeout) { onAllNodesWithText(s, substring = true).fetchSemanticsNodes().isNotEmpty() }

@@ -1,10 +1,10 @@
-“Is everyone safe?”, “Home yet?”: answered with one tap, right from the notification.
+Attach menu: labels no longer hide under icons.
+Video notes, voice and photos go faster on poor internet.
+Google Drive backup works, and Dvoie tells you at once if something is wrong.
+
+New in 2.23:
+“Is everyone safe?”, “Home yet?”: answered with one tap.
 “Mom, pills at 9:00”: you'll know if she didn't confirm.
-Simple view for parents: big cards and buttons.
+Simple view for parents.
 Invite with a link or QR. Search all chats.
-See photos before sending. Your own names for people.
-“Window” widget and your photo as chat background.
-New phone? Messages come back after sign-in.
-Calls recover after a drop.
-No internet? Phone to phone.
-“Duo”: four games. Easier photo zoom.
+“Window” widget, your own photo as chat background.

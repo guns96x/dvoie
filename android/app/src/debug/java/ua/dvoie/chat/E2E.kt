@@ -322,6 +322,20 @@ object E2E {
         val duo = ua.dvoie.chat.ui.Duo
         when (a[0]) {
             "slow" -> { ua.dvoie.chat.data.Net.testSlow = if (a[1] == "on") true else if (a[1] == "off") false else null; log("     інтернет повільний: ${a[1]}") }
+            "crawl" -> {   // crawl on|off — файли йдуть через повільний місток (угору 8 КБ/с), листи як завжди: зв'язок псується посеред надсилання
+                Crawl.close(); val on = a[1] == "on"; val port = if (on) Crawl.open("10.0.2.2", 9199) else 9199
+                com.google.firebase.storage.FirebaseStorage.getInstance().useEmulator(if (on) "127.0.0.1" else "10.0.2.2", port)
+                if (!on) ua.dvoie.chat.data.Net.sent(4_000_000, 1_000)   // інакше ще п'ять хвилин усе йшло б стисненим
+                log("     місток: ${a[1]}")
+            }
+            "expectsent" -> {   // expectsent <ціль> <тип> <с> — пішло не пізніше, і без «помилки» посередині
+                val c = chatOf(a[1])
+                suspend fun m(): Msg? = Repo.dao.lastIn(c, 20).firstOrNull { it.fromMe && it.type == a[2] }
+                val from = m()!!.ts
+                ok(waitFor(a[3].toInt() + 60) { (m()?.status ?: 0) >= 1 }, "${a[2]} до ${a[1]} пішло"); val took = (System.currentTimeMillis() - from) / 1000
+                ok(took <= a[3].toInt(), "і то вчасно: за $took с (межа ${a[3]})"); ok(m()!!.lite, "спершу легка копія")
+                val errs = ua.dvoie.chat.data.Reports.items.value.filter { it.t >= from && it.where.startsWith("deliver:${a[2]}") }; ok(errs.isEmpty(), "без звіту про збій (${errs.size})")
+            }
             "talk" -> {   // talk <ціль> — чотири секунди справжнього звуку голосовим
                 val c = chatOf(a[1]); val id = Repo.uuid(); val pcm = duo.mix(List(12) { it % 4 to it * 300 }, List(12) { (it + 1) % 4 to it * 310 }); val f = File(ua.dvoie.chat.media.Media.dir(ctx), "$id.m4a")
                 f.writeBytes(java.nio.ByteBuffer.allocate(44 + pcm.size * 2).order(java.nio.ByteOrder.LITTLE_ENDIAN).apply { put("RIFF".toByteArray()); putInt(36 + pcm.size * 2); put("WAVEfmt ".toByteArray()); putInt(16); putShort(1); putShort(1); putInt(duo.RATE); putInt(duo.RATE * 2); putShort(2); putShort(16); put("data".toByteArray()); putInt(pcm.size * 2); pcm.forEach { putShort(it) } }.array())
@@ -358,7 +372,7 @@ object E2E {
 
     private val PLANS = setOf("decoydl", "bynick", "nonick", "albumcap", "expectcap", "expectnamed", "plan", "plananswer", "expectplan", "expectnoplan", "meshagain", "meshbroken", "revivetest", "gmiss", "expectmask",
         "askq", "answerq", "expectanswer", "expectasked", "nameit", "expectnoname", "carenote", "expectcare", "didnote", "expectdid", "micfail")
-    private val STAGES = setOf("slow", "meshown", "meshoff", "talk", "bigimage", "expectlite", "clearnow", "expectclear", "losefile", "expectfound", "meshkeys", "duo", "duoaccept", "duomove", "expectduo", "duoend", "expectduoover")
+    private val STAGES = setOf("slow", "crawl", "expectsent", "meshown", "meshoff", "talk", "bigimage", "expectlite", "clearnow", "expectclear", "losefile", "expectfound", "meshkeys", "duo", "duoaccept", "duomove", "expectduo", "duoend", "expectduoover")
     private suspend fun moreStep(ctx: Context, l: String): Boolean {
         val a = l.split(' '); val rest = { i: Int -> a.drop(i).joinToString(" ") }
         when (a[0]) { in PLANS -> plans(a, rest); in STAGES -> stages(ctx, a, rest); else -> return false }

@@ -434,24 +434,39 @@ private fun ComeBackCard(onRestore: () -> Unit) {
  */
 @Composable
 private fun NoBackupCard(onOpen: () -> Unit) {
-    val c = LocalChat.current; val ctx = LocalContext.current; val view = LocalView.current; val v = ua.dvoie.chat.data.Backup.prefsVersion.intValue
+    val ctx = LocalContext.current; val v = ua.dvoie.chat.data.Backup.prefsVersion.intValue
     val sp = remember { ctx.getSharedPreferences("app", android.content.Context.MODE_PRIVATE) }; val B = ua.dvoie.chat.data.Backup
-    fun may() = !Repo.inDecoy && !Repo.restoreOffer.value && (B.dest(ctx) == ua.dvoie.chat.data.Backup.Dest.NONE || !B.hasPassword(ctx)) && System.currentTimeMillis() - sp.getLong("backup_card", 0L) > 60 * 86_400_000L
-    // Чи є що берегти, порахували минулого разу: рахувати зараз — це запит до бази, і картка виїжджала вже над показаним списком, просто з-під пальця, — щоразу, коли вертаєшся з чату (25.12.2026)
+    fun quiet(key: String, days: Int) = System.currentTimeMillis() - sp.getLong(key, 0L) < days * 86_400_000L
+    fun may() = !Repo.inDecoy && !Repo.restoreOffer.value && (B.dest(ctx) == ua.dvoie.chat.data.Backup.Dest.NONE || !B.hasPassword(ctx)) && !quiet("backup_card", 60)
+    // Чи є що берегти, порахували минулого разу: рахувати зараз — це запит до бази, і картка виїжджала вже над показаним списком, просто з-під пальця (25.12.2026)
     var on by remember { mutableStateOf(sp.getBoolean("backup_due", false) && may()) }
+    // Сховище під'єднано, а копії не йдуть: про це знав лише екран копій, і людина лишалась певна, що все гаразд
+    fun broken() = if (Repo.inDecoy || Repo.restoreOffer.value || quiet("stuck_card", 3)) null else B.stuck(ctx)
+    var why by remember { mutableStateOf(broken()) }
     LaunchedEffect(v, Repo.dao) {
+        if (broken() == null) why = null
         if (Repo.inDecoy) { on = false; return@LaunchedEffect }
         val now = System.currentTimeMillis(); val much = (Repo.dao.firstTs() ?: now) < now - 7 * 86_400_000L && Repo.dao.countAll() >= 100
         sp.edit().putBoolean("backup_due", much).apply(); if (!much || !may()) on = false
     }
+    fun later(key: String) { sp.edit().putLong(key, System.currentTimeMillis()).apply(); if (key == "stuck_card") why = null else on = false }
+    val said = remember { arrayOf("") }.also { a -> why?.let { a[0] = it } }[0]   // картка ще згортається, а причини вже немає
+    CopyCard(why != null, L("Резервна копія не робиться"), said.trimEnd('.') + ". " + (B.lastOk(ctx).takeIf { it > 0 }?.let { L("Остання вдала — {0}.", dayLower(dayLabel(it))) } ?: L("Жодної вдалої ще не було.")),
+        L("Відкрити копії"), { later("stuck_card") }) { later("stuck_card"); onOpen() }
+    CopyCard(on && why == null, L("Листування є лише на цьому телефоні"), L("Загубиться чи зламається — повернути зможе тільки копія. Увімкніть її раз, далі вона робиться сама."),
+        L("Увімкнути копію"), { later("backup_card") }) { later("backup_card"); onOpen() }
+}
+
+@Composable
+private fun CopyCard(on: Boolean, title: String, text: String, button: String, onLater: () -> Unit, onOpen: () -> Unit) {
+    val c = LocalChat.current; val view = LocalView.current
     androidx.compose.animation.AnimatedVisibility(on, enter = androidx.compose.animation.expandVertically() + androidx.compose.animation.fadeIn(), exit = androidx.compose.animation.shrinkVertically() + androidx.compose.animation.fadeOut()) {
         Column(Modifier.padding(horizontal = 14.dp, vertical = 6.dp).fillMaxWidth().glass(Rd.m, strong = true, depth = 10.dp).padding(start = 16.dp, end = 10.dp, top = 12.dp, bottom = 6.dp)) {
-            Text(L("Листування є лише на цьому телефоні"), color = c.text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-            Text(L("Загубиться чи зламається — повернути зможе тільки копія. Увімкніть її раз, далі вона робиться сама."), color = c.secondary, fontSize = 14.sp, lineHeight = 19.sp, modifier = Modifier.padding(top = 3.dp))
-            fun later() { sp.edit().putLong("backup_card", System.currentTimeMillis()).apply(); on = false }
+            Text(title, color = c.text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+            Text(text, color = c.secondary, fontSize = 14.sp, lineHeight = 19.sp, modifier = Modifier.padding(top = 3.dp))
             Row(Modifier.align(Alignment.End)) {
-                TextButton({ Haptic.tick(view); later() }) { Text(L("Пізніше"), color = c.secondary) }
-                TextButton({ Haptic.tick(view); later(); onOpen() }) { Text(L("Увімкнути копію")) }
+                TextButton({ Haptic.tick(view); onLater() }) { Text(L("Пізніше"), color = c.secondary) }
+                TextButton({ Haptic.tick(view); onOpen() }) { Text(button) }
             }
         }
     }
@@ -1001,7 +1016,7 @@ fun SettingsScreen(nav: NavController, section: String? = null) {
                 val last = remember { ua.dvoie.chat.data.Backup.lastOk(ctx) }
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(L("Усі повідомлення й медіа на цьому телефоні буде видалено без можливості відновлення."))
-                    if (last > 0) Text(L("Остання резервна копія: {0}. Новіше за неї не повернеться.", dayLower(dayLabel(last)) + ", " + timeOf(last)))
+                    if (last > 0) Text(L("Остання резервна копія: {0}. Новіше за неї не повернеться.", dayLower(dayLabel(last)) + ", " + timeOf(last) + (ua.dvoie.chat.data.Backup.lastPlace(ctx)?.let { ", " + L("«{0}»", it.title) } ?: "")))
                     else Text(L("Резервної копії немає."), color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.SemiBold)
                     Text(L("Спершу зробити копію"), color = c.accent, fontWeight = FontWeight.SemiBold,
                         modifier = Modifier.clip(Rd.s).clickable { confirmOut = false; nav.navigate("settings/backup") }.padding(vertical = 6.dp))

@@ -4,7 +4,7 @@
 # Кожна смуга — свій емулятор і свої люди (alice/bob/cat та alice2/bob2/cat2) на спільному локальному сервері. Сервер має вже працювати,
 # збірка — готова (:app:assembleDebug). Сценарії 97 і 98 (робота у фоні, пуші) — останніми, на щойно ввімкненому емуляторі.
 set -u; cd "$(dirname "$0")/../.."; A=${1:-5558}; B=${2:-5560}; T=$(mktemp -d); APK=android/app/build/outputs/apk/debug/app-debug.apk; export MSYS_NO_PATHCONV=1
-ONE="${LANE1:-10 20 23 24 25 26 27 28 29 291 30 32 34 35 36 37 40 41 43 44}"; TWO="${LANE2:-10 60 65 70 80 85 87 88 90 91 92 93 94 95 96 99}"
+ONE="${LANE1:-10 20 23 24 25 26 27 28 29 291 30 32 34 345 35 36 37 40 41 43 44}"; TWO="${LANE2:-10 60 65 70 80 85 87 88 90 91 92 93 94 95 96 99}"
 [ -f "$APK" ] || { echo "немає збірки: cd android && ./gradlew.bat :app:assembleDebug"; exit 2; }
 (echo > /dev/tcp/127.0.0.1/5001) 2>/dev/null || { echo "немає локального сервера: firebase emulators:start --only auth,firestore,storage,functions"; exit 2; }
 bash tools/emu.sh free >/dev/null 2>&1   # служби збірки тримають 5–6 ГБ, а емуляторам вони потрібні

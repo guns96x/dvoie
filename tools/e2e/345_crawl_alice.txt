@@ -1,0 +1,10 @@
+# Зв'язок псується посеред надсилання (звіти з 2.23.2, 25.12.2026): файл спиняємо на 12-й секунді, і легка копія йде негайно — без «помилки» й повтору
+send bob Крізь місток @R
+expect bob Чую @R
+crawl on
+bigimage bob
+expectsent bob image 24
+expect bob Стиснуте дійшло @R
+crawl off
+clearnow
+expect bob Чітке дійшло @R

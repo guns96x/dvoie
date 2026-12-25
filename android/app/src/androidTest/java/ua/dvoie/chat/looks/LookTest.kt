@@ -20,7 +20,7 @@ import kotlin.math.min
 
 /**
  * Огляд вигляду: кожен стиль × головні екрани в поточних розмірі екрана й шрифті (їх ставить tools/shots/looks.sh).
- * Сама знаходить: текст, обрізаний без «…»; текст, що зливається з фоном; натискне, що стало нульовим. Знімки — для ока.
+ * Сама знаходить: текст, обрізаний без «…»; текст, на який лягло інше ([Overlap]); текст, що зливається з фоном; натискне, що стало нульовим. Знімки — для ока.
  * Не в пакеті journeys: у звичайну QA не входить (довго).
  */
 @RunWith(AndroidJUnit4::class)
@@ -62,8 +62,9 @@ class LookTest {
         val bad = ArrayList<String>()
         val any = SemanticsMatcher("усе") { true }
         // екран ще міг рухатись: рахуємо лише те, що стоїть на місці, і за двома знімками
-        val a = snap(); val nodes = rule.onAllNodes(any, useUnmergedTree = true).fetchSemanticsNodes(atLeastOneRootRequired = false); Thread.sleep(700)
+        val lies = Overlap.find(rule); val a = snap(); val nodes = rule.onAllNodes(any, useUnmergedTree = true).fetchSemanticsNodes(atLeastOneRootRequired = false); Thread.sleep(700)
         val z = snap(); val still = rule.onAllNodes(any, useUnmergedTree = true).fetchSemanticsNodes(atLeastOneRootRequired = false).associate { it.id to it.boundsInWindow }
+        bad += lies.filter { it in Overlap.find(rule) }
         for (n in nodes) {
             if (still[n.id] != n.boundsInWindow) continue
             val b = n.boundsInWindow

@@ -1,0 +1,7 @@
+# Сторона bob: стиснуте приходить одразу, потім стає чітким — байт у байт
+expect alice Крізь місток @R
+send alice Чую @R
+expectlite alice image
+send alice Стиснуте дійшло @R
+expectclear alice image
+send alice Чітке дійшло @R

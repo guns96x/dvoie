@@ -40,7 +40,6 @@
  "Dvoie тепер у Google Play": "Dvoie is now on Google Play",
  "Dvoie — відкритий код (GNU AGPL-3.0)": "Dvoie — open source (GNU AGPL-3.0)",
  "GIF і стікери — KLIPY": "GIFs and stickers — KLIPY",
- "Google Drive API не ввімкнено в проєкті (див. посібник)": "Google Drive API isn't enabled in the project (see the guide)",
  "Google Диск": "Google Drive",
  "Google Диск не прийняв файл": "Google Drive didn't accept the file",
  "Google Диск не підключено": "Google Drive isn't connected",
@@ -2034,5 +2033,14 @@
  "Найпомітніше в цій версії": "Highlights of this version",
  "Сховати": "Hide",
  "Піде в чат «{0}» терміновим — зі звуком навіть у тихому режимі, якщо там цього не вимкнули.": "It goes to “{0}” as urgent: with sound even in quiet mode, unless they turned that off.",
- "Мікрофон зайнятий іншим застосунком — вас не чути": "Another app is using the microphone — they can't hear you"
+ "Мікрофон зайнятий іншим застосунком — вас не чути": "Another app is using the microphone — they can't hear you",
+ "Google Диск поки не приймає копій від Dvoie. Виправити це маємо ми, а не ви. Тим часом виберіть сховище «Папка»": "Google Drive isn't accepting Dvoie backups yet. That's ours to fix, not yours. Meanwhile, choose “Folder” as the storage",
+ "остання спроба не вдалась": "last attempt failed",
+ "Разом займуть близько {0}": "Together they will take about {0}",
+ "Резервна копія не робиться": "Backups aren't being made",
+ "Остання вдала — {0}.": "The last good one was {0}.",
+ "Жодної вдалої ще не було.": "None has succeeded yet.",
+ "Відкрити копії": "Open backups",
+ "Папка недоступна. Виберіть її ще раз": "The folder is unavailable. Choose it again",
+ "«{0}»": "“{0}”"
 }

@@ -139,7 +139,7 @@ class SecurityTest {
         fill(); inst.runOnMainSync { Prefs.setNotifContent(level) }; val out = ArrayList<String>(); val silent = ArrayList<String>()
         for ((what, show) in everyKind()) {
             nm.cancelAll(); Thread.sleep(120); show(); var got = emptyList<Notification>()
-            for (i in 0 until 30) { got = nm.activeNotifications.map { it.notification }; if (got.isNotEmpty()) break; Thread.sleep(50) }
+            for (i in 0 until 160) { got = nm.activeNotifications.map { it.notification }; if (got.isNotEmpty()) break; Thread.sleep(50) }
             if (got.isEmpty()) silent += what
             got.flatMap(::said).filter { s -> bad.any { it.lowercase() in s.lowercase() } }.distinct().forEach { out += "$what: $it" }
         }

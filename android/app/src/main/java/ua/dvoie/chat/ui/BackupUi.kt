@@ -73,14 +73,14 @@ internal fun rememberBackupLinks(): BackupLinks {
         if (uri != null) {
             runCatching { ctx.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION) }
             val label = runCatching { DocumentsContract.getTreeDocumentId(uri).substringAfter(':').ifBlank { L("Корінь сховища") } }.getOrDefault(L("Папка"))
-            Backup.setFolder(ctx, uri.toString(), label); Backup.setDest(ctx, Backup.Dest.FOLDER)
+            Backup.setFolder(ctx, uri.toString(), label); Backup.connected(ctx, Backup.Dest.FOLDER)
         }
     }
     val driveConsent = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { res ->
         val ok = res.resultCode == Activity.RESULT_OK && runCatching {
             Identity.getAuthorizationClient(ctx).getAuthorizationResultFromIntent(res.data).accessToken != null
         }.getOrDefault(false)
-        if (ok) Backup.setDest(ctx, Backup.Dest.GDRIVE)
+        if (ok) Backup.connected(ctx, Backup.Dest.GDRIVE)
         else toast(L("Google Диск не підключено"))
     }
     fun connectDrive() = scope.launch {
@@ -88,7 +88,7 @@ internal fun rememberBackupLinks(): BackupLinks {
             .onSuccess { r ->
                 val pi = r.pendingIntent
                 if (r.hasResolution() && pi != null) driveConsent.launch(IntentSenderRequest.Builder(pi.intentSender).build())
-                else Backup.setDest(ctx, Backup.Dest.GDRIVE)
+                else Backup.connected(ctx, Backup.Dest.GDRIVE)
             }
             .onFailure { toast(L("Google Диск: {0}", ua.dvoie.chat.data.human(it, "drive"))) }
     }
@@ -181,6 +181,9 @@ fun BackupSettings() {
                 Pill("$n", Backup.keep(ctx) == n, Modifier.padding(start = 6.dp).width(46.dp)) { Backup.setOptions(ctx, keep = n); Haptic.tick(view) }
             }
         }
+        // десять копій із фото — це вже гігабайти, а безкоштовний Диск має 15 на все разом із поштою
+        (Backup.lastSize(ctx) * Backup.keep(ctx)).takeIf { it > 1_000_000_000L }?.let { all -> Text(L("Разом займуть близько {0}", Backup.human(all)), color = c.secondary, fontSize = 13.sp,
+            modifier = Modifier.padding(start = 14.dp, end = 14.dp, bottom = 12.dp)) }
     }
 
     SettingsGroup(null) {
@@ -215,7 +218,7 @@ fun BackupSettings() {
                 Spacer(Modifier.height(8.dp))
                 if (st is Backup.State.Done) Text((st as Backup.State.Done).message, color = Color(0xFF2BB673), fontSize = 13.sp)
                 else if (err != null) Text(L("Остання спроба не вдалась: {0}", err), color = Color(0xFFE5484D), fontSize = 13.sp)
-                if (last > 0) Text(L("Остання копія: {0} о {1} · {2}", dayLower(dayLabel(last)), timeOf(last), Backup.human(Backup.lastSize(ctx))), color = c.secondary, fontSize = 13.sp)
+                if (last > 0) Text(L("Остання копія: {0} о {1} · {2}", dayLower(dayLabel(last)), timeOf(last), Backup.human(Backup.lastSize(ctx))) + (Backup.lastPlace(ctx)?.let { " · " + L("«{0}»", it.title) } ?: ""), color = c.secondary, fontSize = 13.sp)
             }
         }
     }

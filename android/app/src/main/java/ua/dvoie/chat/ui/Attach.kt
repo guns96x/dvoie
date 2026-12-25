@@ -16,11 +16,13 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -28,6 +30,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -43,9 +46,13 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.ui.semantics.Role
@@ -93,30 +100,38 @@ fun AttachSheet(onDismiss: () -> Unit, onMedia: (List<Uri>) -> Unit, onFile: () 
         else camPerm(listOf(Manifest.permission.CAMERA))
     }
 
+    val items = listOfNotNull(
+        AttachItem(0, Lu.Images, L("Галерея"), L("Фото й відео")) { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)) },
+        AttachItem(0, Lu.Camera, L("Камера"), L("Зняти зараз")) { openCamera() },
+        AttachItem(1, Lu.File, L("Файл")) { onDismiss(); onFile() }, AttachItem(1, Lu.MapPin, L("Геопозиція")) { onDismiss(); onLocation() },
+        onLater?.let { AttachItem(1, Lu.Clock, L("Пізніше")) { onDismiss(); it() } },
+        onPlan?.let { AttachItem(2, Lu.CalendarSearch, L("Коли зустрінемось?"), L("Кожен позначить, коли йому зручно")) { onDismiss(); it() } },
+        onContact?.let { AttachItem(2, Lu.User, L("Контакт")) {
+            runCatching { contact.launch(android.content.Intent(android.content.Intent.ACTION_PICK, android.provider.ContactsContract.CommonDataKinds.Phone.CONTENT_URI)) }
+                .onFailure { android.widget.Toast.makeText(ctx, L("На телефоні немає застосунку «Контакти»"), android.widget.Toast.LENGTH_SHORT).show() }
+        } },
+    )
+    // Чи влазять слова в менші плитки (по три в рядок): міряємо самі підписи — мова, ширина екрана й розмір шрифту в кожного свої
+    val room = with(LocalDensity.current) { ((minOf(LocalConfiguration.current.screenWidthDp, 640).dp - 48.dp) / 3 - 28.dp).toPx() }
+    val ruler = rememberTextMeasurer(); val font = LocalTextStyle.current.merge(TextStyle(fontSize = 14.sp, fontWeight = FontWeight.SemiBold))
+    val tiles = items.all { it.row == 0 || it.sub != null || ruler.measure(it.label, font, maxLines = 1).size.width <= room }
     GlassSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = c.card, scroll = true) {
         Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(start = 14.dp, end = 14.dp, top = 8.dp, bottom = 16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                AttachTile(0, 1.62f, 132, Lu.Images, L("Галерея"), L("Фото й відео"), scenic = true) {
-                    picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo))
-                }
-                AttachTile(1, 1f, 132, Lu.Camera, L("Камера"), L("Зняти зараз")) { openCamera() }
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                AttachTile(2, 1f, 92, Lu.File, L("Файл")) { onDismiss(); onFile() }
-                AttachTile(3, 1f, 92, Lu.MapPin, L("Геопозиція")) { onDismiss(); onLocation() }
-                if (onLater != null) AttachTile(4, 1f, 92, Lu.Clock, L("Пізніше")) { onDismiss(); onLater() }
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                if (onPlan != null) AttachTile(5, 2.1f, 76, Lu.CalendarSearch, L("Коли зустрінемось?"), L("Кожен позначить, коли йому зручно")) { onDismiss(); onPlan() }
-                if (onContact != null) AttachTile(6, 1f, 76, Lu.User, L("Контакт")) {
-                    runCatching { contact.launch(android.content.Intent(android.content.Intent.ACTION_PICK, android.provider.ContactsContract.CommonDataKinds.Phone.CONTENT_URI)) }
-                        .onFailure { android.widget.Toast.makeText(ctx, L("На телефоні немає застосунку «Контакти»"), android.widget.Toast.LENGTH_SHORT).show() }
+            // не влазять («Гео…», «Кон…») — звичайний список, де кожне слово видно цілком
+            if (!tiles) items.forEachIndexed { n, x -> AttachPlate(n, x, Modifier.fillMaxWidth()) { AttachSide(x) } }
+            else {
+                // рядок — заввишки з найвищу плитку: висота була стала, і значок лягав на підпис («Коли зустрінемось?», 25.12.2026)
+                for (r in 0..2) if (items.any { it.row == r }) Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min).heightIn(min = if (r == 0) 132.dp else 92.dp), Arrangement.spacedBy(10.dp)) {
+                    items.forEachIndexed { n, x -> if (x.row == r) { val side = r == 2 && x.sub != null
+                        AttachPlate(n, x, Modifier.weight(if (n == 0) 1.62f else if (side) 2.1f else 1f).fillMaxHeight(), scenic = n == 0) { if (side) AttachSide(x) else AttachTall(x) } } }
                 }
             }
         }
     }
 }
+
+private class AttachItem(/** Рядок плиток: 0 — великі, 1 — менші, 2 — нижній. */ val row: Int, val icon: ImageVector, val label: String, val sub: String? = null, val onClick: () -> Unit)
 
 /** Контакт — звичайним текстом: номер у ньому натискається в усіх версіях, і його видно в пошуку. null — номера немає. */
 internal fun contactText(name: String?, number: String?): String? {
@@ -124,10 +139,9 @@ internal fun contactText(name: String?, number: String?): String? {
     return "👤 " + (name?.replace(Regex("[*_~`|\\n]"), " ")?.trim()?.take(80)?.ifEmpty { null }?.let { "$it\n" } ?: "") + n
 }
 
-/** Плитка меню: рівна поверхня, значок у кружку, підпис. З'являються одна за одною й пружно, під пальцем трохи втискаються. */
+/** Плитка меню: рівна поверхня під пальцем. З'являються одна за одною й пружно, під пальцем трохи втискаються. */
 @Composable
-private fun RowScope.AttachTile(order: Int, weight: Float, height: Int, icon: ImageVector, label: String, sub: String? = null,
-                                scenic: Boolean = false, onClick: () -> Unit) {
+private fun AttachPlate(order: Int, x: AttachItem, modifier: Modifier, scenic: Boolean = false, content: @Composable () -> Unit) {
     val c = LocalChat.current
     val view = LocalView.current
     val src = remember { MutableInteractionSource() }
@@ -135,29 +149,39 @@ private fun RowScope.AttachTile(order: Int, weight: Float, height: Int, icon: Im
     val press by animateFloatAsState(if (pressed) 0.95f else 1f, spring(0.45f, 600f), label = "tile")
     val rise = remember { Animatable(0f) }
     LaunchedEffect(Unit) { delay(40L * order); rise.animateTo(1f, spring(0.62f, 420f)) }
-    val surface = c.text.copy(alpha = 0.06f)
     Box(
-        Modifier.weight(weight).height(height.dp)
+        modifier
             .graphicsLayer {
                 val r = rise.value
                 scaleX = press * (0.9f + 0.1f * r); scaleY = scaleX
                 translationY = (1f - r) * 28.dp.toPx(); alpha = r.coerceIn(0f, 1f)
             }
-            .clip(RoundedCornerShape(24.dp)).background(surface)
+            .clip(RoundedCornerShape(24.dp)).background(c.text.copy(alpha = 0.06f))
             .then(if (scenic && c.scenic) rememberScene(c, 0.1f) else Modifier)
             // під підписом краєвид гасне в колір панелі — текст читається в будь-якому стилі
             .then(if (scenic && c.scenic) Modifier.background(Brush.verticalGradient(0.3f to Color.Transparent, 0.95f to c.card.copy(alpha = 0.92f))) else Modifier)
-            .clickable(src, androidx.compose.material3.ripple(), onClick = { Haptic.tick(view); onClick() })
+            .clickable(src, androidx.compose.material3.ripple(), onClick = { Haptic.tick(view); x.onClick() })
             .padding(horizontal = 14.dp, vertical = 12.dp)
-    ) {
-        Box(Modifier.size(if (sub != null) 42.dp else 36.dp).clip(CircleShape)
-            .background(if (scenic && c.scenic) c.card.copy(alpha = 0.82f) else c.accent.copy(alpha = if (c.dark) 0.20f else 0.12f)),
-            contentAlignment = Alignment.Center) {
-            Icon(icon, null, tint = c.accent, modifier = Modifier.size(if (sub != null) 22.dp else 19.dp))
-        }
-        Column(Modifier.align(Alignment.BottomStart)) {
-            Text(label, color = c.text, fontSize = if (sub != null) 16.sp else 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (sub != null) Text(sub, color = c.secondary, fontSize = 12.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
-    }
+    ) { androidx.compose.runtime.CompositionLocalProvider(LocalScenic provides (scenic && c.scenic), content = content) }
+}
+private val LocalScenic = androidx.compose.runtime.compositionLocalOf { false }
+
+/** Значок угорі, підпис унизу; між ними завжди є місце. */
+@Composable
+private fun AttachTall(x: AttachItem) = Column(Modifier.fillMaxHeight(), Arrangement.SpaceBetween) { AttachIcon(x, if (x.sub != null) 42 else 36); AttachText(x, if (x.sub != null) 16 else 14, Modifier.padding(top = 8.dp), 1) }
+
+/** Значок збоку: широка плитка й рядок списку. */
+@Composable
+private fun AttachSide(x: AttachItem) = Row(Modifier.fillMaxHeight(), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) { AttachIcon(x, 40); AttachText(x, 15, Modifier.weight(1f, false), 2) }
+
+@Composable
+private fun AttachIcon(x: AttachItem, size: Int) { val c = LocalChat.current
+    Box(Modifier.size(size.dp).clip(CircleShape).background(if (LocalScenic.current) c.card.copy(alpha = 0.82f) else c.accent.copy(alpha = if (c.dark) 0.20f else 0.12f)), contentAlignment = Alignment.Center) {
+        Icon(x.icon, null, tint = c.accent, modifier = Modifier.size(if (size > 36) 22.dp else 19.dp)) }
+}
+
+@Composable
+private fun AttachText(x: AttachItem, size: Int, modifier: Modifier, lines: Int) = Column(modifier) { val c = LocalChat.current
+    Text(x.label, color = c.text, fontSize = size.sp, fontWeight = FontWeight.SemiBold, maxLines = lines, overflow = TextOverflow.Ellipsis)
+    if (x.sub != null) Text(x.sub, color = c.secondary, fontSize = 12.5.sp, lineHeight = 16.sp, maxLines = lines, overflow = TextOverflow.Ellipsis)
 }

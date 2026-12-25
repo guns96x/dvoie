@@ -16,6 +16,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -94,13 +95,39 @@ object Backup {
     /** Перед будь-яким записом: лишилося від іншої людини — стираємо все разом. Стирати вже після запису означало загубити й щойно вибране (папку, вхід у Dropbox). */
     internal fun own(ctx: Context) { if (foreign(ctx)) sp(ctx).edit().clear().commit(); Repo.uid?.let { sp(ctx).edit().putString("owner", it).commit() } }
     fun setDest(ctx: Context, d: Dest) {
-        own(ctx)
+        own(ctx); val was = dest(ctx)
         sp(ctx).edit().putString("dest", d.id).apply {
             Repo.uid?.let { putString("owner", it) }
-            // Під'єднали вперше — робимо щодня (Wi‑Fi, без медіа): людина певна, що копії вже йдуть, а розклад мовчки лишався «вручну». Змінити можна тут само
+            // Під'єднали вперше — робимо щодня (Wi‑Fi, без медіа): людина певна, що копії вже йдуть, а розклад мовчки лишався «вручну»
             if (d != Dest.NONE && !sp(ctx).contains("schedule")) putInt("schedule", 1)
             if (d.id != sp(ctx).getString("dest", null)) dropPending(ctx)
+            // інше сховище — його невдачі ще не було, а остання копія лишилась у попередньому (див. [lastPlace])
+            if (d != was) { remove("lastErr"); putLong("linked", System.currentTimeMillis()); if (was != Dest.NONE && !sp(ctx).contains("lastDest")) putString("lastDest", was.id) }
         }.apply(); bump(); reschedule(ctx)
+    }
+
+    /**
+     * Щойно під'єднали — одразу питаємо сховище, чи воно нас пускає. Інакше стояло б «Підключено», а про відмову людина дізналась би хіба з екрана копій,
+     * якщо колись туди зазирне: копії робляться вночі (25.12.2026, Google Диск).
+     */
+    fun connected(ctx: Context, d: Dest) {
+        setDest(ctx, d); val app = ctx.applicationContext
+        Repo.scope.launch {
+            val e = runCatching { BackupDest.of(app)?.list() }.exceptionOrNull()
+            // немає зв'язку — ще не відмова; перемкнули далі, поки питали, — вже не про нього
+            if (dest(app) != d || e == null || e is Busy || e !is Said && kindOf("${e.javaClass.simpleName} ${e.message}") == "net") return@launch
+            sp(app).edit().putString("lastErr", human(e, "backup-link")).apply(); bump()
+        }
+    }
+
+    /** Де лежить остання вдала копія. null — невідомо (зроблена до 2.23.3). Без цього «Остання копія: сьогодні» стояло під щойно вибраним Диском, де ще жодної не було. */
+    fun lastPlace(ctx: Context): Dest? = Dest.of(sp(ctx).getString("lastDest", null)).takeIf { it != Dest.NONE && !foreign(ctx) }
+
+    /** Копії стоять: сховище й розклад є, а спроби не вдаються вже кілька днів. Повертає причину; null — усе гаразд. */
+    fun stuck(ctx: Context, now: Long = System.currentTimeMillis()): String? {
+        if (dest(ctx) == Dest.NONE || !hasPassword(ctx) || schedule(ctx) == 0) return null
+        val err = lastError(ctx) ?: return null; val since = maxOf(lastOk(ctx), sp(ctx).getLong("linked", 0L))
+        return err.takeIf { now - since > (if (schedule(ctx) == 2) 10 else 3) * 86_400_000L }
     }
 
     /** Те, що зараз збирає чи відновлює копію. */
@@ -137,7 +164,8 @@ object Backup {
         if (d == Dest.NONE) return L("Вимкнено")
         if (!hasPassword(ctx)) return "${d.title} · " + L("потрібен пароль")   // сховище під'єднано, а копій немає: «щодня» тут було б неправдою
         val sched = when (schedule(ctx)) { 1 -> L("щодня"); 2 -> L("щотижня"); else -> L("вручну") }
-        val last = lastOk(ctx).takeIf { it > 0 }?.let { L(" · остання {0}", ua.dvoie.chat.ui.dayLower(ua.dvoie.chat.ui.dayLabel(it))) } ?: ""
+        if (lastError(ctx) != null) return "${d.title} · " + L("остання спроба не вдалась")   // «остання сьогодні» заспокоювало б, хоч нові копії вже не йдуть
+        val last = lastOk(ctx).takeIf { it > 0 && lastPlace(ctx).let { p -> p == null || p == d } }?.let { L(" · остання {0}", ua.dvoie.chat.ui.dayLower(ua.dvoie.chat.ui.dayLabel(it))) } ?: ""
         return "${d.title} · $sched$last"
     }
 
@@ -239,7 +267,7 @@ object Backup {
                 runCatching {
                     extra(dest.list(), tmp.length(), keep(ctx)).forEach { dest.delete(it) }
                 }
-                sp(ctx).edit().putLong("last", sp(ctx).getLong("pend_at", 0L).takeIf { it > 0 } ?: tmp.lastModified()).putLong("lastSize", tmp.length()).remove("lastErr").apply()
+                sp(ctx).edit().putLong("last", sp(ctx).getLong("pend_at", 0L).takeIf { it > 0 } ?: tmp.lastModified()).putLong("lastSize", tmp.length()).putString("lastDest", dest(ctx).id).remove("lastErr").apply()
                 dropPending(ctx); tmp.delete()
             } catch (e: Throwable) {
                 again = e is Busy || e !is Said && kindOf(generateSequence(e) { it.cause }.take(6).joinToString(" ") { "${it.javaClass.simpleName} ${it.message}" }) == "net"
