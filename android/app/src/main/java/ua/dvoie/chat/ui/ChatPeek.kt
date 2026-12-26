@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -189,20 +190,28 @@ private fun PeekBubble(m: Msg, ch: Chat) {
     }
 }
 
-/** «Вимкнути сповіщення» чату: на скільки. */
+/** «Вимкнути сповіщення» чату: зовсім чи лише звук — і на скільки. */
 @Composable
 fun MuteDialog(chatId: String, onDone: () -> Unit) {
     val c = LocalChat.current
-    val ctx = LocalContext.current
+    val ctx = LocalContext.current; val v = LocalView.current
+    var off by remember { mutableStateOf(true) }
     GlassDialog(
         onDismissRequest = onDone, containerColor = c.card,
         title = { Text(L("Вимкнути сповіщення")) },
         text = {
             Column {
+                listOf(Triple(true, L("Не показувати зовсім"), L("Доходять лише дзвінки й «Потрібна допомога»")), Triple(false, L("Лише без звуку"), L("Сповіщення видно в шторці"))).forEach { (o, name, about) ->
+                    Row(Modifier.fillMaxWidth().clip(Rd.s).selectable(off == o, role = androidx.compose.ui.semantics.Role.RadioButton) { Haptic.tick(v); off = o }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        androidx.compose.material3.RadioButton(off == o, null, Modifier.padding(horizontal = 4.dp)); Spacer(Modifier.width(10.dp))
+                        Column { Text(name, color = c.text, fontSize = 16.sp); Text(about, color = c.secondary, fontSize = 13.sp) }
+                    }
+                }
+                androidx.compose.material3.HorizontalDivider(Modifier.padding(vertical = 6.dp), color = c.secondary.copy(alpha = 0.25f))
                 listOf(L("На 1 годину") to 3_600_000L, L("На 8 годин") to 8 * 3_600_000L, L("На 2 дні") to 2 * 86_400_000L, L("Назавжди") to -1L).forEach { (l, d) ->
                     Text(l, color = c.text, fontSize = 16.sp, modifier = Modifier.fillMaxWidth().clip(Rd.s).clickable {
-                        Prefs.setMute(chatId, if (d < 0) Long.MAX_VALUE else System.currentTimeMillis() + d); onDone()
-                        Toast.makeText(ctx, L("Сповіщення вимкнено ") + l.lowercase(), Toast.LENGTH_SHORT).show()
+                        Prefs.setMute(chatId, if (d < 0) Long.MAX_VALUE else System.currentTimeMillis() + d, off); onDone()
+                        Toast.makeText(ctx, (if (off) L("Сповіщення вимкнено ") else L("Без звуку") + " ") + l.lowercase(), Toast.LENGTH_SHORT).show()
                     }.padding(vertical = 12.dp, horizontal = 4.dp))
                 }
             }

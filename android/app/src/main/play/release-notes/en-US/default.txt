@@ -1,6 +1,5 @@
-Attach menu: labels no longer hide under icons.
-Video notes, voice and photos go faster on poor internet.
-Google Drive backup works, and Dvoie tells you at once if something is wrong.
+Turn off notifications from a person or group completely, not just the sound.
+Walkie-talkie from your earbud: pinch it and talk, phone locked in your pocket.
 
 New in 2.23:
 “Is everyone safe?”, “Home yet?”: answered with one tap.

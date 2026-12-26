@@ -352,7 +352,9 @@ class VoiceRecorder(private val ctx: Context) {
         val opus = Build.VERSION.SDK_INT >= 29
         val f = File(Media.dir(ctx), if (opus) "$id.ogg" else "$id.m4a")
         val r = if (Build.VERSION.SDK_INT >= 31) MediaRecorder(ctx) else @Suppress("DEPRECATION") MediaRecorder()
-        r.setAudioSource(MediaRecorder.AudioSource.MIC) // звичайний мікрофон: гучніше, ніж «телефонний» режим
+        // рація з навушника: телефон у кишені, тож пише мікрофон навушника
+        val head = ua.dvoie.chat.call.AudioRoutes.headMic()
+        r.setAudioSource(if (head != null) MediaRecorder.AudioSource.VOICE_COMMUNICATION else MediaRecorder.AudioSource.MIC) // звичайний мікрофон: гучніше, ніж «телефонний» режим
         if (opus) {
             r.setOutputFormat(MediaRecorder.OutputFormat.OGG)
             r.setAudioEncoder(MediaRecorder.AudioEncoder.OPUS)
@@ -367,6 +369,7 @@ class VoiceRecorder(private val ctx: Context) {
         }
         r.setOutputFile(f.path)
         try {
+            if (head != null && Build.VERSION.SDK_INT >= 28) r.setPreferredDevice(head)
             r.prepare()
             r.start()
         } catch (e: Exception) {

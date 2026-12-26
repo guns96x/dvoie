@@ -720,6 +720,7 @@ object E2E {
                 ok(waitFor { R.peers.values.none { it.talking } }, "замовк")
                 delay(300); val got = (R.received(u ?: "") - was) * 20; val sec = System.currentTimeMillis() - t0
                 ok(got > 1500, "звук іде наживо: $got мс звуку за $sec мс")   // пакет Opus — 20 мс
+                ok(waitFor(5) { withContext(Dispatchers.Main) { R.replay() } }, "почуте можна повторити")   // два стискання навушника
             }
             "voices" -> {   // voices <ціль> <n> — скільки голосових від співрозмовника (рація наживо їх не лишає)
                 val c = chatOf(a[1]); delay(3000)

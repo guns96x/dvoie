@@ -291,9 +291,11 @@ fun GroupInfoScreen(nav: NavController, chatId: String) {
             item {
                 SettingsGroup(null) {
                     val muted = Prefs.isMuted(chatId)
-                    ToggleItem(Lu.BellOff, L("Без звуку"), L("Сповіщення приходитимуть беззвучно"), muted, c.accent) { on ->
-                        Prefs.setMute(chatId, if (on) Long.MAX_VALUE else 0)
+                    var ask by remember { mutableStateOf(false) }
+                    ToggleItem(Lu.BellOff, L("Вимкнути сповіщення"), if (Prefs.isOff(chatId)) L("Не показуються зовсім") else if (muted) L("Приходять без звуку") else L("Зовсім чи лише без звуку"), muted, c.accent) { on ->
+                        if (on) ask = true else Prefs.setMute(chatId, 0)
                     }
+                    if (ask) MuteDialog(chatId) { ask = false }
                     if (Groups.active(ch)) {
                         RowDivider()
                         SettingsItem(Lu.Tag, L("Моя мітка в групі"), mine?.label ?: L("Наприклад, «Мама» чи «Тато Ані»"), c.accent) { labelDlg = true }

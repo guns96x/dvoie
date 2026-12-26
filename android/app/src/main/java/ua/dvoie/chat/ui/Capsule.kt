@@ -121,6 +121,7 @@ object Capsules {
             description = L("Коли відкривається запечатане повідомлення")
         })
         opened.groupBy { it.chatId }.forEach { (chatId, list) ->
+            if (Prefs.isOff(chatId)) return@forEach
             val name = Repo.dao.chat(chatId)?.peerName ?: "Dvoie"
             val open = PendingIntent.getActivity(ctx, ("cap$chatId").hashCode(),
                 Intent(ctx, ua.dvoie.chat.MainActivity::class.java).putExtra("chatId", chatId)

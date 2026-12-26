@@ -37,6 +37,7 @@ class RadioLink(
     private val onUp: () -> Unit,
     private val onDown: () -> Unit,
     private val onData: (JSONObject) -> Unit,
+    private val onHeard: (Heard) -> Unit = {},
 ) {
     @Volatile var live = false
         private set
@@ -180,6 +181,23 @@ class RadioLink(
         runCatching { data?.takeIf { it.state() == DataChannel.State.OPEN }?.send(DataChannel.Buffer(ByteBuffer.wrap(j.toString().toByteArray()), false)) }
     }
 
+    // Чужа фраза — копія в пам'яті, щоб повторити, якщо не розчули
+    private var keep: PcmTake? = null
+    @Volatile private var into: PcmTake? = null
+    private var ear: AudioTrack? = null
+    private val sink = org.webrtc.AudioTrackSink { b, bits, rate, ch, _, _ ->
+        val t = into
+        if (t != null && bits == 16) { val a = ByteArray(b.remaining()); b.duplicate().get(a); t.add(a, rate, ch) }
+    }
+    /** Співрозмовник почав ([on]) чи закінчив говорити. */
+    fun hear(on: Boolean) {
+        if (closed) return
+        if (on) {
+            if (ear == null) runCatching { ear = (tx?.receiver?.track() as? AudioTrack)?.also { it.addSink(sink) } }
+            keep = PcmTake(HEARD).also { into = it }
+        } else { into = null; keep?.let { onHeard(it.mono()) }; keep = null }
+    }
+
     /** Лише для тестів: скільки пакетів звуку надійшло. */
     suspend fun received(): Long {
         val r = CompletableDeferred<Long>()
@@ -189,7 +207,8 @@ class RadioLink(
 
     fun close() {
         if (closed) return
-        closed = true; live = false
+        closed = true; live = false; into = null
+        runCatching { ear?.removeSink(sink) }; ear = null
         runCatching { tx?.sender?.setTrack(null, false) }
         runCatching { data?.unregisterObserver(); data?.close(); data?.dispose() }
         runCatching { pc?.dispose() }
@@ -201,7 +220,7 @@ class RadioLink(
  * Копія того, що я сказав наживо (лише в пам'яті): якщо хтось не приєднався чи зв'язок обірвався на півслові — він отримає це
  * голосовим. Почули всі — копія зникає.
  */
-class PcmTake {
+class PcmTake(private val max: Int = MAX) {
     private val out = java.io.ByteArrayOutputStream()
     private var rate = 48_000
     private var ch = 1
@@ -210,16 +229,23 @@ class PcmTake {
     @Volatile var started = 0L
         private set
 
-    @Synchronized fun add(s: JavaAudioDeviceModule.AudioSamples) {
+    fun add(s: JavaAudioDeviceModule.AudioSamples) = add(s.data, s.sampleRate, s.channelCount)
+    @Synchronized fun add(d: ByteArray, sampleRate: Int, channels: Int) {
         if (started == 0L) started = System.currentTimeMillis()
-        rate = s.sampleRate; ch = s.channelCount.coerceAtLeast(1)
-        if (out.size() < MAX) out.write(s.data)
-        var sum = 0.0; val n = s.data.size / 2
-        for (i in 0 until n) { val v = ((s.data[i * 2 + 1].toInt() shl 8) or (s.data[i * 2].toInt() and 0xff)).toDouble(); sum += v * v }
+        rate = sampleRate; ch = channels.coerceAtLeast(1)
+        if (out.size() < max) out.write(d)
+        var sum = 0.0; val n = d.size / 2
+        for (i in 0 until n) { val v = ((d[i * 2 + 1].toInt() shl 8) or (d[i * 2].toInt() and 0xff)).toDouble(); sum += v * v }
         level = if (n > 0) sqrt(sum / n).toFloat() else 0f
     }
 
     val ms: Long @Synchronized get() = out.size() / 2L / ch * 1000 / rate
+
+    /** Одна доріжка — щоб програти одразу. */
+    @Synchronized fun mono(): Heard {
+        val b = ByteBuffer.wrap(out.toByteArray()).order(java.nio.ByteOrder.LITTLE_ENDIAN).asShortBuffer()
+        return Heard(ShortArray(b.remaining() / ch) { b.get(it * ch) }, rate)
+    }
 
     /** AAC у m4a — програвач голосових читає його на всіх версіях Android. */
     suspend fun save(f: File): Boolean = withContext(Dispatchers.IO) {
@@ -259,3 +285,9 @@ class PcmTake {
 
     private companion object { const val MAX = 48_000 * 2 * 62 }
 }
+
+/** Почута фраза, готова прозвучати ще раз. */
+class Heard(val pcm: ShortArray, val rate: Int) { val ms: Long get() = if (rate > 0) pcm.size * 1000L / rate else 0 }
+
+/** Повторюємо не більше ніж 30 с. */
+private const val HEARD = 48_000 * 2 * 30

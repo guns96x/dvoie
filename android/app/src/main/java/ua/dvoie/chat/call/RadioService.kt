@@ -114,6 +114,7 @@ object RadioNotif {
     /** Кличуть у рацію. Сповіщення лишається, доки не приєднаються чи той, хто кликав, не вимкне рацію. */
     suspend fun invite(ctx: Context, chatId: String, alert: Boolean) {
         val inv = Radio.invites[chatId] ?: return
+        if (Prefs.isOff(chatId)) return
         val chat = Repo.dao.chat(chatId) ?: return
         channels(ctx)
         val hidden = Prefs.notifLevel() == 2

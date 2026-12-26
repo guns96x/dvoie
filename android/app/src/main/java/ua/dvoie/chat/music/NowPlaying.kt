@@ -174,6 +174,7 @@ object Music {
         if (sharing.value) return
         requests[chatId] = true
         prefs().edit().putBoolean("req_$chatId", true).apply()
+        if (ua.dvoie.chat.ui.Prefs.isOff(chatId)) return   // запит чекає в самому чаті
         val open = PendingIntent.getActivity(ctx, 78, Intent(ctx, ua.dvoie.chat.MainActivity::class.java).putExtra("chatId", chatId)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val n = NotificationCompat.Builder(ctx, CH).setSmallIcon(R.drawable.ic_notif).setColor(0xFF7C5CFF.toInt())

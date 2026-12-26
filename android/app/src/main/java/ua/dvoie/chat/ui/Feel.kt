@@ -148,7 +148,7 @@ object Prefs {
 
     /** Беззвучні й закріплені чати — з диска наново (змінився акаунт). */
     internal fun loadChats() {
-        mutes.clear(); pins.clear()
+        mutes.clear(); pins.clear(); offs.clear(); offs.addAll(sp.getString("offs", "")!!.split(",").filter { it.isNotBlank() })
         sp.getString("mutes", "")!!.split(";").mapNotNull { e -> e.split("=").takeIf { it.size == 2 } }
             .forEach { (k, v) -> v.toLongOrNull()?.let { mutes[k] = it } }
         chatPins.clear(); chatPins.addAll(sp.getString("chatPins", "")!!.split(",").filter { it.isNotBlank() })
@@ -161,8 +161,17 @@ object Prefs {
 
     fun isMuted(chatId: String) = (mutes[chatId] ?: 0L) > System.currentTimeMillis()
 
-    fun setMute(chatId: String, until: Long) {
+    /** Вимкнені чати, про які не сповіщаємо зовсім (решта вимкнених — лише без звуку). Діє, доки діє [mutes]. */
+    private val offs = androidx.compose.runtime.mutableStateListOf<String>()
+
+    /** Нічого не показувати від цього чату: ні повідомлень, ні запрошень у рацію, ні «знову на зв'язку». Дзвінки й «Потрібна допомога» доходять. */
+    fun isOff(chatId: String) = chatId in offs && isMuted(chatId)
+
+    fun setMute(chatId: String, until: Long, off: Boolean = false) {
         if (until <= 0) mutes.remove(chatId) else mutes[chatId] = until
+        offs.remove(chatId); if (off && until > 0) offs.add(chatId)
+        sp.edit().putString("offs", offs.joinToString(",")).apply()
+        if (off && until > 0) ua.dvoie.chat.push.Notifier.hush(ua.dvoie.chat.data.Repo.app, chatId)   // те, що вже висить у шторці, теж прибираємо
         sp.edit().putString("mutes", mutes.entries.joinToString(";") { "${it.key}=${it.value}" }).apply()
     }
 
@@ -303,7 +312,7 @@ object SoundFx {
     fun radioCall() = radio(radioCallId, 0.8f)
 
     /** Короткі тони один за одним. */
-    private fun chirp(vararg f: Double): ShortArray = f.map { tone(it, it, 0.075) }.reduce { a, b -> a + b }
+    internal fun chirp(vararg f: Double): ShortArray = f.map { tone(it, it, 0.075) }.reduce { a, b -> a + b }
 
     /** Шумок ефіру; [beep] — тон «прийом» після нього. */
     private fun squelch(dur: Double, beep: Double?): ShortArray {
@@ -351,7 +360,7 @@ object SoundFx {
         }
     }
 
-    private const val RATE = 44100
+    internal const val RATE = 44100
 
     /** "Свуш" угору: висхідний тон 520→1040 Гц, 110 мс. */
     private fun synthSend(): ShortArray {

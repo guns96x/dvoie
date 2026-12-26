@@ -129,6 +129,22 @@ class PeopleTest {
     }
 
     /** Фото групи — у її профілі, як у профілі людини. */
+    /** «Вимкнути сповіщення» з профілю людини й зі сторінки групи: те саме вікно, і назад — одним дотиком. */
+    @Test fun turnOffFromProfile() {
+        val g = "gofftest"; val ins = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
+        try {
+            J.launchFake("start" to "peer/a_b").use {
+                rule.waitText(t("Звук")).performClick(); rule.waitText(t("Назавжди")).performClick(); until("людину вимкнено") { Prefs.isOff("a_b") }
+                rule.waitText(t("Вимкнено")).performClick(); until("увімкнено знову") { !Prefs.isMuted("a_b") }
+            }
+            J.launchFake("start" to "chats").use { runBlocking { Repo.dao.upsertChat(Chat(g, "", "Родина", "", null, "", kind = 1, members = """[{"u":"me","r":"owner","n":"Я"},{"u":"p1","r":"member","n":"Леся"}]""", role = "owner")) } }
+            J.launchFake("start" to "group/$g").use {
+                rule.waitText(t("Зовсім чи лише без звуку")).performScrollTo().performClick(); rule.waitText(t("Назавжди")).performClick(); until("групу вимкнено") { Prefs.isOff(g) }
+                rule.waitText(t("Не показуються зовсім")).performClick(); until("групу ввімкнено") { !Prefs.isMuted(g) }
+            }
+        } finally { ins.runOnMainSync { Prefs.setMute("a_b", 0); Prefs.setMute(g, 0) }; runBlocking { Repo.dao.deleteChat(g) } }
+    }
+
     @Test fun groupMedia() {
         val g = "gmediatest"; val now = System.currentTimeMillis()
         val people = """[{"u":"me","r":"owner","n":"Я"},{"u":"p1","r":"member","n":"Леся"}]"""

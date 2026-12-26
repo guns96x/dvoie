@@ -1296,13 +1296,14 @@ fun PeerScreen(nav: NavController, chatId: String) {
                     if (naming) RenameDialog(ch.alias ?: ch.peerName, ch.alias != null, { naming = false }) { naming = false; Repo.rename(chatId, it) }
                 }
                 Spacer(Modifier.height(10.dp))
-                val mute = Prefs.isMuted(chatId); val hv = LocalView.current
+                val mute = Prefs.isMuted(chatId); val hv = LocalView.current; var hushing by remember { mutableStateOf(false) }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     fun chat(call: Boolean?) { Haptic.tick(hv); if (call != null) CallSoon.wanted = chatId to call; nav.navigate("chat/$chatId") { popUpTo("chats"); launchSingleTop = true } }
                     PeerAction(Lu.MessageCircle, L("Написати")) { chat(null) }
                     if (!ua.dvoie.chat.data.Blocks.isBlocked(ch.peerUid)) { PeerAction(Lu.Phone, L("Дзвінок")) { chat(false) }; PeerAction(Lu.Video, L("Відео")) { chat(true) } }
-                    PeerAction(if (mute) Lu.BellOff else Lu.Bell, if (mute) L("Без звуку") else L("Звук")) { Haptic.tick(hv); Prefs.setMute(chatId, if (mute) 0 else Long.MAX_VALUE) }
+                    PeerAction(if (mute) Lu.BellOff else Lu.Bell, if (Prefs.isOff(chatId)) L("Вимкнено") else if (mute) L("Без звуку") else L("Звук")) { Haptic.tick(hv); if (mute) Prefs.setMute(chatId, 0) else hushing = true }
                 }
+                if (hushing) MuteDialog(chatId) { hushing = false }
                 Spacer(Modifier.height(10.dp))
                 // Шифрування — компактно; розгортається тапом
                 Column(Modifier.fillMaxWidth().glass(Rd.m, strong = true, depth = 8.dp).clickable { showCode = !showCode }.padding(14.dp)) {

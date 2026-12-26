@@ -328,7 +328,10 @@ object Notifier {
         val asked = msgs.lastOrNull { !it.fromMe && it.reactionMine == null && ua.dvoie.chat.ui.Ask.of(it) != null }; val ask = asked?.let { ua.dvoie.chat.ui.Ask.of(it) }
         val canAnswer = level == 0 && !ua.dvoie.chat.ui.AppLock.enabled.value && (!chat.isGroup || ua.dvoie.chat.data.Groups.active(chat))
         // «потрібна допомога» лишається терміновою довше: могло дійти аж тоді, коли з'явився зв'язок
-        val urgent = last.urgent && ua.dvoie.chat.ui.Quiet.urgentPass.value && System.currentTimeMillis() - last.ts < (if (last.text?.startsWith(ua.dvoie.chat.ui.Ask.SOS) == true) 12 * 60 else 30) * 60_000L
+        val sos = last.text?.startsWith(ua.dvoie.chat.ui.Ask.SOS) == true
+        val urgent = last.urgent && ua.dvoie.chat.ui.Quiet.urgentPass.value && System.currentTimeMillis() - last.ts < (if (sos) 12 * 60 else 30) * 60_000L
+        // сповіщення чату вимкнено зовсім: доходить лише «потрібна допомога»
+        if (ua.dvoie.chat.ui.Prefs.isOff(chatId) && !(urgent && sos)) return
         val quiet = ua.dvoie.chat.ui.Quiet.active() && !urgent
         // Мене згадали в групі («@мійнікнейм») — звук попри «Без звуку» для групи (але не попри тихий режим)
         val mentioned = chat.isGroup && ua.dvoie.chat.ui.Mentions.mentions(last.text,
@@ -461,6 +464,13 @@ object Notifier {
         try { NotificationManagerCompat.from(ctx).notify(42, n) } catch (_: SecurityException) {}
     }
 
+    /** Сповіщення чату вимкнули зовсім: прибираємо те, що вже показано («потрібна допомога» лишається). */
+    fun hush(ctx: Context, chatId: String) {
+        cancel(ctx, chatId, answers = false); val nm = NotificationManagerCompat.from(ctx)
+        nm.cancel("ask", chatId.hashCode()); listOf("back", "cap", "buzz", "np").forEach { nm.cancel((it + chatId).hashCode()) }
+        ua.dvoie.chat.call.RadioNotif.cancel(ctx, chatId)
+    }
+
     fun cancel(ctx: Context, chatId: String, answers: Boolean = true) {
         val nm = NotificationManagerCompat.from(ctx); val code = chatId.hashCode(); nm.cancel(code)
         if (answers) { nm.cancel("ask", code); runCatching { nm.activeNotifications.filter { it.id == code && it.tag?.startsWith("sos:") == true }.forEach { nm.cancel(it.tag, code) } } }
@@ -475,6 +485,7 @@ object Notifier {
         val who = if (from == null) "" else ua.dvoie.chat.ui.memberName(people.firstOrNull { it.uid == from }) + ": "
         val open = Intent(ctx, MainActivity::class.java).putExtra("chatId", chatId).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP); val flags = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         val loud = sos && ua.dvoie.chat.ui.Quiet.urgentPass.value; val quiet = ua.dvoie.chat.ui.Quiet.active() && !loud
+        if (ua.dvoie.chat.ui.Prefs.isOff(chatId) && !loud) return
         val n = NotificationCompat.Builder(ctx, if (loud) urgentChannel(ctx) else if (quiet) ua.dvoie.chat.ui.Quiet.channel(ctx) else ua.dvoie.chat.ui.Sounds.channel(ctx, ua.dvoie.chat.ui.Sounds.MSG, chatId))
             .setSmallIcon(R.drawable.ic_notif).setColor(0xFF7C5CFF.toInt()).setContentTitle(if (level < 2) chat.peerName else "Dvoie")   // guard:notif рівень 2 — без імені
             .setContentText(if (level > 0) L("Відповідь на ваше питання") else "$e $who${a.says(e)}" + if (wait > 0) " · " + L("ще не відповіли: {0}", wait) else "")

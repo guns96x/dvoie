@@ -15,7 +15,7 @@ import java.io.File
 internal object Keepsake {
     /** Файл налаштувань → які ключі стосуються контактів. Нове сховище з номерами чатів чи людей — рядок сюди (пропустили — червоніє SecurityTest). */
     private val KEEP: Map<String, (String) -> Boolean> = mapOf(
-        "feel" to { k -> k in setOf("mutes", "chatPins", "pins", "gone", "aliases") }, "safety" to { _ -> true }, "blocks" to { _ -> true }, "trust" to { _ -> true },
+        "feel" to { k -> k in setOf("mutes", "offs", "chatPins", "pins", "gone", "aliases") }, "safety" to { _ -> true }, "blocks" to { _ -> true }, "trust" to { _ -> true },
         "sounds" to { k -> '_' in k }, "mesh" to { k -> k.startsWith("my_") || k.startsWith("peer_") || k.startsWith("sent_") },
     )
     /** Стосується стертого листування — просто прибрати. */

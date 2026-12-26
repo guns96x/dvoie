@@ -278,6 +278,7 @@ object Shared {
 
     /** Сповіщення про новий спільний запис. */
     internal fun showNew(ctx: Context, chatId: String, noteId: String, kind: String, j: JSONObject, name: String, at: Long, repeat: Repeat = Repeat.NONE) {
+        if (ua.dvoie.chat.ui.Prefs.isOff(chatId)) return
         val text = when (kind) {
             "reminder" -> "⏰ " + ua.dvoie.chat.ui.whenLabel(at, repeat) + ": " + j.optString("text")
             "list" -> L("🛒 Список: ") + j.optString("title").ifBlank { listText(j) }

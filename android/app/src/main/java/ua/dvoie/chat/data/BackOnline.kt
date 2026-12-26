@@ -78,7 +78,7 @@ object BackOnline {
 
     /** Отримали `back` від співрозмовника. */
     fun onReceived(ctx: Context, chatId: String, name: String, gap: Long, at: Long) {
-        if (!notify.value) return
+        if (!notify.value || ua.dvoie.chat.ui.Prefs.isOff(chatId)) return
         if (System.currentTimeMillis() - at > 30 * 60_000L) return       // запізніле — вже неактуально
         if (Repo.foreground && Repo.activeChat == chatId) return
         val nm = ctx.getSystemService(NotificationManager::class.java)

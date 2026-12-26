@@ -148,6 +148,20 @@ class SecurityTest {
     @Test fun namelessMeansNameless() = assertEquals("«нічого не показувати», а видно", emptyList<String>(), shown(2, listOf(NAME, TEXT)))
     @Test fun onlyNameMeansNoText() = assertEquals("«лише ім'я», а видно вміст", emptyList<String>(), shown(1, listOf(TEXT)))
 
+    /** Чат вимкнено зовсім — жоден вид сповіщень від нього не з'являється; своє (не надіслано, нагадування, спогад, ввімкнена рація) — так. */
+    @Test fun offMeansOff() {
+        fill(); val mine = setOf("не надіслано", "меш", "нагадування", "спогад", "рація ввімкнена", "не підтверджено"); val loud = ArrayList<String>(); val lost = ArrayList<String>()
+        inst.runOnMainSync { Prefs.setMute(chat, Long.MAX_VALUE, true); Prefs.setMute(gid, Long.MAX_VALUE, true) }
+        try {
+            for ((what, show) in everyKind()) {
+                nm.cancelAll(); Thread.sleep(120); show(); var got = false
+                for (i in 0 until if (what in mine) 160 else 24) { got = nm.activeNotifications.isNotEmpty(); if (got) break; Thread.sleep(50) }
+                if (what in mine) { if (!got) lost += what } else if (got) loud += what
+            }
+        } finally { inst.runOnMainSync { Prefs.setMute(chat, 0); Prefs.setMute(gid, 0) } }
+        assertEquals("чат вимкнено, а сповіщення є", emptyList<String>(), loud); assertEquals("своє теж зникло", emptyList<String>(), lost)
+    }
+
     // ---------------- 3. Код під примусом ----------------
     @Test fun decoyKnowsNothing() {
         fill(); runBlocking { Shortcuts.publish(ctx, listOf(Repo.dao.chat(chat)!!)) }; everyKind().forEach { runCatching { it.second() } }

@@ -30,6 +30,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -66,6 +67,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import ua.dvoie.chat.L
 import ua.dvoie.chat.call.AudioRoutes
 import ua.dvoie.chat.call.Radio
+import ua.dvoie.chat.call.RadioKeys
 import ua.dvoie.chat.data.Chat
 import ua.dvoie.chat.data.Groups
 import ua.dvoie.chat.media.AudioPlayer
@@ -235,12 +237,14 @@ fun RadioBar(ch: Chat) {
     val talk = Radio.talking
 
     fun start(): Boolean {
+        if (Radio.keyBusy) { Radio.keyStop(); return false }   // говорили з навушника — дотик закінчує
         if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             perm(listOf(Manifest.permission.RECORD_AUDIO)); return false
         }
         return Radio.press().also { if (it) Haptic.start(v) }
     }
-    fun finish(send: Boolean) { if (Radio.talking) { if (Radio.release(send)) Haptic.confirm(v) else Haptic.reject(v) } }
+    // розмову, почату навушником, екран не обриває: телефон саме блокують і кладуть у кишеню
+    fun finish(send: Boolean) { if (Radio.talking && !Radio.keyBusy) { if (Radio.release(send)) Haptic.confirm(v) else Haptic.reject(v) } }
 
     // Згорнули застосунок чи вийшли з чату посеред слова — мікрофон не лишається ввімкненим
     val life = LocalLifecycleOwner.current
@@ -279,6 +283,7 @@ fun RadioBar(ch: Chat) {
             if (!ch.isGroup) Radio.peers.values.firstOrNull()?.takeIf { it.battery >= 0 }?.let { Spacer(Modifier.width(8.dp)); Charge(it.battery, it.low) }
         }
         if (ch.isGroup) Crew(ch)
+        if (AudioRoutes.outside) KeyHint()
         Spacer(Modifier.height(12.dp))
         Box(
             Modifier.size(124.dp).graphicsLayer { scaleX = press.value; scaleY = scaleX }
@@ -287,7 +292,7 @@ fun RadioBar(ch: Chat) {
                 .softShadow(CircleShape, if (c.dark) 18.dp else 12.dp, Aurora.glow(c, 0.6f))
                 .clip(CircleShape).background(c.brand)
                 // TalkBack утримувати не може — перемикає дотиком
-                .semantics { contentDescription = if (talk) stop else say; role = Role.Button; onClick { if (Radio.talking) latestFinish(true) else latestStart(); true } }
+                .semantics { contentDescription = if (talk) stop else say; role = Role.Button; onClick { if (Radio.talking && !Radio.keyBusy) latestFinish(true) else latestStart(); true } }
                 .pointerInput(Unit) {
                     awaitEachGesture {
                         val d = awaitFirstDown(); d.consume()
@@ -312,6 +317,49 @@ fun RadioBar(ch: Chat) {
                 modifier = Modifier.clip(Rd.s).clickable { if (Radio.ringAgain()) Haptic.confirm(v) else Haptic.reject(v) }.padding(horizontal = 14.dp, vertical = 6.dp))
         }
     }
+}
+
+/** Навушники під'єднано: говорити можна дотиком до них, із заблокованим телефоном. */
+@Composable
+private fun KeyHint() {
+    val c = LocalChat.current
+    val v = LocalView.current
+    var open by remember { mutableStateOf(false) }
+    Row(Modifier.padding(top = 6.dp).clip(Rd.s).clickable { Haptic.tick(v); open = true }.padding(horizontal = 12.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
+        Icon(Lu.Headphones, null, tint = c.accent, modifier = Modifier.size(16.dp))
+        Spacer(Modifier.width(7.dp))
+        Text(when {
+            Radio.keyBusy && !Radio.talking -> L("Вмикається мікрофон навушника…")
+            RadioKeys.enabled -> L("Стисніть навушник, щоб говорити")
+            else -> L("Кнопка навушника")
+        }, color = c.text, fontSize = 13.sp, maxLines = 2)
+    }
+    if (open) KeyDialog { open = false }
+}
+
+@Composable
+internal fun KeyDialog(onClose: () -> Unit) {
+    val c = LocalChat.current
+    val v = LocalView.current
+    DisposableEffect(Unit) { RadioKeys.testing = true; onDispose { RadioKeys.testing = false } }
+    GlassDialog(onClose, { TextButton(onClose) { Text(L("Готово")) } }, title = { Text(L("Кнопка навушника")) }, text = {
+        Column {
+            ToggleItem(Lu.Headphones, L("Говорити дотиком до навушника"), L("Поки рація ввімкнена, кнопка керує нею, а не музикою. Телефон може бути заблокований."), RadioKeys.enabled, c.accent) { Haptic.tick(v); RadioKeys.enabled = it }
+            ToggleItem(Lu.Mic, L("Закінчувати після паузи"), L("Три секунди тиші — і мікрофон вимикається сам"), RadioKeys.autoEnd, c.accent) { Haptic.tick(v); RadioKeys.autoEnd = it }
+            if (RadioKeys.enabled) {
+                Text(L("Один дотик — говорити або закінчити. Два — повторити останнє почуте. Три — покликати ще раз."), color = c.secondary, fontSize = 13.sp, lineHeight = 18.sp,
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp))
+                val h = RadioKeys.heard
+                Text(when (h?.second) {
+                    null -> L("Перевірка: натисніть кнопку навушника зараз")
+                    RadioKeys.Press.TALK -> L("Отримано: один дотик")
+                    RadioKeys.Press.REPEAT -> L("Отримано: два дотики")
+                    RadioKeys.Press.CALL -> L("Отримано: три дотики")
+                } + (h?.let { " · ${it.first}" } ?: ""), color = if (h == null) c.text else LiveGreen, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp))
+            }
+        }
+    })
 }
 
 /** Група: хто на зв'язку, хто говорить, у кого сідає телефон. */

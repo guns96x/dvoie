@@ -284,6 +284,43 @@ class Journeys {
         }
     }
 
+    /** Рація з навушника: екран вимкнено, жести приходять кнопками програвача — говорити, закінчити, замовкнути саме, перевірка. */
+    @Test fun radioKeys() {
+        val inst = InstrumentationRegistry.getInstrumentation(); val ctx = inst.targetContext
+        val radio = ua.dvoie.chat.call.Radio; val keys = ua.dvoie.chat.call.RadioKeys; val repo = ua.dvoie.chat.data.Repo
+        inst.uiAutomation.grantRuntimePermission(ctx.packageName, android.Manifest.permission.RECORD_AUDIO)
+        fun sh(c: String) { android.os.ParcelFileDescriptor.AutoCloseInputStream(inst.uiAutomation.executeShellCommand(c)).use { it.readBytes() } }
+        fun press(k: String) = sh("cmd media_session dispatch $k")   // той самий шлях, що й від Bluetooth: просто в систему, повз екран блокування
+        fun until(what: String, ms: Long = 8_000, ok: () -> Boolean) { val t = System.currentTimeMillis(); while (!ok()) { assertTrue(what, System.currentTimeMillis() - t < ms); Thread.sleep(50) } }
+        fun mine() = kotlinx.coroutines.runBlocking { repo.dao.lastIn("a_b", 30).filter { it.fromMe && it.type == "voice" && it.id != "v2" && !it.deleted } }
+        J.launchFake().use {
+            try {
+                sh("input keyevent 224"); sh("wm dismiss-keyguard")
+                rule.waitText("Оксана").performClick(); rule.waitDesc(t("Розгорнути"))
+                inst.runOnMainSync { keys.enabled = true; keys.autoEnd = true; radio.set("a_b", true) }
+                rule.waitDesc(t("Утримуйте, щоб говорити"))
+                val before = mine().size
+                Thread.sleep(1000)
+                sh("input keyevent 223"); Thread.sleep(1000)          // екран вимкнено
+                press("pause"); until("навушник не ввімкнув розмову") { radio.talking }
+                Thread.sleep(1500); assertTrue("розмова обірвалась із вимкненим екраном", radio.talking)
+                press("play"); until("друге стискання не закінчило") { !radio.talking && !radio.keyBusy }
+                until("сказане не пішло") { mine().size == before + 1 }
+                Thread.sleep(700)   // ближче — той самий жест, захист від подвійного
+                press("pause"); until("удруге не ввімкнулось") { radio.talking }
+                until("тиша не закінчила розмову", 12_000) { !radio.talking && !radio.keyBusy }
+                inst.runOnMainSync { keys.testing = true }
+                press("next"); until("два дотики не розпізнано") { keys.heard?.second == ua.dvoie.chat.call.RadioKeys.Press.REPEAT }
+                inst.runOnMainSync { keys.testing = false; keys.enabled = false }
+                press("pause"); Thread.sleep(1200); assertTrue("вимкнена кнопка говорить", !radio.talking)
+            } finally {
+                sh("input keyevent 224"); sh("wm dismiss-keyguard")
+                inst.runOnMainSync { keys.testing = false; keys.enabled = true; radio.set("a_b", false); radio.forget() }
+                kotlinx.coroutines.runBlocking { mine().forEach { repo.dao.update(it.copy(deleted = true)) } }
+            }
+        }
+    }
+
     /** Маніпулятор гортання: потягнули вгору — стрічка їде до старіших сама; торкнулись — знову найновіше. */
     @Test fun scrollStick() { J.launchFake("long" to true).use {
         val last = "Найновіше повідомлення"

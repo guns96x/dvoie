@@ -50,6 +50,34 @@ class AskTest {
         assertFalse("у сповіщенні — без підказки для старих версій", "👍" in Notifier.preview(msg("Q1")!!))
     }
 
+    /** Чат вимкнено зовсім: у шторці порожньо, а «потрібна допомога» доходить; «лише без звуку» — видно; увімкнули — знову показує. */
+    @Test fun chatOff() {
+        fun mute(until: Long, off: Boolean = false) = ins.runOnMainSync { ua.dvoie.chat.ui.Prefs.setMute("a_b", until, off) }
+        fun show(id: String) = runBlocking { Notifier.showChat(ctx, "a_b"); Notifier.answered(ctx, id, null, "👍") }
+        try {
+            ask("Q1", "a_b", Ask.TALK, false); ask("Q2", "a_b", Ask.TALK, true); show("Q2"); until("до вимкнення видно") { shown(null) != null && shown("ask") != null }
+            mute(Long.MAX_VALUE, true); until("показане прибрано") { shown(null) == null && shown("ask") == null }
+            show("Q2"); Thread.sleep(600); assertTrue("вимкнено — нічого", nm.activeNotifications.none { it.id == "a_b".hashCode() })
+            runBlocking { Msg("Q3", "a_b", false, "text", Ask.SOS + " допоможіть", now + 5, 0, urgent = true).let { m -> if (Repo.dao.insert(m) == -1L) Repo.dao.update(m) } }
+            show("Q2"); until("допомога доходить") { shown(null) != null }; nm.cancelAll(); drop("Q3")
+            mute(Long.MAX_VALUE); show("Q2"); until("без звуку — видно") { shown(null)?.groupAlertBehavior == android.app.Notification.GROUP_ALERT_SUMMARY }; nm.cancelAll()
+            mute(now + 1_500, true); Thread.sleep(1_700); show("Q2"); until("час минув — видно") { shown(null) != null }
+        } finally { mute(0) }
+    }
+
+    /** Вікно «Вимкнути сповіщення» з меню чату: «зовсім» обрано одразу, «без звуку» — за вибором. */
+    @Test fun muteDialog() {
+        J.launchFake().use { sc ->
+            val open = androidx.compose.runtime.mutableStateOf(true)
+            sc.onActivity { a -> a.setContentView(androidx.compose.ui.platform.ComposeView(a).apply { setContent { ua.dvoie.chat.ui.DvoieTheme { if (open.value) ua.dvoie.chat.ui.MuteDialog("a_b") { open.value = false } } } }) }
+            try {
+                rule.waitText(t("Назавжди")).performClick(); rule.waitForIdle(); assertTrue(ua.dvoie.chat.ui.Prefs.isOff("a_b"))
+                ins.runOnMainSync { open.value = true }; rule.waitText(t("Лише без звуку")).performClick(); rule.waitText(t("Назавжди")).performClick(); rule.waitForIdle()
+                assertTrue(ua.dvoie.chat.ui.Prefs.isMuted("a_b") && !ua.dvoie.chat.ui.Prefs.isOff("a_b"))
+            } finally { ins.runOnMainSync { ua.dvoie.chat.ui.Prefs.setMute("a_b", 0) } }
+        }
+    }
+
     /** Кнопки просто в сповіщенні; натиснули — відповідь пішла, сповіщення зникло, питання прочитане. */
     @Test fun answerFromNotification() {
         ask("Q1", "a_b", Ask.TALK, false); runBlocking { Notifier.showChat(ctx, "a_b") }; until("сповіщення") { shown(null) != null }

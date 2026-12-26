@@ -138,7 +138,7 @@ object Radio {
         Repo.setOnce(chatId, false)   // одноразовий режим вимикаємо явно: рація надсилає звичайні голосові
         AudioRoutes.acquire(); battery(true)
         RadioService.start(app)
-        SoundFx.radioOn()
+        SoundFx.radioOn(); RadioKeys.start()
         Metrics.count("radio_on")
         scope.launch(Dispatchers.IO) { runCatching { Rtc.iceServers() } }   // щоб з'єднання не чекало на список
         scope.launch {
@@ -161,9 +161,10 @@ object Radio {
 
     fun stop() {
         val id = chat ?: return
+        opening?.cancel(); opening = null; keyBusy = false; hushReplay()
         if (talking) release(false)
         signal(id, "bye")
-        chat = null
+        chat = null; lastHeard = null; lastVoice = null
         idle?.cancel(); idle = null
         queue.clear(); job?.cancel(); job = null
         retry.values.forEach { it.cancel() }; retry.clear(); waits.values.forEach { it.cancel() }; waits.clear(); tries.clear()
@@ -171,7 +172,7 @@ object Radio {
         peers.clear()
         duck(false)
         mic?.let { runCatching { it.dispose() } }; mic = null
-        AudioRoutes.off(); AudioRoutes.release(); battery(false)
+        AudioRoutes.off(); RadioKeys.stop(); AudioRoutes.release(); battery(false)
         RadioService.stop(app)
         SoundFx.radioOff()
     }
@@ -282,7 +283,8 @@ object Radio {
             onIce = { j -> signal(id, "ice", uid, j.put("cid", cid)) },
             onUp = { scope.launch { if (links[uid] === l) up(uid) } },
             onDown = { scope.launch { drop(uid, l) } },
-            onData = { j -> scope.launch { if (links[uid] === l) data(uid, j) } })
+            onData = { j -> scope.launch { if (links[uid] === l) data(uid, j) } },
+            onHeard = { p -> scope.launch { if (chat == id && p.ms > 300) { lastHeard = p; lastVoice = null } } })
         links[uid] = l
         upd(uid) { it.copy(net = Net.Connecting, talking = false) }
         watch(uid, l)
@@ -364,6 +366,8 @@ object Radio {
         val t = j.optInt("t") == 1
         if (peers[uid]?.talking == t) return
         upd(uid) { it.copy(talking = t) }
+        links[uid]?.hear(t)
+        if (t) hushReplay()
         lastTalk = SystemClock.elapsedRealtime()
         if (t) { AudioPlayer.pause(); SoundFx.radioOpen() } else SoundFx.radioOver()
         duck(peers.values.any { it.talking })
@@ -450,7 +454,7 @@ object Radio {
                 val raw = ((take?.level?.times(3.5f) ?: rec.amplitude().toFloat()) / 12000f).coerceIn(0f, 1f)
                 amp = max(raw, amp * 0.82f); samples.add(raw); ms = take?.ms ?: rec.elapsed()
                 if (!liveTalk) Repo.activity(id, "voice")
-                if (ms >= MAX_MS) release(true)
+                if (ms >= MAX_MS || keyBusy && ms > 0 && hush?.add(raw, ms) == true) release(true)
                 // мікрофон тримає інший застосунок: не вдаємо, що вас чути
                 else if (liveTalk && ms == 0L && SystemClock.elapsedRealtime() - lastTalk > 2_500) {
                     release(false)
@@ -463,11 +467,63 @@ object Radio {
         return true
     }
 
+    // ---------------- Говорю з навушника ----------------
+
+    /** Кнопкою навушника говоримо чи саме відкриваємо його мікрофон. */
+    var keyBusy by mutableStateOf(false)
+        private set
+    private var opening: Job? = null
+    private var hush: Hush? = null
+
+    /** Стиснули навушник: відкрити його мікрофон, сигнал «говоріть» — і в ефір. */
+    fun keyStart() {
+        if (chat == null || talking || keyBusy) return
+        if (CallManager.busy) return
+        keyBusy = true; hushReplay()
+        opening = scope.launch {
+            val ok = AudioRoutes.openMic()
+            if (ok) { RadioKeys.tone(RadioKeys.Tone.GO); delay(190) }   // сигнал не має потрапити в ефір
+            opening = null
+            hush = if (RadioKeys.autoEnd) Hush() else null
+            if (!ok || !press()) { keyBusy = false; AudioRoutes.closeMic(); RadioKeys.tone(RadioKeys.Tone.NO) }
+        }
+    }
+
+    fun keyStop() {
+        if (!keyBusy) return
+        val o = opening
+        if (o != null) { o.cancel(); opening = null; keyBusy = false; AudioRoutes.closeMic(); RadioKeys.tone(RadioKeys.Tone.OVER) }
+        else if (talking) release(true) else keyBusy = false
+    }
+    private fun keyEnd(ok: Boolean) {
+        if (!keyBusy) return
+        // спершу запис зупиниться, тоді навушники повертаються в режим музики
+        scope.launch { if (talking) return@launch; keyBusy = false; hush = null; AudioRoutes.closeMic(); if (chat != null) RadioKeys.tone(if (ok) RadioKeys.Tone.OVER else RadioKeys.Tone.NO) }
+    }
+
+    // ---------------- Повторити почуте ----------------
+
+    /** Остання чужа фраза, лише в пам'яті: два стискання — почути ще раз. */
+    private var lastHeard: Heard? = null
+    private var lastVoice: Triple<String, String, String>? = null
+    private var again: android.media.AudioTrack? = null
+    private fun hushReplay() { again?.let { runCatching { it.pause() } }; again = null }
+
+    fun replay(): Boolean {
+        if (talking || keyBusy || peers.values.any { it.talking }) return false
+        lastTalk = SystemClock.elapsedRealtime()
+        lastVoice?.let { (id, path, who) -> val c = chat ?: return false; AudioPlayer.stop(); AudioPlayer.toggle(id, path, who, c); return true }
+        val h = lastHeard ?: run { RadioKeys.tone(RadioKeys.Tone.NO); return false }
+        hushReplay()
+        again = RadioKeys.play(h.pcm, h.rate, 1f)
+        return again != null
+    }
+
     /** Відпустили. Повертає true, якщо сказане пішло (наживо чи голосовим). */
     fun release(send: Boolean): Boolean {
         if (!talking) return false
         val id = chat ?: return false
-        talking = false
+        talking = false; keyEnd(send)
         lastTalk = SystemClock.elapsedRealtime()
         val wave = encodeWaveform(samples.toList()); val mid = recId
         if (liveTalk) {
@@ -545,6 +601,7 @@ object Radio {
         if (chat != chatId || CallManager.busy) return
         val c = Repo.dao.chat(chatId)
         val who = if (c?.isGroup == true) ua.dvoie.chat.ui.memberName(Groups.members(c).firstOrNull { it.uid == m.sender }) else c?.peerName ?: L("Співрозмовник")
+        lastVoice = Triple(id, path, who); lastHeard = null
         if (AudioPlayer.state.value.id != id) AudioPlayer.toggle(id, path, who, chatId)
         Repo.markPlayed(id)   // чат може бути згорнутий — позначку ставить не лише він
         while (true) {
