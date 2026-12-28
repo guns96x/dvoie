@@ -483,7 +483,7 @@ object E2E {
                 log("     ${a[0]} ${a[1]}")
             }
             "callout" -> { val c = chatOf(a[1]); val peer = Repo.dao.chat(c)!!.peerUid
-                withContext(Dispatchers.Main) { runCatching { ua.dvoie.chat.call.CallManager.startOutgoing(ctx, c, peer, false) } }; log("     дзвоню ${a[1]}") }
+                withContext(Dispatchers.Main) { runCatching { ua.dvoie.chat.call.CallManager.startOutgoing(ctx, c, peer, a.getOrNull(2) == "video") } }; log("     дзвоню ${a[1]}") }
             "callaccept" -> { withContext(Dispatchers.Main) { ua.dvoie.chat.call.CallManager.accept(ctx) }; log("     прийнято") }
             "callend" -> { withContext(Dispatchers.Main) { ua.dvoie.chat.call.CallManager.session.value?.hangup("local") }; log("     поклав слухавку") }
             "expectactive" -> {   // розмова триває, рацію вимкнено, мікрофон пише

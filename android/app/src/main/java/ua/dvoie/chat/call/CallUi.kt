@@ -44,6 +44,9 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import ua.dvoie.chat.ui.zoomGestures
+import ua.dvoie.chat.ui.zoomLayer
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -293,6 +296,7 @@ class CallActionReceiver : BroadcastReceiver() {
         when (intent.action) {
             "decline" -> CallManager.decline(ctx)
             "hangup" -> CallManager.session.value?.hangup("hangup")
+            "unshare" -> CallManager.session.value?.stopScreen()
         }
     }
 }
@@ -302,21 +306,24 @@ class CallService : Service() {
     companion object {
         const val CH_ONGOING = "call_ongoing"
         private const val NID = 4242
-        fun start(ctx: Context, video: Boolean) {
-            val i = Intent(ctx, CallService::class.java).putExtra("video", video)
+        fun start(ctx: Context, video: Boolean, screen: Boolean = false) {
+            val i = Intent(ctx, CallService::class.java).putExtra("video", video).putExtra("screen", screen)
             ContextCompat.startForegroundService(ctx, i)
         }
+        @Volatile private var live: CallService? = null
+        /** Показ екрана скінчився: інший тип служби й сповіщення. Саму службу не запускаємо наново — з фону (кнопка в шторці) Android не дав би. */
+        fun retype(video: Boolean, screen: Boolean) { live?.enter(video, screen) }
         @Volatile private var started = false
         /** Ще не запустилась (дзвінок скінчився миттєво) — не чіпаємо: Android звалив би застосунок «did not then call startForeground»; спиниться сама. */
         fun stop(ctx: Context) { if (started) ctx.stopService(Intent(ctx, CallService::class.java)) }
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
-    override fun onDestroy() { started = false; watch?.cancel(); super.onDestroy() }
+    override fun onDestroy() { started = false; live = null; watch?.cancel(); super.onDestroy() }
 
     private var watch: kotlinx.coroutines.Job? = null
     /** Сповіщення розмови: з ким, обличчя, скільки триває — Android показує це й у рядку стану. Доки не з'ясували, хто це, — просте [plain]. */
-    private fun dress(plain: () -> NotificationCompat.Builder, hang: PendingIntent) {
+    private fun dress(plain: () -> NotificationCompat.Builder, hang: PendingIntent, unshare: PendingIntent?) {
         watch?.cancel()
         val s = CallManager.session.value ?: return
         watch = Repo.scope.launch(kotlinx.coroutines.Dispatchers.Main) {
@@ -327,7 +334,8 @@ class CallService : Service() {
                 if (p == CallSession.Phase.Ended || !started) return@collect
                 val b = plain().setStyle(NotificationCompat.CallStyle.forOngoingCall(who, hang)).clearActions()
                 if (p == CallSession.Phase.Active) b.setWhen(s.startedAt.value).setShowWhen(true).setUsesChronometer(true)
-                    .setContentText(L("Натисніть, щоб повернутися")) else b.setContentText(if (p == CallSession.Phase.Ringing) L("Виклик…") else L("З'єднання…"))
+                    .setContentText(if (unshare != null) L("Ви показуєте екран") else L("Натисніть, щоб повернутися")) else b.setContentText(if (p == CallSession.Phase.Ringing) L("Виклик…") else L("З'єднання…"))
+                if (unshare != null) b.addAction(0, L("Зупинити показ"), unshare)
                 // такий вигляд система дозволяє лише службі на передньому плані; не дозволила — лишається просте сповіщення
                 runCatching { NotificationManagerCompat.from(this@CallService).notify(NID, b.build()) }.onFailure { Repo.logError("call-notif", it) }
             }
@@ -335,15 +343,24 @@ class CallService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        val video = intent?.getBooleanExtra("video", false) ?: false
+        val screen = intent?.getBooleanExtra("screen", false) ?: false; live = this
+        val ok = enter(intent?.getBooleanExtra("video", false) ?: false, screen)
+        CallManager.session.value.let { if (it == null) stopSelf() else if (screen) it.screenGo(ok) }
+        return START_NOT_STICKY
+    }
+
+    /** Стати на передній план із потрібними типами; false — Android не дозволив. */
+    private fun enter(video: Boolean, screen: Boolean): Boolean {
         val open = PendingIntent.getActivity(this, 10, Intent(this, CallActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         val hang = PendingIntent.getBroadcast(this, 11, Intent(this, CallActionReceiver::class.java).setAction("hangup"), PendingIntent.FLAG_IMMUTABLE)
+        val unshare = if (screen) PendingIntent.getBroadcast(this, 12, Intent(this, CallActionReceiver::class.java).setAction("unshare"), PendingIntent.FLAG_IMMUTABLE) else null
         fun plain() = NotificationCompat.Builder(this, CH_ONGOING)
             .setSmallIcon(R.drawable.ic_notif)
             .setColor(0xFF7C5CFF.toInt())
             .setContentTitle(if (video) L("Відеодзвінок Dvoie") else L("Дзвінок Dvoie"))
-            .setContentText(L("Натисніть, щоб повернутися"))
+            .setContentText(if (screen) L("Ви показуєте екран") else L("Натисніть, щоб повернутися"))
             .setContentIntent(open)
+            .apply { if (unshare != null) addAction(0, L("Зупинити показ"), unshare) }
             .addAction(0, L("Завершити"), hang)
             .setOngoing(true)
             .setCategory(NotificationCompat.CATEGORY_CALL)
@@ -351,11 +368,11 @@ class CallService : Service() {
         if (video && ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
             type = type or ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA
         }
-        runCatching { ServiceCompat.startForeground(this, NID, plain().build(), type) }
-            .onFailure { Repo.logError("call-fgs", it) }
-        started = true; dress(::plain, hang)
-        if (CallManager.session.value == null) stopSelf()
-        return START_NOT_STICKY
+        if (screen && Build.VERSION.SDK_INT >= 29) type = type or ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
+        val ok = runCatching { ServiceCompat.startForeground(this, NID, plain().build(), type) }
+            .onFailure { Repo.logError("call-fgs", it) }.isSuccess
+        started = true; dress(::plain, hang, unshare)
+        return ok
     }
 }
 
@@ -375,7 +392,21 @@ class CallActivity : ComponentActivity() {
     private val camPerm = registerForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
         CallManager.session.value?.let { if (ok) it.setCamera(true) else it.notice.value = L("Щоб увімкнути відео, дозвольте камеру в налаштуваннях телефона") }
     }
+    private val screenAsk = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
+        r.data?.takeIf { r.resultCode == RESULT_OK }?.let { CallManager.session.value?.shareScreen(it) }   // відмовились — просто лишаємось у розмові
+    }
     private var proximity: PowerManager.WakeLock? = null
+
+    /** Показ екрана: Android щоразу сам питає згоди й каже, що саме буде видно. */
+    fun share(s: CallSession, on: Boolean) {
+        if (!on) s.stopScreen()
+        else runCatching {
+            val pm = getSystemService(android.media.projection.MediaProjectionManager::class.java)
+            // Android 14+ інакше першим пропонує «один застосунок» і ще й перелік: просили екран — одразу весь екран
+            screenAsk.launch(if (Build.VERSION.SDK_INT >= 34) pm.createScreenCaptureIntent(android.media.projection.MediaProjectionConfig.createConfigForDefaultDisplay()) else pm.createScreenCaptureIntent())
+        }
+            .onFailure { Repo.logError("call-screen-ask", it); s.notice.value = L("Не вдалося показати екран") }
+    }
 
     /** Кнопка відео в розмові; дозвіл на камеру просимо лише тоді, коли людина сама її вмикає. */
     fun camera(s: CallSession, on: Boolean) {
@@ -475,10 +506,11 @@ private fun InCall(s: CallSession, chat: Chat?) {
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) { while (true) { now = System.currentTimeMillis(); delay(500) } }
     val remoteCam by s.remoteCamera.collectAsState()
+    val sharing by s.sharing.collectAsState(); val remoteScreen by s.remoteScreen.collectAsState()
     val notice by s.notice.collectAsState(); val micDead by s.micDead.collectAsState()
     val weak by s.weak.collectAsState()
     LaunchedEffect(weak) { if (weak) Haptic.threshold(view) }
-    DisposableEffect(camOn, remoteCam, speaker, headset) { activity.proximity(!camOn && !remoteCam && !speaker && headset == null); onDispose { } }
+    DisposableEffect(camOn, sharing, remoteCam, speaker, headset) { activity.proximity(!camOn && !sharing && !remoteCam && !speaker && headset == null); onDispose { } }
     LaunchedEffect(remoteCam) { if (remoteCam && !s.video) Haptic.confirm(view) }
     LaunchedEffect(notice) { if (notice != null) { delay(6000); s.notice.value = null } }
     LaunchedEffect(phase) { if (phase == CallSession.Phase.Active && (remoteCam && remote != null)) Haptic.confirm(view) }   // без відео — у мить, коли дуги зійшлись
@@ -499,8 +531,23 @@ private fun InCall(s: CallSession, chat: Chat?) {
     val showRemote = remoteCam && remote != null && phase == CallSession.Phase.Active
     val canVideo = s.video || phase == CallSession.Phase.Active   // у голосовому — щойно з'єдналось
 
-    Box(Modifier.fillMaxSize().nightBackdrop()) {
-        if (showRemote) key(remote) { VideoView(remote!!, mirror = false, modifier = Modifier.fillMaxSize()) }
+    // Чужий екран: кнопки не мають закривати те, що показують, — за кілька секунд ховаються, дотик повертає. З TalkBack лишаються завжди
+    val watching = showRemote && remoteScreen
+    var bars by remember { mutableStateOf(true) }
+    val reader = remember { activity.getSystemService(android.view.accessibility.AccessibilityManager::class.java)?.isTouchExplorationEnabled == true }
+    LaunchedEffect(watching, bars) { if (watching && bars && !reader) { delay(4000); bars = false } else if (!watching) bars = true }
+    val shownBars = bars || !watching
+    val zoom = ua.dvoie.chat.ui.rememberZoom(watching)
+
+    Box(Modifier.fillMaxSize().nightBackdrop()
+        .then(if (!watching) Modifier else Modifier.background(Color.Black).zoomGestures(zoom) { bars = !bars })) {
+        if (showRemote) key(remote, remoteScreen) {
+            if (remoteScreen) Box(Modifier.fillMaxSize().statusBarsPadding(), contentAlignment = Alignment.Center) {   // свій рядок стану не лягає на чужий (сховати його під час дзвінка Android не дає)
+                VideoView(remote!!, mirror = false, whole = true, modifier = Modifier.zoomLayer(zoom))
+            }
+            else VideoView(remote!!, mirror = false, modifier = Modifier.fillMaxSize())
+        }
+        if (shownBars) {
         // на світлому відео білі кнопки й напис губились би
         if (showRemote) Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Brush.verticalGradient(
             0f to Color(0x99000000), 0.22f to Color.Transparent, 0.68f to Color.Transparent, 1f to Color(0xB3000000))))
@@ -518,7 +565,8 @@ private fun InCall(s: CallSession, chat: Chat?) {
             Text(chat?.peerName ?: "", color = Color.White, fontSize = if (showRemote) 18.sp else 28.sp, fontWeight = FontWeight.SemiBold)
             Spacer(Modifier.height(6.dp))
             Text(status, color = Color.White.copy(alpha = 0.8f), fontSize = 15.sp)
-            val hint = if (micDead) L("Мікрофон зайнятий іншим застосунком — вас не чути") else notice ?: if (showRemote && !camOn) L("Вас не видно — ваша камера вимкнена") else null
+            if (watching) { Spacer(Modifier.height(4.dp)); Text(L("Показує свій екран"), color = Color.White, fontSize = 13.sp, modifier = Modifier.clip(Rd.m).background(Color(0x66000000)).padding(horizontal = 12.dp, vertical = 6.dp)) }
+            val hint = if (micDead) L("Мікрофон зайнятий іншим застосунком — вас не чути") else notice ?: if (sharing) L("Співрозмовник бачить ваш екран. Можна відкривати інші застосунки — розмова триває") else if (showRemote && !camOn && !remoteScreen) L("Вас не видно — ваша камера вимкнена") else null
             if (hint != null) {
                 Spacer(Modifier.height(10.dp))
                 Text(hint, color = Color.White, fontSize = 13.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
@@ -533,9 +581,24 @@ private fun InCall(s: CallSession, chat: Chat?) {
                     .clip(Rd.m).background(Color.Black)
             ) { VideoView(local, mirror = front, modifier = Modifier.fillMaxSize(), overlay = true) }
         }
-        CallBar(muted, canVideo, camOn, speaker, headset != null, Modifier.align(Alignment.BottomCenter),
+        Column(Modifier.align(Alignment.BottomCenter), horizontalAlignment = Alignment.CenterHorizontally) {
+        if (phase == CallSession.Phase.Active) SharePill(sharing, showRemote) { Haptic.tick(view); activity.share(s, !sharing) }
+        CallBar(muted, canVideo, camOn, speaker, headset != null, Modifier,
             onMute = { if (muted) Haptic.tick(view) else Haptic.confirm(view); s.toggleMute() }, onCamera = { Haptic.tick(view); activity.camera(s, !camOn) }, onSwitch = { Haptic.tick(view); s.switchCamera() },
             onSpeaker = { Haptic.tick(view); s.toggleSpeaker() }, onEnd = { Haptic.reject(view); s.hangup("hangup") })
+        }
+        }
+    }
+}
+
+/** «Показати екран» — окремо над кнопками: у ряд із великим шрифтом шоста вже не влазить. */
+@Composable
+internal fun SharePill(on: Boolean, overVideo: Boolean, onClick: () -> Unit) {
+    val ink = if (on) Color(0xFF2A1B5E) else Color.White
+    Row(Modifier.padding(bottom = 20.dp).clip(CircleShape).background(if (on) Color.White else if (overVideo) Color(0x99000000) else Color(0x33FFFFFF)).clickable(onClick = onClick, role = androidx.compose.ui.semantics.Role.Button)
+        .heightIn(min = 48.dp).padding(horizontal = 18.dp), verticalAlignment = Alignment.CenterVertically) {
+        Icon(if (on) ua.dvoie.chat.ui.Lu.ScreenShareOff else ua.dvoie.chat.ui.Lu.ScreenShare, null, tint = ink, modifier = Modifier.size(20.dp)); Spacer(Modifier.width(10.dp))
+        Text(if (on) L("Зупинити показ") else L("Показати екран"), color = ink, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
     }
 }
 
@@ -591,13 +654,13 @@ internal fun CallBar(muted: Boolean, canVideo: Boolean, camOn: Boolean, speaker:
 }
 
 @Composable
-private fun VideoView(track: VideoTrack, mirror: Boolean, modifier: Modifier, overlay: Boolean = false) {
+private fun VideoView(track: VideoTrack, mirror: Boolean, modifier: Modifier, overlay: Boolean = false, whole: Boolean = false) {
     val holder = remember { arrayOfNulls<SurfaceViewRenderer>(1) }
     AndroidView(
         factory = { ctx ->
             SurfaceViewRenderer(ctx).apply {
                 init(Rtc.egl.eglBaseContext, null)
-                setScalingType(RendererCommon.ScalingType.SCALE_ASPECT_FILL)
+                setScalingType(if (whole) RendererCommon.ScalingType.SCALE_ASPECT_FIT else RendererCommon.ScalingType.SCALE_ASPECT_FILL)
                 setEnableHardwareScaler(true)
                 if (overlay) setZOrderMediaOverlay(true)
                 holder[0] = this

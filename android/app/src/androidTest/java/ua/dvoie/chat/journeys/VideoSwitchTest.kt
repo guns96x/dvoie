@@ -20,9 +20,11 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.webrtc.IceCandidate
 import org.webrtc.VideoSink
+import ua.dvoie.chat.L
 import ua.dvoie.chat.call.CallActivity
 import ua.dvoie.chat.call.CallManager
 import ua.dvoie.chat.call.CallSession
+import ua.dvoie.chat.ui.Prefs
 import java.util.concurrent.atomic.AtomicInteger
 
 /** Голосовий дзвінок → відео посеред розмови: два справжні WebRTC-з'єднання одне з одним, камера емулятора, без сервера. */
@@ -134,6 +136,62 @@ class VideoSwitchTest {
         late = null; held.forEach { toA("reanswer", it).join() }
         assertEquals(CallSession.Phase.Active, a.phase.value); cam(b, true)
         until("той, хто дзвонив, бачить відео") { a.remoteCamera.value && a.remoteVideo.value != null }; seen("кадри дійшли", a)
+    }
+
+    private fun sh(cmd: String) = inst.uiAutomation.executeShellCommand(cmd).use { android.os.ParcelFileDescriptor.AutoCloseInputStream(it).readBytes() }
+    private fun all(n: android.view.accessibility.AccessibilityNodeInfo): List<android.view.accessibility.AccessibilityNodeInfo> = listOf(n) + (0 until n.childCount).mapNotNull { n.getChild(it) }.flatMap { all(it) }
+    private fun press(text: String): Boolean = inst.uiAutomation.windows.mapNotNull { it.root }.flatMap { all(it) }.filter { it.text?.toString() == text }.any { n ->   // Compose пошуку за текстом не вміє — обходимо самі
+        generateSequence(n) { it.parent }.firstOrNull { it.isClickable }?.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK) == true }
+    private suspend fun shape(s: CallSession): Pair<Int, Int> {   // розмір кадру, який справді дійшов
+        var r = 0 to 0; val sink = VideoSink { r = it.rotatedWidth to it.rotatedHeight }; val t = s.remoteVideo.value ?: return r
+        t.addSink(sink); withTimeoutOrNull(5000) { while (r.first == 0) delay(50) }; t.removeSink(sink); return r
+    }
+    private suspend fun share() { until("кнопка показу", 10) { press(L("Показати екран")) }; until("показ пішов", 20) { a.sharing.value } }
+
+    /** Показ екрана: справжня кнопка, справжнє захоплення; поворот, зупинка зі сповіщення, удруге, перехід на камеру. Згоду системи дає appops — її вікно перевіряється руками. */
+    @Test fun screen() = talk {
+        inst.uiAutomation.serviceInfo = inst.uiAutomation.serviceInfo.apply { flags = flags or android.accessibilityservice.AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS }
+        sh("appops set ${ctx.packageName} PROJECT_MEDIA allow"); val names = Prefs.notifLevel()
+        try {
+            share()
+            until("другий знає, що це екран") { b.remoteCamera.value && b.remoteScreen.value && b.remoteVideo.value != null }
+            seen("кадри дійшли, хоч екран стоїть", b); assertFalse("камера не ввімкнулась", a.cameraOn.value || b.cameraOn.value)
+            assertEquals("чужі імена в сповіщеннях сховано", 2, Prefs.notifLevel())
+            shape(b).let { (w, h) -> assertTrue("сторч: $w×$h", h > w) }
+            inst.uiAutomation.setRotation(android.app.UiAutomation.ROTATION_FREEZE_90)
+            withTimeoutOrNull(15_000) { while (shape(b).let { (w, h) -> w <= h }) delay(300) }
+            shape(b).let { (w, h) -> assertTrue("набік після повороту: $w×$h", w > h) }
+            inst.uiAutomation.setRotation(android.app.UiAutomation.ROTATION_FREEZE_0)
+            ctx.sendBroadcast(Intent(ctx, ua.dvoie.chat.call.CallActionReceiver::class.java).setAction("unshare"))
+            until("другий знає, що показ скінчився") { !b.remoteCamera.value && !b.remoteScreen.value }
+            delay(1500); assertEquals("екран більше не йде", 0, frames(b, 3000)); assertEquals(names, Prefs.notifLevel())
+            assertEquals("розмова триває", CallSession.Phase.Active, a.phase.value)
+            share(); until("удруге теж") { b.remoteScreen.value }; seen("кадри вдруге", b)
+            cam(a, true); until("камера замість екрана") { b.remoteCamera.value && !b.remoteScreen.value }; assertFalse(a.sharing.value); seen("кадри камери", b)
+            share(); until("екран замість камери") { b.remoteScreen.value }; assertFalse(a.cameraOn.value)
+            withContext(Dispatchers.Main) { a.stopScreen() }; until("камера повернулась сама") { a.cameraOn.value && b.remoteCamera.value && !b.remoteScreen.value }; seen("і йде", b)
+        } finally { inst.uiAutomation.setRotation(android.app.UiAutomation.ROTATION_UNFREEZE); sh("appops set ${ctx.packageName} PROJECT_MEDIA default") }
+    }
+
+    /** Дивимось чужий екран: кнопки самі ховаються, дотик їх повертає, подвійний — збільшує; показ скінчився — усе як було. */
+    @Test fun watching() = talk {
+        inst.uiAutomation.serviceInfo = inst.uiAutomation.serviceInfo.apply { flags = flags or android.accessibilityservice.AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS }
+        // serviceInfo = … скидає збережений системою список вузлів: інакше читали б вчорашній екран
+        fun seen(text: String) = inst.uiAutomation.run { serviceInfo = serviceInfo; windows }.mapNotNull { it.root }.flatMap { all(it) }.any { it.text?.toString() == text }
+        suspend fun scr(on: Boolean, n: Int) = withContext(Dispatchers.Main) { a.onVideoSignal("cam", JSONObject().put("cam", true).put("scr", on).put("n", n)) }
+        cam(b, true); until("видно другого") { a.remoteCamera.value && a.remoteVideo.value != null }; scr(true, 1000)
+        until("видно, що це екран", 5) { seen(L("Показує свій екран")) }; until("кнопки сховались", 10) { !seen(L("Завершити")) }
+        val m = ctx.resources.displayMetrics; val x = m.widthPixels / 2; val y = m.heightPixels / 2
+        sh("input tap $x $y"); until("дотик повернув кнопки", 5) { seen(L("Завершити")) }
+        val z = ua.dvoie.chat.ui.Zoom.last?.get()!!; assertFalse(z.on)
+        repeat(3) { if (!z.on) { doubleTap(x.toFloat(), y.toFloat()); delay(800) } }; assertTrue("подвійний дотик збільшив: ${z.scale}", z.on)
+        scr(false, 1001); until("камера — кнопки вже не ховаються", 5) { seen(L("Завершити")) }; delay(6000); assertTrue(seen(L("Завершити")))
+    }
+    private fun doubleTap(x: Float, y: Float) = repeat(2) {
+        val t = android.os.SystemClock.uptimeMillis()
+        for (act in intArrayOf(android.view.MotionEvent.ACTION_DOWN, android.view.MotionEvent.ACTION_UP)) inst.uiAutomation.injectInputEvent(
+            android.view.MotionEvent.obtain(t, android.os.SystemClock.uptimeMillis(), act, x, y, 0).apply { source = android.view.InputDevice.SOURCE_TOUCHSCREEN }, true)
+        Thread.sleep(80)
     }
 
     private suspend fun offerOf(id: String): String {   // справжня пропозиція від «іншого телефона»

@@ -2061,5 +2061,11 @@
   "Перевірка: натисніть кнопку навушника зараз": "Test: press the earbud button now",
   "Отримано: один дотик": "Received: one press",
   "Отримано: два дотики": "Received: two presses",
-  "Отримано: три дотики": "Received: three presses"
+  "Отримано: три дотики": "Received: three presses",
+  "Не вдалося показати екран": "Couldn't share the screen",
+  "Ви показуєте екран": "You're sharing your screen",
+  "Зупинити показ": "Stop sharing",
+  "Показати екран": "Share screen",
+  "Показує свій екран": "Sharing their screen",
+  "Співрозмовник бачить ваш екран. Можна відкривати інші застосунки — розмова триває": "They can see your screen. You can open other apps — the call goes on"
 }

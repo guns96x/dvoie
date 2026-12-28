@@ -945,7 +945,7 @@ fun SettingsScreen(nav: NavController, section: String? = null) {
                             Memories.on.value, Color(0xFFE0A84A)) { Memories.set(ctx, it); Haptic.tick(view) }
                     }
                     SettingsGroup(L("Приватність")) {
-                        val lvl = Prefs.notifLevel()
+                        val lvl = Prefs.notifChoice()
                         SettingsItem(Lu.EyeOff, L("Вміст сповіщень"), notifLevelLabel(lvl), Color(0xFF7C5CFF), divider = false) { contentDlg = true }
                     }
                     if (contentDlg) NotifContentDialog { contentDlg = false }
@@ -1220,7 +1220,7 @@ private fun NotifContentDialog(onDismiss: () -> Unit) {
                 listOf(0, 1, 2).forEach { l ->
                     Row(Modifier.fillMaxWidth().clip(Rd.s).clickable { Prefs.setNotifContent(l); onDismiss() }
                         .padding(vertical = 10.dp, horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                        androidx.compose.material3.RadioButton(Prefs.notifLevel() == l, null)
+                        androidx.compose.material3.RadioButton(Prefs.notifChoice() == l, null)
                         Text(notifLevelLabel(l), color = c.text, fontSize = 16.sp, modifier = Modifier.padding(start = 10.dp))
                     }
                 }

@@ -127,7 +127,9 @@ object Prefs {
      * -1 — людина не вибирала: з кодом на застосунок — лише ім'я (текст не світиться на екрані блокування), без коду — усе.
      */
     val notifContent = mutableIntStateOf(-1)
-    fun notifLevel(): Int = notifContent.intValue.takeIf { it >= 0 } ?: if (AppLock.enabled.value) 1 else 0
+    fun notifLevel(): Int = if (ua.dvoie.chat.call.CallManager.sharing) 2 else notifChoice()   // показуємо екран співрозмовникові — чужі імена й листи на ньому ні до чого
+    /** Те саме, але лише вибір людини — для налаштувань. */
+    fun notifChoice(): Int = notifContent.intValue.takeIf { it >= 0 } ?: if (AppLock.enabled.value) 1 else 0
     /** Ім'я для сповіщення: вибрали «нічого не показувати» — без імені. Усі сповіщення беруть ім'я лише звідси (сторож `notif`). */
     fun shown(name: String): String = if (notifLevel() > 1) ua.dvoie.chat.L("Хтось із близьких") else name
 

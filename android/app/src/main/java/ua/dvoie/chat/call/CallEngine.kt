@@ -201,6 +201,10 @@ class CallSession(
     val frontCamera = MutableStateFlow(true)
     /** Чи показує відео співрозмовник (він сам каже про це сигналом: вимкнена камера інакше лишила б завмерлий кадр). */
     val remoteCamera = MutableStateFlow(video)
+    /** Показуємо співрозмовникові свій екран (замість камери: відеоканал один). */
+    val sharing = MutableStateFlow(false)
+    /** Співрозмовник показує екран, а не камеру: картинку не обрізаємо. */
+    val remoteScreen = MutableStateFlow(false)
     /** Коротке пояснення на екрані дзвінка («у співрозмовника стара версія…»). */
     val notice = MutableStateFlow<String?>(null)
     /** Зв'язок урвався посеред розмови, відновлюємо. */
@@ -348,7 +352,8 @@ class CallSession(
         val audioSrc = f.createAudioSource(MediaConstraints())
         Rtc.onMic = micEar
         audioTrack = f.createAudioTrack("a0", audioSrc).also { micTx = pc!!.addTrack(it, listOf("s0")) }
-        if (video) openCamera(f)?.let { pc!!.addTrack(it, listOf("s0")) }
+        // без дозволу на камеру вона й не ввімкнена: інакше кнопка казала «Вимк. відео», а співрозмовник чекав на картинку, якої немає
+        if (video) openCamera(f).let { if (it != null) pc!!.addTrack(it, listOf("s0")) else cameraOn.value = false }
         setupAudio()
     }
 
@@ -395,6 +400,7 @@ class CallSession(
     /** Увімкнути чи вимкнути свою камеру. Дозвіл на камеру вже має бути. */
     fun setCamera(on: Boolean) {
         if (ending.get() || cameraOn.value == on || (!videoReady && phase.value != Phase.Active)) return
+        if (on) stopScreen(cameraBack = false)
         notice.value = null
         if (on) {
             CallService.start(ctx, true)   // служба з типом «камера» — до самої камери
@@ -411,18 +417,69 @@ class CallSession(
         }
         localVideo?.setEnabled(on)
         cameraOn.value = on
-        if (videoReady) { if (on) attachVideo(); sendVideo("cam") } else if (on) requestVideo() else videoWait?.cancel()
+        if (on) announce() else if (videoReady) sendVideo("cam") else videoWait?.cancel()
+    }
+
+    /** Своє відео (камера чи екран) готове — показати співрозмовникові. */
+    private fun announce() {
+        if (!videoReady) { requestVideo(); return }
+        attachVideo()
+        // на відеодзвінок відповіли без камери: канал узгоджено лише в один бік, без нових переговорів наше відео не піде
+        if (videoTx?.currentDirection.let { it == RtpTransceiver.RtpTransceiverDirection.SEND_RECV || it == RtpTransceiver.RtpTransceiverDirection.SEND_ONLY }) sendVideo("cam")
+        else scope.launch { again() }
+    }
+
+    // ---------------- Показ екрана ----------------
+    // Той самий відеоканал і ті самі сигнали, що й для камери, лише з позначкою «scr»: стара версія Dvoie теж бачить екран, просто обрізаним по краях.
+
+    private var screen: ScreenCapture? = null
+    private var consent: Intent? = null
+    private var cameraBefore = false
+
+    /** Людина погодилась у системному вікні. Спершу служба дзвінка має дістати тип «показ екрана», тоді [screenGo]. */
+    fun shareScreen(ok: Intent) {
+        if (ending.get() || phase.value != Phase.Active || sharing.value) return
+        consent = ok; notice.value = null
+        CallService.start(ctx, cameraOn.value, screen = true)
+    }
+
+    /** Служба готова (або ні) — захоплюємо екран. Головний потік. */
+    internal fun screenGo(ok: Boolean) {
+        val c = consent ?: return; consent = null
+        if (ending.get() || sharing.value) return
+        val s = if (!ok) null else runCatching { ScreenCapture(ctx, Rtc.factory(ctx), c) { scope.launch { stopScreen() } } }.onFailure { Repo.logError("call-screen", it) }.getOrNull()
+        if (s == null) { CallService.retype(cameraOn.value, false); notice.value = L("Не вдалося показати екран"); return }
+        cameraBefore = cameraOn.value
+        if (cameraBefore) { runCatching { capturer?.stopCapture() }; localVideo?.setEnabled(false); cameraOn.value = false }
+        screen = s; sharing.value = true; everVideo = true
+        ua.dvoie.chat.data.Metrics.count("call_screen")
+        // телефон не біля вуха: людина гортає екран
+        if (!speaker.value && findHeadset() == null) { speaker.value = true; applySpeaker(true) }
+        announce()
+    }
+
+    /** Досить показувати. [cameraBack] — повернути камеру, якщо до показу вона була ввімкнена (лише на видноті: з фону Android камеру не дає, та й людина не чекає). */
+    fun stopScreen(cameraBack: Boolean = true) {
+        val s = screen ?: return; screen = null
+        sharing.value = false
+        runCatching { videoTx?.sender?.setTrack(localVideo, false) }
+        s.close()
+        if (ending.get()) return
+        CallService.retype(false, false)
+        if (cameraBack && cameraBefore && Repo.foreground) setCamera(true)
+        if (cameraOn.value) return   // камера повернулась і вже сказала про себе; не повернулась — кажемо, що показувати нічого
+        if (videoReady) sendVideo("cam") else videoWait?.cancel()
     }
 
     private fun attachVideo() {
         val t = videoTx ?: return
         t.direction = RtpTransceiver.RtpTransceiverDirection.SEND_RECV
         t.sender.setStreams(listOf("s0"))
-        localVideo?.let { t.sender.setTrack(it, false) }
+        (screen?.track ?: localVideo)?.let { t.sender.setTrack(it, false) }
     }
 
     private fun sendVideo(kind: String, sdp: String? = null) {
-        val j = JSONObject().put("cam", cameraOn.value).put("n", ++camSeq)
+        val j = JSONObject().put("cam", cameraOn.value || sharing.value).put("scr", sharing.value).put("n", ++camSeq)
         if (sdp != null) j.put("sdp", sdp)
         scope.launch { signal(kind, j) }
     }
@@ -433,7 +490,7 @@ class CallSession(
             delay(15_000)
             if (videoReady || ending.get()) return@launch
             // стара версія Dvoie таких сигналів не знає — чесно повертаємось до голосу
-            setCamera(false)
+            setCamera(false); stopScreen(cameraBack = false)
             notice.value = L("Не вдалося ввімкнути відео: у співрозмовника застаріла версія Dvoie або нестабільний зв'язок")
         }
         if (outgoing) scope.launch { offerVideo() } else sendVideo("vneed")
@@ -481,7 +538,7 @@ class CallSession(
                 if (ending.get()) return@withLock
                 videoIsReady()
                 // поки йшли переговори, камеру могли ввімкнути чи вимкнути
-                if (cameraOn.value) attachVideo()
+                if (cameraOn.value || sharing.value) attachVideo()
                 sendVideo("cam")
             }
         }
@@ -490,6 +547,7 @@ class CallSession(
         if (!ending.get() && n > camSeen) {
             camSeen = n
             remoteCamera.value = j.optBoolean("cam")
+            remoteScreen.value = remoteCamera.value && j.optBoolean("scr")
             if (remoteCamera.value) everVideo = true
         }
     }
@@ -656,6 +714,7 @@ class CallSession(
             // спершу з'єднання (воно тримає доріжки), потім джерела — інакше WebRTC може впасти
             if (Rtc.onMic === micEar) Rtc.onMic = null   // дзвонили одне одному водночас — новий дзвінок уже слухає своє
             synchronized(micGate) { runCatching { pc?.dispose() }; pc = null; micTx = null }
+            sharing.value = false; screen?.let { runCatching { it.close() } }; screen = null
             runCatching { capturer?.dispose() }; runCatching { videoSource?.dispose() }; runCatching { surfaceHelper?.dispose() }
             runCatching { am.unregisterAudioDeviceCallback(deviceCb) }
             @Suppress("DEPRECATION")
@@ -688,6 +747,8 @@ object CallManager {
     val incoming = _incoming.asStateFlow()
     private val _session = MutableStateFlow<CallSession?>(null)
     val session = _session.asStateFlow()
+    /** Зараз показуємо співрозмовникові свій екран. */
+    val sharing: Boolean get() = _session.value?.sharing?.value == true
     /** Іде дзвінок або хтось дзвонить. */
     val busy: Boolean get() = _session.value != null || _incoming.value != null
     // Кандидати можуть прийти раніше за пропозицію або вже після відбою.
