@@ -83,8 +83,8 @@ internal fun ChatsDialog(title: String, fromChatId: String, many: Boolean = true
                             Avatar(r.chat.peerName, r.chat.peerPhoto, r.chat.peerUid.ifEmpty { r.chat.chatId }, 40.dp)
                             Spacer(Modifier.width(12.dp))
                             Text(r.chat.peerName + if (id == fromChatId) L(" (цей чат)") else "",
-                                color = c.text, fontWeight = FontWeight.SemiBold, fontSize = 16.sp,
-                                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                                color = c.text, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, lineHeight = 21.sp,
+                                maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))   // ім'я — саме те, за чим вибирають
                             if (many) Pick(on, r.chat.peerName) { toggle(id) } else Spacer(Modifier.size(width = 10.dp, height = 44.dp))
                         }
                     }
@@ -99,14 +99,18 @@ internal fun ChatsDialog(title: String, fromChatId: String, many: Boolean = true
 /** Кружечок вибору: порожній — «сюди теж?», повний — вибрано. */
 @Composable
 private fun Pick(on: Boolean, name: String, onClick: () -> Unit) {
+    androidx.compose.foundation.layout.Box(Modifier.size(44.dp).clip(androidx.compose.foundation.shape.CircleShape)
+        .toggleable(on, role = androidx.compose.ui.semantics.Role.Checkbox) { onClick() }.semantics { contentDescription = L("Вибрати: {0}", name) }, contentAlignment = Alignment.Center) { PickCircle(on) }
+}
+
+/** Вибір кількох людей чи чатів — однаковий скрізь: кружечок, а у вибраному — галочка. Одне з кількох — RadioButton (крапка), «так чи ні» — Checkbox (квадрат). */
+@Composable
+internal fun PickCircle(on: Boolean) {
     val c = LocalChat.current
     val k by androidx.compose.animation.core.animateFloatAsState(if (on) 1f else 0f, androidx.compose.animation.core.spring(0.55f, 520f), label = "pick")
-    androidx.compose.foundation.layout.Box(Modifier.size(44.dp).clip(androidx.compose.foundation.shape.CircleShape)
-        .toggleable(on, role = androidx.compose.ui.semantics.Role.Checkbox) { onClick() }.semantics { contentDescription = L("Вибрати {0}", name) }, contentAlignment = Alignment.Center) {
-        androidx.compose.foundation.layout.Box(Modifier.size(24.dp).border(1.6.dp, if (on) c.accent else c.secondary.copy(alpha = 0.6f), androidx.compose.foundation.shape.CircleShape)
-            .drawBehind { if (k > 0f) drawCircle(c.accent, size.minDimension / 2 * k.coerceAtMost(1.1f)) }, contentAlignment = Alignment.Center) {
-            if (on) androidx.compose.material3.Icon(Lu.Check, null, tint = c.onAccent, modifier = Modifier.size(15.dp))
-        }
+    androidx.compose.foundation.layout.Box(Modifier.size(24.dp).border(1.6.dp, if (on) c.accent else c.secondary.copy(alpha = 0.6f), androidx.compose.foundation.shape.CircleShape)
+        .drawBehind { if (k > 0f) drawCircle(c.accent, size.minDimension / 2 * k.coerceAtMost(1.1f)) }, contentAlignment = Alignment.Center) {
+        if (on) androidx.compose.material3.Icon(Lu.Check, null, tint = c.onAccent, modifier = Modifier.size(15.dp))
     }
 }
 

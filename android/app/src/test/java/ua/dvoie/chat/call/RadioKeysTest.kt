@@ -27,6 +27,18 @@ class RadioKeysTest {
         assertEquals(TalkKey.Act.STOP, k.tap(1000, true)); assertEquals(null, k.down(1100, false)); assertEquals(null, k.up(1120))
     }
 
+    /** Натискання прийшло двічі, поки кнопку тримають: відпустили — кінець. Раніше утримання забувалось, і мікрофон писав далі. */
+    @Test fun doubleDownStillEnds() {
+        val k = TalkKey()
+        assertEquals(TalkKey.Act.START, k.down(1000, false)); assertEquals(null, k.down(1100, true)); assertEquals(TalkKey.Act.STOP, k.up(2000))
+    }
+
+    /** «Почув» — лише коли звук дійшов: канал команд живий, а пакетів голосу немає. */
+    @Test fun heardMeansSound() {
+        assertFalse("нічого не прийшло", enough(0, 500)); assertFalse("з десяти секунд дійшла одна", enough(50, 10_000))
+        assertTrue(enough(500, 10_000)); assertTrue("коротка фраза, кінець ще в дорозі", enough(10, 600)); assertTrue("трохи загубилось", enough(380, 10_000))
+    }
+
     private fun run(h: Hush, from: Long, to: Long, level: (Long) -> Float): Long? { var t = from; while (t < to) { if (h.add(level(t), t)) return t; t += 80 }; return null }
     private fun noise(t: Long, base: Float) = base * (1f + 0.25f * kotlin.math.sin(t / 37.0).toFloat())
     private fun words(t: Long, base: Float, loud: Float) = if (t / 400 % 3 != 2L) loud else noise(t, base)
@@ -54,5 +66,18 @@ class RadioKeysTest {
         val h = Hush(); run(h, 0, 400) { noise(it, .01f) }; run(h, 400, 3000) { words(it, .01f, .2f) }
         assertEquals(null, run(h, 3000, 5000) { noise(it, .01f) })
         assertFalse(h.add(.2f, 5080))
+    }
+
+    /**
+     * Справжній мікрофон: перша відповідь про гучність — завжди 0, далі він ще «прокидається», а кімната шумить.
+     * Нуль ставав «тишею», і шум здавався голосом: розмова не кінчалась сама на Galaxy A35, Pixel 11 і Moto G20 (Test Lab, 31.12.2026).
+     */
+    @Test fun firstZeroIsNotSilence() {
+        for (room in listOf(.005f, .02f, .06f)) {
+            fun mic(t: Long) = if (t < 80) 0f else if (t < 240) room * .1f else noise(t, room)
+            val h = Hush(); assertEquals("$room: обірвало мову", null, run(h, 0, 3_000) { if (it < 500) mic(it) else words(it, room, .35f) })
+            val end = run(h, 3_000, 12_000) { noise(it, room) }; assertTrue("$room: мовчать, а розмова триває: $end", end != null && end <= 7_000)
+            val idle = run(Hush(), 0, 20_000) { mic(it) }; assertTrue("$room: ніхто не заговорив: $idle", idle != null && idle <= 8_000)
+        }
     }
 }

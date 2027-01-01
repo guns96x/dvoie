@@ -30,7 +30,7 @@ import androidx.compose.ui.test.doubleClick
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.test.swipeLeft
-import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
@@ -51,8 +51,11 @@ import ua.dvoie.chat.MainActivity
 import ua.dvoie.chat.ui.Once
 import ua.dvoie.chat.journeys.J.hasDesc
 import ua.dvoie.chat.journeys.J.t
+import ua.dvoie.chat.journeys.J.tapStill
 import ua.dvoie.chat.journeys.J.waitDesc
+import ua.dvoie.chat.journeys.J.openOksana
 import ua.dvoie.chat.journeys.J.waitText
+import ua.dvoie.chat.journeys.J.whileMoving
 import ua.dvoie.chat.ui.Skins
 
 /**
@@ -130,7 +133,7 @@ class Journeys {
     /** Список чатів → чат → написати → повідомлення в стрічці. */
     @Test fun openChatAndSend() {
         J.launchFake().use {
-            rule.waitText("Оксана").performClick()
+            rule.openOksana()
             // чат відкрито — поле вводу (не конкретна репліка: тестові дані накопичуються і давні репліки виїжджають з екрана)
             rule.waitUntil(J.WAIT) { rule.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().isNotEmpty() }
             val msg = "Журні ${System.currentTimeMillis() % 100000}"
@@ -189,7 +192,7 @@ class Journeys {
                 rule.waitText(t("Нічого не знайдено")).assertIsDisplayed()
                 rule.waitText(t("Нова людина — за нікнеймом або поштою")).assertIsDisplayed()
                 rule.waitDesc(t("Закрити")).performClick()
-                rule.waitText("Оксана").performClick()
+                rule.openOksana()
                 rule.waitUntil(J.WAIT) { rule.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().isNotEmpty() }
                 assertEquals("horizon", Skins.current.value.id)
             }
@@ -206,7 +209,7 @@ class Journeys {
         J.launchFake().use {
             reset()
             try {
-                rule.waitText("Оксана").performClick()
+                rule.openOksana()
                 rule.waitDesc(t("Розгорнути")).performClick()
                 rule.waitText(t("Нотатки"))
                 assertTrue("другий рівень видно одразу", !has(t("Ярлик")))
@@ -229,7 +232,7 @@ class Journeys {
         val inst = InstrumentationRegistry.getInstrumentation()
         val ctx = inst.targetContext
         val radio = ua.dvoie.chat.call.Radio; val repo = ua.dvoie.chat.data.Repo
-        inst.uiAutomation.grantRuntimePermission(ctx.packageName, android.Manifest.permission.RECORD_AUDIO)
+        J.grant(android.Manifest.permission.RECORD_AUDIO)
         val run = "RA" + System.currentTimeMillis()   // повторний запуск — нові id
         fun mine() = kotlinx.coroutines.runBlocking { repo.dao.lastIn("a_b", 30).filter { it.fromMe && it.type == "voice" && it.id != "v2" } }
         // справжній звук, 2 с: WAV із тишею
@@ -243,7 +246,7 @@ class Journeys {
         fun plays(id: String) = ua.dvoie.chat.media.AudioPlayer.state.value.let { it.id == run + id && it.playing }
         J.launchFake().use {
             try {
-                rule.waitText("Оксана").performClick()
+                rule.openOksana()
                 rule.waitDesc(t("Розгорнути"))
                 kotlinx.coroutines.runBlocking { repo.applyHeld("a_b", run + "_hi", org.json.JSONObject().put("k", "radio").put("op", "hi").put("ts", System.currentTimeMillis()).put("b", 15), "b") }
                 rule.waitText(t("Приєднайтеся, щоб чути наживо"))
@@ -257,12 +260,14 @@ class Journeys {
                 // панель щойно замінила поле вводу: тиснемо, коли кнопка вже стала на місце
                 fun place() = rule.waitDesc(t("Утримуйте, щоб говорити")).fetchSemanticsNode().boundsInWindow
                 rule.waitUntil("панель не стала на місце", J.WAIT) { val a = place(); Thread.sleep(250); a == place() }
+                rule.whileMoving {
                 rule.waitDesc(t("Утримуйте, щоб говорити")).performTouchInput { down(center) }
                 rule.waitText(t("Говоріть…"))
                 J.shot("radio_talk")
                 hear("_1")   // говорить і він — почекає, доки відпущу
                 Thread.sleep(1200); assertTrue("перебило мене", !plays("_1"))
-                rule.onNodeWithContentDescription(t("Надіслати")).performTouchInput { up() }
+                rule.waitDesc(t("Надіслати")).performTouchInput { up() }
+                }
                 rule.waitUntil("голосове не пішло", J.WAIT) { mine().size == before + 1 && radio.isMine(mine().maxBy { it.ts }.id) }
                 rule.waitUntil("чуже не зазвучало саме", J.WAIT) { plays("_1") }
                 hear("_2")   // друге поспіль — після першого
@@ -288,15 +293,21 @@ class Journeys {
     @Test fun radioKeys() {
         val inst = InstrumentationRegistry.getInstrumentation(); val ctx = inst.targetContext
         val radio = ua.dvoie.chat.call.Radio; val keys = ua.dvoie.chat.call.RadioKeys; val repo = ua.dvoie.chat.data.Repo
-        inst.uiAutomation.grantRuntimePermission(ctx.packageName, android.Manifest.permission.RECORD_AUDIO)
+        J.grant(android.Manifest.permission.RECORD_AUDIO)
         fun sh(c: String) { android.os.ParcelFileDescriptor.AutoCloseInputStream(inst.uiAutomation.executeShellCommand(c)).use { it.readBytes() } }
-        fun press(k: String) = sh("cmd media_session dispatch $k")   // той самий шлях, що й від Bluetooth: просто в систему, повз екран блокування
+        // Той самий шлях, що й від Bluetooth: просто в систему, повз екран блокування. На Android 12 ця команда віддає лише натиск і обривається
+        // помилкою, тож там ті самі дві події подає AudioManager. Не «input keyevent»: з вимкненим екраном він 5 с шукає вікно, і система вбиває процес (31.12.2026)
+        fun press(k: String) {
+            if (android.os.Build.VERSION.SDK_INT !in 31..32) { sh("cmd media_session dispatch $k"); return }
+            val code = when (k) { "pause" -> 127; "play" -> 126; "next" -> 87; else -> error(k) }; val at = android.os.SystemClock.uptimeMillis()
+            for (a in 0..1) ctx.getSystemService(android.media.AudioManager::class.java).dispatchMediaKeyEvent(android.view.KeyEvent(at, at + a * 40, a, code, 0))
+        }
         fun until(what: String, ms: Long = 8_000, ok: () -> Boolean) { val t = System.currentTimeMillis(); while (!ok()) { assertTrue(what, System.currentTimeMillis() - t < ms); Thread.sleep(50) } }
         fun mine() = kotlinx.coroutines.runBlocking { repo.dao.lastIn("a_b", 30).filter { it.fromMe && it.type == "voice" && it.id != "v2" && !it.deleted } }
         J.launchFake().use {
             try {
                 sh("input keyevent 224"); sh("wm dismiss-keyguard")
-                rule.waitText("Оксана").performClick(); rule.waitDesc(t("Розгорнути"))
+                rule.openOksana(); rule.waitDesc(t("Розгорнути"))
                 inst.runOnMainSync { keys.enabled = true; keys.autoEnd = true; radio.set("a_b", true) }
                 rule.waitDesc(t("Утримуйте, щоб говорити"))
                 val before = mine().size
@@ -328,7 +339,7 @@ class Journeys {
             val m = ua.dvoie.chat.data.Msg("STICK", "a_b", false, "text", last, System.currentTimeMillis(), 1, seen = true)
             if (insert(m) == -1L) update(m)
         } }
-        rule.waitText("Оксана").performClick()
+        rule.openOksana()
         rule.waitText(last)
         repeat(4) { rule.onRoot().performTouchInput { swipeDown(startY = height * .35f, endY = height * .75f) } }
         rule.waitDesc(L("Вниз"))
@@ -355,7 +366,7 @@ class Journeys {
                     rule.waitText(t("Непрочитані")).assertIsDisplayed()
                     rule.waitText("Оксана").assertIsDisplayed()
                 }
-                rule.waitText("Оксана").performClick()
+                rule.openOksana()
                 rule.waitDesc(t("Дзвінок")).assertIsDisplayed()
                 Skins.all.forEach { s ->
                     InstrumentationRegistry.getInstrumentation().runOnMainSync { Skins.set(s.id) }
@@ -387,7 +398,7 @@ class Journeys {
         val track = ua.dvoie.chat.music.Music.Track("Журні-пісня", "Журні-гурт", "com.spotify.music", "Spotify", null, System.currentTimeMillis())
         try {
             J.launchFake().use {
-                rule.waitText("Оксана").performClick()
+                rule.openOksana()
                 rule.waitUntil(J.WAIT) { rule.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().isNotEmpty() }
                 ins.runOnMainSync { ua.dvoie.chat.music.Music.peerTrack["a_b"] = track }
                 rule.waitDesc(t("Слухати повністю"))
@@ -414,7 +425,7 @@ class Journeys {
             assertTrue("стікер додано", kotlinx.coroutines.runBlocking { ua.dvoie.chat.ui.MyStickers.addFile(ctx, name, png) })
             ua.dvoie.chat.ui.StickerStore.move(ctx, name, true)   // першим — відкриється одразу, якщо немає обраних і недавніх
             J.launchFake().use {
-                rule.waitText("Оксана").performClick()
+                rule.openOksana()
                 rule.waitDesc(t("Смайли")).performClick()
                 rule.waitText(t("Стікери")).performClick()
                 // вкладка могла відкритися на обраних чи недавніх — тиснемо значок свого набору (у нього підпис = назва)
@@ -433,7 +444,7 @@ class Journeys {
     /** Поле вводу тягнуть угору — панель смайлів; пошук знаходить, дотик вставляє, «Стерти» прибирає цілим; униз — закрити. */
     @Test fun pullEmojiPanel() {
         J.launchFake().use {
-            rule.waitText("Оксана").performClick()
+            rule.openOksana()
             rule.waitDesc(t("Смайли"))
             val field = { rule.onAllNodes(hasSetTextAction()).onFirst() }
             fun pull(dy: Float) = field().performTouchInput { down(center); repeat(12) { moveBy(androidx.compose.ui.geometry.Offset(0f, dy / 12)); advanceEventTime(16) }; up() }
@@ -472,9 +483,9 @@ class Journeys {
     @Test fun pickPlaceOnMap() {
         val ins = InstrumentationRegistry.getInstrumentation()
         // без системного запиту дозволу поверх екрана
-        runCatching { ins.uiAutomation.grantRuntimePermission(ins.targetContext.packageName, android.Manifest.permission.ACCESS_FINE_LOCATION) }
+        runCatching { J.grant(android.Manifest.permission.ACCESS_FINE_LOCATION) }
         J.launchFake().use {
-            rule.waitText("Оксана").performClick()
+            rule.openOksana()
             // «Геопозиція» — і підпис бульбашок у стрічці (тестові дані); пункт меню вкладень з'являється у спливному вікні — останнім
             val geo = { rule.onAllNodesWithText(t("Геопозиція")).fetchSemanticsNodes().size }
             val before = geo()
@@ -503,7 +514,7 @@ class Journeys {
              "stickers":[{"cp":"1f63a","e":"😺","kw":["кіт","котик"]}]}]}""")
         try {
             J.launchFake().use {
-                rule.waitText("Оксана").performClick()
+                rule.openOksana()
                 rule.waitDesc(t("Смайли")).performClick()
                 rule.waitText(t("Стікери")).performClick()
                 rule.waitDesc(t("Каталог стікерів")).performClick()
@@ -524,7 +535,7 @@ class Journeys {
     /** Пошук у чаті (шапка → «Пошук») знаходить повідомлення: лічильник «1/1». Пошук зі списку чатів — це люди на сервері. */
     @Test fun searchInChat() {
         J.launchFake().use {
-            rule.waitText("Оксана").performClick()
+            rule.openOksana()
             rule.waitDesc(t("Розгорнути")).performClick()
             rule.waitText(t("Пошук")).performClick()
             rule.waitUntil(J.WAIT) { rule.onAllNodes(hasSetTextAction() and isFocused()).fetchSemanticsNodes().isNotEmpty() }
@@ -536,7 +547,7 @@ class Journeys {
     /** Одноразове: прийшло розмитим (тексту не прочитати), дотик — видно й вікно без скріншотів; змах — стерто в обох. */
     @Test fun onceMessage() {
         J.launchFake("oncetest" to "1").use { s ->
-            rule.waitText("Оксана").performClick()
+            rule.openOksana()
             val desc = L("Одноразове: {0}", L("Текст").lowercase()) + ". " + L("Торкніться, щоб відкрити")
             val cover = rule.waitDesc(desc)
             assertTrue("розмите не має читатися", rule.onAllNodesWithText("Секрет лише", substring = true).fetchSemanticsNodes().isEmpty())
@@ -555,7 +566,7 @@ class Journeys {
     /** Виділити кілька різних (фото, файл, кружечок, текст) проміжком → «Зберегти в папку» → у ZIP сторінка чату й папки. */
     @Test fun selectAndExport() {
         J.launchFake("exporttest" to "1").use {
-            rule.waitText("Оксана").performClick()
+            rule.openOksana()
             rule.waitText("Усе отримав").performTouchInput { longClick() }   // довге натискання одразу виділяє
             rule.waitDesc(L("Поділитися"))
             rule.waitDesc(L("Зберегти в папку"))
@@ -567,7 +578,7 @@ class Journeys {
             // «Завантаження/Dvoie/<назва>»: назву можна змінити, удруге з тією ж — «(2)»; зверху підказка «Відкрити»
             val name = "Журні ${System.currentTimeMillis()}"
             rule.onNode(hasSetTextAction() and hasText(ua.dvoie.chat.media.ChatExport.defaultName(null).takeLast(10), substring = true)).performTextReplacement(name)
-            rule.waitText(L("Чат і файли")).performClick()
+            rule.tapStill { rule.waitText(L("Чат і файли")) }   // аркуш ще їде вгору за клавіатурою
             rule.waitText(L("Відкрити чат"))
             rule.waitText(L("Відкрити папку"))
             @Suppress("DEPRECATION")
@@ -586,7 +597,7 @@ class Journeys {
     /** Фото поспіль — один альбом; у виділенні кожне вибирається окремо, кружечок збоку — увесь альбом. */
     @Test fun photoAlbum() {
         J.launchFake("albumtest" to "1").use {
-            rule.waitText("Оксана").performClick()
+            rule.openOksana()
             rule.waitDesc(L("Фото {0} з {1}", 1, 5))
             // подвійний дотик — вибрана реакція саме на це фото, і воно не відкривається
             val love = ua.dvoie.chat.ui.Prefs.doubleTap.value
@@ -602,6 +613,26 @@ class Journeys {
             rule.waitDesc(L("Фото {0} з {1}", 4, 5)).performTouchInput { longClick() }
             rule.waitText("4")
         }
+    }
+
+    /** Меню альбому зберігає всі фото, а не одне (власник, 31.12); з меню одного фото можна й лише його. */
+    @Test fun albumSavesWhole() {
+        val cr = InstrumentationRegistry.getInstrumentation().targetContext.contentResolver
+        val col = android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+        fun mine(): Set<Long> = cr.query(col, arrayOf("_id"), "_display_name LIKE 'Dvoie_%'", null, null)!!.use { q -> buildSet { while (q.moveToNext()) add(q.getLong(0)) } }
+        val before = mine()
+        try {
+            J.launchFake("albumtest" to "1").use {
+                rule.openOksana()
+                rule.waitDesc(L("Фото {0} з {1}", 1, 5))
+                fun menu() = rule.onNode(androidx.compose.ui.test.hasTestTag("msg:ALB0")).performTouchInput { click(androidx.compose.ui.geometry.Offset(width - 12f, height / 2f)) }
+                menu(); rule.waitText(L("Зберегти весь альбом · {0}", 5)); J.shot("album_menu")
+                rule.waitText(L("Зберегти весь альбом · {0}", 5)).performClick()
+                rule.waitUntil("збережено не всі п'ять: ${mine().size - before.size}", 15_000) { (mine() - before).size == 5 }
+                menu(); rule.waitText(L("Зберегти лише це")).performScrollTo().performClick()
+                rule.waitUntil("одне фото не збереглося", 15_000) { (mine() - before).size == 6 }
+            }
+        } finally { (mine() - before).forEach { cr.delete(android.content.ContentUris.withAppendedId(col, it), null, null) } }
     }
 
     private fun put(vararg m: ua.dvoie.chat.data.Msg) = kotlinx.coroutines.runBlocking { m.forEach { if (ua.dvoie.chat.data.Repo.dao.insert(it) == -1L) ua.dvoie.chat.data.Repo.dao.update(it) } }
@@ -635,7 +666,7 @@ class Journeys {
             ua.dvoie.chat.data.Msg("UNH2", "a_b", false, "voice", null, now - 1_000, 1, seen = true, durationMs = 7_000, waveform = wave))
         try {
             J.launchFake().use {
-                rule.waitText("Оксана").performClick()
+                rule.openOksana()
                 rule.waitDesc(t("Розгорнути")).performClick()
                 rule.waitDesc(t("Усі функції чату")).performClick()
                 rule.waitText(t("Не слухали"))
@@ -730,10 +761,10 @@ class Journeys {
                 rule.waitUntil("голосове не грає", J.WAIT) { ap.state.value.let { s -> s.id == "UP1" && s.playing && s.posMs > 0 } }
                 J.shot("unheard_voice")
                 rule.waitUntil("кружечок не ввімкнувся сам", J.WAIT) { rp.state.value.let { s -> s.id == "UP3" && s.posMs > 300 } }
-                rule.waitText(t("Пауза")).performClick()   // одразу: кружечок — 6 с, а знімок і база на забитому комп'ютері з'їдали їх усі (25.12.2026)
+                rule.whileMoving { rule.waitText(t("Пауза")).performClick() }   // одразу: кружечок — 6 с, а знімок і база на забитому комп'ютері з'їдали їх усі (25.12.2026)
                 rule.waitUntil("пауза", J.WAIT) { rp.state.value.let { s -> s.id == "UP3" && !s.playing } }
                 assertTrue(played("UP1") && !played("UP2")); J.shot("unheard_round")
-                rule.waitText("1:05").performClick()
+                rule.waitText("1:05 · ").performClick()   // саме рядок: у підсумку на великій кнопці теж буває «1:05», коли вже відомо, що файла UP2 немає (29.12.2026)
                 rule.waitUntil("дотик по рядку не грає", J.WAIT) { ap.state.value.let { s -> s.id == "UP4" && s.playing } && rp.state.value.id == null }
                 rule.waitUntil("не прослухано", J.WAIT) { played("UP4") }
                 J.shot("unheard_tap")
@@ -761,12 +792,13 @@ class Journeys {
                 put(clip.copy(id = "$k-R", fromMe = false, ts = texts[60].ts + 60_000, played = false, seen = true), clip.copy(id = "$k-N", fromMe = false, ts = texts[90].ts + 60_000, played = true, seen = true))
                 rule.waitDesc(t("Дивитися")).performClick()
                 rule.waitUntil("не грає", J.WAIT) { rp.state.value.id == "$k-R" }
+                InstrumentationRegistry.getInstrumentation().runOnMainSync { rp.pause() }   // поки грає, Compose не «спочиває», і на телефоні в хмарі тест бачив рядок уже після кінця кружечка (31.12.2026)
                 rule.waitText("👍").performClick()
                 rule.waitUntil("реакція", J.WAIT) { db { dao.msg("$k-R")!!.reactionMine } == "👍" }
-                J.shot("unheard_react")
+                J.shot("unheard_react"); InstrumentationRegistry.getInstrumentation().runOnMainSync { if (!rp.state.value.playing) rp.toggle() }
                 rule.waitDesc(t("Показати в чаті")).performClick()
                 val t0 = System.currentTimeMillis()
-                while (ua.dvoie.chat.ui.ChatJump.pending != null && System.currentTimeMillis() - t0 < J.WAIT) Thread.sleep(20)
+                while (ua.dvoie.chat.ui.ChatJump.id("a_b") != null && System.currentTimeMillis() - t0 < J.WAIT) Thread.sleep(20)
                 val ms = System.currentTimeMillis() - t0
                 fun seen(s: String) = rule.onAllNodes(androidx.compose.ui.test.hasText(s, substring = true)).fetchSemanticsNodes().any { n -> n.boundsInWindow.let { it.height > 0 && it.top >= 0 } }
                 rule.waitUntil("не там", J.WAIT) { seen("№60.") && seen("№61.") }
@@ -807,7 +839,7 @@ class Journeys {
                 rule.waitUntil("немає тестових кружечків", 20_000) { msg("RT1")?.localPath != null }
                 val src = msg("RT1")!!
                 put(src.copy(id = "SOON1", ts = System.currentTimeMillis() + 5, localPath = null, dl = 2, remotePath = "none/x", mediaKey = "AAAA", played = false))
-                rule.waitText("Оксана").performClick()
+                rule.openOksana()
                 rule.waitUntil("кружечка немає на екрані", J.WAIT) { rule.onAllNodes(androidx.compose.ui.test.hasTestTag("msg:SOON1")).fetchSemanticsNodes().isNotEmpty() }
                 rule.onNode(androidx.compose.ui.test.hasContentDescription(t("Кружечок")) and androidx.compose.ui.test.hasAnyAncestor(androidx.compose.ui.test.hasTestTag("msg:SOON1"))).performClick()
                 // завантаження з неіснуючої адреси може встигнути впасти — дивимось на намір, а не на підпис
@@ -830,11 +862,11 @@ class Journeys {
         put(ua.dvoie.chat.data.Msg("DICE1", "a_b", false, "text", "🎲", now, 1, seen = true), ua.dvoie.chat.data.Msg("COIN1", "a_b", false, "text", "🪙", now + 1, 1, seen = true), own(1))
         try {
             J.launchFake().use {
-                rule.waitText("Оксана").performClick()
+                rule.openOksana()
                 val say = L("Кубик: {0}", ua.dvoie.chat.ui.chance("DICE1", 6) + 1)
                 rule.waitDesc(say).performClick(); Thread.sleep(1300); rule.waitDesc(say)
                 J.shot("dice")
-                rule.waitDesc(t("Надіслано")); put(own(2)); rule.waitDesc(t("Доставлено")); put(own(3)); rule.waitDesc(t("Прочитано"))
+                rule.waitDesc(t("Надіслано")); put(own(2)); rule.waitDesc(t("Доставлено")); put(own(3)); rule.waitDesc(t("Уже прочитано"))
             }
         } finally { kotlinx.coroutines.runBlocking { listOf("DICE1", "COIN1", "TICK1").forEach { dao.update(dao.msg(it)!!.copy(deleted = true)) } } }
     }
@@ -844,7 +876,7 @@ class Journeys {
         val ctx = InstrumentationRegistry.getInstrumentation().targetContext
         ctx.getSharedPreferences("ui", android.content.Context.MODE_PRIVATE).edit().remove("quickReactions").remove("recentReactions").commit()
         J.launchFake("exporttest" to "1").use {
-            rule.waitText("Оксана").performClick()
+            rule.openOksana()
             rule.waitText("Усе отримав").performClick()
             rule.waitText(L("Відповісти"))
             rule.waitDesc(L("Усі емодзі")).performClick()
@@ -893,7 +925,7 @@ class Journeys {
     @Test fun shareOut() = kotlinx.coroutines.runBlocking {
         val ctx = InstrumentationRegistry.getInstrumentation().targetContext
         J.launchFake("exporttest" to "1").use {
-            rule.waitText("Оксана").performClick()
+            rule.openOksana()
             rule.waitText("Усе отримав")
             val id = ua.dvoie.chat.data.Repo.dao.chats().first { it.peerName.startsWith("Оксана") }.chatId
             val msgs = ua.dvoie.chat.data.Repo.dao.messages(id).first().filter { ua.dvoie.chat.media.ShareOut.canShare(it) }.sortedBy { it.ts }

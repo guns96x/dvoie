@@ -1,0 +1,18 @@
+# Сторона bob
+expect alice Фон готовий @R
+send alice Я тут @R
+expectwall alice CC3322
+send alice Бачу перший @R
+wall alice 2255BB
+expectwall alice 7711AA
+walllost
+send alice Загубив @R
+expectwall alice 7711AA
+send alice Знову є @R
+expectwall alice off
+send alice Прибрано @R
+expect g:Стіна-@R Група є @R
+expectwall g:Стіна-@R 118844
+wall g:Стіна-@R CC3322
+send g:Стіна-@R Зелений є @R
+expect g:Стіна-@R Кіт тут @R

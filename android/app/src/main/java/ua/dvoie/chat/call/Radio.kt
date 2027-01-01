@@ -81,7 +81,7 @@ object Radio {
     /** Панель згорнуто в рядок: рація працює, а писати теж можна. */
     var folded by mutableStateOf(false)
     /** Натиснули «Приєднатися» в сповіщенні: чат приєднається, щойно відкриється. */
-    var joinAsked by mutableStateOf<String?>(null)
+    var joinAsked by ua.dvoie.chat.ui.Soon<String>()
     /** Я зараз говорю. [liveTalk] — мене чують наживо (хоч хтось), інакше запис голосового. */
     var talking by mutableStateOf(false)
         private set
@@ -177,10 +177,12 @@ object Radio {
         SoundFx.radioOff()
     }
 
-    /** Покликати ще раз тих, хто не приєднався (не частіше, ніж раз на 10 с). */
+    /** Скільки ще чекати, щоб покликати знову (кличемо не частіше, ніж раз на 10 с); 0 — уже можна. */
+    fun ringWait(): Long = (lastHi + 10_000 - SystemClock.elapsedRealtime()).coerceAtLeast(0)
+    /** Покликати ще раз тих, хто не приєднався. */
     fun ringAgain(): Boolean {
         val id = chat ?: return false
-        if (SystemClock.elapsedRealtime() - lastHi < 10_000) return false
+        if (ringWait() > 0) return false
         peers.filter { it.value.net == Net.Waiting }.keys.forEach { u -> upd(u) { it.copy(rung = false, later = false) }; signal(id, "hi", u) }
         lastHi = SystemClock.elapsedRealtime()
         return true
@@ -237,8 +239,8 @@ object Radio {
 
     /** Екстрене стирання, код під примусом, вихід з акаунта: ні розмови, ні слідів, хто кликав. */
     fun forget() {
-        prefs.edit().remove("invites").apply()
-        scope.launch { stop(); invites.keys.toList().forEach { clearInvite(it) }; mine.clear(); byes.clear() }
+        prefs.edit().remove("invites").remove("mine").apply()
+        scope.launch { stop(); invites.keys.toList().forEach { clearInvite(it) }; mine.clear(); waiting.clear(); byes.clear() }
     }
 
     private suspend fun invite(chatId: String, from: String, ts: Long, battery: Int, alert: Boolean = true) {
@@ -327,6 +329,8 @@ object Radio {
         if (talking && liveTalk) { links[uid]?.talk(true); missed = true }
     }
 
+    internal fun <T> promise(f: suspend () -> T): kotlinx.coroutines.Deferred<T> = kotlinx.coroutines.CompletableDeferred<T>().also { d -> scope.launch { runCatching { f() }.fold(d::complete, d::completeExceptionally) } }
+
     /** Лише для тестів: скільки пакетів звуку надійшло від [uid]. */
     suspend fun received(uid: String): Long = links[uid]?.received() ?: 0
 
@@ -361,7 +365,8 @@ object Radio {
     private fun data(uid: String, j: JSONObject) {
         if (j.has("b")) heardBattery(uid, j.optInt("b", -1), j.optBoolean("c"))
         if (j.has("a")) { acks.getOrPut(j.optString("a")) { mutableSetOf() } += uid; if (acks.size > 20) acks.clear(); return }
-        if (j.has("n")) links[uid]?.send(JSONObject().put("a", j.optString("n")))
+        // «почув» — лише коли звук справді дійшов: канал команд живе й тоді, коли голос губиться, і сказане пропадало мовчки (рев'ю Astra, 31.12.2026)
+        if (j.has("n")) links[uid]?.let { l -> scope.launch { if (l.reached()) l.send(JSONObject().put("a", j.optString("n"))) } }
         if (!j.has("t")) return
         val t = j.optInt("t") == 1
         if (peers[uid]?.talking == t) return
@@ -449,15 +454,17 @@ object Radio {
         }
         talking = true
         lastTalk = SystemClock.elapsedRealtime()
+        val began = SystemClock.elapsedRealtime(); var moved = began; var last = 0L
         meter = scope.launch {
             while (talking) {
                 val raw = ((take?.level?.times(3.5f) ?: rec.amplitude().toFloat()) / 12000f).coerceIn(0f, 1f)
                 amp = max(raw, amp * 0.82f); samples.add(raw); ms = take?.ms ?: rec.elapsed()
+                val now = SystemClock.elapsedRealtime(); if (ms != last) { last = ms; moved = now }
                 if (!liveTalk) Repo.activity(id, "voice")
-                if (ms >= MAX_MS || keyBusy && ms > 0 && hush?.add(raw, ms) == true) release(true)
+                if (max(ms, now - began) >= MAX_MS || keyBusy && ms > 0 && hush?.add(raw, ms) == true) release(true)
                 // мікрофон тримає інший застосунок: не вдаємо, що вас чути
-                else if (liveTalk && ms == 0L && SystemClock.elapsedRealtime() - lastTalk > 2_500) {
-                    release(false)
+                else if (liveTalk && now - moved > 2_500) {   // і посеред фрази: звук від мікрофона завмер, а «говорю» горіло б без кінця
+                    release(ms > 0)
                     Toast.makeText(app, L("Не вдалося увімкнути мікрофон"), Toast.LENGTH_SHORT).show()
                 }
                 delay(80)
@@ -556,9 +563,16 @@ object Radio {
 
     // ---------------- Голосові з рації ----------------
 
-    private val mine = java.util.concurrent.ConcurrentHashMap<String, List<String>>()
+    /** Живе й після перезапуску: голосове могло чекати мережі, а без позначки в іншого воно не зазвучало б саме. */
+    private val mine by lazy { java.util.concurrent.ConcurrentHashMap<String, List<String>>().apply {
+        runCatching { val j = JSONObject(prefs.getString("mine", null) ?: return@apply); j.keys().forEach { k -> j.getJSONArray(k).let { a -> put(k, (0 until a.length()).map(a::getString)) } } }
+    } }
+    private val waiting: MutableSet<String> by lazy { java.util.concurrent.ConcurrentHashMap.newKeySet<String>().apply { addAll(mine.keys) } }
+    private fun saveMine() { val j = JSONObject(); waiting.take(200).forEach { k -> mine[k]?.let { j.put(k, JSONArray(it)) } }; prefs.edit().putString("mine", j.toString()).apply() }   // guard:prefs-text лише номери повідомлень і людей; прибирає Keepsake
+    /** Дійшло до сервера — позначка вже в конверті, берегти її на диску нічого. */
+    fun delivered(id: String) { if (waiting.remove(id)) saveMine() }
     /** Повідомлення [id] надіслано рацією; [heard] — хто вже чув це наживо. */
-    fun sent(id: String, heard: List<String> = emptyList()) { mine.putIfAbsent(id, heard) }
+    fun sent(id: String, heard: List<String> = emptyList()) { waiting.size; if (mine.putIfAbsent(id, heard) == null) { waiting += id; saveMine() } }
     fun isMine(id: String) = mine.containsKey(id)
 
     /** Дописати позначку рації в пейлоад голосового (Repo.payload). */

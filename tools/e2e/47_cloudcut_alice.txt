@@ -1,0 +1,7 @@
+# До отримувача Cloudflare раптом не доходить: просить — і файл приходить через Firebase, а далі туди й кладемо. Сторона alice
+cloud http://10.0.2.2:8787
+expect bob Поки дістаюсь @R
+bigfile bob 900
+expect bob Прийшло іншим шляхом @R
+bigfile bob 2000
+expect bob Тепер одразу туди @R

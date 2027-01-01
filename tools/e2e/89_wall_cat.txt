@@ -1,0 +1,8 @@
+# Сторона cat: додали пізніше
+expect g:Стіна-@R Кіт тут @R
+expectwall g:Стіна-@R 118844
+send g:Стіна-@R І в мене зелений @R
+walllost
+send g:Стіна-@R Кіт загубив @R
+expectwall g:Стіна-@R 118844
+send g:Стіна-@R Кіт знову має @R

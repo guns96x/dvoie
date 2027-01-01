@@ -147,7 +147,9 @@ object EmojiData {
     )
 }
 
-private const val COLUMNS = 8
+/** Смайликів у ряду: великим шрифтом — менше й більших (на решті екрана все виросло, а вони лишались дрібними). */
+@Composable
+private fun columns() = if (bigFont(1.5f)) 6 else 8
 
 /** Останні вставлені смайлики: свої, а на перший раз — ті, що назбирала попередня панель. */
 object EmojiRecents {
@@ -204,7 +206,7 @@ fun EmojiFound(q: String, modifier: Modifier = Modifier, onPick: (String) -> Uni
     }
     val list = found ?: return
     if (list.isEmpty()) { Hint(L("Нічого не знайдено")); return }
-    LazyVerticalGrid(GridCells.Fixed(COLUMNS), modifier.fillMaxSize()) { items(list.size, key = { list[it].emoji }) { EmojiCell(list[it], fly = true, onPick = onPick) } }
+    LazyVerticalGrid(GridCells.Fixed(columns()), modifier.fillMaxSize()) { items(list.size, key = { list[it].emoji }) { EmojiCell(list[it], fly = true, onPick = onPick) } }
 }
 
 /** Клітинка смайлика: на дотик він «підстрибує»; довге натискання — відтінки шкіри, якщо є. */
@@ -215,7 +217,7 @@ private fun EmojiCell(it: EmojiData.Item, modifier: Modifier = Modifier, fly: Bo
     val c = LocalChat.current
     val view = LocalView.current
     val scope = rememberCoroutineScope()
-    val size = with(LocalDensity.current) { 27.dp.toSp() }   // від розміру шрифту телефона не залежить — інакше не влізе в клітинку
+    val size = with(LocalDensity.current) { (216f / columns()).dp.toSp() }   // за клітинкою, а не за шрифтом телефона — інакше не влізе в неї
     var tones by remember(it) { mutableStateOf<List<String>?>(null) }
     var pop by remember(it) { mutableStateOf<Animatable<Float, *>?>(null) }
     val mark = c.secondary.copy(alpha = 0.5f)
@@ -262,12 +264,13 @@ fun EmojiGrid(height: Dp?, modifier: Modifier = Modifier, recents: List<String> 
     val scope = rememberCoroutineScope()
     val cats by produceState(EmojiData.ready ?: emptyList()) { value = EmojiData.load(ctx) }
     val grid = rememberLazyGridState()
-    val last = remember(recents) { recents.take(COLUMNS * 2).map { EmojiData.Item(it, emptyList()) } }
-    val shift = (last.size + COLUMNS - 1) / COLUMNS * COLUMNS   // «Недавні» займають цілі ряди
+    val cols = columns()
+    val last = remember(recents, cols) { recents.take(cols * 2).map { EmojiData.Item(it, emptyList()) } }
+    val shift = (last.size + cols - 1) / cols * cols   // «Недавні» займають цілі ряди
     // Списки типів ідуть упритул, тож у рядку можуть бути кінець одного й початок іншого — дивимось на кінець першого видимого рядка
     val current by remember(shift) {
         derivedStateOf {
-            val i = grid.firstVisibleItemIndex + COLUMNS - 1 - shift
+            val i = grid.firstVisibleItemIndex + cols - 1 - shift
             if (i < 0) -1 else cats.indexOfLast { it.start <= i }.coerceAtLeast(0)
         }
     }
@@ -298,18 +301,18 @@ fun EmojiGrid(height: Dp?, modifier: Modifier = Modifier, recents: List<String> 
                 }
             }
         }
-        LazyVerticalGrid(GridCells.Fixed(COLUMNS), Modifier.fillMaxSize(), grid) {
-            if (cats.isNotEmpty()) items(shift, contentType = { 0 }) { i -> last.getOrNull(i)?.let { EmojiCell(it, Modifier.rises(pull, grid, i), pull != null, onPick) } }
-            items(all.size, contentType = { 0 }) { EmojiCell(all[it], Modifier.rises(pull, grid, it + shift), pull != null, onPick) }
+        LazyVerticalGrid(GridCells.Fixed(cols), Modifier.fillMaxSize(), grid) {
+            if (cats.isNotEmpty()) items(shift, contentType = { 0 }) { i -> last.getOrNull(i)?.let { EmojiCell(it, Modifier.rises(pull, grid, i, cols), pull != null, onPick) } }
+            items(all.size, contentType = { 0 }) { EmojiCell(all[it], Modifier.rises(pull, grid, it + shift, cols), pull != null, onPick) }
         }
     }
 }
 
 /** Ряди виринають один за одним слідом за пальцем, що тягне панель; лише шар малювання — розкладка стоїть на місці. */
-private fun Modifier.rises(p: PanelPull?, grid: LazyGridState, index: Int): Modifier = if (p == null) this else graphicsLayer {
+private fun Modifier.rises(p: PanelPull?, grid: LazyGridState, index: Int, cols: Int): Modifier = if (p == null) this else graphicsLayer {
     val f = p.h / p.half
     if (f < 1f) {
-        val row = ((index - grid.firstVisibleItemIndex) / COLUMNS).coerceIn(0, 6)
+        val row = ((index - grid.firstVisibleItemIndex) / cols).coerceIn(0, 6)
         val k = ((f - 0.12f - row * 0.09f) / 0.34f).coerceIn(0f, 1f); val e = 1f - (1f - k) * (1f - k)
         alpha = e; translationY = (1f - e) * 30.dp.toPx(); scaleX = 0.6f + 0.4f * e; scaleY = scaleX
     }
@@ -340,7 +343,7 @@ fun DoubleTapSheet(onClose: () -> Unit) {
     val c = LocalChat.current
     val view = LocalView.current
     GlassSheet(onDismissRequest = onClose) {
-        Text(L("Подвійний дотик по повідомленню ставить {0}", Prefs.doubleTap.value), color = c.text, fontSize = 16.sp,
+        Text(L("Подвійний дотик по повідомленню ставить {0}", Prefs.doubleTap.value), color = c.text, fontSize = 16.sp, lineHeight = 22.sp,
             modifier = Modifier.padding(start = 24.dp, end = 24.dp, bottom = 10.dp))
         EmojiGrid(380.dp, Modifier.padding(horizontal = 8.dp)) { Haptic.confirm(view); Prefs.setDoubleTap(it); onClose() }
     }

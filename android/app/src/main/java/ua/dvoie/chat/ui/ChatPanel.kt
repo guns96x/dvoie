@@ -47,7 +47,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
@@ -65,9 +72,9 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
-import ua.dvoie.chat.L
-import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
+import kotlinx.coroutines.launch
+import ua.dvoie.chat.L
 
 /** Що вміє панель чату. Порядок тут — порядок за замовчуванням; перші [PanelPrefs.QUICK] — одразу, решта — другим свайпом. */
 enum class PanelFn(val icon: ImageVector) {
@@ -158,6 +165,8 @@ fun Modifier.panelDrag(p: ChatPull, set: (Int) -> Unit): Modifier = pointerInput
 class ChatPull(private val scope: kotlinx.coroutines.CoroutineScope) {
     val h = androidx.compose.animation.core.Animatable(0f)
     var one by mutableFloatStateOf(0f); var two by mutableFloatStateOf(0f)
+    /** Висота ручки на нижньому краї: вище за неї видно кнопки. */
+    var grip = 0f
     var held by mutableStateOf(false)
     /** Рівень змінили рукою — у мить, коли шторка сіла, один поштовх. */
     var byHand = false
@@ -170,11 +179,38 @@ class ChatPull(private val scope: kotlinx.coroutines.CoroutineScope) {
         val l = when { dpPerSec > 900f -> if (v < one) 1 else 2; dpPerSec < -900f -> if (v > one + 1f) 1 else 0; v < one / 2 -> 0; v < (one + two) / 2 -> 1; else -> 2 }
         return if (far) l else l.coerceAtMost(1)
     }
+    /** Наскільки готовий стик: до половини шляху 0 — рівне суцільне тіло; далі боки сходяться в талію, і на місці 1 — під шов. */
+    val joint get() = if (one > 0f) soft((h.value / one - .45f) / .5f) else 0f
+    /** Шов ([SeamInk]): 0 — ще не з'єднано; шторка сіла — біжить до 1, це і є спалах; 1 — охололо. */
+    val weld = androidx.compose.animation.core.Animatable(0f)
+    private var welded = false
     suspend fun settle(level: Int, onLand: () -> Unit) {
         val goal = when (level) { 0 -> 0f; 1 -> one; else -> two }
         if (level > 0 && goal <= 0f) { h.snapTo(1f); return }   // ще не міряли: показати й дочекатися висоти
-        var told = !byHand; byHand = false
-        h.animateTo(goal, spring(if (level == 0) 1f else 0.78f, 480f)) { if (!told && kotlin.math.abs(value - goal) < 3f) { told = true; onLand() } }
+        var told = !byHand; byHand = false; val from = h.value
+        fun land() {
+            if (!told) { told = true; onLand() }
+            if (level > 0 && !welded) { welded = true; scope.launch { weld.snapTo(0f); weld.animateTo(1f, androidx.compose.animation.core.tween(620, easing = androidx.compose.animation.core.LinearEasing)) } }
+        }
+        // «сіла» — щойно дійшла до місця: на швидкому русі кадр легко перескакує саму позначку
+        h.animateTo(goal, spring(if (level == 0) 1f else 0.78f, 480f)) { if (if (goal >= from) value >= goal - 3f else value <= goal + 3f) land() }
+        land()
+        if (level == 0) { welded = false; weld.snapTo(0f) }
+    }
+}
+
+/**
+ * Затемнення за шторкою. Шапка лишається світлою, а тінь народжується під нею з нуля й густішає вздовж шторки, тож межі ніде не видно: рівне починалось лінією
+ * посеред шапки — «чорна смуга між шторкою та бровкою» (власник, 30.12.2026). Сила росте так само м'яко: і на початку руху, і коли шторка сідає.
+ */
+fun Modifier.panelShade(c: ChatColors, p: ChatPull): Modifier = drawWithCache {
+    val long = 230.dp.toPx(); fun soft(t: Float) = t * t * (3 - 2 * t)
+    // дев'ять точок плавної кривої: у прямої злам на кожному кінці, і око бачить його смугою
+    val ramp = Brush.verticalGradient(*Array(9) { val t = it / 8f; t to c.veil.copy(alpha = soft(t)) }, startY = 0f, endY = long)
+    onDrawBehind {
+        val k = p.k; if (k <= 0f) return@onDrawBehind
+        val s = (p.h.value / long).coerceAtLeast(1f)   // шторка довша — і перехід довший
+        scale(1f, s, Offset.Zero) { drawRect(ramp, size = Size(size.width, size.height / s), alpha = c.veilPower * soft(k)) }
     }
 }
 
@@ -189,15 +225,15 @@ fun PullPanel(p: ChatPull, all: List<PanelButton>, deep: Boolean, onDeep: (Boole
     val deeper by remember(p) { androidx.compose.runtime.derivedStateOf { p.held || p.h.value > p.one + 1f } }
     androidx.compose.ui.layout.Layout(contents = listOf(
         { val sc = rememberScrollState()
-            Column(Modifier.verticalScroll(sc, enabled = sc.maxValue in 1 until Int.MAX_VALUE).fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 16.dp)) { head(); PanelButtons(quick) } },
+            Column(Modifier.melt(p, upTo = { p.one }) { 0f }.verticalScroll(sc, enabled = sc.maxValue in 1 until Int.MAX_VALUE).fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 16.dp)) { head(); PanelButtons(quick) } },
         { if (more.isNotEmpty() && (deep || deeper)) {
             val sc = rememberScrollState()
             // гортається лише те, що не влізло: інакше список забирав би свайп угору, яким шторку згортають
-            Column(Modifier.heightIn(max = (screen * 0.55f).dp).verticalScroll(sc, enabled = deep && sc.maxValue > 0).padding(horizontal = 16.dp)) {
+            Column(Modifier.heightIn(max = (screen * 0.55f).dp).melt(p, upTo = { p.two }) { p.one - p.grip }.verticalScroll(sc, enabled = deep && sc.maxValue > 0).padding(horizontal = 16.dp)) {
                 Spacer(Modifier.height(if (PanelPrefs.view.intValue == PanelPrefs.TEXT) 0.dp else 12.dp)); PanelButtons(more)
             }
         } },
-        { if (more.isNotEmpty()) PanelHandle(deep, onDeep) else Spacer(Modifier.height(14.dp)) },
+        { if (more.isNotEmpty()) PanelHandle(deep, onDeep, p) else Spacer(Modifier.height(14.dp)) },
     ), modifier = modifier) { (a, b, c), cs ->
         val free = cs.copy(minHeight = 0, maxHeight = androidx.compose.ui.unit.Constraints.Infinity)
         val grip = c.map { it.measure(free) }; val gh = grip.sumOf { it.height }
@@ -206,16 +242,30 @@ fun PullPanel(p: ChatPull, all: List<PanelButton>, deep: Boolean, onDeep: (Boole
         val top = a.map { it.measure(free.copy(maxHeight = (if (more.isEmpty()) room else room - room * 3 / 10).coerceAtLeast(96.dp.roundToPx()))) }; val th = top.sumOf { it.height }
         val rest = b.map { it.measure(free.copy(maxHeight = (room - th).coerceAtLeast(72.dp.roundToPx()))) }; val rh = rest.sumOf { it.height }
         val one = (th + gh).toFloat(); val two = one + rh
-        if (p.one != one) p.one = one
+        p.grip = gh.toFloat(); if (p.one != one) p.one = one
         if (p.two != two) p.two = two
         val h = p.h.value.roundToInt().coerceAtLeast(0)
         layout(cs.maxWidth, h) {
             val floor = (h - gh).coerceAtLeast(0)   // ручка зверху нічого не перекриває: кнопки видно лише до неї
-            top.forEach { it.placeWithLayer(0, 0) { clip = true; shape = CutTo(floor) } }
+            top.forEach { it.placeWithLayer(0, 0) { clip = true; shape = CutTo(floor); alpha = soft((h - gh) / (th * .5f)) } }
             if (h > one) rest.forEach { it.placeWithLayer(0, th) { clip = true; shape = CutTo(floor - th); alpha = ((h - one) / rh.coerceAtLeast(1) * 1.8f).coerceIn(0f, 1f) } }
             grip.forEach { it.place(0, h - gh) }
         }
     }
+}
+
+/** Доки шторка їде (не дійшла до [upTo]), її вміст унизу тане, а не ріжеться лінією посеред аватара; [from] — де цей вміст починається. Стала — звичайний вигляд, без зайвого полотна. */
+private fun Modifier.melt(p: ChatPull, upTo: () -> Float, from: () -> Float): Modifier = graphicsLayer { compositingStrategy = if (p.h.value < upTo() - 1f) androidx.compose.ui.graphics.CompositingStrategy.Offscreen else androidx.compose.ui.graphics.CompositingStrategy.Auto }
+    .drawWithContent {
+        drawContent(); if (p.h.value >= upTo() - 1f) return@drawWithContent
+        val end = p.h.value - p.grip - from(); drawRect(Brush.verticalGradient(0f to Color.Black, 1f to Color.Transparent, startY = end - 34.dp.toPx(), endY = end), blendMode = androidx.compose.ui.graphics.BlendMode.DstIn)
+    }
+
+/** Стрілка шторки: вниз — закрито, угору — відкрито. Посеред руху вирівнюється в риску, а не повертається боком: на півдорозі вона скидалась на криву галочку. */
+internal fun Modifier.foldArrow(p: ChatPull, tint: Color): Modifier = drawBehind {
+    val u = size.minDimension / 24; val y = 3 * (1 - 2 * soft(p.k))
+    drawPath(androidx.compose.ui.graphics.Path().apply { moveTo(6 * u, (12 - y) * u); lineTo(12 * u, (12 + y) * u); lineTo(18 * u, (12 - y) * u) }, tint,
+        style = androidx.compose.ui.graphics.drawscope.Stroke(1.8f * u, cap = androidx.compose.ui.graphics.StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round))
 }
 
 private class CutTo(private val h: Int) : androidx.compose.ui.graphics.Shape {
@@ -223,14 +273,16 @@ private class CutTo(private val h: Int) : androidx.compose.ui.graphics.Shape {
         androidx.compose.ui.graphics.Outline.Rectangle(androidx.compose.ui.geometry.Rect(0f, 0f, size.width, h.coerceAtLeast(0).toFloat()))
 }
 
+/** Ручка на нижньому краї. Доки шторка [p] ледь вийшла, місця під неї нема: риска й напис проступають, лише коли під ними вже є тіло, а не поверх імені в шапці (відео власника, 31.12.2026). */
 @Composable
-private fun PanelHandle(deep: Boolean, onDeep: (Boolean) -> Unit) = Box(
+private fun PanelHandle(deep: Boolean, onDeep: (Boolean) -> Unit, p: ChatPull? = null) = Box(
     Modifier.fillMaxWidth().height(40.dp).clickable(remember { MutableInteractionSource() }, null) { onDeep(!deep) }
         .semantics { contentDescription = if (deep) L("Менше функцій") else L("Усі функції чату") },
     contentAlignment = Alignment.BottomCenter
 ) { Column(horizontalAlignment = Alignment.CenterHorizontally) {   // сама риска не казала, що за нею ще тринадцять функцій
-    Text(if (deep) L("Менше функцій") else L("Усі функції"), color = LocalChat.current.secondary, fontSize = 12.sp, maxLines = 1)
-    Box(Modifier.padding(top = 4.dp, bottom = 6.dp).size(width = 38.dp, height = 4.dp).clip(CircleShape).background(LocalChat.current.secondary.copy(alpha = 0.5f)))
+    Text(if (deep) L("Менше функцій") else L("Усі функції"), color = LocalChat.current.secondary, fontSize = 12.sp, maxLines = 1,
+        modifier = Modifier.graphicsLayer { alpha = if (p == null) 1f else soft((p.h.value - 36.dp.toPx()) / 28.dp.toPx()) })
+    Box(Modifier.graphicsLayer { alpha = if (p == null) 1f else soft((p.h.value - 12.dp.toPx()) / 14.dp.toPx()) }.padding(top = 4.dp, bottom = 6.dp).size(width = 38.dp, height = 4.dp).clip(CircleShape).background(LocalChat.current.secondary.copy(alpha = 0.5f)))
 } }
 
 /** Кнопки обох рівнів у вибраному вигляді й ручка внизу. */
@@ -375,7 +427,7 @@ fun PanelSettings() {
                         Box(Modifier.size(44.dp).semantics { contentDescription = L("Перетягнути") + ": " + r.title }.pointerInput(r) {
                             fun drop() { held = null; dy = 0f; save() }
                             detectVerticalDragGestures(
-                                onDragStart = { held = r; dy = 0f; Haptic.confirm(hv) }, onDragEnd = { drop() }, onDragCancel = { drop() },
+                                onDragStart = { held = r; dy = 0f; Haptic.tick(hv) }, onDragEnd = { drop() }, onDragCancel = { drop() },
                             ) { ch, d ->
                                 ch.consume(); dy += d
                                 while (dy > h / 2 && rows.indexOf(r) < rows.size - 1) { move(r, 1); dy -= h; Haptic.tick(hv) }
@@ -389,7 +441,7 @@ fun PanelSettings() {
             } }
         }
     }
-    Text(L("Потягніть заголовок чату вниз, щоб відкрити основні кнопки, і ще раз — щоб побачити всі."), color = c.secondary, fontSize = 13.sp, lineHeight = 17.sp,
+    Text(L("Потягніть заголовок чату вниз, щоб відкрити основні кнопки, і ще раз — щоб побачити всі."), color = c.secondary, fontSize = 13.sp, lineHeight = 18.sp,
         modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp))
     SettingsGroup(null) {
         Text(L("Повернути як було"), color = c.accent, fontSize = 16.sp, textAlign = TextAlign.Center,

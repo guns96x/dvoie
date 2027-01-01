@@ -142,13 +142,14 @@ object Backup {
     fun folderLabel(ctx: Context) = sp(ctx).getString("folderLabel", null)
     /** 0 — лише вручну, 1 — щодня, 2 — щотижня. */
     fun schedule(ctx: Context) = sp(ctx).getInt("schedule", 0)
-    fun hour(ctx: Context) = sp(ctx).getInt("hour", 3)
+    /** О котрій робити копію: хвилини від півночі. */
+    fun time(ctx: Context) = sp(ctx).getInt("hour", 3) * 60 + sp(ctx).getInt("minute", 0)
     fun wifiOnly(ctx: Context) = sp(ctx).getBoolean("wifi", true)
     fun withMedia(ctx: Context) = sp(ctx).getBoolean("media", false)
     fun keep(ctx: Context) = sp(ctx).getInt("keep", 5)
-    fun setOptions(ctx: Context, schedule: Int = schedule(ctx), hour: Int = hour(ctx), wifi: Boolean = wifiOnly(ctx),
+    fun setOptions(ctx: Context, schedule: Int = schedule(ctx), time: Int = time(ctx), wifi: Boolean = wifiOnly(ctx),
                    media: Boolean = withMedia(ctx), keep: Int = keep(ctx)) {
-        own(ctx); sp(ctx).edit().putInt("schedule", schedule).putInt("hour", hour).putBoolean("wifi", wifi)
+        own(ctx); sp(ctx).edit().putInt("schedule", schedule).putInt("hour", time / 60).putInt("minute", time % 60).putBoolean("wifi", wifi)
             .putBoolean("media", media).putInt("keep", keep).apply()
         bump(); reschedule(ctx)
     }
@@ -507,7 +508,7 @@ object Backup {
         val wm = WorkManager.getInstance(ctx)
         val s = schedule(ctx)
         if (s == 0 || dest(ctx) == Dest.NONE) { wm.cancelUniqueWork("backup"); return }
-        val now = Calendar.getInstance(); val at = Calendar.getInstance().apply { timeInMillis = nextAt(now.timeInMillis, lastOk(ctx), hour(ctx), s == 2) }
+        val now = Calendar.getInstance(); val at = Calendar.getInstance().apply { timeInMillis = nextAt(now.timeInMillis, lastOk(ctx), time(ctx), s == 2) }
         val req = PeriodicWorkRequestBuilder<BackupWorker>(if (s == 2) 7L else 1L, TimeUnit.DAYS)
             .setInitialDelay(at.timeInMillis - now.timeInMillis, TimeUnit.MILLISECONDS)
             // initialDelay діє лише до першого разу: далі WorkManager рахує від попередньої копії, і «О котрій» уже нічого не міняло, а час щодня сповзав
@@ -518,10 +519,10 @@ object Backup {
             .build()
         wm.enqueueUniquePeriodicWork("backup", ExistingPeriodicWorkPolicy.UPDATE, req)
     }
-    /** Найближча вибрана година, але не раніше, ніж мине пів доби (для щотижневої — шість із половиною діб) від останньої копії. */
-    internal fun nextAt(now: Long, last: Long, hour: Int, weekly: Boolean): Long {
+    /** Найближчий вибраний час ([time] — хвилини від півночі), але не раніше, ніж мине пів доби (для щотижневої — шість із половиною діб) від останньої копії. */
+    internal fun nextAt(now: Long, last: Long, time: Int, weekly: Boolean): Long {
         val from = maxOf(now, if (last in 1..now) last + (if (weekly) 13 else 1) * 43_200_000L else 0L)
-        val at = Calendar.getInstance().apply { timeInMillis = from; set(Calendar.HOUR_OF_DAY, hour); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0) }
+        val at = Calendar.getInstance().apply { timeInMillis = from; set(Calendar.HOUR_OF_DAY, time / 60); set(Calendar.MINUTE, time % 60); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0) }
         if (at.timeInMillis <= from) at.add(Calendar.DAY_OF_YEAR, 1)
         return at.timeInMillis
     }

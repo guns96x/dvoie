@@ -1,0 +1,4 @@
+expectvia alice file google 900
+send alice Запас працює @R
+expectvia alice file google 9000
+send alice І великий теж @R

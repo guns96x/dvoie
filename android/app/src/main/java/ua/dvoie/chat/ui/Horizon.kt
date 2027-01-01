@@ -34,13 +34,13 @@ internal val ChatColors.horizon get() = look?.horizon == true
 private val night = Color(0xFF12182B)
 
 /** Спільний пейзаж. Зберігаємо контури у кеші розміру, нічого не перемальовуємо за таймером. */
-internal fun Modifier.lakeside(dim: Float = 0f, heightFraction: Float = 1f, stage: Stage? = null, c: ChatColors? = null) = drawWithCache {
+internal fun Modifier.lakeside(dim: Float = 0f, heightFraction: Float = 1f, stage: Stage? = null, c: ChatColors? = null, full: Boolean = false) = drawWithCache {
     val w = size.width
     val frame = size.height * heightFraction
-    val h = minOf(frame, w * .86f)
-    val top = frame - h
+    val h = if (full) size.height else minOf(frame, w * .86f)
+    val top = if (full) 0f else frame - h
     val k = w / 400f
-    if (h > 0f && w > 0f && c != null) stage?.view?.let { v -> stage.place(Space(400f, h / k, minOf(h, w * .55f) / k, c, LifeFx(v)), k, top, Lives.of(c)) }
+    if (h > 0f && w > 0f && c != null) stage?.view?.let { v -> stage.place(Space(400f, h / k, minOf(h, w * .55f) / k, c, LifeFx(v, stage.quiet)), k, top, Lives.of(c)) }
     val fade = Brush.verticalGradient(listOf(night, Color.Transparent), endY = h * .35f)
     val water = h * .73f
     val sun = Offset(w * .723f, h * .568f)
@@ -93,7 +93,7 @@ internal fun Modifier.lakeside(dim: Float = 0f, heightFraction: Float = 1f, stag
                 val o = if (lake == null) Offset.Zero else lake.bend(a.x / k, a.y / k).let { Offset(17f * k * it, 4f * k * it) }
                 drawLine(Color(0xFFFFCEA8), a + o, b + o, .65.dp.toPx(), alpha = .18f + i%4*.11f)
             }
-            if (lake != null) scale(k, k, Offset.Zero) { with(lake) { draw() } }
+            if (lake != null) with(crisp()) { scale(k, k, Offset.Zero) { with(lake) { draw() } } }
             drawPath(shore, Color(0xFF31385F))
             drawPath(near, night)
             drawRect(shade)
@@ -116,8 +116,9 @@ internal enum class InboxFilter { ALL, UNREAD, GROUPS }
 internal fun InboxFilters(current: InboxFilter, unread: Int, choose: (InboxFilter) -> Unit) {
     val c = LocalChat.current
     val view = LocalView.current
-    LazyRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp),
-        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 4.dp)) {
+    val side = if (bigFont()) 12.dp else 17.dp   // великим шрифтом третій фільтр не вміщався
+    LazyRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(if (bigFont()) 6.dp else 8.dp),
+        contentPadding = PaddingValues(horizontal = if (bigFont()) 14.dp else 20.dp, vertical = 4.dp)) {
         InboxFilter.entries.forEach { item ->
             item(key = item.name) {
                 val selected = current == item
@@ -129,7 +130,7 @@ internal fun InboxFilters(current: InboxFilter, unread: Int, choose: (InboxFilte
                 Row(Modifier.clip(CircleShape).background(if (!selected) c.card.copy(alpha = if (c.dark) 1f else .8f) else if (c.horizon) Color(0xFFD5D1FF) else c.accent)
                     .selectable(selected, role = Role.Tab) {
                         if (!selected) { Haptic.tick(view); choose(item) }
-                    }.heightIn(min = 38.dp).padding(horizontal = 17.dp), verticalAlignment = Alignment.CenterVertically) {
+                    }.heightIn(min = 40.dp).padding(horizontal = side), verticalAlignment = Alignment.CenterVertically) {
                     Text(name, color = if (selected) c.onAccent else c.secondary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                     if (item == InboxFilter.UNREAD && unread > 0) {
                         Spacer(Modifier.width(7.dp))
@@ -170,5 +171,8 @@ internal fun BottomDock(current: Int, modifier: Modifier, unread: Int, go: (Int)
 }
 
 @Composable
-internal fun Modifier.nightBackdrop(): Modifier =
-    LocalChat.current.let { if (it.dark) it else DarkChat }.let { c -> then(androidx.compose.runtime.remember(c) { Modifier.auroraStatic(c).scene(c, dim = .36f) }) }
+internal fun Modifier.nightBackdrop(): Modifier {
+    NightBars()
+    val c = LocalChat.current.let { if (it.dark) it else DarkChat }
+    return then(androidx.compose.runtime.remember(c) { Modifier.auroraStatic(c).scene(c, dim = .36f) })
+}

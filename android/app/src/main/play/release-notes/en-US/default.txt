@@ -1,10 +1,8 @@
-Share your screen during a call: show your family where to tap.
-Turn off notifications from a person or group completely, not just the sound.
-Walkie-talkie from your earbud: pinch it and talk, phone locked in your pocket.
-
-New in 2.23:
-“Is everyone safe?”, “Home yet?”: answered with one tap.
-“Mom, pills at 9:00”: you'll know if she didn't confirm.
-Simple view for parents.
-Invite with a link or QR. Search all chats.
-“Window” widget, your own photo as chat background.
+A living landscape behind your chat: a lake, northern lights, rain on a window. No sound.
+Themes open full screen with one tap.
+One chat background for both of you: set a photo and the other person sees it too.
+Save a whole group of photos at once.
+Contact shortcuts keep working after you change the theme.
+Interrupted photos, videos and files resume where they stopped.
+Headset walkie-talkie ends by itself when you stop talking.
+Chats no longer close on older Android versions.

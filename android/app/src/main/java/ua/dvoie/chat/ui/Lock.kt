@@ -77,6 +77,9 @@ object AppLock {
      * під примусом справжній список чатів було видно ще кілька кадрів — на очах у того, від кого його й ховали (24.12.2026).
      */
     val turning = mutableStateOf(false)
+    /** Скільки екранів самі перебудуються за базою ([FollowBase]): є хоч один — замок відкриває він, а не годинник. */
+    internal var followers = 0
+    private var latest: kotlinx.coroutines.Job? = null
     /** Замок закриває застосунок. */
     val covered: Boolean get() = locked.value || turning.value
     val enabled = mutableStateOf(false)
@@ -271,10 +274,15 @@ object AppLock {
         return ok
     }
 
-    /** Замок тримаємо, доки екрани не перебудуються; нікому перебудовувати (застосунок у фоні) — не довше півтори секунди. */
+    /**
+     * Замок тримаємо, доки екрани не перебудуються; нікому перебудовувати — не довше півтори секунди. Раніше годинник ішов завжди, і на телефоні,
+     * що підвис, замок відкривався раніше, ніж зникав справжній список (Android 14, 30.12.2026). Вісім секунд — лише щоб не лишитись під замком назавжди.
+     */
     private fun turn() {
+        Wishes.forget()   // прохання стосувалось попередньої бази
         if (!ua.dvoie.chat.data.Repo.foreground) return
-        turning.value = true; ua.dvoie.chat.data.Repo.scope.launch { delay(1_500); turning.value = false }
+        turning.value = true; latest?.cancel()   // лічильник попереднього коду цього замка не відкриває
+        latest = ua.dvoie.chat.data.Repo.scope.launch { delay(if (followers > 0) 8_000 else 1_500); turning.value = false }
     }
 
     /** Відбиток пальця: лише відмикає. Під примусом лічильник не обнуляє — див. [onOk]. */
@@ -330,7 +338,7 @@ fun LockScreen() {
     val ctx = LocalContext.current
     val view = LocalView.current
     val scope = rememberCoroutineScope()
-    var pin by remember { mutableStateOf("") }
+    var pin by remember { mutableStateOf("") }; var checking by remember { mutableStateOf(false) }   // код звіряється: «стерти» вже нічого не має міняти
     val shake = remember { Animatable(0f) }
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     val activity = ctx as? FragmentActivity
@@ -353,20 +361,21 @@ fun LockScreen() {
     val waitMs = remember(now) { AppLock.waitLeftMs() }
 
     fun press(d: String) {
-        if (AppLock.waitLeftMs() > 0 || pin.length >= 4) return
+        if (AppLock.waitLeftMs() > 0 || pin.length >= 4 || checking) return
         Haptic.tick(view)
         pin += d
         if (pin.length == 4) {
-            val attempt = pin
+            val attempt = pin; checking = true
             scope.launch {
                 delay(120)
                 if (kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { AppLock.check(attempt) }) { Haptic.confirm(view) }
                 else {
-                    // «Ні-ні-ні»: три різкі відгуки + тремтіння крапок.
-                    scope.launch { repeat(3) { Haptic.reject(view); delay(90) } }
+                    // «Ні»: один чіткий відгук + тремтіння крапок (три поспіль зливались у гудіння)
+                    Haptic.reject(view)
                     shake.animateTo(0f, keyframes { durationMillis = 420; -24f at 50; 22f at 110; -18f at 170; 14f at 230; -8f at 300; 0f at 420 })
                     pin = ""
                 }
+                checking = false
             }
         }
     }
@@ -403,7 +412,7 @@ fun LockScreen() {
                                 .background(if (k.length == 1) Color.White.copy(alpha = 0.16f) else Color.Transparent)
                                 .clickable(enabled = k != "bio" || canBio) {
                                     when (k) {
-                                        "del" -> { if (pin.isNotEmpty()) { Haptic.tick(view); pin = pin.dropLast(1) } }
+                                        "del" -> { if (pin.isNotEmpty() && !checking) { Haptic.tick(view); pin = pin.dropLast(1) } }
                                         "bio" -> AppLock.promptBio(activity!!) { Haptic.confirm(view); AppLock.unlock() }
                                         else -> press(k)
                                     }
@@ -514,11 +523,11 @@ fun SecurityScreen(nav: NavController) {
         dismissButton = { androidx.compose.material3.TextButton({ wipeAsk = false }) { Text(L("Скасувати")) } },
         containerColor = c.card,
     )
-    Column(Modifier.fillMaxSize().auroraStatic(c).then(Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState()))) {
+    Column(Modifier.fillMaxSize().auroraStatic(c).fadeNav().then(Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState()))) {
         ScreenHeader(L("Код-пароль і безпека"), { nav.back() })
         Text(
             L("Код захищає листування, якщо телефоном скористається інша особа. Без коду його не можна відкрити або побачити в «Недавніх»."),
-            color = c.secondary, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp)
+            color = c.secondary, fontSize = 13.sp, lineHeight = 18.sp, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp)
         )
         SecRow(L("Код-пароль"), if (AppLock.enabled.value) L("Увімкнено") else L("Вимкнено"), AppLock.enabled.value) { on ->
             if (on) setting = true else guarded {
@@ -536,7 +545,7 @@ fun SecurityScreen(nav: NavController) {
             Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
                 listOf(0 to L("Одразу"), 1 to L("1 хв"), 5 to L("5 хв"), 60 to L("1 год")).forEach { (v, l) ->
                     val sel = AppLock.timeoutMin.intValue == v
-                    Text(l, color = if (sel) Color.White else c.text, fontSize = 14.sp,
+                    Text(l, color = if (sel) c.onBrand else c.text, fontSize = 14.sp,
                         modifier = Modifier.padding(4.dp).clip(Rd.s)
                             .background(if (sel) c.brand else androidx.compose.ui.graphics.SolidColor(c.card))
                             .clickable { Haptic.tick(view); if (v > AppLock.timeoutMin.intValue) guarded { AppLock.setTimeout(v) } else AppLock.setTimeout(v) }.padding(horizontal = 12.dp, vertical = 7.dp))
@@ -560,10 +569,16 @@ fun SecurityScreen(nav: NavController) {
             Haptic.tick(view); val set = { AppLock.setNoScreenshots(it); (ctx as? Activity)?.let { a -> AppLock.applyWindow(a) }; Unit }
             if (it) set() else guarded(set)
         }
-        Text(L("Екстрене стирання"), color = androidx.compose.material3.MaterialTheme.colorScheme.error, fontSize = 16.sp, fontWeight = FontWeight.SemiBold,
-            modifier = Modifier.fillMaxWidth().clickable { wipeAsk = true }.padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 2.dp))
-        Text(L("Негайно стерти все листування й медіа на цьому телефоні"), color = c.secondary, fontSize = 13.sp,
-            modifier = Modifier.padding(start = 20.dp, end = 20.dp, bottom = 20.dp))
+        // окремим рядком зі значком і стрілкою: самий червоний напис читався як заголовок розділу
+        Row(Modifier.padding(start = 14.dp, end = 14.dp, top = 14.dp, bottom = 24.dp).navigationBarsPadding().fillMaxWidth().glass(Rd.m, strong = true, depth = 8.dp).clickable { Haptic.tick(view); wipeAsk = true }.padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            Icon(Lu.TrashTwo, null, tint = c.danger, modifier = Modifier.size(22.dp)); Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(L("Екстрене стирання"), color = c.danger, fontSize = 16.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold)
+                Text(L("Негайно стерти все листування й медіа на цьому телефоні"), color = c.secondary, fontSize = 13.sp, lineHeight = 18.sp)
+            }
+            More()
+        }
     }
 }
 
@@ -572,10 +587,10 @@ private fun SecRow(title: String, sub: String, value: Boolean, onChange: (Boolea
     val c = LocalChat.current
     Row(Modifier.fillMaxWidth().toggleable(value, role = androidx.compose.ui.semantics.Role.Switch, onValueChange = onChange).padding(horizontal = 20.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f).padding(end = 14.dp)) {   // великий шрифт: слова впритул торкались перемикача
-            Text(title, color = c.text, fontSize = 16.sp)
+            Text(title, color = c.text, fontSize = 16.sp, lineHeight = 22.sp)
             Text(sub, color = c.secondary, fontSize = 13.sp, lineHeight = 18.sp)
         }
-        Switch(value, null, colors = SwitchDefaults.colors(checkedTrackColor = c.accent))
+        OnOff(value)
     }
 }
 
@@ -597,7 +612,7 @@ private fun PinSetup(
     val scope = rememberCoroutineScope()
     fun fail(why: String) {
         err = why; first = null
-        scope.launch { repeat(3) { Haptic.reject(view); delay(90) } }
+        Haptic.reject(view)
         scope.launch { shake.animateTo(0f, keyframes { durationMillis = 420; -24f at 50; 22f at 110; -18f at 170; 14f at 230; 0f at 420 }); pin = "" }
     }
     Box(Modifier.fillMaxSize().nightBackdrop().statusBarsPadding().navigationBarsPadding()) {
@@ -606,7 +621,7 @@ private fun PinSetup(
         val low = maxHeight < 620.dp; val key = padKey(maxHeight)
         Column(Modifier.fillMaxSize().padding(top = if (low) 14.dp else 90.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Text(if (first == null) title else L("Повторіть код"), color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
-            err?.let { Text(it, color = Color(0xFFFFD2D2), fontSize = 14.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = 24.dp)) }
+            err?.let { Text(it, color = Color(0xFFFFD2D2), fontSize = 14.sp, lineHeight = 19.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = 24.dp)) }
             Spacer(Modifier.height(22.dp))
             Row(Modifier.offset { IntOffset(shake.value.roundToInt(), 0) }, horizontalArrangement = Arrangement.spacedBy(18.dp)) {
                 repeat(4) { i -> Box(Modifier.size(16.dp).clip(CircleShape).background(if (i < pin.length) Color.White else Color.Transparent).border(2.dp, Color.White, CircleShape)) }
@@ -619,7 +634,7 @@ private fun PinSetup(
                             Modifier.size(key).clip(CircleShape).background(if (k.length == 1) Color.White.copy(alpha = 0.16f) else Color.Transparent)
                                 .clickable(enabled = k.isNotEmpty()) {
                                     if (busy) return@clickable
-                                    if (k == "del") { if (pin.isNotEmpty()) pin = pin.dropLast(1); return@clickable }
+                                    if (k == "del") { if (pin.isNotEmpty()) { Haptic.tick(view); pin = pin.dropLast(1) }; return@clickable }
                                     if (pin.length >= 4) return@clickable
                                     Haptic.tick(view); pin += k
                                     if (pin.length == 4) {

@@ -1,8 +1,11 @@
 package ua.dvoie.chat.journeys
 
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.StateRestorationTester
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.navigation.compose.rememberNavController
@@ -23,6 +26,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import ua.dvoie.chat.data.*
 import ua.dvoie.chat.journeys.J.t
+import ua.dvoie.chat.journeys.J.waitDesc
 import ua.dvoie.chat.journeys.J.waitText
 import ua.dvoie.chat.ui.*
 
@@ -38,6 +42,33 @@ class SturdyTest {
         val rec = androidx.compose.runtime.mutableStateOf(true); val play = androidx.compose.runtime.mutableStateOf(true); var v: android.view.View? = null
         rule.setContent { v = androidx.compose.ui.platform.LocalView.current; ua.dvoie.chat.ui.KeepScreen(rec.value); ua.dvoie.chat.ui.KeepScreen(play.value) }
         rule.waitForIdle(); assertTrue(v!!.keepScreenOn); rec.value = false; rule.waitForIdle(); assertTrue("погас, хоч відео грає", v!!.keepScreenOn); play.value = false; rule.waitForIdle(); assertFalse(v!!.keepScreenOn)
+    }
+
+    /** Відсотки завмерли — під кільцем видно чому; рушили, файл ще стискається чи шматки великі — напису немає. */
+    @Test fun ringSaysWhyItWaits() {
+        val p = androidx.compose.runtime.mutableStateOf<Float?>(.3f); val smooth = androidx.compose.runtime.mutableStateOf<Boolean?>(true); val weak = t("Слабкий зв'язок"); val off = t("Чекаємо на інтернет")
+        fun has(s: String) = rule.onAllNodesWithText(s).fetchSemanticsNodes().isNotEmpty()
+        fun pass(ms: Long) = rule.mainClock.advanceTimeBy(ms)
+        try {
+            ua.dvoie.chat.data.Net.testOnline(true)
+            rule.setContent { DvoieTheme { androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.fillMaxSize(), contentAlignment = androidx.compose.ui.Alignment.Center) { WaitWhy(p.value, smooth.value, 44.dp) } } }
+            pass(4_000); assertFalse("рано", has(weak)); pass(1_500); assertTrue("відсотки стоять, а чому — не сказано", has(weak)); J.shot("wait_why")
+            Thread.sleep(1_600); p.value = .31f; pass(400); assertTrue("один крок за довгий час — зв'язок і далі слабкий", has(weak))
+            p.value = .33f; pass(400); assertFalse("відсотки знову йдуть", has(weak))
+            smooth.value = false; pass(9_000); assertFalse("великі шматки: зупинка нічого не означає", has(weak))
+            smooth.value = null; pass(9_000); assertFalse("ще стискається", has(weak))
+            smooth.value = false; ua.dvoie.chat.data.Net.testOnline(false); pass(2_400); assertTrue("інтернету немає", has(off)); assertFalse(has(weak))
+            ua.dvoie.chat.data.Net.testOnline(true); pass(400); assertFalse("інтернет повернувся", has(off))
+        } finally { ua.dvoie.chat.data.Net.testOnline(true) }
+    }
+
+    /** «Виконано» й одразу геть з екрана: позначка записується. Раніше запис чекав третину секунди в корутині самої картки й губився разом із нею. */
+    @Test fun tickSurvivesLeaving() {
+        val here = androidx.compose.runtime.mutableStateOf(true); val got = java.util.concurrent.atomic.AtomicReference<Boolean?>(null)
+        val n = Shared.Item("tick", "a", "reminder", 1L, JSONObject().put("text", "Ліки").put("at", System.currentTimeMillis() + 3_600_000), true, "a_b")
+        rule.setContent { DvoieTheme { if (here.value) NoteCard(n, System.currentTimeMillis(), author = "Оксана", onEdit = {}, onNew = {}, onToggle = { _, _ -> }, onDone = { got.set(it) }, onPin = {}, onDelete = {}) } }
+        rule.waitDesc(t("Виконано")).performClick(); here.value = false; rule.waitForIdle()
+        rule.waitUntil("позначка не записалась", 5_000) { got.get() == true }
     }
 
     /** Швидкі позначки в списку покупок: кожна має лишитись. */

@@ -126,7 +126,7 @@ fun BackupSettings() {
 
     // короткий пояснювальний рядок — без окремої картки
     Text(L("Резервна копія зберігається у вашому сховищі та захищена вашим паролем. Dvoie і хмарний сервіс не можуть її прочитати."),
-        color = c.secondary, fontSize = 13.sp, lineHeight = 17.sp, modifier = Modifier.padding(start = 30.dp, end = 30.dp, top = 12.dp))
+        color = c.secondary, fontSize = 13.sp, lineHeight = 18.sp, modifier = Modifier.padding(start = 30.dp, end = 30.dp, top = 12.dp))
 
     SettingsGroup(L("Куди зберігати")) {
         DestRow(Lu.HardDriveUpload, L("Google Диск"), if (dest == Backup.Dest.GDRIVE) L("Підключено · папка «Dvoie — резервні копії»") else L("Ваш акаунт Google"), Color(0xFF2BB673),
@@ -146,7 +146,7 @@ fun BackupSettings() {
             Color(0xFFF2B33D), dest == Backup.Dest.FOLDER) { links.folder() }
         if (dest != Backup.Dest.NONE) {
             RowDivider()
-            Text(L("Вимкнути резервні копії"), color = Color(0xFFE5484D), fontSize = 15.sp, textAlign = TextAlign.Center,
+            Text(L("Вимкнути резервні копії"), color = c.danger, fontSize = 15.sp, textAlign = TextAlign.Center,
                 modifier = Modifier.fillMaxWidth().clickable {
                     if (dest == Backup.Dest.DROPBOX) BackupDest.Dropbox.disconnect(ctx)
                     Backup.setDest(ctx, Backup.Dest.NONE)
@@ -165,7 +165,7 @@ fun BackupSettings() {
         }
         if (Backup.schedule(ctx) > 0) {
             RowDivider()
-            SettingsItem(Lu.Clock, L("О котрій"), L("%02d:00 — коли телефон зазвичай на зарядці").format(Backup.hour(ctx)), Color(0xFF6C5CE7)) { hourDialog = true }
+            SettingsItem(Lu.Clock, L("О котрій"), L("{0} — коли телефон зазвичай на зарядці", Backup.time(ctx).let { "%02d:%02d".format(it / 60, it % 60) }), Color(0xFF6C5CE7)) { hourDialog = true }
             ToggleItem(Lu.Wifi, L("Лише через Wi-Fi"), L("Не витрачати мобільний інтернет"), Backup.wifiOnly(ctx), Color(0xFF14B8A6)) {
                 Backup.setOptions(ctx, wifi = it); Haptic.tick(view)
             }
@@ -191,7 +191,7 @@ fun BackupSettings() {
         Column(Modifier.fillMaxWidth().padding(14.dp)) {
             val ready = dest != Backup.Dest.NONE && Backup.hasPassword(ctx)
             Box(
-                Modifier.fillMaxWidth().heightIn(min = 50.dp).clip(RoundedCornerShape(25.dp))
+                Modifier.fillMaxWidth().heightIn(min = 52.dp).clip(RoundedCornerShape(26.dp))
                     .background(if (ready && working == null) c.brand else SolidColor(c.list))
                     .clickable(enabled = ready && working == null) {
                         Haptic.confirm(view)
@@ -201,7 +201,7 @@ fun BackupSettings() {
                     },
                 contentAlignment = Alignment.Center
             ) {
-                Text(if (working != null) L("Працюю…") else L("Створити копію зараз"), color = if (ready && working == null) Color.White else c.secondary,
+                Text(if (working != null) L("Працюю…") else L("Створити копію зараз"), color = if (ready && working == null) c.onBrand else c.secondary,
                     fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
             }
             if (!ready) Text(if (dest == Backup.Dest.NONE) L("Спершу виберіть, куди зберігати") else L("Спершу задайте пароль копії"),
@@ -216,8 +216,8 @@ fun BackupSettings() {
                 val last = Backup.lastOk(ctx)
                 val err = Backup.lastError(ctx)
                 Spacer(Modifier.height(8.dp))
-                if (st is Backup.State.Done) Text((st as Backup.State.Done).message, color = Color(0xFF2BB673), fontSize = 13.sp)
-                else if (err != null) Text(L("Остання спроба не вдалась: {0}", err), color = Color(0xFFE5484D), fontSize = 13.sp)
+                if (st is Backup.State.Done) Text((st as Backup.State.Done).message, color = Color(0xFF2BB673), fontSize = 13.sp, lineHeight = 18.sp)
+                else if (err != null) Text(L("Остання спроба не вдалась: {0}", err), color = c.danger, fontSize = 13.sp)
                 if (last > 0) Text(L("Остання копія: {0} о {1} · {2}", dayLower(dayLabel(last)), timeOf(last), Backup.human(Backup.lastSize(ctx))) + (Backup.lastPlace(ctx)?.let { " · " + L("«{0}»", it.title) } ?: ""), color = c.secondary, fontSize = 13.sp)
             }
         }
@@ -254,11 +254,11 @@ fun BackupSettings() {
         }
     }
     if (hourDialog) {
-        val tp = androidx.compose.material3.rememberTimePickerState(Backup.hour(ctx), 0, is24Hour = true)
+        val tp = Backup.time(ctx).let { androidx.compose.material3.rememberTimePickerState(it / 60, it % 60, is24Hour = true) }
         GlassDialog(onDismissRequest = { hourDialog = false }, containerColor = c.card,
             title = { Text(L("О котрій робити копію")) },
             text = { androidx.compose.material3.TimePicker(tp) },
-            confirmButton = { TextButton({ Backup.setOptions(ctx, hour = tp.hour); hourDialog = false }) { Text(L("Готово")) } },
+            confirmButton = { TextButton({ Backup.setOptions(ctx, time = tp.hour * 60 + tp.minute); hourDialog = false }) { Text(L("Готово")) } },
             dismissButton = { TextButton({ hourDialog = false }) { Text(L("Скасувати")) } })
     }
     copies?.takeIf { it.isNotEmpty() }?.let { list ->
@@ -330,7 +330,7 @@ fun RestoreSheet(onDismiss: () -> Unit) {
     val stay by androidx.compose.runtime.rememberUpdatedState(busy)
     GlassSheet(onDismissRequest = { if (!busy) onDismiss() }, sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true, confirmValueChange = { !stay || it != androidx.compose.material3.SheetValue.Hidden }), containerColor = c.card, scroll = true) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 28.dp)) {
-            Text(L("Повернути листування"), color = c.text, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+            SheetTitle(L("Повернути листування"))
             val done = result
             if (done != null) {
                 Text(done, color = c.text, fontSize = 16.sp, lineHeight = 22.sp, modifier = Modifier.padding(top = 10.dp, bottom = 18.dp))
@@ -339,7 +339,7 @@ fun RestoreSheet(onDismiss: () -> Unit) {
                 val w = st as? Backup.State.Working
                 Text(w?.step ?: L("Відновлюю копію…"), color = c.text, fontSize = 16.sp, modifier = Modifier.padding(top = 14.dp, bottom = 10.dp))
                 w?.progress?.let { p -> LinearProgressIndicator({ p }, Modifier.fillMaxWidth(), color = c.accent, trackColor = c.divider) } ?: LinearProgressIndicator(Modifier.fillMaxWidth(), color = c.accent, trackColor = c.divider)
-                Text(L("Не закривайте Dvoie: велика копія — це кілька хвилин."), color = c.secondary, fontSize = 13.sp, modifier = Modifier.padding(top = 12.dp))
+                Text(L("Не закривайте Dvoie: велика копія — це кілька хвилин."), color = c.secondary, fontSize = 13.sp, lineHeight = 18.sp, modifier = Modifier.padding(top = 12.dp))
             } else {
                 Text(L("Де лежить ваша копія?"), color = c.secondary, fontSize = 15.sp, modifier = Modifier.padding(top = 4.dp, bottom = 10.dp))
                 DestRow(Lu.HardDriveUpload, L("Google Диск"), L("Ваш акаунт Google"), Color(0xFF2BB673), dest == Backup.Dest.GDRIVE) { links.drive() }
@@ -349,10 +349,10 @@ fun RestoreSheet(onDismiss: () -> Unit) {
                 val list = copies
                 if (dest != Backup.Dest.NONE) when {
                     err != null -> Row(Modifier.padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text(err!!, color = Color(0xFFE5484D), fontSize = 14.sp, modifier = Modifier.weight(1f)); TextButton({ attempt++ }) { Text(L("Ще раз")) }
+                        Text(err!!, color = c.danger, fontSize = 14.sp, lineHeight = 19.sp, modifier = Modifier.weight(1f)); TextButton({ attempt++ }) { Text(L("Ще раз")) }
                     }
                     list == null -> Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(Modifier.size(26.dp), color = c.accent) }
-                    list.isEmpty() -> Text(L("Тут копій Dvoie немає. Спробуйте інше місце: можливо, їх робили в інший акаунт."), color = c.secondary, fontSize = 14.sp, modifier = Modifier.padding(top = 12.dp))
+                    list.isEmpty() -> Text(L("Тут копій Dvoie немає. Спробуйте інше місце: можливо, їх робили в інший акаунт."), color = c.secondary, fontSize = 14.sp, lineHeight = 19.sp, modifier = Modifier.padding(top = 12.dp))
                     else -> {
                         Text(L("Яку копію відновити?"), color = c.secondary, fontSize = 14.sp, modifier = Modifier.padding(top = 12.dp, bottom = 4.dp))
                         list.take(5).forEach { r ->
@@ -401,7 +401,7 @@ private fun DestRow(icon: androidx.compose.ui.graphics.vector.ImageVector, title
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
             Text(title, fontSize = 16.sp, color = if (enabled) c.text else c.secondary)
-            Text(sub, color = c.secondary, fontSize = 13.sp)
+            Text(sub, color = c.secondary, fontSize = 13.sp, lineHeight = 18.sp)
         }
         if (selected) Box(Modifier.size(24.dp).clip(CircleShape).background(c.accent), contentAlignment = Alignment.Center) {
             Icon(Lu.Check, null, tint = c.onAccent, modifier = Modifier.size(15.dp))
@@ -412,7 +412,7 @@ private fun DestRow(icon: androidx.compose.ui.graphics.vector.ImageVector, title
 @Composable
 private fun Pill(label: String, sel: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val c = LocalChat.current
-    Text(label, color = if (sel) Color.White else c.text, fontSize = 14.sp, textAlign = TextAlign.Center,
+    Text(label, color = if (sel) c.onBrand else c.text, fontSize = 14.sp, textAlign = TextAlign.Center,
         fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal,
         modifier = modifier.clip(Rd.s).background(if (sel) c.brand else SolidColor(c.list)).clickable(onClick = onClick).padding(vertical = 9.dp))
 }
@@ -427,7 +427,7 @@ private fun PasswordDialog(confirm: Boolean, title: String, onDismiss: () -> Uni
         title = { Text(title) },
         text = {
             Column {
-                if (confirm) Text(L("Щонайменше 6 символів. Без пароля відновити копію неможливо."), color = c.secondary, fontSize = 13.sp,
+                if (confirm) Text(L("Щонайменше 6 символів. Без пароля відновити копію неможливо."), color = c.secondary, fontSize = 13.sp, lineHeight = 18.sp,
                     modifier = Modifier.padding(bottom = 10.dp))
                 OutlinedTextField(a, { a = it }, singleLine = true, label = { Text(L("Пароль")) },
                     visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password))

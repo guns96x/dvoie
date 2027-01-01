@@ -72,7 +72,7 @@ class VideoSwitchTest {
     private suspend fun seen(what: String, s: CallSession) = assertTrue(what, frames(s, 15_000, enough = 3) >= 3)
 
     private fun talk(body: suspend () -> Unit) = runBlocking {
-        listOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO).forEach { inst.uiAutomation.grantRuntimePermission(ctx.packageName, it) }
+        listOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO).forEach { J.grant(it) }
         a = CallSession(ctx, "test", "bob", "vs", video = false, outgoing = true, wire = { k, j -> toB(k, j) })
         b = CallSession(ctx, "test", "alice", "vs", video = false, outgoing = false, wire = { k, j -> toA(k, j) })
         // екран дзвінка показує того, хто дзвонить
@@ -202,7 +202,7 @@ class VideoSwitchTest {
 
     /** Дзвонять одне одному водночас. Стара версія на наш дзвінок відповідає «зайнято», а сама дзвонить нам: приймаємо її дзвінок, а не показуємо обом «Зайнято». */
     @Test fun callingEachOther() = runBlocking {
-        listOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO).forEach { inst.uiAutomation.grantRuntimePermission(ctx.packageName, it) }
+        listOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO).forEach { J.grant(it) }
         val his = offerOf("his"); val f = CallManager::class.java.getDeclaredField("_session").apply { isAccessible = true }
         a = CallSession(ctx, "test", "bob", "mine", video = false, outgoing = true, wire = { _, _ -> })
         @Suppress("UNCHECKED_CAST") (f.get(CallManager) as MutableStateFlow<CallSession?>).value = a

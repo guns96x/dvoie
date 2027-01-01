@@ -1,0 +1,5 @@
+cloud http://10.0.2.2:8787
+expectgroup Хмара-@R 3
+send g:Хмара-@R Кіт теж дістається @R
+expectvia g:Хмара-@R image cloud
+send g:Хмара-@R Cat має @R

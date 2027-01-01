@@ -106,6 +106,27 @@ object RichText {
         }
     }
 
+    /** Дописати текст, у якому посилання, пошта й номери відкриваються дотиком. */
+    private fun AnnotatedString.Builder.linked(src: String, color: Color, line: TextDecoration) {
+        var last = 0
+        for (m in linkRegex.findAll(src)) {
+            append(src.substring(last, m.range.first))
+            // кінцеві розділові — не частина посилання чи пошти (у номера дужки — частина)
+            val url = if (m.groups[3] != null) m.value else m.value.trimEnd('.', ',', ')', '!', '?')
+            withLink(LinkAnnotation.Url(hrefFor(m, url), TextLinkStyles(SpanStyle(color = color, textDecoration = line)))) { append(url) }
+            last = m.range.first + url.length
+        }
+        append(src.substring(last))
+    }
+
+    /**
+     * Нагадування, нотатка, рядок списку: текст як є, без розмітки, а посилання в ньому — справжні (власник, 30.12.2026). [struck] — виконане: риска
+     * закреслення лишається й на посиланні.
+     */
+    fun links(src: String, color: Color, struck: Boolean = false): AnnotatedString = buildAnnotatedString {
+        linked(src, color, if (struck) TextDecoration.combine(listOf(TextDecoration.Underline, TextDecoration.LineThrough)) else TextDecoration.Underline)
+    }
+
     /** Розібрати розмітку → текст зі стилями + діапазони спойлерів. */
     fun render(src: String, linkColor: Color, monoBg: Color): Result {
         val segs = segments(src)
@@ -120,21 +141,7 @@ object RichText {
                     fontFamily = if (Kind.Mono in s.styles) FontFamily.Monospace else null,
                     background = if (Kind.Mono in s.styles) monoBg else Color.Unspecified,
                 )
-                withStyle(style) {
-                    if (Kind.Mono in s.styles || Kind.Spoiler in s.styles) append(s.text)
-                    else {
-                        var last = 0
-                        for (m in linkRegex.findAll(s.text)) {
-                            append(s.text.substring(last, m.range.first))
-                            // кінцеві розділові — не частина посилання чи пошти (у номера дужки — частина)
-                            val url = if (m.groups[3] != null) m.value else m.value.trimEnd('.', ',', ')', '!', '?')
-                            val href = hrefFor(m, url)
-                            withLink(LinkAnnotation.Url(href, TextLinkStyles(SpanStyle(color = linkColor, textDecoration = TextDecoration.Underline)))) { append(url) }
-                            last = m.range.first + url.length
-                        }
-                        append(s.text.substring(last))
-                    }
-                }
+                withStyle(style) { if (Kind.Mono in s.styles || Kind.Spoiler in s.styles) append(s.text) else linked(s.text, linkColor, TextDecoration.Underline) }
                 if (Kind.Spoiler in s.styles && length > start) spoilers += start until length
             }
         }

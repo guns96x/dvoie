@@ -204,7 +204,7 @@ fun MuteDialog(chatId: String, onDone: () -> Unit) {
                 listOf(Triple(true, L("Не показувати зовсім"), L("Доходять лише дзвінки й «Потрібна допомога»")), Triple(false, L("Лише без звуку"), L("Сповіщення видно в шторці"))).forEach { (o, name, about) ->
                     Row(Modifier.fillMaxWidth().clip(Rd.s).selectable(off == o, role = androidx.compose.ui.semantics.Role.RadioButton) { Haptic.tick(v); off = o }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                         androidx.compose.material3.RadioButton(off == o, null, Modifier.padding(horizontal = 4.dp)); Spacer(Modifier.width(10.dp))
-                        Column { Text(name, color = c.text, fontSize = 16.sp); Text(about, color = c.secondary, fontSize = 13.sp) }
+                        Column { Text(name, color = c.text, fontSize = 16.sp); Text(about, color = c.secondary, fontSize = 13.sp, lineHeight = 18.sp) }
                     }
                 }
                 androidx.compose.material3.HorizontalDivider(Modifier.padding(vertical = 6.dp), color = c.secondary.copy(alpha = 0.25f))
@@ -230,7 +230,7 @@ fun ClearDialog(chatId: String, peerName: String?, remove: Boolean = false, onDo
         title = { Text(if (remove) L("Видалити чат?") else L("Очистити історію?")) },
         text = {
             Column {
-                Text(L("Усі повідомлення й медіа цього чату буде видалено з телефона.") + if (remove) " " + L("Чат зникне зі списку, а щойно вам напишуть — з'явиться знову.") else "", color = c.secondary, fontSize = 14.sp)
+                Text(L("Усі повідомлення й медіа цього чату буде видалено з телефона.") + if (remove) " " + L("Чат зникне зі списку, а щойно вам напишуть — з'явиться знову.") else "", color = c.secondary, fontSize = 14.sp, lineHeight = 19.sp)
                 Row(Modifier.clickable { both = !both }, verticalAlignment = Alignment.CenterVertically) {
                     Checkbox(both, { both = it }); Text(L("Стерти й у співрозмовника"))
                 }

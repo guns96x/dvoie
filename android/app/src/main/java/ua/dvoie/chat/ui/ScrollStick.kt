@@ -80,7 +80,7 @@ import kotlin.math.roundToInt
 import kotlin.math.sign
 
 /** Найбільша швидкість маніпулятора, dp/с (~13 екранів за секунду). Змах пальцем обмежено 3600 (rememberCalmFling). */
-private const val TOP_SPEED = 11_000f
+internal const val TOP_SPEED = 11_000f
 /** Від якої швидкості з'являється розмиття і де воно найсильніше: звичайне гортання лишається різким. */
 private const val BLUR_FROM = 3_800f
 private const val BLUR_FULL = 9_500f
@@ -91,11 +91,19 @@ class ScrollSpeed {
     var run by mutableFloatStateOf(0f)
     /** Швидкість, яку просить маніпулятор (dp/с): слабкий телефон пропускає кадри й «їде» повільніше, а ефект має бути той самий. */
     var asked = 0f
+    /** Куди й як швидко зараз їде стрічка, dp/с (униз — додатне): на це відгукується живий краєвид ([Vista]). */
+    var v = 0f
     /** Маніпулятор тримають — показуємо, на якому дні й годині стрічка ([ScrollWhen]). */
     var held by mutableStateOf(false)
     /** Тягнуть ручку праворуч (дата — біля неї) або висить велика дата посередині: тоді дати в шапці немає — на межі доби вони показували різні дні. */
     var scrub by mutableStateOf(false)
     var plate by mutableStateOf(false)
+    /** Висоти рядків, що вже були на екрані (ключ → px), і ключ рядка за номером: політ донизу знає справжню відстань, а не вгадує ([flyDown]). */
+    internal val rows = object : LinkedHashMap<Any, Int>(256, .75f, true) { override fun removeEldestEntry(e: MutableMap.MutableEntry<Any, Int>) = size > 400 }
+    internal var keyAt: (Int) -> Any? = { null }
+    /** Посадка: скільки секунд тому торкнулись низу (−1 — не сідаємо) і з якою швидкістю, px/с ([lift]). */
+    internal var landed by mutableFloatStateOf(-1f)
+    internal var hit = 0f
 }
 
 /** Швидкість рахуємо за тим, як справді зсунулись повідомлення, — однаково для маніпулятора, кнопки «Вниз» і змаху. */
@@ -106,11 +114,12 @@ fun rememberScrollSpeed(list: LazyListState): ScrollSpeed {
     LaunchedEffect(list) {
         snapshotFlow { list.isScrollInProgress }.collectLatest { on ->
             if (!on) {
+                s.v = 0f
                 while (s.k > 0.01f) { withFrameNanos { }; s.k *= 0.78f }
                 s.k = 0f
                 return@collectLatest
             }
-            fun places() = list.layoutInfo.visibleItemsInfo.associate { it.key to it.offset }
+            fun places() = list.layoutInfo.visibleItemsInfo.associate { s.rows[it.key] = it.size; it.key to it.offset }
             var was = places(); var t0 = withFrameNanos { it }
             while (true) {
                 val t = withFrameNanos { it }
@@ -120,6 +129,7 @@ fun rememberScrollSpeed(list: LazyListState): ScrollSpeed {
                 val shift = if (same != null) (now.getValue(same) - was.getValue(same)).toFloat() else list.layoutInfo.viewportSize.height.toFloat()
                 val dt = ((t - t0) / 1e9f).coerceAtLeast(0.004f)
                 val v = maxOf(abs(shift) / density / dt, if (shift != 0f) s.asked else 0f)
+                s.v += ((if (shift < 0f) -v else v) - s.v) * .35f
                 val target = ((v - BLUR_FROM) / (BLUR_FULL - BLUR_FROM)).coerceIn(0f, 1f)
                 val k = s.k + (target - s.k) * (1f - exp(-dt / 0.07f))
                 if (k > 0.005f || s.k > 0f) { s.k = if (k < 0.005f) 0f else k; s.run += shift }
@@ -133,15 +143,17 @@ fun rememberScrollSpeed(list: LazyListState): ScrollSpeed {
 /**
  * Розмиття руху, як у гонках: посередині екрана читається, до країв витягується вздовж руху й трохи розходиться від центру.
  * Android 13+ — свій шейдер, 12 — просте вертикальне розмиття, старіші — лише смуги ([SpeedLines]).
+ * Шейдер тримаємо як Any: до Android 13 класу RuntimeShader немає, і навіть порожнє значення цього типу валило чат при відкритті (31.12.2026) —
+ * лише у збірці для Play, звичайна тестова цього не показувала. Сторож — tools/check/newer.py.
  */
 @Composable
 fun Modifier.speedBlur(s: ScrollSpeed): Modifier {
-    val shader = remember { if (Build.VERSION.SDK_INT >= 33) runCatching { Race.shader() }.getOrNull() else null }
+    val shader = remember<Any?> { if (Build.VERSION.SDK_INT >= 33) Race.shader() else null }
     return graphicsLayer {
         val k = s.k
         renderEffect = when {
             k < 0.02f || size.minDimension < 1f -> null
-            Build.VERSION.SDK_INT >= 33 && shader != null -> Race.effect(shader as RuntimeShader, size.width, size.height, k)
+            Build.VERSION.SDK_INT >= 33 && shader != null -> Race.effect(shader, size.width, size.height, k)
             Build.VERSION.SDK_INT >= 31 -> BlurEffect(0f, k * 22.dp.toPx(), TileMode.Clamp)
             else -> null
         }
@@ -150,7 +162,7 @@ fun Modifier.speedBlur(s: ScrollSpeed): Modifier {
 
 @RequiresApi(33)
 private object Race {
-    fun shader() = RuntimeShader(
+    fun shader(): Any? = try { RuntimeShader(
         """
         uniform shader content;
         uniform float2 size;
@@ -174,9 +186,9 @@ private object Race {
             return sum / w;
         }
         """.trimIndent()
-    )
+    ) } catch (e: Exception) { null }
 
-    fun effect(sh: RuntimeShader, w: Float, h: Float, k: Float): RenderEffect {
+    fun effect(shader: Any, w: Float, h: Float, k: Float): RenderEffect { val sh = shader as RuntimeShader
         sh.setFloatUniform("size", w, h); sh.setFloatUniform("k", k)
         return android.graphics.RenderEffect.createRuntimeShaderEffect(sh, "content").asComposeRenderEffect()
     }
@@ -263,25 +275,7 @@ fun BoxScope.ScrollStick(list: LazyListState, flow: ScrollSpeed, show: Boolean, 
     val fine = remember { FineDrive() }
     fun speed(p: Float) = sign(p) * (0.06f * abs(p) + 0.94f * abs(p).pow(2.4f)) * TOP_SPEED * density
 
-    fun toBottom() {
-        drive?.cancel()
-        drive = scope.launch {
-            // далеко — розганяємось, під розмиттям перескакуємо середину й м'яко доїжджаємо
-            if (list.firstVisibleItemIndex > 25) {
-                list.scroll {
-                    var t0 = withFrameNanos { it }; val start = t0; var t = t0
-                    while (t - start < 420_000_000L) {
-                        t = withFrameNanos { it }
-                        flow.asked = TOP_SPEED * ((t - start) / 300e6f).coerceIn(0.1f, 1f)
-                        scrollBy(-flow.asked * density * ((t - t0) / 1e9f).coerceAtMost(0.05f)); t0 = t
-                    }
-                }
-                if (list.firstVisibleItemIndex > 14) list.scrollToItem(14)
-            }
-            flow.asked = 0f
-            list.animateScrollToItem(0)
-        }.also { j -> j.invokeOnCompletion { flow.asked = 0f } }
-    }
+    fun toBottom() { drive?.cancel(); drive = scope.launch { list.flyDown(flow, density, scope) { Haptic.tick(view) } } }
 
     fun startDrive() {
         fine.k = 0f
@@ -314,7 +308,7 @@ fun BoxScope.ScrollStick(list: LazyListState, flow: ScrollSpeed, show: Boolean, 
         if (n < 3) { delay(700); p.edit().putInt("stickHint", n + 1).apply(); hint = true; delay(4500); hint = false }
     }
     if (hint && !held) Text(
-        L("Торкніться, щоб перейти донизу. Потягніть угору або вниз, щоб гортати: чим далі, тим швидше. Відведіть палець ліворуч — точніше"), color = c.text, fontSize = 13.sp, lineHeight = 17.sp,
+        L("Торкніться, щоб перейти донизу. Потягніть угору або вниз, щоб гортати: чим далі, тим швидше. Відведіть палець ліворуч — точніше"), color = c.text, fontSize = 13.sp, lineHeight = 18.sp,
         modifier = Modifier.align(Alignment.BottomEnd).padBottom(bottom, 8.dp).padding(end = 68.dp).widthIn(max = 220.dp)
             .glass(Rd.m, strong = true, depth = 10.dp, opaque = true).padding(horizontal = 12.dp, vertical = 8.dp)
     )
@@ -331,7 +325,7 @@ fun BoxScope.ScrollStick(list: LazyListState, flow: ScrollSpeed, show: Boolean, 
                     drive?.cancel()
                     var y = 0f; var finger = true; var cancelled = false
                     fun side(e: androidx.compose.ui.input.pointer.PointerInputChange) { if (fine.move((d.position.x - e.position.x) / density)) Haptic.threshold(view) }
-                    fun grab() { held = true; flow.held = true; hint = false; Haptic.confirm(view); startDrive() }
+                    fun grab() { held = true; flow.held = true; hint = false; Haptic.long(view); startDrive() }
                     // коротке торкання — «Вниз»; потягнули чи притримали — маніпулятор
                     val early = withTimeoutOrNullCompat(220) {
                         while (true) {

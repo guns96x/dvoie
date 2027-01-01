@@ -28,7 +28,7 @@ object LinkPreview {
 
     private val urlRe = Regex("""(https?://[^\s]+|www\.[^\s]+)""")
     fun firstUrl(text: String): String? = urlRe.find(text)?.value?.trimEnd('.', ',', ')', '!', '?')
-        ?.let { if (it.startsWith("http")) it else "https://$it" }
+        ?.let { if (it.startsWith("http")) it else "https://$it" }?.takeIf { it.substringAfter("://").isNotBlank() }   // «https://.» — не адреса
 
     private val cache = android.util.LruCache<String, Card>(40)   // з картинкою картка — до 30 КБ: без межі кеш ріс би весь сеанс
     private val NONE = Card("", "", "", "", null)

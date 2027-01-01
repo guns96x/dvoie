@@ -71,7 +71,7 @@ fun AgreementScreen() {
             Spacer(Modifier.height(36.dp))
             Text(L("Ласкаво просимо до Dvoie"), color = c.text, fontSize = 26.sp, fontWeight = FontWeight.SemiBold, fontFamily = LocalDisplayFont.current)
             Spacer(Modifier.height(8.dp))
-            Text(L("Перед початком — коротко про правила й ваші дані."), color = c.secondary, fontSize = 15.sp)
+            Text(L("Перед початком — коротко про правила й ваші дані."), color = c.secondary, fontSize = 15.sp, lineHeight = 21.sp)
             Spacer(Modifier.height(20.dp))
             listOf(
                 "🔒" to L("Повідомлення, дзвінки й файли захищено наскрізним шифруванням. Сервер Dvoie не може їх прочитати, а листування зберігається лише на ваших телефонах."),
@@ -89,18 +89,18 @@ fun AgreementScreen() {
                 Link(L("Політика конфіденційності")) { open("privacy.html") }
             }
             Spacer(Modifier.height(18.dp))
-            Row(Modifier.fillMaxWidth().clip(Rd.s).clickable { stats = !stats }.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().clip(Rd.s).clickable { stats = !stats }.padding(vertical = 4.dp), verticalAlignment = Alignment.Top) {
                 Checkbox(stats, { stats = it }, colors = CheckboxDefaults.colors(checkedColor = c.accent))
-                Text(L("Допомагати покращувати Dvoie анонімною статистикою"), color = c.text, fontSize = 14.5.sp)
+                Text(L("Допомагати покращувати Dvoie анонімною статистикою"), color = c.text, fontSize = 14.5.sp, lineHeight = 20.sp, modifier = Modifier.padding(top = 13.dp))
             }
-            Row(Modifier.fillMaxWidth().clip(Rd.s).clickable { agree = !agree }.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().clip(Rd.s).clickable { agree = !agree }.padding(vertical = 4.dp), verticalAlignment = Alignment.Top) {
                 Checkbox(agree, { agree = it }, colors = CheckboxDefaults.colors(checkedColor = c.accent))
-                Text(L("Мені є 16 років, я прочитав(ла) і приймаю Угоду користувача та Політику конфіденційності"), color = c.text, fontSize = 14.5.sp, lineHeight = 20.sp)
+                Text(L("Мені є 16 років, я прочитав(ла) і приймаю Угоду користувача та Політику конфіденційності"), color = c.text, fontSize = 14.5.sp, lineHeight = 20.sp, modifier = Modifier.padding(top = 13.dp))
             }
             Spacer(Modifier.height(18.dp))
             Box(Modifier.fillMaxWidth().heightIn(min = 52.dp).clip(Rd.l).background(if (agree) c.brand else SolidColor(c.list))
                 .clickable(enabled = agree) { ua.dvoie.chat.data.Metrics.setEnabled(stats); Agreement.accept(ctx) }.padding(horizontal = 16.dp, vertical = 8.dp), contentAlignment = Alignment.Center) {
-                Text(L("Приймаю й продовжую"), color = if (agree) Color.White else c.secondary, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                Text(L("Приймаю й продовжую"), color = if (agree) c.onBrand else c.secondary, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
             }
             Spacer(Modifier.height(28.dp))
         }

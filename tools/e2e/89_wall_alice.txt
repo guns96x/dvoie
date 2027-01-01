@@ -1,0 +1,23 @@
+# Спільний фон чату (29.12.2026): ставить один — міняється в обох; у групі ставить адмін, новий учасник теж його бачить
+send bob Фон готовий @R
+expect bob Я тут @R
+wall bob CC3322
+expect bob Бачу перший @R
+expectwall bob 2255BB
+wall bob 7711AA
+expect bob Загубив @R
+walllate bob bob
+expect bob Знову є @R
+wall bob off
+expect bob Прибрано @R
+group Стіна-@R bob
+send g:Стіна-@R Група є @R
+wall g:Стіна-@R 118844
+expect g:Стіна-@R Зелений є @R
+gadd Стіна-@R cat
+send g:Стіна-@R Кіт тут @R
+expect g:Стіна-@R І в мене зелений @R
+expectwall g:Стіна-@R 118844
+expect g:Стіна-@R Кіт загубив @R
+walllate g:Стіна-@R cat
+expect g:Стіна-@R Кіт знову має @R

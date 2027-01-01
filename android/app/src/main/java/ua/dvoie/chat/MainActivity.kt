@@ -1,5 +1,6 @@
 package ua.dvoie.chat
 
+import ua.dvoie.chat.ui.calmFont
 import android.Manifest
 import android.content.Intent
 import android.os.Build
@@ -45,6 +46,7 @@ internal fun routeOf(id: String): String? = when {
 private val CHAT_ID = Regex("[A-Za-z0-9_-]{1,300}")
 
 class MainActivity : androidx.fragment.app.FragmentActivity() {
+    override fun attachBaseContext(base: android.content.Context) { super.attachBaseContext(base); calmFont(base) }
     companion object {
         /** Чат, який треба відкрити після натискання на сповіщення. */
         val pendingChat = mutableStateOf<String?>(null)
@@ -77,9 +79,11 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
         }
         setContent {
             DvoieTheme {
+                // статистику ввімкнули чи вимкнули — кадри рахуються чи ні одразу, а не після перезапуску
+                androidx.compose.runtime.LaunchedEffect(ua.dvoie.chat.data.Metrics.enabled.value) { if (ua.dvoie.chat.data.Metrics.enabled.value) ua.dvoie.chat.ui.Frames.watch(this@MainActivity) else ua.dvoie.chat.ui.Frames.stop(this@MainActivity) }
                 androidx.compose.runtime.LaunchedEffect(ua.dvoie.chat.ui.AppLock.enabled.value, ua.dvoie.chat.ui.AppLock.noScreenshots.value) { ua.dvoie.chat.ui.AppLock.applyWindow(this@MainActivity) }
                 androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.fillMaxSize()) {
-                val nav = rememberNavController()
+                val nav = rememberNavController(); ua.dvoie.chat.ui.NavFx.Ground()
                 androidx.compose.foundation.layout.Column(androidx.compose.ui.Modifier.fillMaxSize()) {
                 // Розмова триває, а екран інший — смужка вгорі; відступ під рядок стану тоді вже її, а не екрана
                 val talking = ua.dvoie.chat.call.CallStrip()
@@ -144,6 +148,8 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
                     if (route == null || route in setOf("signin", "boot", "setup")) return@LaunchedEffect   // дочекаємось входу
                     pendingChat.value = null
                     if (route == "chat/{id}" && cur?.arguments?.getString("id") == id) return@LaunchedEffect   // уже тут
+                    // той самий список «Непрослуханих»: новий екран поверх старого зупинив би те, що старий щойно ввімкнув
+                    if (route.startsWith("unheard") && id == cur?.arguments?.getString("chat").let { if (it == null) "@unheard" else "@unheard:$it" }) return@LaunchedEffect
                     // над списком чатів рівно один екран: «Назад» одразу повертає до списку
                     nav.navigate(routeOf(id) ?: return@LaunchedEffect) { popUpTo("chats"); launchSingleTop = true }
                 }
@@ -159,7 +165,8 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
     override fun onStop() {
         super.onStop()
         // Іконку стилю міняємо, коли застосунок іде у фон — лаунчер не закриє його посеред вибору
-        if (!isChangingConfigurations && reallyLeft()) ua.dvoie.chat.ui.AppIcon.sync(this)
+        // у фоні: система переносить ярлики людей до кількох секунд, а це потік екрана
+        if (!isChangingConfigurations && reallyLeft()) Repo.scope.launch(kotlinx.coroutines.Dispatchers.IO) { kotlinx.coroutines.delay(1_000); if (!Repo.foreground) ua.dvoie.chat.ui.AppIcon.sync(applicationContext) }
         ua.dvoie.chat.ui.Window.refresh()
     }
 
@@ -179,17 +186,23 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
 
     private fun handleIntent(i: Intent?) {
         if (i?.action == Intent.ACTION_VIEW) ua.dvoie.chat.data.Invite.nickOf(i.dataString)?.let { ua.dvoie.chat.data.Invite.keep(applicationContext, it) }
-        i?.getStringExtra("jump")?.let { ua.dvoie.chat.ui.ChatJump.pending = it; ua.dvoie.chat.ui.ChatJump.memory = i.getLongExtra("memory", 0L) }
-        i?.getStringExtra("play")?.let { ua.dvoie.chat.media.PlaySoon.fromNotification(it, i.getBooleanExtra("ask", false)) }
+        val own = i != null && ua.dvoie.chat.ui.Wishes.isOwn(this, i)
+        // нове натискання скасовує попереднє: інакше «Передзвонити» Ользі, натиснуте під замком, спрацювало б після сповіщення від Марка
+        if (i != null && listOf("chatId", "unheard", "notes").any(i::hasExtra)) ua.dvoie.chat.ui.Wishes.forget()
+        i?.getStringExtra("jump")?.let { ua.dvoie.chat.ui.ChatJump.to(i.getStringExtra("chatId"), it, memory = i.getLongExtra("memory", 0L)) }
+        i?.getStringExtra("play")?.let { ua.dvoie.chat.media.PlaySoon.fromNotification(i.getStringExtra("chatId"), it, own && i.getBooleanExtra("ask", false)) }
         i?.getStringExtra("chatId")?.let { id ->
             pendingChat.value = id
-            if (i.hasExtra("call")) ua.dvoie.chat.ui.CallSoon.wanted = id to i.getBooleanExtra("call", false)
-            i.getStringExtra("sos")?.let { ua.dvoie.chat.ui.CallSoon.sos = id to it }   // саме нічого не надсилає — лише питає
+            if (own && i.hasExtra("call")) ua.dvoie.chat.ui.CallSoon.wanted = id to i.getBooleanExtra("call", false)
+            if (own) i.getStringExtra("sos")?.let { ua.dvoie.chat.ui.CallSoon.sos = id to it }   // саме нічого не надсилає — лише питає
             // «Приєднатися» в сповіщенні рації — лише якщо справді кликали
-            if (i.getBooleanExtra("radio", false) && id in ua.dvoie.chat.call.Radio.invites) ua.dvoie.chat.call.Radio.joinAsked = id
+            if (own && i.getBooleanExtra("radio", false) && id in ua.dvoie.chat.call.Radio.invites) ua.dvoie.chat.call.Radio.joinAsked = id
         }
-        if (i?.getBooleanExtra("listen", false) == true) ua.dvoie.chat.media.ListenQueue.asked = true
-        i?.getStringExtra("unheard")?.let { pendingChat.value = if (it == "*") "@unheard" else "@unheard:$it" }
+        i?.getStringExtra("unheard")?.let { u ->
+            val id = if (u == "*") "@unheard" else "@unheard:$u"; pendingChat.value = id
+            // такого списку немає — нічого й не вмикати: інакше заграло б, коли «Непрослухані» відкриють самі
+            if (own && routeOf(id) != null && i.getBooleanExtra("listen", false)) ua.dvoie.chat.media.ListenQueue.wish = ua.dvoie.chat.media.ListenQueue.Wish(u.takeIf { it != "*" }, i.getStringArrayExtra("clips")?.toList().orEmpty())
+        }
         if (i?.getBooleanExtra("notes", false) == true) pendingChat.value = i.getStringExtra("notesChat")?.let { "@notes:$it" } ?: "@notes"
         ua.dvoie.chat.ui.Shortcuts.parse(i)?.let { pendingShare.value = it }
     }

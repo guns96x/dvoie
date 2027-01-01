@@ -1,7 +1,7 @@
 package ua.dvoie.chat.journeys
 
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -19,6 +19,7 @@ import ua.dvoie.chat.data.Repo
 import ua.dvoie.chat.journeys.J.t
 import ua.dvoie.chat.journeys.J.waitDesc
 import ua.dvoie.chat.journeys.J.waitText
+import ua.dvoie.chat.journeys.J.whileMoving
 import ua.dvoie.chat.media.RoundPlayer
 import java.io.File
 
@@ -51,7 +52,7 @@ class ReplyTest {
     @Test fun fromUnheard() {
         put(Msg("RP3", "a_b", false, "round", null, now - 5_000, 1, localPath = clip, mime = "video/mp4", width = 480, height = 480, durationMs = 6000, seen = true, played = false))
         J.launchFake("start" to "unheard/a_b").use {
-            rule.waitDesc(t("Дивитися")).performClick(); rule.waitDesc(t("Відповісти")).performClick()
+            rule.waitDesc(t("Дивитися")); rule.whileMoving { rule.waitDesc(t("Дивитися")).performClick(); rule.waitDesc(t("Відповісти")); rule.mainClock.advanceTimeBy(600); rule.waitDesc(t("Відповісти")).performClick() }   // рядок саме розкривається: дотик — коли кнопка стала на місце
             rule.waitText(ua.dvoie.chat.L("Відповідь: {0}", "Оксана")); J.shot("reply_unheard"); rule.waitDesc(t("Скасувати")).performClick(); rule.waitUntil("не скасувалось", J.WAIT) { count(ua.dvoie.chat.L("Відповідь: {0}", "Оксана")) == 0 }
         }
     }

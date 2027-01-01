@@ -1,5 +1,6 @@
 package ua.dvoie.chat.ui
 
+import androidx.compose.foundation.border
 import androidx.compose.ui.draw.drawBehind
 import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
@@ -208,8 +209,8 @@ fun NotesScreen(nav: NavController, chatArg: String? = null, /** Лише для
     var late by remember { mutableStateOf(!Reminders.exact(ctx)) }
     androidx.lifecycle.compose.LifecycleResumeEffect(Unit) { late = !Reminders.exact(ctx); onPauseOrDispose { } }
 
-    var find by remember { mutableStateOf(false) }
-    var q by remember { mutableStateOf("") }
+    var find by rememberSaveable { mutableStateOf(false) }
+    var q by rememberSaveable { mutableStateOf("") }
     var past by rememberSaveable { mutableStateOf(false) }
     var editing by remember { mutableStateOf<NoteDraft?>(null) }
     var kinds by remember { mutableStateOf(false) }
@@ -258,7 +259,7 @@ fun NotesScreen(nav: NavController, chatArg: String? = null, /** Лише для
             if (chatArg == null && (withNotes.isNotEmpty() || who.isNotEmpty())) LazyRow(contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 item { WhoPill(L("Усі"), who == "") { who = "" } }
                 item {
-                    WhoPill(L("Лише мої"), who == "me", { Icon(Lu.Lock, null, tint = if (who == "me") Color.White else c.secondary, modifier = Modifier.size(14.dp)) }) {
+                    WhoPill(L("Лише мої"), who == "me", { Icon(Lu.Lock, null, tint = if (who == "me") c.onBrand else c.secondary, modifier = Modifier.size(14.dp)) }) {
                         who = "me"; space = null
                     }
                 }
@@ -276,7 +277,7 @@ fun NotesScreen(nav: NavController, chatArg: String? = null, /** Лише для
                         Icon(Lu.AlarmClock, null, tint = c.accent, modifier = Modifier.size(22.dp)); Spacer(Modifier.width(12.dp))
                         Column(Modifier.weight(1f)) {
                             Text(L("Нагадування можуть запізнюватися"), color = c.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-                            Text(L("Дозвольте Dvoie точний час у налаштуваннях телефона"), color = c.secondary, fontSize = 13.sp)
+                            Text(L("Дозвольте Dvoie точний час у налаштуваннях телефона"), color = c.secondary, fontSize = 13.sp, lineHeight = 18.sp)
                         }
                         Icon(Lu.ChevronRight, null, tint = c.secondary, modifier = Modifier.size(18.dp))
                     }
@@ -300,7 +301,7 @@ fun NotesScreen(nav: NavController, chatArg: String? = null, /** Лише для
             }
         }
         Column(Modifier.align(Alignment.BottomCenter).onSizeChanged { bar = it.height }.imePadding().then(if (ime) Modifier else Modifier.navigationBarsPadding()).padding(bottom = if (ime) 8.dp else 12.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            verticalArrangement = Arrangement.spacedBy(12.dp)) {
             QuickNote(space, chats.orEmpty(), fixed = chatArg != null, seed = seed, onSeeded = { seed = null }, onSpace = { space = it },
                 onKinds = { kinds = true }, onNewGroup = { nav.navigate("newgroup") }) { kind, data -> save(space, kind, data, null) }
             if (chatArg == null && !ime) AppDock(nav, 2)
@@ -328,7 +329,7 @@ private fun WhoPill(text: String, on: Boolean, icon: (@Composable () -> Unit)? =
     Row(Modifier.clip(CircleShape).background(c.card).drawBehind { drawRect(c.brand, alpha = lit.value) }.clickable(role = Role.Tab) { Haptic.tick(view); onClick() }
         .padding(start = if (icon != null) 8.dp else 14.dp, end = 14.dp).height(34.dp), verticalAlignment = Alignment.CenterVertically) {
         if (icon != null) { icon(); Spacer(Modifier.width(7.dp)) }
-        Text(text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = if (on) Color.White else c.text, maxLines = 1)
+        Text(text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = if (on) c.onBrand else c.text, maxLines = 1)
     }
 }
 
@@ -356,13 +357,13 @@ private fun NotesEmpty(shared: Boolean, onTry: (String) -> Unit) {
     val c = LocalChat.current
     val view = LocalView.current
     Column(Modifier.fillMaxWidth().padding(top = 26.dp, start = 8.dp, end = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text(if (shared) L("Спільних записів ще немає") else L("Пишіть як думаєте — час розпізнається сам"), color = c.text, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
-        Text(if (shared) L("Те, що запишете тут, бачитимуть усі в цьому чаті.") else L("Записи бачите лише ви. Будь-яким можна поділитися з близькими."), color = c.secondary, fontSize = 14.sp)
+        Text(if (shared) L("Спільних записів ще немає") else L("Пишіть як думаєте — час розпізнається сам"), color = c.text, fontSize = 20.sp, lineHeight = 27.sp, fontWeight = FontWeight.SemiBold)
+        Text(if (shared) L("Те, що запишете тут, бачитимуть усі в цьому чаті.") else L("Записи бачите лише ви. Будь-яким можна поділитися з близькими."), color = c.secondary, fontSize = 14.sp, lineHeight = 19.sp)
         Spacer(Modifier.height(4.dp))
         listOf(Lu.AlarmClock to L("Завтра о 9 купити квіти"), Lu.RefreshCw to L("Щодня о 20:00 полити вазони"), Lu.ListChecks to L("Молоко, хліб, яйця")).forEach { (i, t) ->
             Row(Modifier.clip(RoundedCornerShape(21.dp)).background(c.card).clickable { Haptic.tick(view); onTry(t) }.heightIn(min = 42.dp).padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Icon(i, null, tint = c.accent, modifier = Modifier.size(17.dp)); Spacer(Modifier.width(10.dp))
-                Text(t, color = c.text, fontSize = 15.sp)
+                Text(t, color = c.text, fontSize = 15.sp, lineHeight = 21.sp)
             }
         }
     }
@@ -396,26 +397,29 @@ internal fun QuickNote(space: String?, chats: List<Chat>, fixed: Boolean, seed: 
         else textNote(body, at, rep).let { (k, d) -> onAdd(k, d) }
         text = ""; clear()
     }
-    Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp).glass(RoundedCornerShape(26.dp), strong = true, depth = 14.dp).animateContentSize()) {
+    // обведення й плюс у кружечку: погляд ішов на приклади, а саме поле зливалось із нижньою панеллю
+    Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp).glass(RoundedCornerShape(28.dp), strong = true, depth = 14.dp).border(1.dp, c.accent.copy(alpha = 0.4f), RoundedCornerShape(28.dp)).animateContentSize()) {
         if (text.isNotBlank()) Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 12.dp, end = 12.dp, top = 10.dp), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
             NoteChip(Lu.AlarmClock, if (at > 0) whenLabel(at, rep) else L("Нагадати"), at > 0, onX = if (at > 0) { { plain = true; picked = null } } else null) { pickTime = true }
             if (rows != null) NoteChip(Lu.ListChecks, L("Списком: {0}", rows.size), !asText) { asText = !asText }
             if (!fixed) SpaceChip(space, chats) { pickWho = true }
         }
-        Row(Modifier.fillMaxWidth().padding(5.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(42.dp).clip(CircleShape).clickable { Haptic.tick(view); onKinds() }, contentAlignment = Alignment.Center) {
-                Icon(Lu.Plus, L("Додати"), tint = c.accent, modifier = Modifier.size(22.dp))
+        Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(44.dp).clip(CircleShape).clickable { Haptic.tick(view); onKinds() }, contentAlignment = Alignment.Center) {
+                Box(Modifier.size(36.dp).clip(CircleShape).background(c.accent.copy(alpha = if (c.dark) 0.2f else 0.12f)), contentAlignment = Alignment.Center) {
+                    Icon(Lu.Plus, L("Додати"), tint = c.accent, modifier = Modifier.size(21.dp))
+                }
             }
             BasicTextField(text, { text = it; if (it.isBlank()) clear() }, maxLines = 4,
                 textStyle = TextStyle(color = c.text, fontSize = 16.sp, fontFamily = Onest), cursorBrush = SolidColor(c.accent),
                 keyboardOptions = KeyboardOptions(KeyboardCapitalization.Sentences),
                 modifier = Modifier.weight(1f).padding(horizontal = 6.dp, vertical = 8.dp).focusRequester(focus),
                 decorationBox = { inner ->
-                    Box { if (text.isEmpty()) Text(L("Нотатка або «завтра о 9…»"), color = c.secondary, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis); inner() }
+                    Box { if (text.isEmpty()) Hint(L("Нотатка або «завтра о 9…»"), 16f, c.secondary, if (bigFont()) 2 else 1); inner() }
                 })
             AnimatedVisibility(text.isNotBlank()) {
                 Box(Modifier.size(42.dp).clip(CircleShape).background(c.brand).clickable { send() }, contentAlignment = Alignment.Center) {
-                    Icon(Lu.Check, L("Зберегти"), tint = Color.White, modifier = Modifier.size(21.dp))
+                    Icon(Lu.Check, L("Зберегти"), tint = c.onBrand, modifier = Modifier.size(21.dp))
                 }
             }
         }
@@ -457,13 +461,13 @@ internal fun SpacePicker(space: String?, chats: List<Chat>, onDismiss: () -> Uni
             lead(); Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text(title, color = c.text, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (sub != null) Text(sub, color = c.secondary, fontSize = 13.sp)
+                if (sub != null) Text(sub, color = c.secondary, fontSize = 13.sp, lineHeight = 18.sp)
             }
             if (on) Icon(Lu.Check, null, tint = c.accent, modifier = Modifier.size(20.dp))
         }
-    @Composable fun badge(i: ImageVector) = Box(Modifier.size(40.dp).clip(CircleShape).background(c.brand), contentAlignment = Alignment.Center) { Icon(i, null, tint = Color.White, modifier = Modifier.size(19.dp)) }
+    @Composable fun badge(i: ImageVector) = Box(Modifier.size(40.dp).clip(CircleShape).background(c.brand), contentAlignment = Alignment.Center) { Icon(i, null, tint = c.onBrand, modifier = Modifier.size(19.dp)) }
     GlassSheet(onDismiss) {
-        Text(L("З ким"), color = c.text, fontWeight = FontWeight.SemiBold, fontSize = 17.sp, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
+        SheetTitle(L("З ким"), Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
         Column(Modifier.heightIn(max = 520.dp).verticalScroll(rememberScrollState())) {
             row(space == null, L("Лише я"), L("На цьому телефоні; входить у резервну копію"), { badge(Lu.Lock) }) { onPick(null) }
             chats.forEach { ch -> row(space == ch.chatId, ch.peerName, null, { Avatar(ch.peerName, ch.peerPhoto, ch.seed(), 40.dp) }) { onPick(ch.chatId) } }

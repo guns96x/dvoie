@@ -17,7 +17,7 @@ object PlaySoon {
     private const val PATIENCE = 90_000L
     private val KINDS = setOf("voice", "round", "image", "video")
 
-    var wanted by mutableStateOf<String?>(null); private set
+    var wanted by mutableStateOf<String?>(null); private set   // guard:old-wish строк — [PATIENCE], нижче
     private var at = 0L
 
     fun can(m: Msg) = m.type in KINDS && !m.once && m.openAt <= System.currentTimeMillis() && !ready(m) && m.dl != ua.dvoie.chat.data.Space.GONE && m.remotePath != null && m.mediaKey != null
@@ -29,7 +29,7 @@ object PlaySoon {
     private fun want(id: String) { wanted = id; at = SystemClock.elapsedRealtime(); Repo.downloadNow(id) }
 
     /** Зі сповіщення: чат відкриється саме на цьому. Вмикаємо, лише якщо натиснули «Дивитися» / «Слухати» ([ask]); інакше — тільки качаємо наперед. */
-    fun fromNotification(id: String, ask: Boolean) { ChatJump.pending = id; if (ask) want(id) else Repo.downloadNow(id) }
+    fun fromNotification(chatId: String?, id: String, ask: Boolean) { ChatJump.to(chatId, id); if (ask) want(id) else Repo.downloadNow(id) }
 
     /** Бажане вже готове — забрати й увімкнути (лише один раз). null — ще чекаємо або вже не треба. */
     fun take(list: List<Msg>): Msg? {
@@ -41,6 +41,7 @@ object PlaySoon {
         return m
     }
 
+    fun drop() { wanted = null }
     /** Вийшли з чату, не дочекавшись. */
     fun leave(list: List<Msg>) { if (list.any { it.id == wanted }) wanted = null }
 }

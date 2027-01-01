@@ -28,6 +28,18 @@ fun safeScope(name: String, dispatcher: CoroutineDispatcher): CoroutineScope =
 suspend fun com.google.android.gms.tasks.Task<*>.orLater(ms: Long = 6_000): Boolean =
     kotlinx.coroutines.withTimeoutOrNull(ms) { this@orLater.await(); true } ?: false
 
+/** Сервер відмовив за правилами. */
+internal fun denied(e: Throwable) = e is com.google.firebase.firestore.FirebaseFirestoreException && e.code == com.google.firebase.firestore.FirebaseFirestoreException.Code.PERMISSION_DENIED
+
+/**
+ * Відмова, за якою запис насправді вже зроблено. Відповідь сервера губиться дорогою (ліфт, метро), Firestore сам шле той самий запис удруге, а правила повтор
+ * відхиляють: удруге не створиш і не видалиш. Людина бачила помилку про те, що вийшло, а нова група в неї зникала (стенд, частина «обрив», 31.12.2026).
+ * [look] — глянути на сервері, чи там уже так, як ми хотіли; не дізналися — відмова лишається відмовою. Перелік таких правил тримає `AgainTest`.
+ */
+internal suspend fun Throwable.butDone(look: suspend () -> Boolean): Boolean = denied(this) && (kotlinx.coroutines.withTimeoutOrNull(10_000) {
+    try { look() } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { false }
+} ?: false)
+
 /**
  * Знімки одного документа приходять один за одним, а обробляються у фоні: старіший міг закінчитись пізніше й лягти поверх новішого — склад групи,
  * «прочитано», місце наживо. Тут для кожного ключа робота йде строго по черзі, а якщо поки що прийшло кілька — береться лише останнє.

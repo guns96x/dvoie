@@ -1,0 +1,5 @@
+cloud http://10.0.2.2:8787
+send alice Готовий @R
+expecthalf alice
+expectvia alice file cloud 20000
+send alice Велике ціле @R

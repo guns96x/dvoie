@@ -22,7 +22,8 @@ import kotlin.math.min
  * а огляд вигляду шукав лише обрізане й бліде. Значків без опису в семантиці немає, тож ходимо самим деревом розкладки.
  */
 object Overlap {
-    private class Leaf(val name: String, val node: LayoutInfo, val r: Rect) { val up = generateSequence(node.parentInfo) { it.parentInfo }.toList() }
+    /** [lines] — рядки напису окремо: час повідомлення стоїть у кінці останнього, коротшого рядка, і в прямокутник усього тексту потрапляв (30.12.2026). */
+    private class Leaf(val name: String, val node: LayoutInfo, val r: Rect, val lines: List<Rect> = listOf(r)) { val up = generateSequence(node.parentInfo) { it.parentInfo }.toList() }
     private val dp = InstrumentationRegistry.getInstrumentation().targetContext.resources.displayMetrics.density
     private const val SMALL = 64f    // більше — це вже фото чи обкладинка: напис на них навмисний
     private const val TILE = 220f    // спільний предок вищий — різні шари екрана: список їде під шапкою, і це задумано
@@ -41,6 +42,14 @@ object Overlap {
         runCatching { rule.runOnUiThread { n.config.getOrNull(SemanticsActions.GetTextLayoutResult)?.action?.invoke(res) } }
         t.takeIf { res.firstOrNull()?.let { l -> l.multiParagraph.didExceedMaxLines || (0 until l.lineCount).any { l.isLineEllipsized(it) } } == true }
     }
+
+    /** Слово, розірване посеред літер («Затемнен-ня», 30.12.2026): напису бракує ширини. Довші за 18 літер і посилання рвати доводиться. */
+    fun torn(rule: ComposeTestRule): List<String> = rule.onAllNodes(SemanticsMatcher("усе") { true }, useUnmergedTree = true).fetchSemanticsNodes(false).mapNotNull { n ->
+        if (n.config.getOrNull(SemanticsProperties.Text) == null || n.boundsInWindow.let { it.width <= 2 || it.height <= 2 }) return@mapNotNull null; val res = ArrayList<TextLayoutResult>()
+        runCatching { rule.runOnUiThread { n.config.getOrNull(SemanticsActions.GetTextLayoutResult)?.action?.invoke(res) } }
+        val l = res.firstOrNull() ?: return@mapNotNull null; val t = l.layoutInput.text.text; fun ch(i: Int) = t.getOrNull(i)?.let { it.isLetter() || it == '\'' || it == '’' } == true
+        (0 until l.lineCount - 1).firstNotNullOfOrNull { i -> val e = l.getLineEnd(i); if (!ch(e - 1) || !ch(e)) null else { var a = e; while (ch(a - 1)) a--; var b = e; while (ch(b)) b++; t.substring(a, b).takeIf { b - a <= 18 }?.let { "розірвано «${t.substring(a, e)}-${t.substring(e, b)}»" } } }
+    }.distinct()
 
     /** Нижче — системні кнопки: під ними на старих Android ховається край згорнутої панелі смайлів, і цього ніхто не бачить. */
     private fun floor(): Float { var y = Float.MAX_VALUE; val ins = InstrumentationRegistry.getInstrumentation()
@@ -66,13 +75,14 @@ object Overlap {
         val fs = l.layoutInput.density.run { l.layoutInput.style.fontSize.toPx() }.takeIf { it > 0 } ?: return null; val ls = 0 until l.lineCount
         // над і під літерами в рядка є запас: торкнутися ним — ще не накрити
         val ink = Rect(at.x + ls.minOf { l.getLineLeft(it) }, at.y + l.getLineTop(0) + fs * .22f, at.x + ls.maxOf { l.getLineRight(it) }, at.y + l.getLineBottom(l.lineCount - 1) - fs * .22f)
-        return ink.intersect(shown).takeIf { it.width > 2 && it.height > 2 }?.let { Leaf("«${t.take(40)}»", n.layoutInfo, it) }
+        val lines = ls.map { i -> Rect(at.x + l.getLineLeft(i), at.y + l.getLineTop(i) + fs * .22f, at.x + l.getLineRight(i), at.y + l.getLineBottom(i) - fs * .22f).intersect(shown) }.filter { it.width > 2 && it.height > 2 }
+        return ink.intersect(shown).takeIf { it.width > 2 && it.height > 2 && lines.isNotEmpty() }?.let { Leaf("«${t.take(40)}»", n.layoutInfo, it, lines) }
     }
 
     private fun hit(a: Leaf, b: Leaf): String? {
-        val x = a.r.intersect(b.r); if (x.width <= 1 || x.height <= 1 || a.node === b.node || a.node in b.up || b.node in a.up) return null
+        if (a.r.intersect(b.r).let { it.width <= 1 || it.height <= 1 } || a.node === b.node || a.node in b.up || b.node in a.up) return null
         val home = a.up.firstOrNull { it in b.up } ?: return null; if (home.height > TILE * dp) return null
-        val part = x.width * x.height / min(a.r.width * a.r.height, b.r.width * b.r.height)
+        val part = a.lines.maxOf { p -> b.lines.maxOf { q -> p.intersect(q).let { x -> if (x.width <= 1 || x.height <= 1) 0f else x.width * x.height / min(p.width * p.height, q.width * q.height) } } }
         return if (part < .06f) null else "на напис ${a.name} ліг ${b.name} (${(part * 100).toInt()} %)"
     }
 }

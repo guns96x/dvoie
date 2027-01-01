@@ -1,7 +1,7 @@
 package ua.dvoie.chat.journeys
 
 import android.app.NotificationManager
-import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -75,6 +75,22 @@ class AskTest {
                 ins.runOnMainSync { open.value = true }; rule.waitText(t("Лише без звуку")).performClick(); rule.waitText(t("Назавжди")).performClick(); rule.waitForIdle()
                 assertTrue(ua.dvoie.chat.ui.Prefs.isMuted("a_b") && !ua.dvoie.chat.ui.Prefs.isOff("a_b"))
             } finally { ins.runOnMainSync { ua.dvoie.chat.ui.Prefs.setMute("a_b", 0) } }
+        }
+    }
+
+    /** Мережа без інтернету — «бета» біля вимикача (вимкненого й увімкненого), у вікні ввімкнення (сповіщення тут не перевіряється). */
+    @Test fun meshBeta() {
+        val on = ua.dvoie.chat.data.mesh.Mesh.on; val was = on.value; J.lang("uk")
+        J.launchFake().use { sc ->
+            try {
+                ins.runOnMainSync { on.value = false }
+                sc.onActivity { a -> a.setContentView(androidx.compose.ui.platform.ComposeView(a).apply { setContent { ua.dvoie.chat.ui.DvoieTheme { androidx.compose.foundation.layout.Column { ua.dvoie.chat.ui.MeshSettingsGroup() } } } }) }
+                rule.waitText(t("бета")); J.shot("mesh-off")
+                rule.waitText(t("Мережа Dvoie")).performClick()
+                rule.waitText(t("Це бета-версія: ми ще випробовуємо цю функцію. Повідомлення може затриматися або не дійти, тому не покладайтеся лише на неї.")); J.shot("mesh-ask")
+                rule.waitText(t("Не зараз")).performClick(); rule.waitForIdle(); assertTrue("без згоди не ввімкнулась", !on.value)
+                ins.runOnMainSync { on.value = true }; rule.waitForIdle(); rule.waitText(t("бета")); J.shot("mesh-on")
+            } finally { ins.runOnMainSync { on.value = was }; J.lang("") }
         }
     }
 

@@ -1,0 +1,8 @@
+cloud http://10.0.2.2:8787
+expect bob Двері в мене відчинено @R
+bigfile bob 900
+expect bob Перший дійшов @R
+bigfile bob 12000
+expect bob Великий цілий @R
+expectvia bob file cloud 3000
+send bob І твій дійшов @R

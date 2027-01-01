@@ -13,7 +13,7 @@ import androidx.compose.ui.test.TouchInjectionScope
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.doubleClick
 import androidx.compose.ui.test.hasSetTextAction
-import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -36,6 +36,7 @@ import ua.dvoie.chat.data.Msg
 import ua.dvoie.chat.data.Repo
 import ua.dvoie.chat.journeys.J.hasDesc
 import ua.dvoie.chat.journeys.J.waitDesc
+import ua.dvoie.chat.journeys.J.openOksana
 import ua.dvoie.chat.journeys.J.waitText
 import ua.dvoie.chat.ui.Prefs
 import java.io.File
@@ -86,7 +87,7 @@ class GestureTest {
     @Test fun everyTypeEveryGesture() {
         val problems = ArrayList<String>()
         J.launchFake().use {
-            rule.waitText("Оксана").performClick()
+            rule.openOksana()
             rule.waitUntil(J.WAIT) { rule.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().isNotEmpty() }
             ctx.mainExecutor.execute { Prefs.setDoubleTap("🔥") }
             for (c in cases()) {
@@ -137,7 +138,7 @@ class GestureTest {
         if (InstrumentationRegistry.getArguments().getString("bypass") != null) androidx.compose.ui.ComposeUiFlags.isBypassUnfocusableComposeViewEnabled = InstrumentationRegistry.getArguments().getString("bypass") == "true"
         val round = cases().first { it.type == "round" }; val ids = (1..4).map { "GTv$it" }
         J.launchFake().use {
-            rule.waitText("Оксана").performClick(); rule.waitUntil(J.WAIT) { rule.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().isNotEmpty() }
+            rule.openOksana(); rule.waitUntil(J.WAIT) { rule.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().isNotEmpty() }
             rule.onAllNodes(hasSetTextAction())[0].performClick(); rule.waitForIdle()
             try { repeat(25) { n ->
                 runBlocking<Unit> { ids.forEachIndexed { i, id -> val m = round.copy(id = id, fromMe = i % 2 == 0, ts = System.currentTimeMillis() + i); if (Repo.dao.insert(m) == -1L) Repo.dao.update(m) } }
@@ -154,6 +155,12 @@ class GestureTest {
 
     private fun sh(cmd: String) { ui.executeShellCommand(cmd).let { p -> android.os.ParcelFileDescriptor.AutoCloseInputStream(p).use { it.readBytes() } } }
 
+    /** Файл дійшов — екран закриваємо самі: живий чат на повільній графіці Android 12 малює без перерви, і ActivityScenario чекав тиші 4 хв (31.12.2026). */
+    private fun done(i: Intent) = i.also { InstrumentationRegistry.getInstrumentation().runOnMainSync {
+        val all = androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry.getInstance()
+        listOf(androidx.test.runner.lifecycle.Stage.RESUMED, androidx.test.runner.lifecycle.Stage.PAUSED, androidx.test.runner.lifecycle.Stage.STOPPED).flatMap { all.getActivitiesInStage(it) }.forEach { it.finish() }
+    } }
+
     /** Робить [send] (відкриває системне «Поділитися»), вибирає тестовий застосунок і повертає, що той отримав. */
     private fun received(folderToo: Boolean, send: () -> Unit): Intent {
         ui.serviceInfo = ui.serviceInfo.apply { flags = flags or android.accessibilityservice.AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS }
@@ -163,12 +170,14 @@ class GestureTest {
         try {
             send()
             var folder = !folderToo; var target: AccessibilityNodeInfo? = null
-            val end = System.currentTimeMillis() + 20_000
+            val end = System.currentTimeMillis() + 20_000; var turn = 0
             while (System.currentTimeMillis() < end && (target == null || !folder)) {
+                rule.mainClock.advanceTimeByFrame()   // файли готує корутина екрана: час у ній рухає тест
                 Thread.sleep(700)
                 folder = folder || find(ctx.getString(ua.dvoie.chat.R.string.save_to_folder)) != null
-                target = find("Приймач-тест")
-                if (target == null) sh("input swipe 540 1900 540 900 250")
+                target = find("Приймач-тест")?.takeIf { it.isVisibleToUser }   // на Android 12 рядок є в дереві й нижче краю екрана: дотик ішов повз (31.12.2026)
+                // меню ще виїжджає: дотик повз нього його закриває (хмара, Android 12, 31.12.2026)
+                if (target == null && ++turn > 3) sh("input swipe 540 1900 540 900 250")
             }
             assertTrue("немає «Вибрати папку»", folder)
             assertTrue("тестового застосунку немає в меню «Поділитися»", target != null)
@@ -181,7 +190,14 @@ class GestureTest {
                 check(label.isVisibleToUser && !r.isEmpty) { "приймач поза екраном" }
                 sh("input tap ${r.centerX()} ${r.centerY()}")
             }
-            return got.poll(15, TimeUnit.SECONDS) ?: error("інший застосунок нічого не отримав")
+            // Меню Android 12 ще перебудовується: не дійшло — шукаємо наново, за потреби догортуємо й торкаємось місця
+            repeat(3) { n ->
+                got.poll(5, TimeUnit.SECONDS)?.let { return done(it) }
+                val l = find("Приймач-тест"); val r = Rect().also { l?.getBoundsInScreen(it) }
+                android.util.Log.i("DvoieShare", "спроба ${n + 2}: ${if (l == null) "у меню немає" else "$r видно=${l.isVisibleToUser}"}, вікна ${ui.windows.map { it.title }}")
+                if (l != null && l.isVisibleToUser && !r.isEmpty) sh("input tap ${r.centerX()} ${r.centerY()}") else sh("input swipe 540 1900 540 900 250")
+            }
+            return done(got.poll(10, TimeUnit.SECONDS) ?: error("інший застосунок нічого не отримав"))
         } finally { ctx.unregisterReceiver(rc) }
     }
 
@@ -201,7 +217,7 @@ class GestureTest {
     /** Виділити → «Поділитися» → інший застосунок справді отримав файли й тексти; у списку є «Вибрати папку», а Dvoie немає. */
     @Test fun shareToAnotherApp() {
         J.launchFake("exporttest" to "1").use {
-            rule.waitText("Оксана").performClick()
+            rule.openOksana()
             rule.waitText("Усе отримав").performTouchInput { longClick() }
             rule.onNodeWithTag("msg:EX3", useUnmergedTree = true).performTouchInput { click(Offset(width - 12f, height / 2f)) }
             rule.onNodeWithTag("msg:EX2", useUnmergedTree = true).performTouchInput { click(Offset(width - 12f, height / 2f)) }

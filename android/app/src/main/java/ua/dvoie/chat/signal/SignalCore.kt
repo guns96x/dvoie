@@ -197,7 +197,7 @@ class Store(val d: StoreData, private val onChange: () -> Unit) : SignalProtocol
 
     override fun loadSession(address: SignalProtocolAddress) = d.sessions[key(address)]?.let { SessionRecord(it) } ?: SessionRecord()
     override fun loadExistingSessions(addresses: List<SignalProtocolAddress>): List<SessionRecord> =
-        addresses.map { a -> d.sessions[key(a)]?.let { SessionRecord(it) } ?: throw NoSessionException(L("Немає сесії з {0}", a.name)) }
+        addresses.map { a -> d.sessions[key(a)]?.let { SessionRecord(it) } ?: throw NoSessionException(L("Немає сесії: {0}", a.name)) }
     override fun getSubDeviceSessions(name: String): List<Int> = emptyList()
     override fun storeSession(address: SignalProtocolAddress, record: SessionRecord) { d.sessions[key(address)] = record.serialize(); onChange() }
     override fun containsSession(address: SignalProtocolAddress) = d.sessions.containsKey(key(address))

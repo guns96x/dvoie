@@ -10,7 +10,7 @@ import java.io.StringWriter
 
 /** Сторінка чату в архіві: чужий текст не стає розміткою, файли мають правильні посилання, імена не губляться. */
 class ChatHtmlTest {
-    private val theme = ChatHtml.Theme(true, listOf("#000"), "#111", "#fff", listOf("#70f"), "#fff", "#ccc", "#222", "#fff", "#aaa", "#a5f", "#fff", "#0006")
+    private val theme = ChatHtml.Theme(true, listOf("#000"), "#111", "#fff", listOf("#70f"), "#fff", "#ccc", "#222", "#fff", "#aaa", "#a5f", "#fff", "#0006", "#0003")
 
     private fun page(vararg m: Msg, refs: Map<String, ChatExport.Ref> = emptyMap()) = StringWriter().also {
         ChatHtml.write(it, "Оксана <b>", null, false, emptyMap(), m.toList(), m.associateBy { x -> x.id }, refs, theme)

@@ -262,7 +262,7 @@ object Skins {
         // іконка на робочому столі — та сама, що в «Аврори» (окремої поки немає)
         Skin("simple", L("Проста"), L("Рівні кольори, без сяйва й скла"), simple, { null }, "LauncherAurora", false,
             listOf(Color(0xFF1D1838), Color(0xFF3A3460), Color(0xFF7C5CFF), Color(0xFFB8A6FF))),
-        Skin("black", L("Чорна"), L("Справжній чорний, береже батарею"), black, { null }, "LauncherAurora", false,
+        Skin("black", L("Чорна"), L("Справді чорний, береже заряд"), black, { null }, "LauncherAurora", false,
             listOf(Color(0xFF000000), Color(0xFF1C1C1F), Color(0xFF6F55F0), Color(0xFFA896FF))),
         Skin("horizon", L("Обрій"), L("Сутінки над озером"), horizon, { null }, "LauncherAurora", false,
             listOf(horizon.bg, horizon.bubbleIn, horizon.bubbleOut, horizon.accent)),
@@ -315,7 +315,9 @@ object AppIcon {
     // Псевдонім LauncherCalc у маніфесті лишається вимкненим, щоб у кого він був — іконка повернулась до звичайної, а не зникла.
     fun wanted() = Skins.current.value.alias
 
-    fun sync(ctx: Context) {
+    /** Скільки разів поспіль система не дала перенести ярлики людей (буває, коли їх міняли забагато). */
+    private var refused = 0
+    @Synchronized fun sync(ctx: Context) {
         val pm = ctx.packageManager
         val want = wanted()
         fun cn(a: String) = ComponentName(ctx.packageName, "ua.dvoie.chat.$a")
@@ -329,6 +331,10 @@ object AppIcon {
         runCatching {
             // спершу вмикаємо потрібну, потім гасимо решту — щоб жодної миті застосунок не лишився без іконки
             pm.setComponentEnabledSetting(cn(want), PackageManager.COMPONENT_ENABLED_STATE_ENABLED, PackageManager.DONT_KILL_APP)
+            val moved = runCatching { Shortcuts.moveTo(ctx, cn(want)) }.onFailure { ua.dvoie.chat.data.Repo.logError("shortcuts", it) }.getOrDefault(false)
+            // не перенеслись — старий значок ще тримаємо, інакше ярлики погаснуть; спробуємо, коли застосунок згорнуть знову. Тричі — досить: два значки гірше
+            if (!moved && ++refused < 3) { pm.setComponentEnabledSetting(cn(want), PackageManager.COMPONENT_ENABLED_STATE_DISABLED, PackageManager.DONT_KILL_APP); return }
+            refused = 0
             aliases.filter { it != want }.forEach {
                 pm.setComponentEnabledSetting(cn(it), PackageManager.COMPONENT_ENABLED_STATE_DISABLED, PackageManager.DONT_KILL_APP)
             }

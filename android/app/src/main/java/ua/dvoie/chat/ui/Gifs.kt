@@ -1,5 +1,6 @@
 package ua.dvoie.chat.ui
 
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.drawBehind
 import ua.dvoie.chat.L
 
@@ -242,7 +243,7 @@ object StickerStore {
         val user = com.google.firebase.auth.FirebaseAuth.getInstance().currentUser ?: ua.dvoie.chat.data.say(L("Ви не увійшли"))
         val token = user.getIdToken(false).await().token
         val name = Regex("addstickers/([A-Za-z0-9_]+)").find(linkOrName)?.groupValues?.get(1) ?: linkOrName.trim()
-        val c = URL("https://europe-central2-dvoie-chat-1611.cloudfunctions.net/stickerPack?name=" + URLEncoder.encode(name, "UTF-8"))
+        val c = URL("${ua.dvoie.chat.DvoieApp.functions}/stickerPack?name=" + URLEncoder.encode(name, "UTF-8"))
             .openConnection() as HttpURLConnection
         c.connectTimeout = 15000; c.readTimeout = 300000
         c.setRequestProperty("Authorization", "Bearer $token")
@@ -484,7 +485,7 @@ internal fun StickerTab(onSharePack: ((java.io.File, String) -> Unit)?, onPick: 
             text = {
                 Column {
                     Text(L("Далі виберіть фото чи картинки — вони стануть стікерами. Найкраще — PNG з прозорим фоном."),
-                        color = c.secondary, fontSize = 13.sp)
+                        color = c.secondary, fontSize = 13.sp, lineHeight = 18.sp)
                     Spacer(Modifier.height(10.dp))
                     OutlinedTextField(title, { title = it.take(40) }, singleLine = true, placeholder = { Text(L("Назва, наприклад «Наші»")) })
                 }
@@ -617,23 +618,28 @@ private fun KlipyGrid(kind: String, q: String, columns: Int, header: List<Klipy.
     var hasNext by remember(kind) { mutableStateOf(true) }
     var loading by remember(kind) { mutableStateOf(false) }
     var error by remember(kind) { mutableStateOf<String?>(null) }
+    var got by remember(kind) { mutableStateOf<String?>(null) }   // для якого слова показано
+    var stuck by remember(kind) { mutableStateOf(false) }         // наступна сторінка не завантажилась
+    val stale = got != null && got != q                           // слово вже інше: старі картинки тьмяні й під пальцем не надсилаються
     val grid = rememberLazyStaggeredGridState()
 
     LaunchedEffect(kind, q) {
-        delay(if (q.isBlank()) 0 else 450)
-        items.clear(); page = 1; hasNext = true; error = null
+        delay(if (q.isBlank()) 0 else 350)
+        items.clear(); page = 1; hasNext = true; error = null; stuck = false
         loading = true
-        runCatching { Klipy.load(kind, q, 1) }
-            .onSuccess { (l, n) -> items.addAll(l); hasNext = n; page = 2 }
-            .onFailure { error = if (it.message?.contains("429") == true) L("Ліміт запитів KLIPY на годину вичерпано") else L("Не вдалося завантажити. Перевірте інтернет.") }
-        loading = false
+        try { val (l, n) = Klipy.load(kind, q, 1); items.addAll(l); hasNext = n; page = 2 }
+        catch (e: kotlinx.coroutines.CancellationException) { throw e }   // друкують далі — це не помилка
+        catch (e: Exception) { error = if (e.message?.contains("429") == true) L("Ліміт запитів KLIPY на годину вичерпано") else L("Не вдалося завантажити. Перевірте інтернет.") }
+        got = q; loading = false
         grid.scrollToItem(0)
     }
     val nearEnd by remember { derivedStateOf { (grid.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0) > items.size - 8 } }
-    LaunchedEffect(nearEnd, items.size) {
-        if (nearEnd && hasNext && !loading && items.isNotEmpty()) {
+    LaunchedEffect(nearEnd, items.size, stuck) {
+        if (nearEnd && hasNext && !loading && !stuck && !stale && items.isNotEmpty()) {
             loading = true
-            runCatching { Klipy.load(kind, q, page) }.onSuccess { (l, n) -> items.addAll(l); hasNext = n; page++ }
+            try { val (l, n) = Klipy.load(kind, q, page); items.addAll(l); hasNext = n; page++ }
+            catch (e: kotlinx.coroutines.CancellationException) { loading = false; throw e }
+            catch (e: Exception) { stuck = true }
             loading = false
         }
     }
@@ -645,7 +651,7 @@ private fun KlipyGrid(kind: String, q: String, columns: Int, header: List<Klipy.
                 contentPadding = PaddingValues(8.dp),
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
                 verticalItemSpacing = 4.dp,
-                modifier = Modifier.fillMaxSize()
+                modifier = Modifier.fillMaxSize().graphicsLayer { alpha = if (stale) 0.4f else 1f }
             ) {
                 if (!favs.isNullOrEmpty()) {
                     item(span = StaggeredGridItemSpan.FullLine, key = "favs") {
@@ -686,10 +692,14 @@ private fun KlipyGrid(kind: String, q: String, columns: Int, header: List<Klipy.
                         modifier = Modifier.fillMaxWidth().aspectRatio((g.w.toFloat() / g.h.coerceAtLeast(1)).coerceIn(0.5f, 2.5f))
                             .clip(Rd.s)
                             .background(if (kind == "gifs") c.list else Color.Transparent)
-                            .favClick(ctx, kind, g, view) { Haptic.confirm(view); onPick(g) }
+                            .favClick(ctx, kind, g, view) { if (!stale) { Haptic.confirm(view); onPick(g) } }
                     )
                 }
+                if (stuck) item(span = StaggeredGridItemSpan.FullLine, key = "more") {
+                    Box(Modifier.fillMaxWidth().clip(Rd.s).clickable { Haptic.tick(view); stuck = false }.padding(vertical = 14.dp), contentAlignment = Alignment.Center) { Text(L("Завантажити ще"), color = c.accent, fontSize = 15.sp, fontWeight = FontWeight.SemiBold) }
+                }
             }
+            if (!loading && !stale && error == null && got != null && items.isEmpty()) Text(L("Нічого не знайдено"), color = c.secondary, modifier = Modifier.align(Alignment.Center).padding(16.dp))
             if (loading && items.isEmpty()) CircularProgressIndicator(Modifier.align(Alignment.Center), color = c.accent)
             error?.let { Text(it, color = c.secondary, textAlign = TextAlign.Center, modifier = Modifier.align(Alignment.Center).padding(16.dp)) }
         }

@@ -49,12 +49,12 @@ fun BlockReportRows(chatId: String, peerUid: String, peerName: String) {
     var report by remember { mutableStateOf(false) }
     val isBlocked = Blocks.isBlocked(peerUid)
     Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp).fillMaxWidth().glass(Rd.m, strong = true, depth = 10.dp)) {
-        Text(if (isBlocked) L("Розблокувати") else L("Заблокувати"), color = if (isBlocked) c.accent else Color(0xFFE5484D), fontSize = 16.sp,
+        Text(if (isBlocked) L("Розблокувати") else L("Заблокувати"), color = if (isBlocked) c.accent else c.danger, fontSize = 16.sp,
             textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().clickable {
                 if (isBlocked) { Blocks.set(peerUid, false); Toast.makeText(ctx, L("{0} розблоковано", peerName), Toast.LENGTH_SHORT).show() } else askBlock = true
             }.padding(vertical = 13.dp))
         RowDivider()
-        Text(L("Поскаржитися"), color = Color(0xFFE5484D), fontSize = 16.sp, textAlign = TextAlign.Center,
+        Text(L("Поскаржитися"), color = c.danger, fontSize = 16.sp, textAlign = TextAlign.Center,
             modifier = Modifier.fillMaxWidth().clickable { report = true }.padding(vertical = 13.dp))
     }
     if (askBlock) BlockAskDialog(peerUid, peerName) { askBlock = false }
@@ -67,10 +67,10 @@ fun BlockAskDialog(peerUid: String, peerName: String, onDismiss: () -> Unit) {
     val c = LocalChat.current
     val ctx = LocalContext.current
     GlassDialog(onDismissRequest = onDismiss, containerColor = c.card,
-        title = { Text(L("Заблокувати {0}?", peerName)) },
+        title = { Text(L("Заблокувати: {0}?", peerName)) },
         text = { Text(L("Повідомлення й дзвінки від цієї людини не надходитимуть. Вона не отримає сповіщення про блокування. Розблокувати можна тут само."), color = c.secondary) },
         confirmButton = { TextButton({ onDismiss(); Blocks.set(peerUid, true); Toast.makeText(ctx, L("{0} заблоковано", peerName), Toast.LENGTH_SHORT).show() }) {
-            Text(L("Заблокувати"), color = Color(0xFFE5484D), fontWeight = FontWeight.SemiBold) } },
+            Text(L("Заблокувати"), color = c.danger, fontWeight = FontWeight.SemiBold) } },
         dismissButton = { TextButton(onDismiss) { Text(L("Скасувати")) } })
 }
 
@@ -86,29 +86,29 @@ fun ReportDialog(chatId: String, peerUid: String, peerName: String, onDismiss: (
     var alsoBlock by remember { mutableStateOf(true) }
     var busy by remember { mutableStateOf(false) }
     GlassDialog(onDismissRequest = { if (!busy) onDismiss() }, containerColor = c.card,
-        title = { Text(L("Скарга на {0}", peerName)) },
+        title = { Text(L("Скарга: {0}", peerName)) },
         text = {
             Column {
                 Blocks.Reason.entries.forEach { r ->
                     Row(Modifier.fillMaxWidth().clip(Rd.s).clickable { reason = r }, verticalAlignment = Alignment.CenterVertically) {
                         RadioButton(reason == r, { reason = r }, colors = RadioButtonDefaults.colors(selectedColor = c.accent))
-                        Text(r.title, color = c.text, fontSize = 15.sp)
+                        Text(r.title, color = c.text, fontSize = 15.sp, lineHeight = 21.sp)
                     }
                 }
                 Spacer(Modifier.height(6.dp))
                 BasicTextField(comment, { comment = it }, Modifier.fillMaxWidth().heightIn(min = 60.dp).clip(Rd.s).background(c.list)
                     .padding(10.dp), textStyle = TextStyle(color = c.text, fontSize = 15.sp), cursorBrush = SolidColor(c.accent),
                     decorationBox = { inner -> if (comment.isEmpty()) Text(L("Що сталося (необов'язково)"), color = c.secondary, fontSize = 15.sp); inner() })
-                Row(Modifier.fillMaxWidth().clickable { evidence = !evidence }, verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.fillMaxWidth().clickable { evidence = !evidence }, verticalAlignment = Alignment.Top) {   // прапорець — навпроти першого рядка, а не посеред абзацу
                     Checkbox(evidence, { evidence = it }, colors = CheckboxDefaults.colors(checkedColor = c.accent))
-                    Text(L("Додати останні повідомлення від цієї людини як доказ"), color = c.text, fontSize = 13.5.sp)
+                    Text(L("Додати останні повідомлення від цієї людини як доказ"), color = c.text, fontSize = 14.sp, lineHeight = 19.sp, modifier = Modifier.padding(top = 14.dp, bottom = 6.dp))
                 }
                 Row(Modifier.fillMaxWidth().clickable { alsoBlock = !alsoBlock }, verticalAlignment = Alignment.CenterVertically) {
                     Checkbox(alsoBlock, { alsoBlock = it }, colors = CheckboxDefaults.colors(checkedColor = c.accent))
-                    Text(L("Також заблокувати"), color = c.text, fontSize = 13.5.sp)
+                    Text(L("Також заблокувати"), color = c.text, fontSize = 14.sp, lineHeight = 19.sp)
                 }
                 if (reason == Blocks.Reason.CHILD) Text(L("Якщо дитина в небезпеці — одразу телефонуйте 102 або пишіть у кіберполіцію (cyberpolice.gov.ua)."),
-                    color = Color(0xFFE5484D), fontSize = 12.5.sp, modifier = Modifier.padding(top = 4.dp))
+                    color = c.danger, fontSize = 12.5.sp, lineHeight = 17.sp, modifier = Modifier.padding(top = 4.dp))
             }
         },
         confirmButton = {
@@ -120,7 +120,7 @@ fun ReportDialog(chatId: String, peerUid: String, peerName: String, onDismiss: (
                         .onFailure { Toast.makeText(ctx, ua.dvoie.chat.data.human(it, "report-user"), Toast.LENGTH_LONG).show() }
                     busy = false
                 }
-            }, enabled = !busy) { Text(L("Надіслати"), color = Color(0xFFE5484D), fontWeight = FontWeight.SemiBold) }
+            }, enabled = !busy) { Text(L("Надіслати"), color = c.danger, fontWeight = FontWeight.SemiBold) }
         },
         dismissButton = { TextButton(onDismiss, enabled = !busy) { Text(L("Скасувати")) } })
 }

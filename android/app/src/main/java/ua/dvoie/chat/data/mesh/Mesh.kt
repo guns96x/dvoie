@@ -70,8 +70,7 @@ object Mesh {
     private var tagCache: Pair<Long, Map<String, String>> = -1L to emptyMap()
 
     private fun sp() = ctx.getSharedPreferences("mesh", Context.MODE_PRIVATE)
-    private val base get() = if (ua.dvoie.chat.DvoieApp.emu) "http://10.0.2.2:5001/dvoie-chat-1611/europe-central2"
-        else "https://europe-central2-dvoie-chat-1611.cloudfunctions.net"
+    private val base get() = ua.dvoie.chat.DvoieApp.functions
 
     fun init(c: Context) {
         ctx = c.applicationContext

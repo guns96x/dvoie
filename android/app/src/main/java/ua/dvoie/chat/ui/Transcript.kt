@@ -31,19 +31,24 @@ internal object Spots {
 }
 
 /** Подзвонити, щойно відкриється чат: «Передзвонити» в сповіщенні, «Дзвінок» у профілі людини. Дозволи й екран — уже там. */
-internal object CallSoon { var wanted by mutableStateOf<Pair<String, Boolean>?>(null)
+internal object CallSoon { var wanted by Soon<Pair<String, Boolean>>()
     /** «Потрібна допомога» зі сповіщення: чат і питання, на яке відповідаємо. */
-    var sos by mutableStateOf<Pair<String, String>?>(null) }
+    var sos by Soon<Pair<String, String>>() }
 
 object ChatJump {
-    var pending by mutableStateOf<String?>(null)
+    private class Jump(val chat: String?, val id: String, val reply: Boolean, val memory: Long)
+    /** Строк — як у решти прохань: повідомлення вже видалили, а прохання лишалось — і кожен наступний чат відкривався довше. */
+    private var wish by Soon<Jump>()
+    /** Показати повідомлення [id]; [reply] — одразу й відповідати на нього; [memory] — відкрили зі «Спогадів»: коли це було. */
+    fun to(chat: String?, id: String, reply: Boolean = false, memory: Long = 0L) { wish = Jump(chat, id, reply, memory) }
+    private fun of(chat: String) = wish?.takeIf { it.chat == null || it.chat == chat }
+    fun id(chat: String) = of(chat)?.id
+    fun reply(chat: String) = of(chat)?.reply == true
+    fun memory(chat: String) = of(chat)?.memory ?: 0L
+    fun done() { wish = null }
     /** Куди щойно прийшли. Якщо воно вже грало — дограє й зупиниться: наступне в чаті потягло б екран за собою, геть від показаного. */
     @Volatile var landed: String? = null
     fun stopsAfter(id: String) = (landed == id).also { if (it) landed = null }
-    /** Відкрили зі «Спогадів»: коли це було. Чат покаже «той самий день» і кнопку назад. */
-    var memory = 0L
-    /** Не лише показати [pending], а й одразу відповідати на нього. */
-    var reply = false
 }
 
 /** Текст голосового, розшифрований ще до 2.20 (помічника ШІ прибрано, а збережене лишається); тап — згорнути/розгорнути. */

@@ -105,7 +105,7 @@ object Shortcuts {
         return ShortcutInfoCompat.Builder(ctx, id(c.chatId))
             .setRank(rank)
             .setShortLabel(c.peerName.ifBlank { L("Чат") })
-            .setLongLabel(L("Чат з {0}", c.peerName))
+            .setLongLabel(L("Чат: {0}", c.peerName))
             .setIcon(ic)
             .setIntent(openIntent(ctx, c.chatId))
             .setLongLived(true)
@@ -118,6 +118,8 @@ object Shortcuts {
     private val published = java.util.concurrent.ConcurrentHashMap<String, String>()
     /** Оновити ярлики (викликається, коли завантажився список чатів). */
     suspend fun publish(ctx: Context, chats: List<Chat>) {
+        runCatching { val off = known(ctx).filter { !it.isEnabled }.map { it.id }.toSet()
+            if (off.isNotEmpty()) revive(ctx, chats.filter { id(it.chatId) in off && Repo.dao.chat(it.chatId) != null }.map { info(ctx, it) }) }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it; Repo.logError("shortcuts", it) }
         // Перші — найсвіжіші: саме їх система показує в рядку контактів меню «Поділитися»
         // чат перевіряємо щоразу: поки малювали значок, могли ввести код під примусом — справжнього контакта вже не показуємо
         chats.take(5).forEachIndexed { i, c -> val sig = "$i|${c.peerName}|${c.peerPhoto}"; if (published[c.chatId] != sig) runCatching { val s = info(ctx, c, i); if (Repo.dao.chat(c.chatId) != null) { ShortcutManagerCompat.pushDynamicShortcut(ctx, s); published[c.chatId] = sig } }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it } }
@@ -144,13 +146,35 @@ object Shortcuts {
         runCatching { ShortcutManagerCompat.reportShortcutUsed(ctx, id(chatId)) }
     }
 
+    private fun known(ctx: Context) = ShortcutManagerCompat.getShortcuts(ctx, ShortcutManagerCompat.FLAG_MATCH_DYNAMIC or ShortcutManagerCompat.FLAG_MATCH_CACHED or ShortcutManagerCompat.FLAG_MATCH_PINNED)
+
+    /** Знову ввімкнути вимкнені ярлики (зміна теми у версіях до 2.26, повторний вхід в акаунт): інакше вони лишаються сірими на робочому столі. */
+    internal fun revive(ctx: Context, list: List<ShortcutInfoCompat>) {
+        val off = known(ctx).filter { !it.isEnabled }.map { it.id }
+        val back = list.filter { it.id in off }
+        if (back.isNotEmpty()) { ShortcutManagerCompat.enableShortcuts(ctx, back); ShortcutManagerCompat.updateShortcuts(ctx, back) }
+    }
+
+    /**
+     * Ярлики прив'язані до значка застосунку, а значок у кожної теми свій. Вимкнули старий — система вимикає й ярлики людей («Disabled: app changed»).
+     * Тому, щойно новий значок увімкнено й доки старий ще працює, переносимо їх на новий. Обличчя, ім'я й решта лишаються, які були.
+     */
+    internal fun moveTo(ctx: Context, icon: android.content.ComponentName): Boolean {
+        val live = known(ctx).filter { it.isEnabled && it.activity != icon && !it.intents.isNullOrEmpty() }.distinctBy { it.id }
+        return live.isEmpty() || ShortcutManagerCompat.updateShortcuts(ctx, live.map { s ->
+            ShortcutInfoCompat.Builder(ctx, s.id).setActivity(icon).setRank(s.rank).setShortLabel(s.shortLabel).setIntents(s.intents).setLongLived(true).build() })
+    }
+
     /** «Додати на робочий стіл» — система покаже підтвердження. */
     suspend fun pin(ctx: Context, chatId: String) {
         val c = Repo.dao.chat(chatId) ?: return
         if (!ShortcutManagerCompat.isRequestPinShortcutSupported(ctx)) {
             Toast.makeText(ctx, L("Ваш лаунчер не підтримує ярлики"), Toast.LENGTH_SHORT).show(); return
         }
-        ShortcutManagerCompat.requestPinShortcut(ctx, info(ctx, c), null)
+        val s = info(ctx, c)
+        // ярлик цього чату вже є, але вимкнений (зміна теми, повторний вхід): такий система закріпити не дає — кидає виняток (падіння 31.12.2026)
+        val ok = runCatching { revive(ctx, listOf(s)); ShortcutManagerCompat.requestPinShortcut(ctx, s, null) }.onFailure { Repo.logError("pin", it) }.getOrDefault(false)
+        if (!ok) { Toast.makeText(ctx, L("Не вдалося додати ярлик"), Toast.LENGTH_SHORT).show(); return }
         if (Build.VERSION.SDK_INT < 26) Toast.makeText(ctx, L("Ярлик додано"), Toast.LENGTH_SHORT).show()
     }
 
@@ -239,6 +263,6 @@ fun ShareDialog(nav: NavController) {
         if (s.text != null) add(L("текст"))
     }.joinToString(", ")
     ChatsDialog(L("Надіслати: {0}", what), "", head = {
-        s.text?.let { Text(it, color = c.secondary, fontSize = 13.sp, maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(bottom = 10.dp)) }
+        s.text?.let { Text(it, color = c.secondary, fontSize = 13.sp, lineHeight = 18.sp, maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(bottom = 10.dp)) }
     }, onDismiss = { MainActivity.pendingShare.value = null }) { go(it) }
 }

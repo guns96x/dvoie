@@ -195,10 +195,20 @@ class RadioLink(
         if (on) {
             if (ear == null) runCatching { ear = (tx?.receiver?.track() as? AudioTrack)?.also { it.addSink(sink) } }
             keep = PcmTake(HEARD).also { into = it }
+            since = android.os.SystemClock.elapsedRealtime(); before = Radio.promise { received() }
         } else { into = null; keep?.let { onHeard(it.mono()) }; keep = null }
     }
 
-    /** Лише для тестів: скільки пакетів звуку надійшло. */
+    // Скільки звуку прийшло за фразу: пакети до неї й мить, коли почалась
+    private var before: kotlinx.coroutines.Deferred<Long>? = null
+    private var since = 0L
+    /** Фраза дійшла: пакетів (по 20 мс) вистачає хоча б на 60 % її тривалості; запас — на те, що ще в дорозі. */
+    suspend fun reached(): Boolean {
+        val b = before ?: return false; val len = android.os.SystemClock.elapsedRealtime() - since
+        return !closed && enough((received() - b.await()), len)
+    }
+
+    /** Скільки пакетів звуку надійшло. */
     suspend fun received(): Long {
         val r = CompletableDeferred<Long>()
         (pc ?: return 0).getStats { s -> r.complete(s.statsMap.values.filter { it.type == "inbound-rtp" }.sumOf { (it.members["packetsReceived"] as? Number)?.toLong() ?: 0L }) }
@@ -215,6 +225,8 @@ class RadioLink(
         pc = null; data = null; tx = null
     }
 }
+
+internal fun enough(packets: Long, ms: Long) = packets > 0 && packets * 20 >= ms * 6 / 10 - 400
 
 /**
  * Копія того, що я сказав наживо (лише в пам'яті): якщо хтось не приєднався чи зв'язок обірвався на півслові — він отримає це

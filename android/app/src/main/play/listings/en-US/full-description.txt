@@ -1,35 +1,30 @@
-Dvoie is a private messenger for the people closest to you: partners, family, friends. Everything you write is encrypted on your phone and can only be decrypted by the person you're talking to. Keys never leave your devices, and your chats are stored only on them.
+Dvoie is a private messenger for friends, family and loved ones. Make breakfast plans in a group chat, check off groceries together and share a meeting spot on the map.
 
-MESSAGING
-• End-to-end encrypted messages, photos, videos, files and voice notes, using the Signal protocol
-• Round video notes and voice messages that play one after another, right in the notification shade if you like
-• Group chats for family and friends, up to 50 people
-• Albums, stickers, GIFs, reactions, and sticker packs made from your own photos
-• Send at a chosen time or when the other person comes online, or send silently
-• One-time photos and messages
+STAY CLOSE
 
-CALLS
-• Encrypted voice and video calls
-• Live walkie-talkie: invite a person or a group, hold the button and be heard live; anyone who hasn't joined gets a voice message
+• Send a round video note from the top of a mountain or start a video call to share the view.
+• Write a birthday message ahead of time and seal it in a time capsule. It opens on the day you choose.
+• Create a personal seal and stamp a message with one tap.
+• Make stickers from your photos and choose themes, colors and patterns for your chats.
 
-TOGETHER AND FOR YOURSELF
-• Location sharing, once or live for a chosen time, meeting points on the map and directions to them
-• Notes, lists and reminders, just for you or shared with anyone you choose
-• Time capsules: messages that open on a date you choose
-• Seal: your personal mark, stamped on a message with one tap
-• Styles, themes, custom colors and patterns
+MAKE PLANS TOGETHER
 
-SECURITY AND PRIVACY
-• Passcode and fingerprint lock, protected chats
-• A separate code that shows an empty app, and an emergency wipe code
-• Chats are encrypted on your phone too
-• Notifications without text or names, if you prefer
-• Backups that you encrypt yourself
-• Save a chat or selected messages to a folder or an archive
+• Chat in groups of up to 50 people. Share photos, videos, voice notes and files.
+• Keep lists, notes and reminders to yourself or share them with others.
+• Pick a meeting spot on the map or share your live location for as long as you choose.
+• Schedule a message for later or send it silently.
 
-No ads. We never sell your data and can't read your chats.
+PRIVACY
+
+Messages are end-to-end encrypted using the Signal protocol. Voice and video calls are encrypted too. Dvoie has no ads.
+
+• Send photos and messages that can only be viewed once.
+• Hide names and message previews in notifications.
+• Lock the app with a passcode or your fingerprint.
+• Create encrypted backups.
 
 OPEN SOURCE
-Dvoie is free software under the GNU AGPL v3. Source code of every version: https://dvoie-chat-1611.web.app/source.html
 
-Have an idea, or something isn't working? Settings → Ideas and bugs. We read everything.
+Dvoie is licensed under the GNU AGPL v3. Find the source code for each version at https://dvoie-chat-1611.web.app/source.html
+
+To suggest an idea or report a problem, open Settings → Ideas and bugs in the app.

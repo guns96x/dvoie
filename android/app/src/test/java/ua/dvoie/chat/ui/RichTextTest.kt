@@ -39,6 +39,16 @@ class RichTextTest {
         assertFalse("таємниця" in RichText.plain("https://a.ua||таємниця||")); assertEquals("https://a.uaтаємниця", RichText.plain("https://a.ua||таємниця||", false))
     }
 
+    /** Нагадування, нотатки, списки: посилання натискається, а решта — текст як є, без розмітки (власник, 30.12.2026). */
+    @Test fun linksInNotes() {
+        fun at(s: String) = RichText.links(s, Color.Red).let { a -> assertEquals("текст не міняється", s, a.text); a.getLinkAnnotations(0, a.length).map { a.text.substring(it.start, it.end) to (it.item as androidx.compose.ui.text.LinkAnnotation.Url).url } }
+        assertEquals(listOf("https://a.ua/x?y=1" to "https://a.ua/x?y=1"), at("Сплатити https://a.ua/x?y=1."))
+        assertEquals(listOf("www.b.ua/ж" to "https://www.b.ua/ж", "067 123 45 67" to "tel:+380671234567", "me@x.ua" to "mailto:me@x.ua"), at("**Важливо**: www.b.ua/ж, дзвонити 067 123 45 67 чи me@x.ua"))
+        for (s in listOf("", "Забрати пальто", "ціна 1500 грн", "о 18:30", "a.b")) assertEquals(s, emptyList<Pair<String, String>>(), at(s))
+        val done = RichText.links("Купити www.b.ua", Color.Gray, struck = true).let { a -> (a.getLinkAnnotations(0, a.length)[0].item as androidx.compose.ui.text.LinkAnnotation.Url).styles!!.style!!.textDecoration!! }
+        assertTrue("виконане — закреслене й на посиланні", done.contains(androidx.compose.ui.text.style.TextDecoration.LineThrough) && done.contains(androidx.compose.ui.text.style.TextDecoration.Underline))
+    }
+
     /** Будь-яка мішанина позначок: копія дорівнює показаному, а повторне очищення нічого не міняє в тексті без пар. */
     @Test fun anyMix() {
         val bits = listOf("**", "__", "~~", "`", "||", " ", "слово", "a", "1", "https://a.ua/x__y", "www.b.ua/**", "me@x.ua", "\n", ".", "🌸")

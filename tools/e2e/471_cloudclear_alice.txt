@@ -1,0 +1,10 @@
+# Чітка копія лежить на Cloudflare, а до отримувача він раптом не доходить: просить саме її — і вона приходить через Firebase. Сторона alice
+cloud http://10.0.2.2:8787
+expect bob Готовий @R
+slow on
+bigimage bob
+expect bob Стиснуте вже є @R
+slow off
+clearnow
+expect bob Чітке прийшло @R
+slow auto

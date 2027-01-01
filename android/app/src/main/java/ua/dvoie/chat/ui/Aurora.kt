@@ -106,26 +106,32 @@ object Grain {
     val brush: ShaderBrush by lazy { ShaderBrush(ImageShader(tile, TileMode.Repeated, TileMode.Repeated)) }
 }
 
-/** Фон «Аврора». [variant] зсуває плями, щоб різні екрани не виглядали однаково. [hidden] — його все одно закриває своє фото чи шпалера: не малюємо й не рухаємо. */
+/**
+ * Фон «Аврора». [variant] зсуває плями, щоб різні екрани не виглядали однаково. [hidden] — його все одно закриває своє фото чи шпалера: не малюємо й не рухаємо.
+ * Сцена теми час від часу оживає сама ([SelfPlay]); [rest] — зараз не час: гортають, відкрита шторка.
+ */
 @Composable
-fun AuroraBackground(modifier: Modifier = Modifier, variant: Int = 0, hidden: Boolean = false, content: @Composable BoxScope.() -> Unit = {}) {
+internal fun AuroraBackground(modifier: Modifier = Modifier, variant: Int = 0, hidden: Boolean = false, rest: () -> Boolean = { false }, flow: ScrollSpeed? = null, content: @Composable BoxScope.() -> Unit = {}) {
     val c = LocalChat.current
     val compact = androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp < 550
-    val stage = rememberStage(c)   // жива деталь стилю: оживає від дотику до вільного місця (ui/Life.kt)
+    val vista = variant == 1 && !hidden && Vista.shown(c)   // у чаті — живий краєвид на весь екран (ui/Vista.kt)
+    val stage = rememberStage(c, quiet = true, rest = rest)   // живі деталі стилю (ui/Life.kt)
+    SelfPlay(stage, c, on = !hidden && !vista && !Prefs.simple.value, rest = rest)   // «Простий вигляд» — спокійний: там нічого саме не рухається
     // сцена стилю: у списку — в шапці, у чаті — приглушено внизу; окремим шаром, щоб не перемальовувати
     val scene: @Composable BoxScope.() -> Unit = {
-        if (hidden) Unit else if (c.scenic) Spacer(if (variant == 0) Modifier.fillMaxWidth().height(if (compact) 100.dp else 216.dp).then(rememberScene(c, if (compact) .55f else 0f, stage = stage))
+        if (hidden) Unit else if (vista) { val k = rememberVistaClock(flow); Spacer(Modifier.matchParentSize().then(remember(c, k) { Modifier.vista(c, k) })) }
+        else if (c.scenic) Spacer(if (variant == 0) Modifier.fillMaxWidth().height(if (compact) 100.dp else 216.dp).then(rememberScene(c, if (compact) .55f else 0f, stage = stage))
             else Modifier.matchParentSize().then(rememberScene(c, if (c.horizon) .57f else .62f, .82f, stage)))
         else Spacer(Modifier.matchParentSize().then(rememberScene(c, stage = stage)))
     }
     if (c.horizon) {
-        Box(modifier.background(c.bg).wakes().touches(stage)) { scene(); content() }
+        Box(modifier.background(c.bg).wakes()) { scene(); content() }
         return
     }
     val cols = Aurora.blobs(c)
     val look = c.look
     val alpha = look?.blobAlpha ?: if (c.dark) 0.44f else 0.38f   // 10.12: спокійніше (було 0.62 / 0.5) — менше ряботи під текстом
-    val still = hidden || look != null && !look.animated
+    val still = hidden || vista || look != null && !look.animated
     // Плями пливуть повільно (оберт — 30 с, до ~16 px/с): ~15 оновлень на секунду оку не відрізнити від 60,
     // а перемальовувати три великі градієнти на весь екран щокадру — зайва робота відеочипа й батарея.
     // Ніхто не торкався 20 с або енергозбереження — плями плавно спиняються ([Awake]) і екран не перемальовується зовсім.
@@ -144,9 +150,9 @@ fun AuroraBackground(modifier: Modifier = Modifier, variant: Int = 0, hidden: Bo
             kotlinx.coroutines.delay(60)
         }
     }
-    Box(modifier.background(Aurora.base(c)).wakes().touches(stage)) {
+    Box(modifier.background(Aurora.base(c)).wakes()) {
         // Плями — в окремому шарі: щокадрово перемальовується лише він, а не весь екран зі склом і тінями
-        if (!hidden) Spacer(Modifier.matchParentSize().graphicsLayer().drawBehind {
+        if (!hidden && !vista) Spacer(Modifier.matchParentSize().graphicsLayer().drawBehind {
             val ph = if (still) 1f else phase.value
             val w = size.width; val h = size.height
             val spots = if (variant == 0) listOf(
@@ -176,7 +182,7 @@ fun AuroraBackground(modifier: Modifier = Modifier, variant: Int = 0, hidden: Bo
                 center = Offset(w / 2, h * 0.45f), radius = h * 0.75f))
         })
         // Фактура стилю (зерно, шкіра, сталь…) — нерухома, окремим шаром
-        if (!hidden) Textures.brush(c)?.let { b ->
+        if (!hidden && !vista) Textures.brush(c)?.let { b ->
             Spacer(Modifier.matchParentSize().graphicsLayer(alpha = Textures.alpha(c)).background(b))
         }
         scene()   // над фактурою: на картинці вона лише каламутить

@@ -1,5 +1,6 @@
 package ua.dvoie.chat
 
+import ua.dvoie.chat.ui.calmFont
 import android.os.Bundle
 import ua.dvoie.chat.ui.screen
 import androidx.activity.ComponentActivity
@@ -28,6 +29,9 @@ import ua.dvoie.chat.ui.LocalChat
 
 /** Лише для налагодження: бокове меню без входу в акаунт (у релізну збірку не потрапляє). */
 class DebugDrawerActivity : ComponentActivity() {
+    override fun attachBaseContext(base: android.content.Context) { super.attachBaseContext(base); calmFont(base) }
+    /** Для тестів: перейти на екран тієї ж миті, без дотику (ComfortTest#chatKeepsPlaceAtOnce). */
+    var go: (String) -> Unit = {}
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
@@ -268,6 +272,9 @@ class DebugDrawerActivity : ComponentActivity() {
         }
         intent.getIntExtra("theme", -1).takeIf { it >= 0 }?.let { ua.dvoie.chat.ui.Prefs.theme.intValue = it }
         intent.getStringExtra("skin")?.let { ua.dvoie.chat.ui.Skins.set(it) }
+        ua.dvoie.chat.ui.VistaDay.fixed = intent.getStringExtra("hour")?.toFloatOrNull()   // година доби в живому краєвиді чату, 0..1 (знімки)
+        ua.dvoie.chat.ui.VistaDay.rush = intent.getStringExtra("rush")?.toFloatOrNull() ?: 1f
+        if (intent.getBooleanExtra("vistalog", false)) window.decorView.postDelayed({ android.util.Log.i("VISTA", "${ua.dvoie.chat.ui.VistaDay.scene}: складено за ${ua.dvoie.chat.ui.VistaDay.built} мс") }, 2_600)   // скільки додає краєвид до відкриття чату
         intent.getIntExtra("accent", -1).takeIf { it >= 0 }?.let { ua.dvoie.chat.ui.Looks.accent.intValue = it }   // колір акценту: 0 — свій у стилю
         // перевірка автовидалення: у чаті a_b повідомлення старші за вказані хвилини мають зникнути
         intent.getIntExtra("ttlmin", -1).takeIf { it >= 0 }?.let {
@@ -442,6 +449,7 @@ class DebugDrawerActivity : ComponentActivity() {
             dao.insert(ua.dvoie.chat.data.Msg("FT1", "a_b", true, "round", null, now - 20_000, -1,
                 localPath = java.io.File(filesDir, "dbg/gone.mp4").path, mime = "video/mp4", width = 480, height = 480, durationMs = 4000))
             dao.insert(ua.dvoie.chat.data.Msg("FT2", "a_b", true, "text", "Інетік сьогодні кака", now - 10_000, -1))
+            dao.clearChat("c_empty")   // порожній — щоразу: «👋», лишене попереднім запуском, ставало під дотик тесту
             dao.upsertChat(ua.dvoie.chat.data.Chat("c_empty", "u_empty", "Марта", "marta", "https://picsum.photos/id/1011/300", "AAAA"))
         }
         if (intent.hasExtra("disguise")) ua.dvoie.chat.ui.Skins.setDisguise(intent.getBooleanExtra("disguise", false))
@@ -465,9 +473,10 @@ class DebugDrawerActivity : ComponentActivity() {
                     "lock" -> { ua.dvoie.chat.ui.LockScreen(); return@DvoieTheme }
                 }
                 if (intent.getBooleanExtra("real", false)) {
-                    val nav = androidx.navigation.compose.rememberNavController()
+                    val nav = androidx.navigation.compose.rememberNavController(); ua.dvoie.chat.ui.NavFx.Ground(); go = { nav.navigate(it) }
                     val start = intent.getStringExtra("start")
-                    LaunchedEffect(start) { if (start != null) { delay(300); nav.navigate(start) } }
+                    val gone = androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(false) }   // після повороту екран відновлює сама навігація: удруге не відкриваємо
+                    LaunchedEffect(start) { if (start != null && !gone.value) { delay(300); gone.value = true; nav.navigate(start) } }
                     androidx.navigation.compose.NavHost(nav, startDestination = "chats", enterTransition = { ua.dvoie.chat.ui.NavFx.enterOf(this) }, exitTransition = { ua.dvoie.chat.ui.NavFx.exit }, popEnterTransition = { ua.dvoie.chat.ui.NavFx.popEnter }, popExitTransition = { ua.dvoie.chat.ui.NavFx.popExit }) {
                         screen("chats") { ua.dvoie.chat.ui.ChatListScreen(nav) }
                         screen("settings") { ua.dvoie.chat.ui.SettingsScreen(nav) }

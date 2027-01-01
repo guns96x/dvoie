@@ -1,6 +1,9 @@
 package ua.dvoie.chat.ui
 // guard-file:material тут самі скляні обгортки над Material
 
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.material3.Text
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.background
@@ -161,7 +164,7 @@ fun GlassSheet(
     val top = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp)
     ModalBottomSheet(
         onDismissRequest, modifier, sheetState = sheetState, shape = top,
-        containerColor = c.card, tonalElevation = 0.dp,
+        containerColor = c.card, tonalElevation = 0.dp, scrimColor = c.veil.copy(alpha = c.veilPower),
         dragHandle = {
             Box(Modifier.padding(top = 10.dp, bottom = 6.dp).size(width = 36.dp, height = 4.dp).clip(RoundedCornerShape(50))
                 .background(c.secondary.copy(alpha = 0.35f)))
@@ -171,3 +174,7 @@ fun GlassSheet(
         if (scroll) Column(Modifier.verticalScroll(rememberScrollState())) { content() } else content()
     }
 }
+
+/** Заголовок нижньої панелі — однаковий скрізь: 20 sp, ліворуч. (Посередині — лише там, де вся панель стоїть по центру: QR-код, фото.) */
+@Composable
+internal fun SheetTitle(text: String, modifier: Modifier = Modifier) = Text(text, modifier.semantics { heading() }, color = LocalChat.current.text, fontSize = 20.sp, lineHeight = 27.sp, fontWeight = FontWeight.SemiBold)

@@ -160,9 +160,12 @@ object Window {
     /** Сердечко: «тук-тук» по вібрації в близької людини. Не частіше ніж раз на 3 с. */
     internal suspend fun heart(ctx: Context, id: Int) {
         val chat = sp(ctx).getString("c$id", null) ?: return; val s = scene(chat); if (!s.heart || System.currentTimeMillis() - heartAt < 3_000) return
-        heartAt = System.currentTimeMillis(); Haptic.quick(ctx); Metrics.count("window_heart")
+        heartAt = System.currentTimeMillis(); Haptic.quick(ctx, soft = true); Metrics.count("window_heart")
         try {
-            val ok = ua.dvoie.chat.data.Net.online.value && kotlinx.coroutines.withTimeoutOrNull(5_000) { Repo.sendBuzz(chat, listOf(0L, 180L, 620L, 180L)).join(); true } == true
+            // «Надіслано» — лише коли справді пішло; довше за мить — так і кажемо, що ще йде
+            val sent = if (ua.dvoie.chat.data.Net.online.value) Repo.sendBuzz(chat, listOf(0L, 180L, 620L, 180L)) else null
+            val ok = sent != null && (kotlinx.coroutines.withTimeoutOrNull(350) { sent.await() }
+                ?: run { put(ctx, id, s, L("Надсилаю…")); kotlinx.coroutines.withTimeoutOrNull(4_650) { sent.await() } }) == true
             put(ctx, id, s, if (ok) L("Дотик надіслано") else L("Немає зв'язку")); delay(1_800)
         } finally { kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) { draw(ctx, intArrayOf(id)) } }   // напис не має лишитись там назавжди
     }
@@ -179,6 +182,7 @@ class WindowWidget : AppWidgetProvider() {
 
 /** «Кого показувати?» — одразу після додавання або з меню віджета. Під замком — спершу код. */
 class WindowSetupActivity : ComponentActivity() {
+    override fun attachBaseContext(base: android.content.Context) { super.attachBaseContext(base); calmFont(base) }
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val id = intent.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, AppWidgetManager.INVALID_APPWIDGET_ID); val back = Intent().putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id)
@@ -186,7 +190,7 @@ class WindowSetupActivity : ComponentActivity() {
         AppLock.applyWindow(this)
         setContent { DvoieTheme { Box(Modifier.fillMaxSize()) {
             if (AppLock.covered) LockScreen()
-            else ChatsDialog(L("Кого показувати у «Вікні»?"), "", many = false, head = { Text(L("Останнє фото з чату бачитиме кожен, хто бачить ваш екран. Щоб ні — виберіть менше в «Вміст сповіщень»."), color = LocalChat.current.secondary, fontSize = 13.sp, modifier = Modifier.padding(bottom = 10.dp)) },
+            else ChatsDialog(L("Кого показувати у «Вікні»?"), "", many = false, head = { Text(L("Останнє фото з чату бачитиме кожен, хто бачить ваш екран. Щоб ні — виберіть менше в «Вміст сповіщень»."), color = LocalChat.current.secondary, fontSize = 13.sp, lineHeight = 18.sp, modifier = Modifier.padding(bottom = 10.dp)) },
                 onDismiss = { finish() }) { Window.set(applicationContext, id, it[0]); setResult(RESULT_OK, back); finish() }
         } } }
     }

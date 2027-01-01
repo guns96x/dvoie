@@ -207,7 +207,7 @@ fun ImageEditor(src: Any, onCancel: () -> Unit, /** false — правимо п�
     LaunchedEffect(base) { base?.let { b -> mosaic = withContext(Dispatchers.Default) { ImageEdit.mosaicOf(b) } } }
 
     /** Поворот чи обрізання: малюємо у фоні; поки картинка не готова чи йде інша дія — нічого (раніше тут падало). */
-    fun heavy(make: (Bitmap) -> Bitmap) {
+    fun heavy(onOk: () -> Unit = {}, make: (Bitmap) -> Bitmap) {
         val b = base ?: return
         if (busy) return
         busy = true
@@ -219,11 +219,11 @@ fun ImageEditor(src: Any, onCancel: () -> Unit, /** false — правимо п�
                     ImageEdit.draw(android.graphics.Canvas(out), RectF(0f, 0f, b.width.toFloat(), b.height.toFloat()), b, mos, list)
                     make(out)
                 }
-            }.getOrNull()
-            if (next != null) {
-                history.add(b to list); if (history.size > ImageEdit.HISTORY) history.removeAt(0)
-                ops.clear(); base = next; crop = RectF(0f, 0f, 1f, 1f)
             }
+            next.onSuccess {
+                history.add(b to list); if (history.size > ImageEdit.HISTORY) history.removeAt(0)
+                ops.clear(); base = it; crop = RectF(0f, 0f, 1f, 1f); onOk()
+            }.onFailure { Haptic.reject(view); android.widget.Toast.makeText(ctx, ua.dvoie.chat.data.human(it, "image-edit"), android.widget.Toast.LENGTH_LONG).show() }   // великому фото забракло пам'яті: раніше — мовчки, та ще й із «готово» під пальцем
             busy = false
         }
     }
@@ -238,6 +238,7 @@ fun ImageEditor(src: Any, onCancel: () -> Unit, /** false — правимо п�
 
     Dialog(close, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         HideWhenLocked()
+        NightBars()
         Box(Modifier.fillMaxSize().background(Color.Black)) {
             val b = base
             if (b == null) CircularProgressIndicator(Modifier.align(Alignment.Center), color = Color.White)
@@ -325,12 +326,12 @@ fun ImageEditor(src: Any, onCancel: () -> Unit, /** false — правимо п�
                 }
                 Spacer(Modifier.width(6.dp))
                 Box(Modifier.size(44.dp).clip(CircleShape).background(Color(0xFF3D8BFF)).clickable(enabled = base != null && !busy) {
-                    busy = true; Haptic.confirm(view)
+                    busy = true; Haptic.tick(view)
                     scope.launch {
                         // немає місця чи пам'яті — кажемо, а правки лишаються: раніше застосунок тут падав разом із ними
                         val f = withContext(Dispatchers.Default) { runCatching { ImageEdit.export(ctx, base!!, ops.toList()) } }
                         busy = false
-                        f.onSuccess(onDone).onFailure { android.widget.Toast.makeText(ctx, ua.dvoie.chat.data.human(it, "image-export"), android.widget.Toast.LENGTH_LONG).show() }
+                        f.onSuccess { Haptic.confirm(view); onDone(it) }.onFailure { Haptic.reject(view); android.widget.Toast.makeText(ctx, ua.dvoie.chat.data.human(it, "image-export"), android.widget.Toast.LENGTH_LONG).show() }
                     }
                 }, contentAlignment = Alignment.Center) {
                     if (busy) CircularProgressIndicator(Modifier.size(20.dp), color = Color.White, strokeWidth = 2.dp)
@@ -355,19 +356,18 @@ fun ImageEditor(src: Any, onCancel: () -> Unit, /** false — правимо п�
                         }
                     }
                     Tool.HIDE -> Text(L("Проведіть по обличчях, номерах або документах, щоб приховати їх"),
-                        color = Color.White.copy(alpha = 0.8f), fontSize = 13.sp, modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp))
+                        color = Color.White.copy(alpha = 0.8f), fontSize = 13.sp, lineHeight = 18.sp, modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp))
                     Tool.CROP -> Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                         TextButton({ crop = RectF(0f, 0f, 1f, 1f); tool = Tool.NONE }) { Text(L("Скасувати"), color = Color.White) }
                         Spacer(Modifier.weight(1f))
                         TextButton({
                             val r = RectF(crop)
-                            heavy { full ->
+                            heavy({ tool = Tool.NONE; Haptic.confirm(view) }) { full ->
                                 val x = (r.left * full.width).toInt().coerceAtMost(full.width - 1); val y = (r.top * full.height).toInt().coerceAtMost(full.height - 1)
                                 val cw = ((r.right - r.left) * full.width).toInt().coerceAtLeast(1); val ch = ((r.bottom - r.top) * full.height).toInt().coerceAtLeast(1)
                                 Bitmap.createBitmap(full, x, y, min(cw, full.width - x), min(ch, full.height - y))
                             }
-                            tool = Tool.NONE; Haptic.confirm(view)
-                        }) { Text(L("Обрізати"), color = Color(0xFF3D8BFF), fontWeight = FontWeight.SemiBold) }
+                        }, enabled = !busy) { Text(L("Обрізати"), color = Color(0xFF3D8BFF), fontWeight = FontWeight.SemiBold) }
                     }
                     Tool.NONE -> Text(L("Текст можна перетягувати пальцем"), color = Color.White.copy(alpha = 0.6f), fontSize = 13.sp,
                         modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp))
@@ -378,7 +378,7 @@ fun ImageEditor(src: Any, onCancel: () -> Unit, /** false — правимо п�
                     EditTool(Lu.Type, L("Текст"), false) { textAsk = true }
                     EditTool(Lu.Crop, L("Обрізати"), tool == Tool.CROP) { tool = if (tool == Tool.CROP) Tool.NONE else Tool.CROP }
                     EditTool(Lu.RotateCw, L("Повернути"), false) {
-                        heavy { full -> Bitmap.createBitmap(full, 0, 0, full.width, full.height, Matrix().apply { postRotate(90f) }, true) }
+                        Haptic.tick(view); heavy { full -> Bitmap.createBitmap(full, 0, 0, full.width, full.height, Matrix().apply { postRotate(90f) }, true) }
                     }
                 }
             }

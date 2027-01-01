@@ -1,5 +1,9 @@
 package ua.dvoie.chat.journeys
 
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
@@ -9,7 +13,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
-import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.navigation.NavController
 import androidx.navigation.compose.rememberNavController
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -60,12 +64,24 @@ class ScreensTest {
                 inst.runOnMainSync { n.value = i }
                 val ok = runCatching { rule.waitUntil(name, 6_000) { rule.onAllNodes(hasText).fetchSemanticsNodes().isNotEmpty() } }.isSuccess
                 if (!ok) bad += name else {
-                    Thread.sleep(400); rule.waitForIdle(); lies += Overlap.find(rule).map { "$name: $it" }
-                    J.sh("input swipe 540 1700 540 500 180"); Thread.sleep(350); rule.waitForIdle(); J.shot("scr_${if (big > 1) "b" else "a"}_$i"); lies += Overlap.find(rule).map { "$name: $it" }
+                    Thread.sleep(400); rule.waitForIdle(); lies += (Overlap.find(rule) + Overlap.torn(rule)).map { "$name: $it" }
+                    J.sh("input swipe 540 1700 540 500 180"); Thread.sleep(350); rule.waitForIdle(); J.shot("scr_${if (big > 1) "b" else "a"}_$i"); lies += (Overlap.find(rule) + Overlap.torn(rule)).map { "$name: $it" }
                 }
             }
         } } finally { J.screen(); J.lang(""); runBlocking { Repo.dao.deleteChat(gid); Repo.dao.deleteChat(left) }; ua.dvoie.chat.ui.Backdrop.forget(inst.targetContext) }
-        assertTrue("порожні: $bad", bad.isEmpty()); assertTrue("накрито напис: " + lies.distinct().joinToString("; "), lies.isEmpty())
+        assertTrue("порожні: $bad", bad.isEmpty()); assertTrue("накрито чи розірвано напис: " + lies.distinct().joinToString("; "), lies.isEmpty())
+    }
+
+    /** Кнопки відеодзвінка: з великим шрифтом і на вузькому екрані лишались «Вимк…», «Пере…», «Заве…» (30.12.2026). Підписи — одного розміру. */
+    @Test fun callLabelsAreWhole() {
+        val lies = ArrayList<String>()
+        try { for ((lang, font, dpi) in listOf(Triple("uk", 1f, 480), Triple("uk", 2f, 0), Triple("uk", 2f, 480), Triple("en", 2f, 480))) { J.lang(lang); J.screen(font, dpi); J.launchFake().use { sc ->
+            val labels = listOf("Вимк. мік", "Вимк. відео", "Перемкнути", "Динамік", "Завершити").map { J.t(it) }
+            sc.onActivity { a -> a.setContentView(ComposeView(a).apply { setContent { DvoieTheme { ua.dvoie.chat.call.CallBar(false, true, true, true, false, Modifier, {}, {}, {}, {}, {}) } } }) }
+            rule.waitUntil("кнопки дзвінка", 8_000) { rule.onAllNodes(hasText, useUnmergedTree = true).fetchSemanticsNodes().size >= labels.size }; rule.waitForIdle(); if (font == 2f) J.shot("callbar_${lang}_$dpi")
+            val name = "$lang, шрифт $font${if (dpi > 0) ", вузький екран" else ""}"; lies += (Overlap.cut(rule, labels).map { "обрізано $it" } + Overlap.find(rule)).map { "$name: $it" }
+        } } } finally { J.screen(); J.lang("") }
+        assertTrue(lies.joinToString("; "), lies.isEmpty())
     }
 
     /** Меню скріпки: підпис не лежить під значком — за будь-якого шрифту й ширини (25.12.2026, знімок власника з випущеної 2.23.2). */
@@ -78,5 +94,32 @@ class ScreensTest {
             val name = "$lang, шрифт $font${if (dpi > 0) ", вузький екран" else ""}"; lies += Overlap.find(rule).map { "$name: $it" }; lies += Overlap.cut(rule, labels).map { "$name: обрізано $it" }
         } } } finally { J.screen(); J.lang("") }
         assertTrue(lies.joinToString("; "), lies.isEmpty())
+    }
+
+    /** Шрифт телефона 200 %: інтерфейс росте щонайбільше в півтора раза, і в нижній панелі (це окреме вікно) — теж (власник, 30.12.2026: «гігантський шрифт, усе забите»). */
+    @Test fun hugeFontIsCapped() {
+        try { J.screen(2f); J.launchFake().use { sc ->
+            sc.onActivity { a -> a.setContentView(ComposeView(a).apply { setContent { DvoieTheme { Box(Modifier.fillMaxSize()) { androidx.compose.material3.Text("основа"); AttachSheet({}, {}, {}, {}, {}, {}, {}) } } } }) }
+            rule.waitUntil("меню скріпки", 8_000) { rule.onAllNodes(hasText, useUnmergedTree = true).fetchSemanticsNodes().size >= 8 }; rule.waitForIdle()
+            val seen = rule.onAllNodes(hasText, useUnmergedTree = true).fetchSemanticsNodes().map { n -> n.config[SemanticsProperties.Text].joinToString { it.text } to n.layoutInfo.density.fontScale }
+            assertTrue("екран і панель", seen.any { it.first == "основа" } && seen.size >= 8)
+            org.junit.Assert.assertEquals("завеликий шрифт: $seen", setOf(1.5f), seen.map { it.second }.toSet())
+        } } finally { J.screen() }
+    }
+
+    /** «Коли зустрінемось?»: обидві межі часу тягнуться пальцем, і запитуємо саме про вибране. */
+    @Test fun planSpanMoves() {
+        var sent = ""
+        J.launchFake().use { sc ->
+            sc.onActivity { a -> a.setContentView(ComposeView(a).apply { setContent { DvoieTheme { Box(Modifier.fillMaxSize()) { PlanSheet({}) { text, _ -> sent = text } } } } }) }
+            rule.waitUntil("панель часу", 8_000) { rule.onAllNodesWithContentDescription(J.t("Проміжок часу")).fetchSemanticsNodes().isNotEmpty() }; rule.waitForIdle()
+            rule.onAllNodesWithText(J.t("Завтра"))[0].performClick(); rule.onAllNodesWithText("12:00 – 22:00")[0].assertExists()
+            val s = rule.onAllNodesWithContentDescription(J.t("Проміжок часу"))[0]
+            s.performTouchInput { down(androidx.compose.ui.geometry.Offset(width * .9f, height / 2f)); repeat(12) { moveBy(androidx.compose.ui.geometry.Offset(-width * .02f, 0f), 16) }; up() }; rule.waitForIdle(); J.shot("plan_span")
+            s.performTouchInput { down(androidx.compose.ui.geometry.Offset(width * .5f, height / 2f)); repeat(12) { moveBy(androidx.compose.ui.geometry.Offset(-width * .02f, 0f), 16) }; up() }; rule.waitForIdle()
+            rule.onAllNodesWithText(J.t("Запитати"))[0].performClick(); rule.waitUntil("запитали", 5_000) { sent.isNotEmpty() }
+        }
+        val (a, b) = Regex("(\\d\\d):\\d\\d–(\\d\\d):\\d\\d").find(sent)!!.destructured.let { (x, y) -> x.toInt() to y.toInt() }
+        assertTrue("межі не зрушились: $sent", a in 4..9 && b in 14..19)
     }
 }

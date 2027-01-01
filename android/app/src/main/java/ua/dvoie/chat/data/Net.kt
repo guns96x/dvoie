@@ -24,6 +24,7 @@ object Net {
     val metered = _metered.asStateFlow()
     /** Лише для перевірок. */
     internal fun testMetered(on: Boolean) { _metered.value = on }
+    internal fun testOnline(on: Boolean) { _online.value = on }
 
     /** Що каже система про мережу за замовчуванням: є інтернет / Android її перевірив. */
     @Volatile private var hasInternet = true
@@ -60,6 +61,7 @@ object Net {
                     upKbps = up
                     publish()
                 }
+                override fun onAvailable(network: Network) { Live.nudge() }   // Wi‑Fi → мобільний: старе з'єднання ще «живе», але вже нікуди не веде
                 override fun onLost(network: Network) {
                     hasInternet = false; validated = false; lastProof = 0L; realAt = 0L
                     publish()

@@ -41,6 +41,8 @@ class AlbumsTest {
         assertEquals(listOf("y", "a", "x"), f.items.map { it.id })
         assertEquals(1, f.indexOf("c")); assertEquals(1, f.indexOf("a")); assertEquals(2, f.indexOf("x")); assertEquals(-1, f.indexOf("?"))
         assertEquals("abc", f.album(f.items[1])!!.joinToString("") { it.id }); assertNull(f.album(f.items[0]))
+        // меню відкривають на будь-якому фото, а не лише на першому
+        listOf("a", "b", "c").forEach { assertEquals("abc", f.albumOf(it)!!.joinToString("") { m -> m.id }) }; assertNull(f.albumOf("x")); assertNull(f.albumOf("?"))
         assertEquals(5, f.members(0, 3).size)
     }
 

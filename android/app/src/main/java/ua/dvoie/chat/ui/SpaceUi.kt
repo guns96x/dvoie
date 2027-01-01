@@ -1,5 +1,7 @@
 package ua.dvoie.chat.ui
 
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -76,12 +78,12 @@ fun SpaceScreen(nav: NavController) {
     Column(Modifier.fillMaxSize().auroraStatic(c)) {
         ScreenHeader(L("Місце на телефоні"), onBack = { nav.back() })
         if (l == null) { Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = c.accent) }; return@Column }
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 6.dp, bottom = 40.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        LazyColumn(Modifier.fillMaxSize().fadeNav(), contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 6.dp, bottom = 24.dp + androidx.compose.foundation.layout.WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             item {
                 val all = l.files.sumOf { it.size } + l.cache
                 Column(Modifier.fillMaxWidth().padding(horizontal = 6.dp)) {
                     Text(sizeText(all), color = c.text, fontSize = 34.sp, fontWeight = FontWeight.Bold)
-                    Text(L("Файли з чатів і кеш · на телефоні вільно {0}", sizeText(l.left)), color = if (l.left < 1L shl 30) MaterialTheme.colorScheme.error else c.secondary, fontSize = 14.sp)
+                    Text(L("Файли з чатів і кеш · на телефоні вільно {0}", sizeText(l.left)), color = if (l.left < 1L shl 30) MaterialTheme.colorScheme.error else c.secondary, fontSize = 14.sp, lineHeight = 19.sp)
                     Row(Modifier.padding(top = 12.dp).fillMaxWidth().height(14.dp).clip(CircleShape).background(c.text.copy(alpha = .08f)), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                         for (k in Space.Kind.entries) { val w = l.files.filter { it.kind == k }.sumOf { it.size }; if (all > 0 && w > all / 200) { val a by animateFloatAsState(w.toFloat() / all, spring(.9f, 300f), label = "w"); Box(Modifier.weight(a.coerceAtLeast(.001f)).fillMaxHeight().background(k.color())) } }
                         if (all > 0 && l.cache > all / 200) Box(Modifier.weight(l.cache.toFloat() / all).fillMaxHeight().background(c.secondary.copy(alpha = .5f)))
@@ -100,7 +102,7 @@ fun SpaceScreen(nav: NavController) {
                             Box(Modifier.size(9.dp).clip(CircleShape).background(k.color())); Spacer(Modifier.width(9.dp)); Text(k.label(), color = c.text, fontSize = 16.sp, modifier = Modifier.weight(1f)); Text(sizeText(w), color = c.secondary, fontSize = 15.sp) } } }
                     Row(Modifier.fillMaxWidth().padding(top = 6.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                         for (a in AGES) { val on = age == a
-                            Text(when (a) { 30 -> L("старше місяця"); 90 -> L("старше 3 місяців"); 365 -> L("старше року"); else -> L("усе") }, color = if (on) Color.White else c.text, fontSize = 14.sp, fontWeight = FontWeight.Medium,
+                            Text(when (a) { 30 -> L("старше місяця"); 90 -> L("старше 3 місяців"); 365 -> L("старше року"); else -> L("усе") }, color = if (on) c.onBrand else c.text, fontSize = 14.sp, fontWeight = FontWeight.Medium,
                                 modifier = Modifier.clip(CircleShape).then(if (on) Modifier.background(c.brand) else Modifier.background(c.text.copy(alpha = .07f))).selectable(on, role = Role.RadioButton) { Haptic.tick(view); age = a }.padding(horizontal = 14.dp, vertical = 10.dp)) }
                     }
                     Spacer(Modifier.height(12.dp))
@@ -111,7 +113,7 @@ fun SpaceScreen(nav: NavController) {
                 Text(L("Старі відео прибирати само"), color = c.text, fontSize = 16.sp, fontWeight = FontWeight.Medium)
                 Row(Modifier.fillMaxWidth().padding(top = 8.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                     for (d in listOf(0, 90, 365)) { val on = Prefs.autoClean.intValue == d
-                        Text(when (d) { 0 -> L("ніколи"); 90 -> L("за 3 місяці"); else -> L("за рік") }, color = if (on) Color.White else c.text, fontSize = 14.sp, fontWeight = FontWeight.Medium,
+                        Text(when (d) { 0 -> L("ніколи"); 90 -> L("за 3 місяці"); else -> L("за рік") }, color = if (on) c.onBrand else c.text, fontSize = 14.sp, fontWeight = FontWeight.Medium,
                             modifier = Modifier.clip(CircleShape).then(if (on) Modifier.background(c.brand) else Modifier.background(c.text.copy(alpha = .07f))).selectable(on, role = Role.RadioButton) { Haptic.tick(view); if (d == 0) Prefs.setAutoClean(0) else if (!on) auto = d }.padding(horizontal = 16.dp, vertical = 12.dp)) }
                 }
                 if (Prefs.autoClean.intValue > 0) Text(L("Відео зникатимуть лише з цього телефона; повідомлення й мініатюри лишаться."), color = c.secondary, fontSize = 13.sp, lineHeight = 18.sp, modifier = Modifier.padding(top = 7.dp))
@@ -123,7 +125,7 @@ fun SpaceScreen(nav: NavController) {
                     if (ch != null) Avatar(ch.peerName, ch.peerPhoto, ch.seed(), 38.dp); Spacer(Modifier.width(12.dp))
                     Text(ch?.peerName ?: L("Чат"), color = c.text, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f)); Text(sizeText(w), color = c.secondary, fontSize = 15.sp) } }
             if (l.cache > 500_000) item { Row(Modifier.fillMaxWidth().padding(start = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) { Text(L("Кеш картинок: {0}", sizeText(l.cache)), color = c.text, fontSize = 15.sp); Text(L("Стирати безпечно: що знадобиться, завантажиться знову"), color = c.secondary, fontSize = 13.sp) }
+                Column(Modifier.weight(1f)) { Text(L("Кеш картинок: {0}", sizeText(l.cache)), color = c.text, fontSize = 15.sp); Text(L("Стирати безпечно: що знадобиться, завантажиться знову"), color = c.secondary, fontSize = 13.sp, lineHeight = 18.sp) }
                 TextButton({ Haptic.tick(view); scope.launch { Space.clearCache(ctx); turn++ } }) { Text(L("Очистити")) } } }
         }
     }

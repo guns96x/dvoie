@@ -338,7 +338,7 @@ object Groups {
         if (old.isNotEmpty()) sys(gid, L("{0}: застаріла версія Dvoie, група з'явиться після оновлення", old.joinToString { it.name.ifEmpty { it.username } }))
     }
 
-    private suspend fun sys(gid: String, text: String) {
+    internal suspend fun sys(gid: String, text: String) {
         Repo.dao.insert(Msg(Repo.uuid(), gid, false, "sys", text, Repo.stamp(gid), 1, seen = true))
     }
 
@@ -355,6 +355,7 @@ object Groups {
         .put("addAll", server[c.chatId]?.addAll ?: true)
         .put("ao", c.adminsOnly).put("ttl", ua.dvoie.chat.ui.ChatSafety.ttlOf(c.chatId))
         .apply { photoB64(c)?.let { put("photo", it) } }
+        .apply { withFallback<JSONObject?>(null) { SharedWall.state(c.chatId) }?.let { put("wall", it) } }
         .put("m", JSONArray().apply { members(c).forEach { put(JSONObject().put("u", it.uid).put("r", it.role).apply { it.label?.let { l -> put("l", l) } }) } })
 
     /** Створити групу. Повертає id. */
@@ -374,9 +375,9 @@ object Groups {
                 "members" to list.map { it.uid }, "admins" to listOf(me), "owner" to me, "addAll" to true,
                 "ts" to FieldValue.serverTimestamp(),
             )).orLater(10_000)
-        } catch (e: Exception) {   // сервер відмовив — групи немає ніде
-            kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) { server.remove(gid); Repo.dao.deleteChat(gid); owedPrefs.edit().apply { others.forEach { remove("$gid|$it") } }.commit() }
-            throw e
+        } catch (e: Exception) {   // сервер відмовив — групи немає ніде; загубилась лише відповідь — вона вже там, з усіма людьми
+            if (!e.butDone { Repo.chatRef(gid).get(com.google.firebase.firestore.Source.SERVER).await().getString("owner") == me }) { kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) { server.remove(gid); Repo.dao.deleteChat(gid); owedPrefs.edit().apply { others.forEach { remove("$gid|$it") } }.commit() }
+            throw e }
         }
         sys(gid, L("Ви створили групу «{0}»", c.peerName))
         warnOld(gid, people.filter { it.uid != me })
@@ -589,7 +590,11 @@ object Groups {
         val c = Repo.dao.chat(gid) ?: return
         runCatching { kotlinx.coroutines.withTimeoutOrNull(10_000) { fanout(gid, Repo.uuid(), JSONObject().put("k", "gop").put("op", "delete")) } }
         edit(gid) { it.copy(role = "left") }
-        try { Repo.chatRef(gid).delete().orLater() } catch (e: Exception) { edit(gid) { it.copy(role = c.role) }; throw e }
+        try { Repo.chatRef(gid).delete().orLater() } catch (e: Exception) {
+            // групи, якої вже немає, правила не показують нікому, навіть власникові: відмова на читання — теж «немає»
+            val gone = e.butDone { try { !Repo.chatRef(gid).get(com.google.firebase.firestore.Source.SERVER).await().exists() } catch (x: Exception) { denied(x) || throw x } }
+            if (!gone) { edit(gid) { it.copy(role = c.role) }; throw e }
+        }
         sys(gid, L("Групу видалено"))
     }
 
@@ -707,6 +712,7 @@ object Groups {
                         runCatching { Repo.purgeExpired() }
                     }
                 }
+                j.optJSONObject("wall")?.let { SharedWall.on(gid, from, "", it, quiet = true) }
                 if (bootstrap) {
                     val by = list.firstOrNull { it.uid == from }?.name ?: L("Учасник")
                     // звичайне повідомлення (не seen), щоб з'явилось сповіщення й непрочитане в списку
@@ -749,6 +755,7 @@ object Groups {
                         sys(gid, ttlLine(nameOf(from), ms))
                     }
                 }
+                if (byAdmin) j.optJSONObject("wall")?.let { SharedWall.on(gid, from, nameOf(from), it) }
             }
             "gop" -> {
                 val op = j.optString("op")

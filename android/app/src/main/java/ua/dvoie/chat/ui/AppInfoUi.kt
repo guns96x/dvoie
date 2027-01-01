@@ -81,11 +81,11 @@ fun FeedbackSettings() {
     var sent by remember { mutableStateOf(false) }
 
     Text(L("Опишіть, що варто покращити, чого бракує або що не працює. Ми читаємо всі звернення та враховуємо їх у планах."),
-        color = c.secondary, fontSize = 13.sp, lineHeight = 17.sp, modifier = Modifier.padding(start = 30.dp, end = 30.dp, top = 12.dp))
+        color = c.secondary, fontSize = 13.sp, lineHeight = 18.sp, modifier = Modifier.padding(start = 30.dp, end = 30.dp, top = 12.dp))
     SettingsGroup(null) {
         Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             Feedback.Kind.entries.forEach { k ->
-                Text(k.title, color = if (kind == k) Color.White else c.text, fontSize = 14.sp, textAlign = TextAlign.Center,
+                Text(k.title, color = if (kind == k) c.onBrand else c.text, fontSize = 14.sp, textAlign = TextAlign.Center,
                     fontWeight = if (kind == k) FontWeight.SemiBold else FontWeight.Normal,
                     modifier = Modifier.weight(1f).clip(Rd.s).background(if (kind == k) c.brand else SolidColor(c.list))
                         .clickable { kind = k; sent = false }.padding(vertical = 9.dp))
@@ -98,7 +98,7 @@ fun FeedbackSettings() {
                     Feedback.Kind.IDEA -> L("Яку функцію додати або що покращити?")
                     Feedback.Kind.BUG -> L("Що сталося, коли та які дії цьому передували?")
                     Feedback.Kind.OTHER -> L("Ваша думка")
-                }, color = c.secondary, fontSize = 16.sp)
+                }, color = c.secondary, fontSize = 16.sp, lineHeight = 22.sp)
                 inner()
             })
         RowDivider()
@@ -112,7 +112,7 @@ fun FeedbackSettings() {
                 runCatching { Feedback.send(kind, text, tech) }
                     .onSuccess { got -> sent = true; text = ""
                         Toast.makeText(ctx, if (got) L("Дякуємо! Повідомлення отримано") else L("Збережено. Надішлемо, щойно з'явиться інтернет"), Toast.LENGTH_LONG).show() }
-                    .onFailure { ua.dvoie.chat.data.Repo.logError("feedback", it); Toast.makeText(ctx, L("Не вдалося надіслати. Спробуйте ще раз трохи згодом"), Toast.LENGTH_LONG).show() }
+                    .onFailure { Toast.makeText(ctx, ua.dvoie.chat.data.human(it, "feedback"), Toast.LENGTH_LONG).show() }
                 busy = false
             }
         }.padding(vertical = 14.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
@@ -150,7 +150,7 @@ fun LicensesSettings() {
         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
             Text(L("Dvoie — відкритий код (GNU AGPL-3.0)"), color = c.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
             Text(if (SOURCE_URL.isNotEmpty()) SOURCE_URL else L("Посилання на код з'явиться тут після публікації репозиторію"),
-                color = c.secondary, fontSize = 13.sp, modifier = if (SOURCE_URL.isNotEmpty()) Modifier.clickable {
+                color = c.secondary, fontSize = 13.sp, lineHeight = 18.sp, modifier = if (SOURCE_URL.isNotEmpty()) Modifier.clickable {
                     runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(SOURCE_URL))) } } else Modifier)
         }
     }
@@ -158,7 +158,7 @@ fun LicensesSettings() {
         licenses.forEachIndexed { i, (name, lic) ->
             Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 9.dp)) {
                 Text(name, color = c.text, fontSize = 15.sp)
-                Text(lic, color = c.secondary, fontSize = 13.sp)
+                Text(lic, color = c.secondary, fontSize = 13.sp, lineHeight = 18.sp)
             }
             if (i < licenses.size - 1) RowDivider()
         }
@@ -196,7 +196,7 @@ fun DeleteAccountDialog(onDismiss: () -> Unit, onDone: () -> Unit) {
                     if (r.isSuccess) onDone()
                     else android.widget.Toast.makeText(ctx, L("Не вдалося зв'язатися із сервером, дані не видалено. Перевірте інтернет і спробуйте ще раз."), android.widget.Toast.LENGTH_LONG).show()
                 }
-            }, enabled = !busy) { Text(L("Видалити"), color = Color(0xFFE5484D), fontWeight = FontWeight.SemiBold) }
+            }, enabled = !busy) { Text(L("Видалити"), color = c.danger, fontWeight = FontWeight.SemiBold) }
         },
         dismissButton = { TextButton(onDismiss, enabled = !busy) { Text(L("Скасувати")) } })
 }

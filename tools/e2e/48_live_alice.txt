@@ -1,0 +1,35 @@
+# «Онлайн», «друкує», галочки через Cloudflare; хто згорнув чи втратив зв'язок — через Firestore. Сторона alice. Запускає cloud.sh
+cloud http://10.0.2.2:8787
+screen on
+expectdirect bob on
+expectseen bob on
+send bob Раз @R
+expectread bob cloud Раз @R
+expect bob Побачив @R
+typingvia bob cloud
+expect bob Друкувала @R
+send bob Згорни @R
+expectseen bob off
+send bob Два @R
+expectread bob google Два @R
+expect bob Повернувся @R
+expectdirect bob on
+beats 2
+livecut
+expectdirect bob off
+send bob Обрізало @R
+expectread bob google Обрізало @R
+expectseen bob on
+expect bob Дивлюсь @R
+typingvia bob google
+expect bob Друкувала знову @R
+liveback
+expectdirect bob on
+send bob Кінець @R
+expectread bob cloud Кінець @R
+# у Firestore лежить стара позначка «друкую»: інша зміна того ж документа не має засвітити її знову
+sleep 4
+typingvia bob cloud
+expect bob Стихло @R
+screen off
+read bob

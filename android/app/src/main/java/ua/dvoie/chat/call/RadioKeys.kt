@@ -85,6 +85,7 @@ object RadioKeys {
     }
 
     fun stop() {
+        Radio.keyStop()   // говорили кнопкою, а її вимкнули: закінчити більше було б нічим
         AudioRoutes.hands = false
         val s = session ?: return
         session = null; talk.reset()
@@ -149,8 +150,7 @@ class TalkKey {
     private var last = -GAP
 
     fun down(now: Long, busy: Boolean): Act? {
-        began = false
-        val a = tap(now, busy) ?: return null
+        val a = tap(now, busy) ?: return null   // той самий жест удруге: утримання, що вже почалось, не забуваємо — інакше відпустили б, а мікрофон писав далі
         downAt = now; began = a == Act.START
         return a
     }
@@ -179,6 +179,8 @@ class Hush(private val pause: Long = 3_000, private val never: Long = 7_000) {
     private var smooth = 0f
     private var voice = -1L
     fun add(level: Float, ms: Long): Boolean {
+        // Перше запитання про гучність завжди дає 0, а далі мікрофон ще «прокидається»: за рівень тиші цього не беремо (31.12.2026)
+        if (level <= 0f || ms < 300) { smooth *= .5f; return if (voice < 0) ms >= never else ms - voice >= pause }
         smooth = if (floor < 0) level else smooth * 0.5f + level * 0.5f
         // тиша — найтихіше з почутого; шум став гучнішим — поріг поволі піднімається за ним
         floor = if (floor < 0 || smooth < floor) smooth else minOf(floor * 1.012f + 0.00002f, smooth)

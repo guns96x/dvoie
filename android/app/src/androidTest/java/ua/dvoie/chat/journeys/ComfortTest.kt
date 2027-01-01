@@ -8,7 +8,7 @@ import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isFocused
-import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -35,6 +35,7 @@ import ua.dvoie.chat.data.Reminders
 import ua.dvoie.chat.data.Repo
 import ua.dvoie.chat.journeys.J.t
 import ua.dvoie.chat.journeys.J.waitDesc
+import ua.dvoie.chat.journeys.J.openOksana
 import ua.dvoie.chat.journeys.J.waitText
 import ua.dvoie.chat.ui.ImageEdit
 import java.io.File
@@ -62,7 +63,7 @@ class ComfortTest {
             ua.dvoie.chat.data.Repo.enterDecoy(); org.junit.Assert.assertNull("під примусом", W.of(ctx, "a_b")); org.junit.Assert.assertFalse("і в самій панелі", W.raw(ctx, W.ALL).exists())
             W.set(ctx, W.ALL, pic(0xFF000000.toInt(), 0xFFFFFFFF.toInt()), 0, 0f); org.junit.Assert.assertNotNull("але діє, як завжди", W.of(ctx, "x")); W.drop(ctx, W.ALL)
             ua.dvoie.chat.data.Repo.leaveDecoy(); org.junit.Assert.assertEquals("справжнє на місці", "a_b", W.of(ctx, "a_b")!!.key); org.junit.Assert.assertTrue(W.raw(ctx, W.ALL).exists())
-            J.launchFake().use { rule.waitText("Оксана").performClick(); rule.waitDesc(t("Розгорнути")); Thread.sleep(1_500); J.shot("wall_chat") }
+            J.launchFake().use { rule.openOksana(); rule.waitDesc(t("Розгорнути")); Thread.sleep(1_500); J.shot("wall_chat") }
             W.drop(ctx, "a_b"); org.junit.Assert.assertEquals(W.ALL, W.of(ctx, "a_b")!!.key)
             val soft = W.soften(pic(0xFF000000.toInt(), 0xFF000000.toInt()), 4); org.junit.Assert.assertTrue("біле розтеклось", (soft.getPixel(soft.width / 2, soft.height / 2) and 255) in 5..250)
         } finally { if (ua.dvoie.chat.data.Repo.inDecoy) ua.dvoie.chat.data.Repo.leaveDecoy(); W.forget(ctx) }
@@ -92,7 +93,7 @@ class ComfortTest {
             runBlocking { Repo.dao.insert(Msg(id, "a_b", false, "file", null, System.currentTimeMillis(), 1, seen = true, fileName = "Відпустка.mp4", fileSize = 60L * 1_048_576, dl = 1, mime = "video/mp4")) }
             try {
                 ua.dvoie.chat.data.Net.testMetered(true); assertEquals(20, ua.dvoie.chat.ui.Prefs.bigLimit.intValue); assertEquals(20L * 1_048_576, Repo.autoLimit())
-                rule.waitText("Оксана").performClick(); rule.waitDesc(say)
+                rule.openOksana(); rule.waitDesc(say)
                 ua.dvoie.chat.data.Net.testMetered(false); assertEquals(Long.MAX_VALUE, Repo.autoLimit())
                 rule.waitUntil(J.WAIT) { rule.onAllNodes(androidx.compose.ui.test.hasContentDescription(say)).fetchSemanticsNodes().isEmpty() }
             } finally { ua.dvoie.chat.data.Net.testMetered(false); runBlocking { Repo.dao.forget(id) } }
@@ -104,7 +105,7 @@ class ComfortTest {
         val got = ArrayList<List<String>>()
         J.launchFake().use { sc ->
             sc.onActivity { a -> a.setContentView(androidx.compose.ui.platform.ComposeView(a).apply { setContent { ua.dvoie.chat.ui.DvoieTheme { ua.dvoie.chat.ui.ChatsDialog("Переслати в…", "", onDismiss = {}) { got += it } } } }) }
-            rule.waitDesc(ua.dvoie.chat.L("Вибрати {0}", "Оксана")).performClick(); rule.waitText(ua.dvoie.chat.L("Надіслати ({0})", 1))
+            rule.waitDesc(ua.dvoie.chat.L("Вибрати: {0}", "Оксана")).performClick(); rule.waitText(ua.dvoie.chat.L("Надіслати ({0})", 1))
             rule.waitText("Мама").performClick(); rule.waitText(ua.dvoie.chat.L("Надіслати ({0})", 2)); Thread.sleep(400); assertTrue("дотик до рядка лише позначає, а не надсилає", got.isEmpty())
             rule.waitText(ua.dvoie.chat.L("Надіслати ({0})", 2)).performClick()
             rule.waitUntil(J.WAIT) { got.isNotEmpty() }; assertEquals(1, got.size); assertEquals(2, got[0].toSet().size); assertTrue("a_b" in got[0])
@@ -117,7 +118,7 @@ class ComfortTest {
 
     /** «Назад» закриває пошук, а чат лишається. Раніше викидало в список чатів. */
     @Test fun backClosesSearchFirst() { J.launchFake().use { sc ->
-        rule.waitText("Оксана").performClick(); rule.waitDesc(t("Розгорнути")).performClick(); rule.waitText(t("Пошук")).performClick()
+        rule.openOksana(); rule.waitDesc(t("Розгорнути")).performClick(); rule.waitText(t("Пошук")).performClick()
         rule.waitUntil(J.WAIT) { rule.onAllNodes(hasSetTextAction() and isFocused()).fetchSemanticsNodes().isNotEmpty() }
         rule.onNode(hasSetTextAction() and isFocused()).performTextInput("хліба"); rule.waitText("1/1")
         sc.onActivity { it.onBackPressedDispatcher.onBackPressed() }
@@ -135,40 +136,66 @@ class ComfortTest {
 
     /** Гортали старе, вийшли й повернулись — чат на тому самому місці. А з'явилось нове — унизу, де його видно. */
     @Test fun chatKeepsPlace() { J.launchFake().use { sc ->
-        rule.waitText("Оксана"); val t0 = System.currentTimeMillis(); runBlocking { for (i in 0..59) Repo.dao.insert(Msg("kp$i", "a_b", i % 2 == 0, "text", "Рядок номер $i", t0 - 60_000 + i * 1000L, 3, seen = true)) }
+        rule.waitText("Оксана"); val kp = "kp" + System.nanoTime() + "_"; val t0 = System.currentTimeMillis(); runBlocking { for (i in 0..59) Repo.dao.insert(Msg("$kp$i", "a_b", i % 2 == 0, "text", "Рядок номер $i", t0 - 60_000 + i * 1000L, 3, seen = true)) }
         try {
-            fun open() { rule.waitText("Оксана").performClick(); rule.waitDesc(t("Розгорнути")) }; fun back() { sc.onActivity { it.onBackPressedDispatcher.onBackPressed() }; rule.waitText("Мама") }
+            fun open() { rule.openOksana(); rule.waitDesc(t("Розгорнути")) }; fun back() { sc.onActivity { it.onBackPressedDispatcher.onBackPressed() }; rule.waitText("Мама") }
             open(); rule.waitText("Рядок номер 59"); repeat(2) { rule.onRoot().performTouchInput { swipe(Offset(centerX, height * .35f), Offset(centerX, height * .75f), 900) }; Thread.sleep(700) }
             rule.waitUntil("прогорнули", J.WAIT) { !has("Рядок номер 59") }; val rows = { (10..59).filter { rule.onAllNodesWithText("Рядок номер $it", substring = true).fetchSemanticsNodes().any { n -> n.boundsInRoot.height > 1f } } }; val seen = rows(); back(); open()
             rule.waitUntil("те саме місце, було $seen", J.WAIT) { rows().let { now -> now.isNotEmpty() && kotlin.math.abs(now.last() - seen.last()) <= 1 } }
-            back(); runBlocking { Repo.dao.insert(Msg("kp60", "a_b", true, "text", "Щойно переслане", System.currentTimeMillis(), 2, seen = true)) }; open(); rule.waitText("Щойно переслане")
-        } finally { runBlocking { for (i in 0..60) Repo.dao.forget("kp$i") } }
+            back(); runBlocking { Repo.dao.insert(Msg("${kp}60", "a_b", true, "text", "Щойно переслане", System.currentTimeMillis(), 2, seen = true)) }; open(); rule.waitText("Щойно переслане")
+        } finally { runBlocking { for (i in 0..60) Repo.dao.forget("$kp$i") } }
+    } }
+
+    /** Повернулись у чат тієї ж миті, поки старий екран ще згасає, а останнє повідомлення — моє: місце те саме, донизу не зриває. */
+    @Test fun chatKeepsPlaceAtOnce() { J.launchFake().use { sc ->
+        rule.waitText("Оксана"); val kq = "kq" + System.nanoTime() + "_"; val t0 = System.currentTimeMillis(); runBlocking { for (i in 0..59) Repo.dao.insert(Msg("$kq$i", "a_b", i % 2 == 1, "text", "Рядок номер $i", t0 - 60_000 + i * 1000L, 3, seen = true)) }
+        try {
+            rule.openOksana(); rule.waitDesc(t("Розгорнути")); rule.waitText("Рядок номер 59"); repeat(2) { rule.onRoot().performTouchInput { swipe(Offset(centerX, height * .35f), Offset(centerX, height * .75f), 900) }; Thread.sleep(700) }
+            rule.waitUntil("прогорнули", J.WAIT) { !has("Рядок номер 59") }; val rows = { (10..59).filter { rule.onAllNodesWithText("Рядок номер $it", substring = true).fetchSemanticsNodes().any { n -> n.boundsInRoot.height > 1f } } }; val seen = rows()
+            val bad = StringBuilder(); fun look(k: String) { rule.waitDesc(t("Розгорнути")); Thread.sleep(1_500); val now = rows(); if (now.isEmpty() || kotlin.math.abs(now.last() - seen.last()) > 1) bad.append("$k: було $seen, стало $now\n") }
+            sc.onActivity { it.onBackPressedDispatcher.onBackPressed() }; rule.waitText("Мама"); rule.waitForIdle(); Thread.sleep(500); sc.onActivity { it.go("chat/a_b") }; look("зачекали")
+            // назад і знову в чат, поки старий екран ще згасає (90 мс): він зникає пізніше, ніж відкрився новий
+            for (gap in listOf(0L, 20L, 50L, 80L)) { ua.dvoie.chat.ui.Spots.clear() /* інакше місце з попереднього разу ховає ваду */; sc.onActivity { it.onBackPressedDispatcher.onBackPressed() }; Thread.sleep(gap); sc.onActivity { it.go("chat/a_b") }; look("за $gap мс") }
+            assertTrue(bad.toString(), bad.isEmpty())
+        } finally { runBlocking { for (i in 0..59) Repo.dao.forget("$kq$i") } }
+    } }
+
+    /** Набрали текст, вийшли й тієї ж миті повернулись — він у полі, а чат і далі вважається відкритим. Згорнули застосунок — чернетка вже в базі: закриють його назовсім, а текст лишиться. */
+    @Test fun draftSurvivesQuickReturn() { J.launchFake("start" to "chat/a_b").use { sc ->
+        rule.waitDesc(t("Розгорнути")); val typed = "чернетка " + System.currentTimeMillis(); fun field() = rule.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().firstOrNull()?.config?.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.EditableText)?.text
+        try {
+            rule.onNode(hasSetTextAction()).performTextInput(typed); rule.waitForIdle(); val bad = StringBuilder()
+            for (gap in listOf(0L, 40L)) { sc.onActivity { it.onBackPressedDispatcher.onBackPressed() }; Thread.sleep(gap); sc.onActivity { it.go("chat/a_b") }; rule.waitDesc(t("Розгорнути")); Thread.sleep(1_500); rule.waitForIdle()
+                if (field() != typed) bad.append("за $gap мс у полі «${field()}»\n"); if (Repo.activeChat != "a_b" || Repo.viewing != "a_b") bad.append("за $gap мс чат наче закрито: ${Repo.activeChat}, ${Repo.viewing}\n") }
+            assertTrue(bad.toString(), bad.isEmpty())
+            sc.moveToState(androidx.lifecycle.Lifecycle.State.CREATED); Thread.sleep(700); assertEquals("згорнули, а чернетки в базі немає", typed, runBlocking { Repo.dao.chat("a_b")?.draft }); sc.moveToState(androidx.lifecycle.Lifecycle.State.RESUMED)
+        } finally { runBlocking { Repo.dao.setDraft("a_b", null) } }
     } }
 
     /** Відповідь на частину повідомлення: виділили слово — і в полі вже цитата, а саме повідомлення — у відповіді. */
     @Test fun quotePart() { J.launchFake().use {
         val id = "q" + System.currentTimeMillis(); kotlinx.coroutines.runBlocking { rule.waitText("Оксана"); Repo.dao.insert(ua.dvoie.chat.data.Msg(id, "a_b", false, "text", "Купи хліба й молока, а сир не треба", System.currentTimeMillis(), 3, seen = true)) }
-        rule.waitText("Оксана").performClick(); rule.waitText("Купи хліба").performClick(); rule.waitText(t("Виділити частину")).performClick()
+        try { rule.openOksana(); rule.waitText("Купи хліба").performClick(); rule.waitText(t("Виділити частину")).performClick()
         val field = androidx.compose.ui.test.SemanticsMatcher("поле, де виділяють") { androidx.compose.ui.semantics.SemanticsActions.SetSelection in it.config && it.config.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.EditableText)?.text?.startsWith("Купи") == true }
         rule.waitUntil("панель із текстом", J.WAIT) { rule.onAllNodes(field).fetchSemanticsNodes().isNotEmpty() }; J.shot("quote_sheet"); rule.onNode(field).assertIsDisplayed()
         rule.onNode(field).performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.SetSelection) { it(5, 10, false) }
         rule.waitText(t("Відповісти на виділене")).performClick()
         rule.waitUntil("цитата в полі", J.WAIT) { rule.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().any { it.config.getOrNull(androidx.compose.ui.semantics.SemanticsProperties.EditableText)?.text?.contains("«хліба»") == true } }
-        J.shot("quote_reply"); kotlinx.coroutines.runBlocking { Repo.dao.forget(id) }
+        J.shot("quote_reply") } finally { kotlinx.coroutines.runBlocking { Repo.dao.forget(id) } }   // інакше «Пошук» знаходив два збіги
     } }
 
     /** Нагадати можна на будь-який день: барабан, а не лише «сьогодні / завтра». */
     @Test fun remindOnAnyDay() {
-        val now = System.currentTimeMillis(); runBlocking { Repo.dao.insert(Msg("CMF1", "a_b", false, "text", "Подзвони лікарю", now, 1, seen = true)) }
+        val now = System.currentTimeMillis(); val id = "CMF$now"; runBlocking { Repo.dao.insert(Msg(id, "a_b", false, "text", "Подзвони лікарю", now, 1, seen = true)) }
         try { J.launchFake().use {
-            rule.waitText("Оксана").performClick(); rule.waitText("Подзвони лікарю")
-            rule.onNodeWithTag("msg:CMF1").performTouchInput { click(Offset(width - 12.dp.toPx(), height / 2f)) }   // збоку від бульбашки — меню
+            rule.openOksana(); rule.waitText("Подзвони лікарю")
+            rule.onNodeWithTag("msg:$id").performTouchInput { click(Offset(width - 12.dp.toPx(), height / 2f)) }   // збоку від бульбашки — меню
             rule.waitText(t("Нагадати")).performScrollTo().performClick(); rule.waitText(t("Інший день і час…")).performClick()
             repeat(2) { rule.onNodeWithContentDescription(t("День")).performTouchInput { down(center); repeat(8) { moveBy(Offset(0f, -18.dp.toPx()), 16) }; advanceEventTime(120); up() }; rule.waitForIdle() }
             J.shot("remind_any"); rule.onAllNodes(hasText(t("Нагадати")))[0].performClick()
-            rule.waitUntil("не записано", J.WAIT) { Reminders.saved(ctx, "m_CMF1") != null }
-            val at = Reminders.saved(ctx, "m_CMF1")!!.getLong("at"); assertTrue("пізніше, ніж завтра: ${(at - now) / 3_600_000} год", at > now + 48 * 3_600_000L)
-        } } finally { Reminders.clear(ctx); runBlocking { Repo.dao.dropHeldBefore(0) }; Unit }
+            rule.waitUntil("не записано", J.WAIT) { Reminders.saved(ctx, "m_$id") != null }
+            val at = Reminders.saved(ctx, "m_$id")!!.getLong("at"); assertTrue("пізніше, ніж завтра: ${(at - now) / 3_600_000} год", at > now + 48 * 3_600_000L)
+        } } finally { Reminders.clear(ctx); runBlocking { Repo.dao.dropHeldBefore(0); Repo.dao.forget(id) }; Unit }
     }
 
     /** Редактор фото: прозоре — на білому, штрих і довгий напис у два рядки — в межах картинки. */

@@ -82,7 +82,13 @@ object Repo {
     /** msgId -> прогрес 0..1 (стиснення, відправка, завантаження) — для відсотків на бульбашці. */
     private val _progress = MutableStateFlow<Map<String, Float>>(emptyMap())
     val progress = _progress.asStateFlow()
-    private fun setProgress(id: String, p: Float?) { _progress.update { if (p == null) it - id else it + (id to p) } }
+    /** Що з цього саме зараз іде мережею, а не стискається: true — відсотки йдуть плавно, false — великими шматками (Firebase, вивантаження). */
+    private val _wire = MutableStateFlow<Map<String, Boolean>>(emptyMap())
+    val wire = _wire.asStateFlow()
+    private fun setProgress(id: String, p: Float?, wire: Boolean? = null) {
+        _progress.update { if (p == null) it - id else it + (id to p) }
+        _wire.update { if (p == null || wire == null) it - id else if (it[id] == wire) it else it + (id to wire) }
+    }
 
     /** chatId -> (вид дії, час): voice | round | photo | file. */
     internal val _activity = MutableStateFlow<Map<String, Pair<String, Long>>>(emptyMap())
@@ -99,6 +105,7 @@ object Repo {
     /** Знімки документів (чат, група, профіль): по кожному — строго по черзі й лише найновіший. */
     private val latest = Latest(scope)
     private var heartbeat: Job? = null
+    private val beat = Beat { android.os.SystemClock.elapsedRealtime() }
     private val dlMutex = Mutex()
 
     private val prefs by lazy { app.getSharedPreferences("app", Context.MODE_PRIVATE) }
@@ -114,7 +121,7 @@ object Repo {
         ProcessLifecycleOwner.get().lifecycle.addObserver(LifecycleEventObserver { _, e ->
             when (e) {
                 Lifecycle.Event.ON_START -> {
-                    foreground = true; ua.dvoie.chat.ui.SoundFx.warm(app, 1_500); Reports.watchMain(true); Reports.flushSoon(); ua.dvoie.chat.ui.AppLock.onForeground(); startHeartbeat()
+                    foreground = true; ua.dvoie.chat.ui.SoundFx.warm(app, 1_500); Reports.watchMain(true); Reports.flushSoon(); ua.dvoie.chat.ui.AppLock.onForeground(); startHeartbeat(); Live.start(); Quality.opened()
                     // мережа Dvoie: з фону Android 12+ службу не запускає — піднімаємо, щойно застосунок відкрили
                     if (ua.dvoie.chat.data.mesh.Mesh.on.value) ua.dvoie.chat.data.mesh.MeshService.start(app)
                     pauseJob?.cancel()
@@ -124,7 +131,7 @@ object Repo {
                     // …і не надіслане (зокрема «!» після слабкого інтернету) пробуємо ще раз саме, без кнопки
                     if (uid != null && Net.online.value && ::db.isInitialized) scope.launch { runCatching { resendUnsent() } }
                 }
-                Lifecycle.Event.ON_STOP -> { foreground = false; Reports.watchMain(false); Metrics.flush(); ua.dvoie.chat.ui.AppLock.onBackground(); heartbeat?.cancel(); setPresence(false); pauseSyncLater() }
+                Lifecycle.Event.ON_STOP -> { foreground = false; Reports.watchMain(false); scope.launch { Quality.closed(); Metrics.flush() }; ua.dvoie.chat.ui.AppLock.onBackground(); goQuiet(); pauseSyncLater() }
                 else -> {}
             }
         })
@@ -266,7 +273,7 @@ object Repo {
         runCatching { androidx.core.app.NotificationManagerCompat.from(app).cancelAll() }
         ua.dvoie.chat.ui.Window.cover(app)
         runCatching { ua.dvoie.chat.media.AudioPlayer.pause() }
-        chatSeen.clear(); ua.dvoie.chat.ui.MediaPrefetch.clear(); ua.dvoie.chat.ui.Spots.clear(); ua.dvoie.chat.ui.Backdrop.changed()
+        chatSeen.clear(); ua.dvoie.chat.ui.MediaPrefetch.clear(); ua.dvoie.chat.ui.Spots.clear(); draftsNow.clear(); ua.dvoie.chat.ui.Backdrop.changed()
         // імена й обличчя контактів у системі: ярлики (довгий дотик по значку, «Поділитися») і канали зі своїм звуком. Повернуться самі з основним кодом
         runCatching { ua.dvoie.chat.ui.Shortcuts.forget(app, pinned = false) }
         runCatching { ua.dvoie.chat.ui.Sounds.forgetChannels(app) }
@@ -343,7 +350,7 @@ object Repo {
         app.cacheDir.listFiles()?.filter { it.name != "image_cache" }?.forEach { runCatching { it.deleteRecursively() } }
         ua.dvoie.chat.ui.MediaPrefetch.clear()
         // і те, що екрани тримають у пам'яті «для першого кадру»: інакше після стирання чи виходу на мить видно колишні чати
-        chatSeen.clear(); ua.dvoie.chat.ui.LastRows.clear(); ua.dvoie.chat.ui.CardPics.clear(); ua.dvoie.chat.ui.Seal.forget(); ua.dvoie.chat.ui.Spots.clear()
+        chatSeen.clear(); ua.dvoie.chat.ui.LastRows.clear(); ua.dvoie.chat.ui.CardPics.clear(); ua.dvoie.chat.ui.Seal.forget(); ua.dvoie.chat.ui.Spots.clear(); draftsNow.clear()
         withContext(Dispatchers.Main) {
             stopPlaying()
             runCatching { coil3.SingletonImageLoader.get(app).memoryCache?.clear() }
@@ -356,6 +363,7 @@ object Repo {
 
     fun logError(where: String, e: Throwable) {
         Log.w(TAG, where, e)
+        if (e is kotlinx.coroutines.CancellationException && e !is kotlinx.coroutines.TimeoutCancellationException) return   // роботу скасовано навмисно (закрили екран, система спинила фонове) — це не помилка
         val key = where + "|" + e.toString().take(120)
         val now = System.currentTimeMillis()
         val prev = lastLogged[key]
@@ -503,8 +511,8 @@ object Repo {
 
     suspend fun requestMusic(chatId: String) = sendControl(chatId, JSONObject().put("k", "npreq"))
 
-    /** «Дотик»: ритм тапів (паузи між ними, мс) — у співрозмовника завібрує так само. */
-    fun sendBuzz(chatId: String, gaps: List<Long>) = scope.launch {
+    /** «Дотик»: ритм тапів (паузи між ними, мс) — у співрозмовника завібрує так само. true — пішло (чи чекає в черзі Firestore). */
+    fun sendBuzz(chatId: String, gaps: List<Long>): kotlinx.coroutines.Deferred<Boolean> = scope.async {
         Metrics.count("buzz")
         sendControl(chatId, JSONObject().put("k", "buzz").put("g", gaps.take(40).joinToString(",")))
     }
@@ -608,7 +616,7 @@ object Repo {
     // ---------------- Профіль ----------------
 
     data class Profile(val uid: String, val name: String, val username: String, val photo: String?, val key: String, val photos: List<String> = emptyList(),
-                       val sig: Map<*, *>? = null, val vc: Int = 0, val keySig: String? = null) {
+                       val sig: Map<*, *>? = null, val vc: Int = 0, val keySig: String? = null, val cloud: Boolean = false) {
         /** Ключ особи Signal, який показує сервер. */
         fun identity(): ByteArray? = (sig?.get("id") as? String)?.let { runCatching { Crypto.b64d(it) }.getOrNull() }
     }
@@ -623,6 +631,7 @@ object Repo {
         get("sig") as? Map<*, *>,
         (getLong("vc") ?: 0L).toInt(),
         getString("keySig"),
+        getBoolean("cf") == true,
     )
 
     suspend fun fetchProfile(u: String, server: Boolean = false): Profile? {
@@ -653,9 +662,16 @@ object Repo {
             if (!req.get().await().exists()) return
             req.delete().await()
             val name = fs.collection("usernames").document(p.username.lowercase())
-            if (!name.get().await().exists()) name.set(mapOf("uid" to u)).await()
+            if (!name.get().await().exists()) claim(name, u)
         }.onFailure { logError("come-back", it) }
     }
+
+    /**
+     * Закріпити вільний нікнейм за собою; false — його щойно зайняв інший. Відповідь сервера губиться дорогою — бібліотека пише вдруге, а змінювати готове ім'я правила
+     * не дають нікому: людина бачила «Сервер відхилив запит», хоча ім'я вже було її. Тож відмову перевіряємо, як у [butDone]: чиє воно.
+     */
+    private suspend fun claim(ref: com.google.firebase.firestore.DocumentReference, me: String): Boolean = try { ref.set(mapOf("uid" to me)).await(); true }
+    catch (e: Exception) { if (!denied(e)) throw e; (ref.get(com.google.firebase.firestore.Source.SERVER).await().getString("uid") ?: throw e) == me }
 
     /** Повертає текст помилки або null, якщо все добре. */
     suspend fun saveProfile(name: String, username: String): String? {
@@ -669,7 +685,7 @@ object Repo {
             val existing = ref.get().await()
             if (existing.exists() && existing.getString("uid") != u) return@withTimeoutOrNull L("Цей нікнейм уже зайнятий")
             val old = fs.collection("users").document(u).get().await().getString("usernameLower")
-            if (!existing.exists()) ref.set(mapOf("uid" to u)).await()
+            if (!existing.exists() && !claim(ref, u)) return@withTimeoutOrNull L("Цей нікнейм уже зайнятий")
             fs.collection("users").document(u).set(
                 mapOf(
                     "name" to name.trim(),
@@ -830,6 +846,10 @@ object Repo {
         return try { deliverOnce(again).also { dao.setStatus(m.id, m.status) } && !Trust.blocked(uid) } finally { onlyTo.remove(m.id); releaseSend(m.id) }
     }
 
+    /** Чернетка, яку ще пишуть у базу: повернулися в чат за мить — вона вже тут (01.01.2027: поле було порожнє, а наступний вихід стирав і запис). */
+    private val draftsNow = java.util.concurrent.ConcurrentHashMap<String, String>()
+    fun keepDraft(chatId: String, text: String) { draftsNow[chatId] = text; scope.launch { try { saveDraft(chatId, draftsNow[chatId] ?: text) } finally { draftsNow.remove(chatId, text) } } }
+    suspend fun draftOf(chatId: String): String? = draftsNow[chatId] ?: dao.chat(chatId)?.draft
     suspend fun saveDraft(chatId: String, text: String) {
         dao.chat(chatId)?.let { if (it.draft.orEmpty() != text) dao.setDraft(chatId, text.ifEmpty { null }) }
     }
@@ -985,6 +1005,7 @@ object Repo {
                     latest.post(chatId) { onChatDoc(chatId, peer, d) }
                     listen()
                 }
+                if (!inDecoy) { Live.watch(synchronized(msgListeners) { peerListeners.keys.toSet() }); Live.start() }
             }
         // Групи — окрема колекція (старі версії застосунку їх не бачать), docs/GROUPS.md
         groupsListener = fs.collection("groups").whereArrayContains("members", me)
@@ -1010,12 +1031,14 @@ object Repo {
     @Synchronized
     fun stopSync() {
         chatsListener?.remove(); chatsListener = null
+        Live.stop(forget = true); fsSeen.clear(); heard.clear(); heardAll = false
         Late.stop(); busySeen.clear()   // інакше, повернувшись за годину, бачили «друкує…» від того, хто писав без нас
         groupsListener?.remove(); groupsListener = null
         ua.dvoie.chat.call.CallManager.stopListening()
         synchronized(msgListeners) {
             msgListeners.values.forEach { it.remove() }; msgListeners.clear()
             peerListeners.values.forEach { it.remove() }; peerListeners.clear()
+            beat.forget()
         }
     }
 
@@ -1024,6 +1047,36 @@ object Repo {
     private class Marks(val dlv: Long, val read: Long, val readAt: Long)
     private val marks = java.util.concurrent.ConcurrentHashMap<String, Marks>()
     internal suspend fun peerMarks(chatId: String, dlv: Long, read: Long, readAt: Long, by: Map<String, Late.Peer>) { Late.marks(chatId, by); marks[chatId] = Marks(dlv, read, readAt); applyMarks(chatId) }
+    private val heard = java.util.concurrent.ConcurrentHashMap<String, Heard>()
+    @Volatile private var heardAll = false
+    private val heardGate = Mutex()
+    /** Те, що йшло через Cloudflare, у Firestore не лежить: пам'ятаємо в журналі, інакше після перезапуску галочки відстали б, а ми писали б своє ще раз. */
+    private suspend fun recall() {
+        if (heardAll) return
+        for (h in dao.held(Live.KEY)) { val j = JSONObject(h.data); val was = Heard(j.optLong("d"), j.optLong("r"), j.optLong("a"))
+            if (h.id.startsWith("live_p_")) heard[h.sender] = was else { acked.merge(h.sender, was.dlv) { a, b -> maxOf(a, b) }; readSent.merge(h.sender, was.read) { a, b -> maxOf(a, b) } } }
+        heardAll = true
+    }
+    private suspend fun remember(who: String, chatId: String, h: Heard) = dao.journal(Held("live_${who}_$chatId", Live.KEY, chatId, System.currentTimeMillis(), JSONObject().put("d", h.dlv).put("r", h.read).put("a", h.at).toString()))
+    /** Співрозмовник каже, докуди отримав і прочитав, — однією з двох доріг. */
+    private suspend fun peerSays(chatId: String, peer: String, dlv: Long, read: Long, at: Long, keep: Boolean) = heardGate.withLock {
+        recall(); val was = heard[chatId]; val n = (was ?: Heard()).plus(dlv, read, at)
+        if (keep && n != was) remember("p", chatId, n)
+        heard[chatId] = n; peerMarks(chatId, n.dlv, n.read, if (n.at > 0) n.at else System.currentTimeMillis(), mapOf(peer to Late.Peer(n.read, n.at)))
+    }
+    /** Позначка від живого зв'язку. true — записали, відправникові можна не класти її у Firestore. */
+    internal suspend fun marksFrom(peer: String, dlv: Long, read: Long, at: Long): Boolean = withFallback(false) {
+        val chatId = chatIdWith(peer); val far = System.currentTimeMillis() + 86_400_000L
+        if (inDecoy || !synced || maxOf(dlv, read, at) > far || dao.chat(chatId) == null) false else { peerSays(chatId, peer, dlv, read, at, keep = true); true }
+    }
+    internal fun busyFrom(peer: String, kind: String?) { if (!inDecoy && uid != null) showBusy(chatIdWith(peer), kind, System.currentTimeMillis(), who = "~") }   // окрема пам'ять: інакше стара позначка з Firestore здавалась би новою
+    /** Сказати співрозмовникові, докуди я отримав і прочитав: він зараз тут — напряму, ні — у Firestore. */
+    private suspend fun tellMarks(chatId: String, upd: Map<String, Any>) {
+        val peer = peerOf(chatId); val dlv = acked[chatId] ?: 0L; val read = readSent[chatId] ?: 0L
+        if (peer != null && Live.mark(peer, dlv, read, upd["readAt.$uid"] as? Long ?: 0L)) { remember("m", chatId, Heard(dlv, read)); return }
+        chatRef(chatId).update(upd).await()
+    }
+    private fun peerOf(chatId: String) = if (Groups.isGroupId(chatId)) null else chatId.split('_').firstOrNull { it != uid }
     private suspend fun applyMarks(chatId: String) {
         marks[chatId]?.let { m ->
             if (m.dlv > 0) dao.markPeerDelivered(chatId, m.dlv)
@@ -1036,8 +1089,8 @@ object Repo {
         if (inDecoy && dao.chat(chatId) == null) return
         ensureChat(chatId, peer) ?: return
         val read = (d.get("read") as? Map<*, *>)?.get(peer) as? Number
-        val at = ((d.get("readAt") as? Map<*, *>)?.get(peer) as? Number)?.toLong(); val readAt = at ?: System.currentTimeMillis()
-        peerMarks(chatId, ((d.get("dlv") as? Map<*, *>)?.get(peer) as? Number)?.toLong() ?: 0L, read?.toLong() ?: 0L, readAt, mapOf(peer to Late.Peer(read?.toLong() ?: 0L, at ?: 0L)))
+        val at = ((d.get("readAt") as? Map<*, *>)?.get(peer) as? Number)?.toLong()
+        peerSays(chatId, peer, ((d.get("dlv") as? Map<*, *>)?.get(peer) as? Number)?.toLong() ?: 0L, read?.toLong() ?: 0L, at ?: 0L, keep = false)
         onLiveField(chatId, peer, d)
         runCatching { onActivityFields(chatId, peer, d) }
         // Що саме робить співрозмовник: друкує / записує голосове / відео / надсилає фото.
@@ -1094,7 +1147,7 @@ object Repo {
                 // По черзі й за часом: правка, реакція чи видалення не мають випереджати саме повідомлення (знімок упорядковано за id, тобто випадково)
                 val fresh = snap?.documentChanges.orEmpty().filter { it.type == DocumentChange.Type.ADDED && !it.document.metadata.hasPendingWrites() }
                     .map { it.document }.sortedBy { it.getTimestamp("ts") }
-                if (fresh.isNotEmpty()) inTurn(chatId) { fresh.forEach { processInbound(chatId, Inbound.of(it), settle = false) } }
+                if (fresh.isNotEmpty()) inTurn(chatId) { fresh.forEach { processInbound(chatId, Inbound.of(it), settle = false, how = "live") } }
             }
     private val turns = java.util.concurrent.ConcurrentHashMap<String, Mutex>()
     /** Обробити у фоні строго в порядку викликів: місце в черзі займаємо ще тут, у потоці слухача. Інакше два знімки поспіль бралися б за замок як випаде. */
@@ -1105,20 +1158,43 @@ object Repo {
     private fun listenPeer(chatId: String, peer: String): ListenerRegistration =
         fs.collection("users").document(peer).addSnapshotListener { d, err ->
             if (err != null) {
-                Log.w(TAG, "peer", err)
+                Log.w(TAG, "peer", err); beat.lost(peer)
                 synchronized(msgListeners) { peerListeners.remove(peer) }
                 relisten("p$peer") { synchronized(msgListeners) { if (chatsListener != null && peer !in peerListeners) peerListeners[peer] = listenPeer(chatId, peer) } }
                 return@addSnapshotListener
             }
             if (d?.metadata?.isFromCache == false) listenFails.remove("p$peer")
-            if (d == null || !d.exists()) return@addSnapshotListener
+            if (d == null || !d.exists()) { if (d != null) beat.heard(peer, false, 0L); return@addSnapshotListener }   // акаунт видалено — не дивиться
             val online = d.getBoolean("online") ?: false
             val last = d.getLong("lastSeen") ?: 0L
             val fresh = online && System.currentTimeMillis() - last < 150_000
-            _presence.update { it + (peer to Presence(fresh, last, away = !online)) }
+            if (d.getBoolean("cf") == true) cloudy += peer else cloudy -= peer
+            fsSeen[peer] = Presence(fresh, last, away = !online) to System.currentTimeMillis(); showPresence(peer)
+            beat.heard(peer, online, last); beatNow()   // щойно відкрив Dvoie — хай одразу бачить, що я тут
             if (fresh) scope.launch { flushWhenOnline(chatId) }
             latest.post("p$peer") { onPeerProfile(chatId, d.toProfile()) }
         }
+
+    /** Хто дістається до Cloudflare: не з'єднаний — отже, не в застосунку. */
+    private val cloudy: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+    /** Що каже про людину її профіль і коли ми це почули. */
+    private val fsSeen = java.util.concurrent.ConcurrentHashMap<String, Pair<Presence, Long>>()
+    /** Стан людини — з двох джерел: живий зв'язок і профіль. Чиє слово новіше, те й на екрані. */
+    internal fun showPresence(peer: String) {
+        val f = fsSeen[peer]; val p = f?.first?.let { if (it.online && !freshMark(it.lastSeen)) it.copy(online = false) else it }; val l = Live.left(peer)
+        val now = when {
+            Live.seen(peer) -> Presence(true, System.currentTimeMillis())
+            l == null -> p ?: return
+            p?.online == true && (p.lastSeen > l.at || f.second > l.heard) -> p
+            else -> Presence(false, maxOf(l.at, p?.lastSeen ?: 0L), away = p?.away ?: true)
+        }
+        _presence.update { it + (peer to now) }
+    }
+    /** Позначка «я тут» діє 150 с: далі це вже не «онлайн», навіть якщо новішого знімка немає. */
+    internal fun freshMark(at: Long, now: Long = System.currentTimeMillis()) = now - at < 150_000
+    /** Чи людина в мережі саме зараз — для «надіслати, коли буде в мережі». */
+    private fun hereNow(peer: String?) = peer != null && (Live.on(peer) || fsSeen[peer]?.first?.let { it.online && freshMark(it.lastSeen) } == true)
+    internal fun cameOnline(peer: String) { if (uid != null) scope.launch { flushWhenOnline(chatIdWith(peer)) } }
 
     /** Викликається і з живого слухача, і з пуша. Повертає true, якщо з'явилось нове повідомлення. */
     private val lastResync = java.util.concurrent.ConcurrentHashMap<String, Long>()
@@ -1133,7 +1209,7 @@ object Repo {
         }
     }
 
-    suspend fun processIncoming(chatId: String, d: DocumentSnapshot): Boolean = processInbound(chatId, Inbound.of(d))
+    suspend fun processIncoming(chatId: String, d: DocumentSnapshot, how: String = "check"): Boolean = processInbound(chatId, Inbound.of(d), how = how)
 
     /** Вхідний конверт: з Firestore або напряму з мережі Dvoie (docs/MESH.md) — далі однаково. */
     internal class Inbound(val id: String, private val data: Map<String, Any?>, val tsMs: Long?,
@@ -1163,7 +1239,7 @@ object Repo {
     }
 
     /** [settle] — дочекатись, поки сервер прибере конверт (пуш: телефон от-от засне). Живому слухачу це лише гальмо. */
-    internal suspend fun processInbound(chatId: String, d: Inbound, settle: Boolean = true): Boolean {
+    internal suspend fun processInbound(chatId: String, d: Inbound, settle: Boolean = true, /** Звідки взявся — для статистики сповіщень; null — від телефона поруч. */ how: String? = null): Boolean {
         val me = uid ?: return false
         val group = Groups.isGroupId(chatId)
         // у групі конверт на кожного учасника: id документа = «<id повідомлення>.<uid отримувача>»
@@ -1175,7 +1251,7 @@ object Repo {
             if (!ua.dvoie.chat.signal.Sig.ready) { InboxWorker.enqueue(app, 15); return false }
         }
         if (!processing.add(d.id)) return false
-        var decrypting = false
+        var decrypting = false; var opened = false
         try {
             val from = d.getString("from") ?: return false
             if (alreadyHere(chatId, msgId, from)) { runCatching { d.delete() }; return false }
@@ -1208,7 +1284,7 @@ object Repo {
                     throw e
                 }
             } else error("not signal")   // старий формат без Signal: усі версії з Play вміють Signal, тож це лише шлях до слабшого захисту
-            val pj = JSONObject(String(plain))
+            opened = true; val pj = JSONObject(String(plain))
             if (pj.has("_id") && pj.optString("_id") != msgId) error(L("Повідомлення підмінено (інший id)"))
             // група: конверт прив'язаний до групи — сервер не перекладе його в іншу
             if (group && pj.optString("_g") != chatId) error("group mismatch")
@@ -1224,8 +1300,9 @@ object Repo {
                 // Відкритий чат — тихий звук і «прочитано»; інакше сповіщення (якщо можна). Група від незнайомого,
                 // поки людина не натиснула «Залишитися», — нічого: ні сповіщення, ні звуку (ревю 05.12)
                 runCatching {
-                    if (open) { if (viewing == chatId) markRead(chatId); ua.dvoie.chat.ui.SoundFx.receive() }
-                    else if (Groups.shouldNotify(chatId)) Notifier.showChat(app, chatId)
+                    if (how != null && foreground) Quality.found(d.tsMs)
+                    if (open) { if (viewing == chatId) markRead(chatId); ua.dvoie.chat.ui.SoundFx.receiveInChat() }
+                    else if (Groups.shouldNotify(chatId)) { val app0 = foreground; if (Notifier.showChat(app, chatId) && how != null && !app0) Quality.shown(d.tsMs, how) }
                 }.onFailure { logError("notify", it) }
             }
             // поки телефон не спить — даємо видаленню дійти; не встигло — піде з черги Firestore, повтор відсіє dao.msg
@@ -1246,7 +1323,7 @@ object Repo {
             if (e is ua.dvoie.chat.signal.Sig.NotSaved || e is android.database.SQLException || e is java.io.IOException) {
                 runCatching { logError("processIncoming_disk", e) }; InboxWorker.enqueue(app, 60); return false
             }
-            logError("processIncoming", e)
+            logError("processIncoming", e); Metrics.tally(if (opened) "apply_fail" else "dec_fail")
             dao.insert(Msg(msgId, chatId, false, "text", L("🔒 Не вдалося розшифрувати повідомлення"),
                 d.tsMs ?: System.currentTimeMillis(), 1, mime = UNREAD,
                 sender = if (group) d.getString("from") else null))
@@ -1269,7 +1346,7 @@ object Repo {
         var docs = col.whereEqualTo("to", me).limit(10).get(server).await().documents
         if (docs.size >= 10) docs = col.whereEqualTo("to", me).limit(500).get(server).await().documents
         var r = false
-        turns.getOrPut(chatId) { Mutex() }.withLock { docs.sortedBy { it.getTimestamp("ts") }.forEach { if (processIncoming(chatId, it)) r = true } }
+        turns.getOrPut(chatId) { Mutex() }.withLock { docs.sortedBy { it.getTimestamp("ts") }.forEach { if (processIncoming(chatId, it, "push")) r = true } }
         // Це саме повідомлення вже обробляє живий слухач чату: дочекаємось його, інакше onMessageReceived завершиться,
         // і телефон приспить застосунок раніше, ніж з'явиться сповіщення
         while (msgId in processing || docs.any { it.id in processing }) kotlinx.coroutines.delay(50)
@@ -1342,7 +1419,7 @@ object Repo {
         if (group && k in Groups.CONTROL) { Groups.onControl(chatId, from, k, j); return false }
         // «oview» у групі не стирає копію автора: її ще не бачили інші учасники
         if (group && k == "meshk") { ua.dvoie.chat.data.mesh.Mesh.onPeerKey(ua.dvoie.chat.data.mesh.Mesh.pair(uid ?: return false, from), j.optString("key"), chatId, from); return false }
-        if (group && k in setOf("clear", "buzz", "npreq", "ttl", "secure", "noai", "back", "oview", "meshk")) return false
+        if (group && k in setOf("clear", "buzz", "npreq", "ttl", "secure", "noai", "back", "oview", "meshk", "wall")) return false
         // від того, кого наскрізно не додавали («привид» або «gop add» ще в дорозі), — тримаємо, а не показуємо (ревю 05.12)
         if (group && Groups.holdIfStranger(chatId, docId, j, from)) return false
         // «писати можуть лише адміни»: звичайне повідомлення від не-адміна не показуємо (як від не-учасника)
@@ -1368,7 +1445,7 @@ object Repo {
                     thumb = media?.optString("th")?.ifEmpty { null },
                     // файл — лише з теки цього чату; GIF і стікер за посиланням — лише з довірених місць
                     remotePath = media?.optString("p")?.ifEmpty { null }?.let { p ->
-                        if (media.optString("k").isEmpty()) image(p) else p.takeIf { it.startsWith((if (group) "gmedia/" else "media/") + "$chatId/") && ".." !in it }
+                        if (media.optString("k").isEmpty()) image(p) else p.takeIf { fileAt(it, chatId, group) }
                     },
                     mediaKey = media?.optString("k")?.ifEmpty { null },
                     // свій стікер (з набору людини) — зашифрований файл, як фото; KLIPY — лише посилання, без ключа
@@ -1445,6 +1522,7 @@ object Repo {
                 withContext(Dispatchers.Main) { ua.dvoie.chat.ui.ChatSafety.applyTtl(chatId, ms) }
                 runCatching { purgeExpired() }
             }
+            "wall" -> j.optJSONObject("w")?.let { SharedWall.on(chatId, from, dao.chat(chatId)?.peerName ?: L("Співрозмовник"), it) }
             "secure" -> withContext(Dispatchers.Main) { ua.dvoie.chat.ui.ChatSafety.applySecure(chatId, j.optBoolean("on")) }
             "noai" -> {}   // заборона ШІ від версій до 2.20: помічника вже немає
             "back" -> BackOnline.onReceived(app, chatId, dao.chat(chatId)?.peerName ?: L("Співрозмовник"), j.optLong("gap"), j.optLong("at"))
@@ -1458,7 +1536,16 @@ object Repo {
             "gwant", "gcan", "gsend", "ghave" -> if (group) scope.launch { Passing.on(chatId, from, k, j) }
             "hq" -> dao.msg(j.optString("target"))?.takeIf { it.chatId == chatId && !it.fromMe && it.lite && (!group || it.sender == from) }?.let {
                 val p = j.optString("p")
-                if (p.startsWith((if (group) "gmedia/" else "media/") + "$chatId/") && ".." !in p) { dao.setHq(it.id, j.toString()); scheduleDownloads(); scope.launch { takeClear() } }
+                if (fileAt(p, chatId, group)) { dao.setHq(it.id, j.toString()); scheduleDownloads(); scope.launch { takeClear() } }
+            }
+            // інтернет є, а до Cloudflare співрозмовник не дістався: просить покласти файл у Firebase — і забирає звідти ([Cloud.lost])
+            "want" -> if (!group) dao.msg(j.optString("target"))?.takeIf { it.chatId == chatId && it.fromMe && !it.deleted }?.let {
+                // стиснуте в нього вже є, не дійшла саме чітка копія: винні її знову, тепер через Firebase
+                if (j.optInt("hq") == 1) { if (Cloud.clearAgain(it)) { dao.setLite(it.id, true); scope.launch { sendClear(); wakeToSend("clear", 15 * 60_000) } } } else scope.launch { Cloud.again(it) }
+            }
+            "have" -> if (!group) dao.msg(j.optString("target"))?.takeIf { it.chatId == chatId && !it.fromMe && !it.deleted && it.localPath == null }?.let {
+                val p = j.optString("p"); val key = j.optString("key")
+                if (fileAt(p, chatId, false) && key.isNotEmpty() && (it.fileHash == null || it.fileHash == j.optString("hs"))) scope.launch { found(it, p, key) }
             }
             // «Коли можемо всі»: відповідь — лише за себе
             "plan" -> dao.msg(j.optString("target"))?.takeIf { it.chatId == chatId }?.let { answerPlan(it.id, from, j.optString("m")) }
@@ -1747,7 +1834,7 @@ object Repo {
                 if (!claimSend(m.id)) continue
                 try {
                     val u = upload(m, watch = true)
-                    if (d !== dao || isGone(m.id, d)) { withFallback(Unit) { st.reference.child(u.path).delete().await(); Unit }; continue }
+                    if (d !== dao || isGone(m.id, d)) { wipe(u.path); continue }
                     dao.setHash(m.id, u.hash)
                     // спершу сигнал у надійну чергу, а тоді «не винні»: навпаки — вбили посередині, і чітке не дійшло б ніколи
                     sendControl(m.chatId, JSONObject().put("k", "hq").put("target", m.id).put("p", u.path).put("key", Crypto.b64e(u.key)).put("mime", m.mime ?: "").put("s", f.length()).put("w", m.width).put("h", m.height).put("hs", u.hash))
@@ -1761,28 +1848,30 @@ object Repo {
     }
 
     /** Чітке чекає на сервері — міняємо ним стиснуте. Поки файл звучить чи показується, не чіпаємо. */
-    private suspend fun takeClear() {
+    private suspend fun takeClear(): Boolean {   // false — зв'язок підвів: робітник спробує ще
+        var ok = true
         val d = dao   // одна база на весь захід — див. [downloadPending]
         for (m in d.waitingClear()) {
-            if (d !== dao) return
+            if (d !== dao) return ok
             if (ua.dvoie.chat.media.AudioPlayer.state.value.id == m.id || ua.dvoie.chat.media.RoundPlayer.isActive(m.id) || !claim(m.id)) continue
             val j = runCatching { JSONObject(m.hq!!) }.getOrNull(); val path = j?.optString("p").orEmpty()
             if ((j?.optLong("s") ?: 0L) > autoLimit()) { synchronized(claimed) { claimed.remove(m.id) }; continue }   // стиснуте вже є — чітке почекає Wi‑Fi
             val enc = File(app.cacheDir, "${m.id}.${System.nanoTime()}.dl")
             try {
                 val mime = j!!.optString("mime").ifEmpty { m.mime }; val out = File(Media.dir(app), "${m.id}.hq.${Media.ext(mime, m.type)}"); val part = File(out.path + ".part")   // guard:same-part один файл качає лише хтось один — claim()
-                st.reference.child(path).getFile(enc).await()
+                if (Cloud.mine(path)) Cloud.get(path, enc) else st.reference.child(path).getFile(enc).await()
                 val sum = Crypto.decryptFile(enc.inputStream(), part.outputStream(), Crypto.b64d(j.getString("key")))
                 if (j.optString("hs").isNotEmpty() && sum != j.optString("hs") || !part.renameTo(out)) { part.delete(); d.setHq(m.id, null); continue }
                 val gone = isGone(m.id, d)
                 val saved = !gone && into(d) { it.setClear(m.id, out.path, mime, out.length(), j.optInt("w", m.width), j.optInt("h", m.height), j.optString("hs").ifEmpty { null }) } > 0
                 // стару копію — трохи згодом: фото може бути саме відкрите на весь екран
                 if (saved) m.localPath?.takeIf { it != out.path }?.let { old -> scope.launch { delay(120_000); File(old).delete() } } else out.delete()
-                if ((saved || gone) && !path.startsWith("gmedia/")) runCatching { st.reference.child(path).delete().orLater(5_000) }
+                if ((saved || gone) && !shared(path)) wipe(path)
             } catch (e: CancellationException) { throw e }
-            catch (e: Exception) { if ((e as? com.google.firebase.storage.StorageException)?.errorCode == com.google.firebase.storage.StorageException.ERROR_OBJECT_NOT_FOUND || j == null) into(d) { it.setHq(m.id, null); 1 } else logError("clear_get", e) }
+            catch (e: Exception) { if (e is CloudGone || (e as? com.google.firebase.storage.StorageException)?.errorCode == com.google.firebase.storage.StorageException.ERROR_OBJECT_NOT_FOUND || j == null) into(d) { it.setHq(m.id, null); 1 } else { ok = false; logError("clear_get", e); if (Cloud.mine(path)) withFallback(Unit) { Cloud.lost(m, clear = true) } } }
             finally { enc.delete(); synchronized(claimed) { claimed.remove(m.id) } }
         }
+        return ok
     }
 
     private class Up(val path: String, val key: ByteArray, val hash: String)
@@ -1802,8 +1891,31 @@ object Repo {
         catch (e: com.google.firebase.storage.StorageException) { throw if (slow.isCompleted) TooSlow() else e }
     }
 
-    /** Зашифрувати файл повідомлення й вивантажити. [watch] — кинути [TooSlow], якщо за 12 с видно, що це надовго. */
-    private suspend fun upload(m: Msg, watch: Boolean): Up {
+    /** Адреса файла з чужого повідомлення: лише з теки цього чату або випадкова на Cloudflare. */
+    internal fun fileAt(p: String, chatId: String, group: Boolean) = Cloud.valid(p, group) || p.startsWith((if (group) "gmedia/" else "media/") + "$chatId/") && ".." !in p
+    /** Один файл на всю групу: отримувач його не стирає. */
+    private fun shared(path: String) = path.startsWith("gmedia/") || path.startsWith("cf/14/")
+    /** Файл у сховищі більше не потрібен. */
+    private suspend fun wipe(path: String) { if (Cloud.mine(path)) Cloud.drop(path) else withFallback(Unit) { st.reference.child(path).delete().orLater(5_000); Unit } }   // не довше: зв'язок зник — черга не має стояти за цим
+
+    /** За 12 с видно, що зв'язок поганий; заразом запам'ятовуємо його швидкість. */
+    private fun crawls(gone: Long, all: Long) = (Net.online.value && Net.crawling(gone, all, 12_000)).also { if (it) Net.sent(maxOf(gone, 20_001), maxOf(12_000L, 12_000L * 20_001 / gone.coerceAtLeast(4_000))) }
+
+    /** Зашифрований файл — через Cloudflare; false — не взяв, кладемо у Firebase. */
+    private suspend fun viaCloud(m: Msg, path: String, enc: File, watch: Boolean, resumed: Boolean, kept: () -> Unit): Boolean = kotlinx.coroutines.coroutineScope {
+        val all = enc.length(); val gone = java.util.concurrent.atomic.AtomicLong(); val t = System.currentTimeMillis()
+        val eye = if (!watch || all < 60_000) null else launch {
+            delay(12_000); if (crawls(gone.get(), all)) throw TooSlow()
+            // усе «віддано», а відповіді немає: байти ще в черзі самого телефона, тож справжньої швидкості звідси не видно
+            if (gone.get() >= all) { delay(6_000); if (crawls(all / 4, all)) throw TooSlow() }
+        }
+        val took = Cloud.put(path, enc, { gone.set(it); setProgress(m.id, it / all.toFloat(), wire = true) }, kept)
+        eye?.cancel(); if (took) { if (resumed) Metrics.tally("upload_resumed") else Net.sent(all, System.currentTimeMillis() - t) }   // продовжене — не весь файл: швидкість вийшла б вигаданою
+        took
+    }
+
+    /** Зашифрувати файл повідомлення й вивантажити. [watch] — кинути [TooSlow], якщо за 12 с видно, що це надовго. [google] — лише у Firebase. */
+    private suspend fun upload(m: Msg, watch: Boolean, google: Boolean = false): Up {
         // Попередню спробу зупинено, але шматок (до 32 МБ), який вона саме слала, ще в дорозі. Продовжити поряд із ним — і в хмарі
         // той шматок опинився б двічі (сценарій 41, 24.12.2026). Він однаково корисний: чекаємо, доки доїде чи обірветься сам
         stopping[m.id]?.let { old -> while (old.isInProgress) delay(50); stopping.remove(m.id, old) }
@@ -1817,7 +1929,11 @@ object Repo {
         // Своя адреса на кожну спробу: перервана чи «завислá» попередня (систему зупинила задачу, слабкий
         // інтернет) не допише й не перезапише файл нової — отримувач не отримає суміш, яку не розшифрувати
         val name = "${m.id}_${System.currentTimeMillis().toString(36)}"
-        val path = half?.path ?: if (Groups.isGroupId(m.chatId)) "gmedia/${m.chatId}/$name" else "media/${m.chatId}/$name"
+        val group = Groups.isGroupId(m.chatId); val inGoogle = if (group) "gmedia/${m.chatId}/$name" else "media/${m.chatId}/$name"
+        // Почате продовжуємо там, де почали; нове — на Cloudflare, якщо туди дістаються всі, кому воно призначене
+        val cloud = !google && if (half != null) Cloud.mine(half.path) else Cloud.takes(m.chatId)
+        val session = half?.session?.takeIf { !Cloud.mine(half.path) }
+        var path = half?.path?.takeIf { Cloud.mine(it) == cloud } ?: if (cloud) Cloud.fresh(group) else inGoogle
         val hash: String; val slow = kotlinx.coroutines.CompletableDeferred<Unit>(); var eye: Job? = null
         var kept = half != null    // почате записано: обірвемось — є з чого продовжити
         var later = false          // …і саме так і сталося: зашифрований файл не чіпаємо
@@ -1834,18 +1950,27 @@ object Repo {
                 throw PermanentSendError("too large: ${enc.length() / 1_048_576} МБ")
             }
             currentCoroutineContext().ensureActive()
-            val ref = st.reference.child(path)
             val expected = enc.length()
+            if (cloud) {
+                val took = try {
+                    viaCloud(m, path, enc, watch && half == null, resumed = half != null) { if (!kept && expected > Halves.WORTH) kept = runCatching { Halves.keep(app, m.id, Halves.Half(path, key, hash, enc, Uri.EMPTY), src) }.isSuccess }
+                } catch (e: TooSlow) { Cloud.drop(path); throw e }
+                catch (e: CancellationException) { later = kept; throw e }
+                catch (e: java.io.IOException) { later = kept; throw e }   // частину вже прийнято, а зв'язок зник: продовжимо звідти ж
+                if (took) { Metrics.timing("upload_${m.type}", System.currentTimeMillis() - t0, mapOf("bytes" to expected, "encMs" to tEnc)); return Up(path, key, hash) }
+                kept = false; path = inGoogle
+            }
+            val ref = st.reference.child(path)
             var gone = 0L; val tUp = System.currentTimeMillis()
-            val task = (if (half != null) ref.putFile(Uri.fromFile(enc), com.google.firebase.storage.StorageMetadata.Builder().build(), half.session) else ref.putFile(Uri.fromFile(enc)))
+            val task = (if (session != null) ref.putFile(Uri.fromFile(enc), com.google.firebase.storage.StorageMetadata.Builder().build(), session) else ref.putFile(Uri.fromFile(enc)))
                 .addOnProgressListener { s ->
-                    gone = s.bytesTransferred; if (s.totalByteCount > 0) setProgress(m.id, s.bytesTransferred / s.totalByteCount.toFloat())
+                    gone = s.bytesTransferred; if (s.totalByteCount > 0) setProgress(m.id, s.bytesTransferred / s.totalByteCount.toFloat(), wire = false)
                     if (!kept && expected > Halves.WORTH) s.uploadSessionUri?.let { kept = true; runCatching { Halves.keep(app, m.id, Halves.Half(path, key, hash, enc, it), src) }.onFailure { kept = false } }
                 }
             // Загубилась лише остання відповідь («terminated the upload session»): файл уже в хмарі цілий, а повтор завершення
             // правила відхиляють (перезапис заборонено). Питаємо сервер, а не вантажимо все наново — так було з кружечками (diag 12.12)
             // Продовжуємо почате — не стежимо: після перерви SDK мовчить, доки не піде перший шматок, і «нуль за 12 с» скасував би сеанс разом з усім, що вже в хмарі
-            eye = if (!watch || half != null || expected < 60_000) null else scope.launch { delay(12_000); if (Net.online.value && Net.crawling(gone, expected, 12_000)) { Net.sent(maxOf(gone, 20_001), maxOf(12_000L, 12_000L * 20_001 / gone.coerceAtLeast(4_000))); slow.complete(Unit); task.cancel() } }
+            eye = if (!watch || session != null || expected < 60_000) null else scope.launch { delay(12_000); if (crawls(gone, expected)) { slow.complete(Unit); task.cancel() } }
             val reported = try { uploaded(task, slow) }
             catch (e: CancellationException) {
                 // pause, а не cancel: скасування стирає почате й на сервері. «Надто повільно» — саме скасували, продовжувати там нічого
@@ -1865,7 +1990,7 @@ object Repo {
                 withFallback(Unit) { ref.delete().await(); Unit }
                 throw java.io.IOException(L("upload truncated: {0} із {1} Б", got, expected))
             }
-            if (half == null) Net.sent(expected, System.currentTimeMillis() - tUp) else Metrics.tally("upload_resumed")   // після продовження час не про весь файл: швидкість вийшла б вигаданою
+            if (session == null) Net.sent(expected, System.currentTimeMillis() - tUp) else Metrics.tally("upload_resumed")   // після продовження час не про весь файл: швидкість вийшла б вигаданою
             // шифрування й вивантаження окремо — видно, що саме гальмує (і з якою швидкістю мережі)
             Metrics.timing("upload_${m.type}", System.currentTimeMillis() - t0, mapOf("bytes" to enc.length(), "encMs" to tEnc))
         } finally {
@@ -1914,7 +2039,7 @@ object Repo {
                     if (needsFile) {
                         val u = upload(m, watch)
                         setProgress(m.id, null)
-                        if (isGone(m.id) || dao.setRemote(m.id, u.path, Crypto.b64e(u.key)) == 0) { withFallback(Unit) { st.reference.child(u.path).delete().await(); Unit }; return false }
+                        if (isGone(m.id) || dao.setRemote(m.id, u.path, Crypto.b64e(u.key)) == 0) { wipe(u.path); return false }
                         dao.setHash(m.id, u.hash)
                         m = m.copy(remotePath = u.path, mediaKey = Crypto.b64e(u.key), fileHash = u.hash)
                     }
@@ -1931,6 +2056,7 @@ object Repo {
             Metrics.tally("out_${m.type}"); Metrics.first("send"); if (m.replyTo != null) Metrics.tally("use_reply"); if (m.once) Metrics.tally("use_once")
             // від «Надіслати» до галочки; те, що чекало мережі чи свого часу, — не про швидкість
             (System.currentTimeMillis() - m.ts).let { if (it < 600_000 && m.sendAt == 0L) Metrics.time("ack_${m.type}", it) }
+            ua.dvoie.chat.call.Radio.delivered(m.id)
             applyMarks(m.chatId)
             scope.launch { flushOut(m.chatId) }
             // поки розсилали решті, людину могли підтвердити — її черга; не з redeliver, щоб не ходити по колу
@@ -2111,7 +2237,7 @@ object Repo {
         onceSec: Int = 0,        // …і зникне за стільки секунд після відкриття (0 — коли закриють)
         mode: Boolean = onceFor(chatId),   // режим чату саме зараз: поки корутина чекає черги, його могли вимкнути
         onLost: () -> Unit = {},           // база не прийняла (скінчилось місце): поле вже порожнє — повернути текст людині
-        keepDraft: Boolean = false,        // надіслали кнопкою, а не з поля: набране там не чіпаємо
+        fromField: Boolean = false,        // саме набране в полі чату: воно й було чернеткою. Решта (відповідь зі сповіщення, кнопки, «Поділитися») недописаного не чіпає
     ) = scope.launch {
         Metrics.count(if (urgent) "send_urgent" else if (openAt > 0) "send_capsule" else if (sendAt != 0L) "send_scheduled" else "send_text")
         val isOnce = once || mode
@@ -2122,11 +2248,11 @@ object Repo {
             withContext(Dispatchers.Main) { onLost(); android.widget.Toast.makeText(app, L("Замало вільного місця на телефоні"), android.widget.Toast.LENGTH_LONG).show() }
             throw e
         }
-        if (!keepDraft) saveDraft(chatId, "")
+        if (fromField) saveDraft(chatId, "")
         ua.dvoie.chat.ui.Shortcuts.used(app, chatId)
         if (sendAt > 0) { scheduleSend(sendAt); return@launch }
         if (sendAt == -1L && Groups.isGroupId(chatId)) { sendOrHold(m); return@launch }
-        if (sendAt == -1L) { if (_presence.value[dao.chat(chatId)?.peerUid]?.online == true) flushWhenOnline(chatId); return@launch }
+        if (sendAt == -1L) { if (hereNow(dao.chat(chatId)?.peerUid)) flushWhenOnline(chatId); return@launch }
         deliver(m)
     }
 
@@ -2139,7 +2265,7 @@ object Repo {
             m.sendAt > 0 -> { Metrics.count("send_scheduled_${m.type}"); scheduleSend(m.sendAt) }
             // «коли буде в мережі» — лише для однієї людини; у групі це чекало б вічно
             m.sendAt == -1L && Groups.isGroupId(m.chatId) -> if (dao.release(m.id, stamp(m.chatId), -1L) == 1) dao.msg(m.id)?.let { dispatchHeld(it) }
-            m.sendAt == -1L -> if (_presence.value[dao.chat(m.chatId)?.peerUid]?.online == true) flushWhenOnline(m.chatId)
+            m.sendAt == -1L -> if (hereNow(dao.chat(m.chatId)?.peerUid)) flushWhenOnline(m.chatId)
             isUpload(m) -> sendNow(m.id)
             else -> deliver(m)
         }
@@ -2180,7 +2306,8 @@ object Repo {
             dao.insert(m)
             sendOrHold(m)
         }
-        if (!said) sendText(chatId, caption!!, replyTo, sendAt = sendAt).join() else if (caption != null && dao.chat(chatId)?.draft?.trim() == caption.trim()) saveDraft(chatId, "")   // поки готували фото, могли написати нове — його не чіпаємо
+        if (!said) sendText(chatId, caption!!, replyTo, sendAt = sendAt).join()
+        if (caption != null && dao.chat(chatId)?.draft?.trim() == caption.trim()) saveDraft(chatId, "")   // поки готували фото, могли написати нове — його не чіпаємо
     }
 
     private suspend fun prepareMedia(chatId: String, uri: Uri, type: String, replyTo: String?, sendAt: Long, once: Boolean): Msg? {
@@ -2281,7 +2408,7 @@ object Repo {
         return when (m.type) {
             "text", "location" -> !m.text.isNullOrEmpty()
             "gif" -> m.remotePath != null
-            "sticker" -> if (m.localPath != null) m.dl == 0 && File(m.localPath).exists() else m.remotePath != null
+            "sticker" -> if (m.localPath != null) m.dl == 0 && File(m.localPath).exists() else m.remotePath?.startsWith("https://") == true && m.mediaKey == null   // свій стікер ще не завантажено — пересилати нічого
             in MEDIA_TYPES -> m.localPath != null && m.dl == 0 && File(m.localPath).exists()
             else -> false
         }
@@ -2290,8 +2417,10 @@ object Repo {
     /**
      * Переслати в інші чати: кожне — нове повідомлення з позначкою «Переслано» (хто автор — не передаємо).
      * Медіа — копія файлу, яка шифрується наново своїм ключем і вивантажується в теку того чату.
+     * [done] — що сказати, коли все справді додано; чогось не вдалося скопіювати (скінчилось місце) — кажемо саме це, а не «Переслано».
      */
-    fun forward(src: List<Msg>, chatIds: List<String>, onceIn: Set<String> = chatIds.filter(::onceFor).toSet()) = scope.launch {
+    fun forward(src: List<Msg>, chatIds: List<String>, onceIn: Set<String> = chatIds.filter(::onceFor).toSet(), done: String? = null) = scope.launch {
+        var lost = 0
         val list = src.filter { canForward(it) }.sortedBy { it.ts }
         Metrics.count("forward")
         for (chatId in chatIds) {
@@ -2299,12 +2428,11 @@ object Repo {
             ua.dvoie.chat.ui.Shortcuts.used(app, chatId)
             list.forEachIndexed { i, s ->
                 val id = uuid()
-                val path = if (s.type !in MEDIA_TYPES || (s.type == "sticker" && s.localPath == null)) null else runCatching {
-                    val f = File(s.localPath!!)
-                    // відео вже стиснуте відправником — «_c» не дає стискати вдруге
-                    val out = File(Media.dir(app), if (s.type == "video") "${id}_c.mp4" else "$id.${f.extension.ifEmpty { "bin" }}")
-                    f.copyTo(out, overwrite = true).path
-                }.onFailure { logError("forward", it) }.getOrNull() ?: return@forEachIndexed
+                // відео вже стиснуте відправником — «_c» не дає стискати вдруге
+                val out = if (s.type !in MEDIA_TYPES || (s.type == "sticker" && s.localPath == null)) null
+                    else File(Media.dir(app), if (s.type == "video") "${id}_c.mp4" else "$id.${File(s.localPath!!).extension.ifEmpty { "bin" }}")
+                val path = if (out == null) null else runCatching { File(s.localPath!!).copyTo(out, overwrite = true).path }
+                    .onFailure { logError("forward", it); out.delete() }.getOrNull() ?: run { lost++; return@forEachIndexed }   // недокопійоване прибираємо: воно й з'їло б останнє місце
                 val once = chatId in onceIn
                 val m = Msg(id, chatId, true, s.type, s.text, base + i, 0,
                     localPath = path, mime = s.mime, width = s.width, height = s.height, durationMs = s.durationMs,
@@ -2315,6 +2443,8 @@ object Repo {
                 sendOrHold(m)
             }
         }
+        val say = if (lost > 0) L("Не вдалося переслати файлів: {0}", lost) else done
+        if (say != null) withContext(Dispatchers.Main) { android.widget.Toast.makeText(app, say, if (lost > 0) android.widget.Toast.LENGTH_LONG else android.widget.Toast.LENGTH_SHORT).show() }
     }
 
     /** Запис про дзвінок у чаті: "v|секунди|1" (відео/голос, тривалість, чи відповіли). */
@@ -2415,7 +2545,7 @@ object Repo {
     }
 
     /** Мережа щойно повернулась ([Net]) — дошлемо все, що чекало. */
-    fun onNetworkBack() { if (::db.isInitialized) scope.launch { runCatching { Groups.payState() }; runCatching { resendUnsent() } } }
+    fun onNetworkBack() { if (::db.isInitialized) scope.launch { runCatching { Groups.payState() }; runCatching { resendUnsent() }; runCatching { Cloud.check() }; runCatching { Cloud.payAgain() }; Live.nudge() } }
 
     private suspend fun resendUnsent() {
         step("owed") { Trust.payOffAll() }
@@ -2483,7 +2613,7 @@ object Repo {
     }
 
     /** Те, що змінює стан в обох: у себе вже зроблено, тож має дійти, навіть якщо процес уб'ють цієї миті чи мережі немає. Решта («бзз», рація) — лише зараз. */
-    private val LASTING = setOf("react", "plan", "hq", "seal", "edit", "del", "clear", "pin", "ttl", "secure", "oview", "played")
+    private val LASTING = setOf("react", "plan", "hq", "want", "have", "seal", "edit", "del", "clear", "pin", "ttl", "secure", "oview", "played", "wall")
     private val outTurns = java.util.concurrent.ConcurrentHashMap<String, Mutex>()
 
     /** Черга [Held.OUT] одного чату — строго по порядку: друга правка не має випередити першу. */
@@ -2551,7 +2681,7 @@ object Repo {
     internal fun about(j: JSONObject): String {
         val k = j.optString("k")
         return "$k|" + when (k) {
-            "gmeta" -> listOf("title", "photo", "ao", "ttl").filter { j.has(it) }.joinToString(",")
+            "gmeta" -> listOf("title", "photo", "ao", "ttl", "wall").filter { j.has(it) }.joinToString(",")
             "gop" -> when (val op = j.optString("op")) { "admin", "unadmin", "owner" -> "role"; "add", "remove" -> "member"; else -> op } + "|" + j.optJSONArray("uids")
             else -> j.optString("target")
         }
@@ -2572,14 +2702,17 @@ object Repo {
     private const val AGAIN = "_again"
     private val lateAt = java.util.concurrent.ConcurrentHashMap<String, Long>(); private val lateN = java.util.concurrent.ConcurrentHashMap<String, Int>()
 
-    private suspend fun sendControl(chatId: String, j: JSONObject) {
+    internal suspend fun control(chatId: String, j: JSONObject) = sendControl(chatId, j)
+    /** true — пішло або чекає в черзі Firestore; false — не вийшло (причина вже в журналі). */
+    private suspend fun sendControl(chatId: String, j: JSONObject): Boolean {
         if (j.optString("k") in LASTING) {
             dao.journal(Held(uuid(), Held.OUT, chatId, System.currentTimeMillis(), j.toString()))
-            flushOut(chatId); return
+            flushOut(chatId); return true
         }
         try { sendPayload(chatId, uuid(), j) } catch (_: java.net.SocketTimeoutException) { /* запис у черзі Firestore — дійде сам */ }
-        catch (e: KeyChanged) { Trust.alert(chatId, e.peer) }
-        catch (e: Exception) { logError("control", e) }
+        catch (e: KeyChanged) { Trust.alert(chatId, e.peer); return false }
+        catch (e: Exception) { logError("control", e); return false }
+        return true
     }
 
     fun react(m: Msg, emoji: String?) = scope.launch {
@@ -2725,7 +2858,7 @@ object Repo {
     /** Кнопка «Повторити»: пробуємо одразу, зокрема й файли, яких раніше не знайшли в хмарі. */
     /** [id] — натиснули саме на цьому: качаємо його за будь-якого інтернету, адже черга великих на мобільному не бере ([autoLimit]). */
     fun retryDownloads(id: String? = null) {
-        changeLost { emptySet() }
+        changeLost { if (id == null) emptySet() else it - id }   // лише той, на якому натиснули
         scheduleDownloads()
         if (id != null) downloadNow(id)
         scope.launch { downloadPending() }
@@ -2778,7 +2911,7 @@ object Repo {
             if (m.remotePath == null || m.mediaKey == null || !claim(id)) continue   // саме його вже качає [downloadNow]
             if (!downloadClaimed(m, m.remotePath, m.mediaKey, d)) ok = false
         }
-        takeClear()
+        if (!takeClear()) ok = false
         // Великі, що чекають на Wi‑Fi: розбудить сама система, навіть якщо застосунок закрито
         if (autoLimit() != Long.MAX_VALUE && dao.wanted().any { it.fileSize > autoLimit() && it.id !in _lostMedia.value }) WorkManager.getInstance(app).enqueueUniqueWork("media_wifi", ExistingWorkPolicy.KEEP,
             OneTimeWorkRequestBuilder<DownloadWorker>().setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.UNMETERED).build()).build())
@@ -2810,9 +2943,9 @@ object Repo {
         changeLost { it - m.id }; dao.setDl(m.id, 1); scheduleDownloads(); downloadPending()
     }
     /** Вивантажити свій примірник файла для іншого учасника: адреса, ключ, відбиток. Саме повідомлення не чіпаємо. */
-    internal suspend fun reupload(m: Msg): Triple<String, String, String>? = try {
-        val u = upload(m, watch = false)
-        if (m.fileHash != null && u.hash != m.fileHash) { runCatching { st.reference.child(u.path).delete().await() }; null } else Triple(u.path, Crypto.b64e(u.key), u.hash)
+    internal suspend fun reupload(m: Msg, google: Boolean = false): Triple<String, String, String>? = try {
+        val u = upload(m, watch = false, google = google)
+        if (m.fileHash != null && u.hash != m.fileHash) { wipe(u.path); null } else Triple(u.path, Crypto.b64e(u.key), u.hash)
     } catch (e: CancellationException) { throw e } catch (e: Exception) { logError("passing", e); null } finally { setProgress(m.id, null) }
     /** «Спробувати ще раз» на файлі, якого на сервері вже немає: питаємо в групі. */
     fun askFile(id: String) = scope.launch { dao.msg(id)?.let { Passing.ask(it, again = true) } }
@@ -2829,13 +2962,18 @@ object Repo {
     /** Людина чекає саме на цей файл: качаємо одразу, поруч із чергою, а не після неї. */
     fun downloadNow(id: String) = scope.launch {
         val d = dao; val m = d.msg(id) ?: return@launch
-        if (m.localPath != null && m.dl == 0 || !claim(id)) return@launch
+        if (m.localPath?.let { File(it).exists() } == true && m.dl == 0 || !claim(id)) return@launch
         val path = m.remotePath; val key = m.mediaKey
         if (path == null || key == null) { synchronized(claimed) { claimed.remove(id) }; return@launch }
         changeLost { it - id }
         st.maxDownloadRetryTimeMillis = 60_000L
-        downloadClaimed(m, path, key, d)
+        val since = android.os.SystemClock.elapsedRealtime()
+        // чекали помітно довго — легкий відгук, що вже є; кілька поспіль — один раз
+        if (downloadClaimed(m, path, key, d)) android.os.SystemClock.elapsedRealtime().let { now ->
+            if (now - since > 2_500 && now - lastReady > 800 && foreground && dao.msg(id)?.localPath != null) { lastReady = now; ua.dvoie.chat.ui.Haptic.quick(app, soft = true) }
+        }
     }
+    @Volatile private var lastReady = 0L
 
     private suspend fun downloadOne(m: Msg, path: String, key: String, d: MsgDao): Boolean {
         // Поки ми бралися за файл, його міг докачати інший шлях (дотик, пуш, черга) — із сервера він уже стертий, і повтор позначив би
@@ -2843,22 +2981,25 @@ object Repo {
         val now = d.msg(m.id) ?: return true
         if (now.deleted || now.dl == 0 && now.localPath?.let { File(it).exists() } == true) return true
         if (heal(now, d)) return true
-        val ref = st.reference.child(path)
         app.cacheDir.listFiles { f -> f.name.startsWith("${m.id}.") && f.name.endsWith(".dl") }?.forEach { it.delete() }
         // Окреме ім'я на кожну спробу: перервана передача не допише в файл наступної
         val enc = File(app.cacheDir, "${m.id}.${System.nanoTime()}.dl")
         val out = File(Media.dir(app), "${m.id}.${Media.ext(m.mime, m.type)}")
         val part = File(out.path + ".part")   // guard:same-part один файл качає лише хтось один — claim()
         return try {
-            d.setDl(m.id, 2)
-            val task = ref.getFile(enc)
-                .addOnProgressListener { s -> if (s.totalByteCount > 0) setProgress(m.id, s.bytesTransferred / s.totalByteCount.toFloat()) }
-            try { task.await() } catch (e: CancellationException) { task.cancel(); throw e }
-            catch (e: com.google.firebase.storage.StorageException) {
-                // «немає прав» на свій же чат — найчастіше застарілий вхід: оновлюємо токен і пробуємо ще раз
-                if (e.errorCode != com.google.firebase.storage.StorageException.ERROR_NOT_AUTHORIZED && e.errorCode != com.google.firebase.storage.StorageException.ERROR_NOT_AUTHENTICATED) throw e
-                kotlinx.coroutines.withTimeoutOrNull(10_000) { auth.currentUser?.getIdToken(true)?.await() }
-                ref.getFile(enc).await()
+            d.setDl(m.id, 2); val began = android.os.SystemClock.elapsedRealtime()
+            if (Cloud.mine(path)) Cloud.get(path, enc) { got, all -> if (all > 0) setProgress(m.id, got / all.toFloat(), wire = true) }
+            else {
+                val ref = st.reference.child(path)
+                val task = ref.getFile(enc)
+                    .addOnProgressListener { s -> if (s.totalByteCount > 0) setProgress(m.id, s.bytesTransferred / s.totalByteCount.toFloat(), wire = true) }
+                try { task.await() } catch (e: CancellationException) { task.cancel(); throw e }
+                catch (e: com.google.firebase.storage.StorageException) {
+                    // «немає прав» на свій же чат — найчастіше застарілий вхід: оновлюємо токен і пробуємо ще раз
+                    if (e.errorCode != com.google.firebase.storage.StorageException.ERROR_NOT_AUTHORIZED && e.errorCode != com.google.firebase.storage.StorageException.ERROR_NOT_AUTHENTICATED) throw e
+                    kotlinx.coroutines.withTimeoutOrNull(10_000) { auth.currentUser?.getIdToken(true)?.await() }
+                    ref.getFile(enc).await()
+                }
             }
             setProgress(m.id, null)
             part.parentFile?.mkdirs()   // теку медіа могли стерти, поки файл качався
@@ -2869,10 +3010,10 @@ object Repo {
             Passing.done(m.id)
             val gone = withFallback(false) { isGone(m.id, d) }   // тим часом видалили
             val saved = !gone && into(d) { it.setLocal(m.id, out.path) } > 0
-            if (saved) Metrics.tally("got_${m.type}") else out.delete()
+            if (saved) { Metrics.tally("got_${m.type}"); Metrics.time("down_${m.type}", android.os.SystemClock.elapsedRealtime() - began) } else out.delete()
             // у групі файл потрібен іншим учасникам — його прибере щоденне прибирання на сервері
             // …а своє (відновили з копії) ще може чекати адресат: стирає лише той, кому надіслано. І лише коли файл уже тут або нікому не потрібен
-            if ((saved || gone) && !m.fromMe && !path.startsWith("gmedia/")) runCatching { ref.delete().orLater(5_000) }   // не довше: зв'язок зник — черга не має стояти за цим
+            if ((saved || gone) && !m.fromMe && !shared(path)) wipe(path)
             true
         } catch (e: CancellationException) {
             withContext(NonCancellable) { setProgress(m.id, null); into(d) { it.setDl(m.id, 1); 1 } }
@@ -2881,16 +3022,18 @@ object Repo {
             setProgress(m.id, null)
             val code = (e as? com.google.firebase.storage.StorageException)?.errorCode
             // із групи вийшли чи вилучили — її файлів уже не віддадуть ніколи: це «недоступно», а не «спробуємо ще»
-            val gone = code == com.google.firebase.storage.StorageException.ERROR_OBJECT_NOT_FOUND ||
+            val gone = e is CloudGone || code == com.google.firebase.storage.StorageException.ERROR_OBJECT_NOT_FOUND ||
                 code == com.google.firebase.storage.StorageException.ERROR_NOT_AUTHORIZED && Groups.isGroupId(m.chatId) && !Groups.active(withFallback<Chat?>(null) { d.chat(m.chatId) })
             // Кожна спроба качає у власний файл, тож поганий тег означає, що зіпсована копія в хмарі
             val broken = e is javax.crypto.AEADBadTagException
+            Metrics.tally(if (gone) "down_gone" else if (broken) "down_broken" else "down_fail")
             when {
                 gone -> logError("download_missing", e)
                 broken -> logError("download_corrupt", java.io.IOException(L("{0}: {1} із {2} Б", m.type, enc.length(), m.fileSize), e))
                 else -> logError("download", e)
             }
             if (gone || broken) { changeLost { it + m.id }; scope.launch { Passing.ask(m) } }
+            else if (Cloud.mine(path)) scope.launch { Cloud.lost(m) }
             into(d) { it.setDl(m.id, 3); 1 }
             gone || broken   // такий файл не є причиною повторювати всю чергу
         } finally {
@@ -2917,7 +3060,7 @@ object Repo {
             val up = dao.lastIncomingTs(chatId)?.coerceAtLeast(ts) ?: ts
             if ((acked[chatId] ?: 0L) >= up) return@launch
             acked[chatId] = up
-            runCatching { chatRef(chatId).update("dlv.$me", up).await() }
+            runCatching { tellMarks(chatId, mapOf("dlv.$me" to up)) }
         }
     }
 
@@ -2933,7 +3076,7 @@ object Repo {
         readSent[chatId] = ts
         val upd = mutableMapOf<String, Any>("read.$me" to ts, "readAt.$me" to System.currentTimeMillis())
         if ((acked[chatId] ?: 0L) < ts) { upd["dlv.$me"] = ts; acked[chatId] = ts }
-        runCatching { chatRef(chatId).update(upd).await() }.onFailure { readSent.remove(chatId) }
+        runCatching { tellMarks(chatId, upd) }.onFailure { readSent.remove(chatId) }
     }
 
     /** Співрозмовник точно не в застосунку: «друкує…» ніхто не побачить, а кожна позначка — платний запис і читання. Група — не знаємо. */
@@ -2950,6 +3093,7 @@ object Repo {
         if (peerAway(chatId)) return
         if (now - lastTypingSent < 4000) return   // показ у співрозмовника — 6 с після позначки
         lastTypingSent = now
+        peerOf(chatId)?.let { if (Live.on(it) && Live.act(it, null)) return }
         chatRef(chatId).update("typing.$me", now)
     }
 
@@ -2961,28 +3105,46 @@ object Repo {
         if (peerAway(chatId)) return
         if (now - lastActSent < 4000) return
         lastActSent = now
+        peerOf(chatId)?.let { if (Live.on(it) && Live.act(it, kind)) return }
         chatRef(chatId).update("act.$me", mapOf("k" to kind, "t" to now))
     }
 
+    /** У профілі зараз написано «онлайн» (після перезапуску не знаємо — вважаємо, що так). */
+    @Volatile private var shown = true
+    internal var presenceWrites = 0   // для наскрізних перевірок
     private fun setPresence(online: Boolean) {
         val me = uid ?: return
         if (!profileReady) return
+        shown = online; if (ua.dvoie.chat.BuildConfig.DEBUG) presenceWrites++
         fs.collection("users").document(me)
             .update(mapOf("online" to online, "lastSeen" to System.currentTimeMillis()))
             .addOnSuccessListener { Net.proof() }   // сервер прийняв — зв'язок точно є (для плашки «Немає мережі»)
     }
 
-    private fun startHeartbeat() {
+    /** З екрана пішли: тим, хто дивиться, кажемо одразу. */
+    internal fun goQuiet() { heartbeat?.cancel(); Live.stop(); if (shown) setPresence(false) }
+
+    internal fun startHeartbeat() {
         heartbeat?.cancel()
+        beat.opened()
         heartbeat = scope.launch {
+            var n = 0
             while (isActive) {
-                setPresence(true)
-                BackOnline.onLink(app)
-                // «онлайн» вважається свіжим 150 с (і в старих версіях) — 2 хв удвічі менше записів, ніж щохвилини
-                delay(120_000)
+                beatNow()
+                if (n++ % 12 == 0) BackOnline.onLink(app)   // раз на 2 хв
+                delay(10_000)
             }
         }
     }
+
+    /** «Онлайн» — лише коли є кому дивитись ([Beat]). Під примусом чи без слухачів не знаємо, хто дивиться, — тоді щодві хвилини, як раніше. */
+    internal fun beatNow() {
+        if (!foreground || uid == null || !profileReady || Live.soon) return   // ще не ввійшли — перший запис піде, щойно профіль буде готовий
+        val watch = if (inDecoy || !synced) null else synchronized(msgListeners) { peerListeners.keys.toSet() }
+        if (beat.due(watch, if (Live.up) Beat.Hub(Live::on) { it in cloudy } else null, loud = !Live.up && Cloud.live && watch?.any { it in cloudy } == true)) setPresence(true)
+    }
+    /** Живий зв'язок зник надовго: хто нас там бачив, має побачити в профілі — і навпаки. */
+    internal fun beatAgain() { beat.opened(); beatNow() }
 
     internal suspend fun ensureKeyPublished() {
         val me = uid ?: return
@@ -3001,7 +3163,10 @@ object Repo {
         if (p.vc != ua.dvoie.chat.BuildConfig.VERSION_CODE) runCatching {
             fs.collection("users").document(me).update("vc", ua.dvoie.chat.BuildConfig.VERSION_CODE).await()
         }
+        scope.launch { Cloud.check(); runCatching { Cloud.payAgain() } }
     }
+    /** Чи дістаюсь я до файлів на Cloudflare: від цього залежить, куди мені їх кладуть ([Cloud]). */
+    internal suspend fun tellCloud(ok: Boolean): Boolean { val me = uid ?: return false; return withFallback(false) { fs.collection("users").document(me).update("cf", ok).orLater(8_000) } }
 
     /**
      * Мої публічні ключі для профілю: X25519 (дзвінки, геопозиція, нотатки), його підпис ключем особи Signal (без підпису сервер міг би

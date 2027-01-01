@@ -6,7 +6,7 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
-import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -38,9 +38,10 @@ class LookTest {
             val name = "${s}_${r.replace('/', '-')}"
             val extra = if (r.startsWith("@")) arrayOf<Pair<String, Any>>("screen" to r.drop(1), "skin" to s) else arrayOf<Pair<String, Any>>("skin" to s, "start" to r)
             runCatching {
-                J.launchFake(*extra).use {
-                    settle(r)
-                    fun snap() = InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot().copy(Bitmap.Config.ARGB_8888, false)
+                J.launchFake(*extra).use { sc ->
+                    settle(r); if (!drawn(sc)) out.appendText("$cfg $name: ЗБІЙ кадр не намалювався за 15 с\n")
+                    // під навантаженням емулятор інколи знімка не віддає (null) — питаємо ще раз, а не губимо екран
+                    fun snap() = (1..5).firstNotNullOf { InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot() ?: null.also { Thread.sleep(700) } }.copy(Bitmap.Config.ARGB_8888, false)
                     val bmp = snap()
                     File(dir, "$name.jpg").outputStream().use { o -> Bitmap.createScaledBitmap(bmp, bmp.width / 2, bmp.height / 2, true).compress(Bitmap.CompressFormat.JPEG, 80, o) }
                     audit(::snap).distinct().forEach { x -> out.appendText("$cfg $name: $x\n") }
@@ -58,13 +59,21 @@ class LookTest {
         repeat(12) { val now = seen(); if (now.isNotEmpty() && now == was) { tick(300); return }; was = now; tick(350) }
     }
 
+    /** Кадр із тим, що вже скомпоновано, справді на дисплеї: вперше «Теми й кольори» малювались на емуляторі секунди, і на знімку лишався попередній екран (30.12.2026). */
+    private fun drawn(sc: androidx.test.core.app.ActivityScenario<*>): Boolean {
+        if (android.os.Build.VERSION.SDK_INT < 29) { Thread.sleep(1500); return true }
+        val done = java.util.concurrent.CountDownLatch(1)
+        sc.onActivity { a -> a.window.decorView.let { v -> v.viewTreeObserver.registerFrameCommitCallback { done.countDown() }; v.invalidate() } }
+        return done.await(15, java.util.concurrent.TimeUnit.SECONDS)
+    }
+
     private fun audit(snap: () -> Bitmap): List<String> {
         val bad = ArrayList<String>()
         val any = SemanticsMatcher("усе") { true }
         // екран ще міг рухатись: рахуємо лише те, що стоїть на місці, і за двома знімками
         val lies = Overlap.find(rule); val a = snap(); val nodes = rule.onAllNodes(any, useUnmergedTree = true).fetchSemanticsNodes(atLeastOneRootRequired = false); Thread.sleep(700)
         val z = snap(); val still = rule.onAllNodes(any, useUnmergedTree = true).fetchSemanticsNodes(atLeastOneRootRequired = false).associate { it.id to it.boundsInWindow }
-        bad += lies.filter { it in Overlap.find(rule) }
+        bad += lies.filter { it in Overlap.find(rule) }; bad += Overlap.torn(rule)
         for (n in nodes) {
             if (still[n.id] != n.boundsInWindow) continue
             val b = n.boundsInWindow

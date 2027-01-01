@@ -126,6 +126,7 @@ object Rtc {
         val list = got ?: fallback
         hasTurn = turnIn(list)
         iceCache = System.currentTimeMillis() to list   // без TURN — лише на 90 с (див. вище)
+        if (!hasTurn) freshenIce()   // дзвінок не чекає, а перелік докачуємо поруч: передзвонять — ретранслятор уже буде (31.12.2026)
         if (!hasTurn) Repo.logError("ice", ua.dvoie.chat.data.Tech(L("немає TURN-ретранслятора: ") + (if (got == null) L("сервер не відповів") else L("сервер віддав лише STUN"))))
         list
     }
@@ -135,7 +136,7 @@ object Rtc {
         runCatching {
             val user = com.google.firebase.auth.FirebaseAuth.getInstance().currentUser ?: return@runCatching fallback
             val token = user.getIdToken(false).await().token
-            val c = URL("https://europe-central2-dvoie-chat-1611.cloudfunctions.net/iceServers").openConnection() as HttpURLConnection
+            val c = URL("${ua.dvoie.chat.DvoieApp.functions}/iceServers").openConnection() as HttpURLConnection
             c.connectTimeout = 4000; c.readTimeout = 5000
             c.setRequestProperty("Authorization", "Bearer $token")
             val arr = JSONObject(c.inputStream.bufferedReader().use { it.readText() }).getJSONArray("iceServers")
@@ -328,7 +329,7 @@ class CallSession(
                                 startedAt.value = System.currentTimeMillis()
                                 CallTones.stop()
                                 runCatching { CallTones.connected() }
-                                ua.dvoie.chat.data.Metrics.count(if (video) "call_video_ok" else "call_audio_ok"); ua.dvoie.chat.data.Metrics.first("call")
+                                ua.dvoie.chat.data.Metrics.count(if (video) "call_video_ok" else "call_audio_ok"); ua.dvoie.chat.data.Metrics.first("call"); listen()
                                 if (talkFrom > 0) ua.dvoie.chat.data.Metrics.time("call_connect", android.os.SystemClock.elapsedRealtime() - talkFrom)
                             }
                         }
@@ -688,6 +689,11 @@ class CallSession(
     fun toggleSpeaker() { speaker.value = !speaker.value; applySpeaker(speaker.value) }
     fun switchCamera() { (capturer as? CameraVideoCapturer)?.switchCamera(null); frontCamera.value = !frontCamera.value }
 
+    /** Раз на чотири секунди питаємо WebRTC, як чути (рідше — і кінець розмови, саме коли зв'язок падає, у звіт не потрапляв). Під тим самим замком, що й dispose(): звернення до знищеного з'єднання валить застосунок. */
+    private val quality = ua.dvoie.chat.data.CallQuality()
+    private fun listen() { if (ua.dvoie.chat.data.Metrics.enabled.value) scope.launch { while (phase.value == Phase.Active) { delay(4_000); synchronized(micGate) {
+        if (!ending.get() && ua.dvoie.chat.data.Metrics.enabled.value) runCatching { pc?.getStats { r -> quality.take(r.statsMap.values.map { Triple(it.id, it.type, it.members) }) } } } } } }
+
     /** Завершити дзвінок (reason: hangup, declined, busy, timeout, lost, failed, remote). */
     private val ending = java.util.concurrent.atomic.AtomicBoolean(false)
 
@@ -702,7 +708,7 @@ class CallSession(
             val wasActive = phase.value == Phase.Active
             val duration = if (startedAt.value > 0) System.currentTimeMillis() - startedAt.value else 0L
             phase.value = Phase.Ended
-            if (wasActive) { ua.dvoie.chat.data.Metrics.tally("call_min", duration / 60_000 + 1); if (reason == "lost") ua.dvoie.chat.data.Metrics.tally("call_lost") }
+            if (wasActive) { ua.dvoie.chat.data.Metrics.tally("call_min", duration / 60_000 + 1); if (reason == "lost") ua.dvoie.chat.data.Metrics.tally("call_lost"); quality.report() }
             ringTimeout?.cancel(); disconnectJob?.cancel(); connectTimeout?.cancel(); videoWait?.cancel()
             CallTones.stop()
             // короткий сигнал: «зайнято» або «завершено» (у тому ж пристрої, де йшла розмова)

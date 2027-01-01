@@ -51,6 +51,8 @@ object Albums {
 
         /** Фото альбому від найдавнішого; null — звичайне повідомлення. */
         fun album(m: Msg): List<Msg>? = albums[m.id]
+        /** Альбом, у якому лежить це фото (будь-яке, не лише перше). */
+        fun albumOf(id: String): List<Msg>? = albums[rowId(id)]
         fun rowId(id: String): String = lead[id] ?: id
         fun indexOf(id: String): Int { val r = rowId(id); return items.indexOfFirst { it.id == r } }
         fun members(from: Int, to: Int): List<Msg> = items.subList(from, to).flatMap { albums[it.id] ?: listOf(it) }

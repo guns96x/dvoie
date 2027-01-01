@@ -82,6 +82,7 @@ fun MediaViewer(nav: NavController, msgId: String) {
         val m = Repo.dao.msg(msgId)
         value = if (m == null) emptyList() else Repo.dao.mediaOf(m.chatId).filter { it.openAt <= System.currentTimeMillis() }.ifEmpty { listOf(m) }
     }
+    NightBars()
     val items = list ?: return Box(Modifier.fillMaxSize().background(Color.Black)) {}
     if (items.isEmpty()) { LaunchedEffect(Unit) { nav.back() }; return }
     // «Заборонити скріншоти» в цьому чаті діє й у переглядачі його фото (екран чату тут уже закритий і прапорець знято)
@@ -140,7 +141,7 @@ fun MediaViewer(nav: NavController, msgId: String) {
             val m = items[page]
             val path = m.localPath ?: return@HorizontalPager
             if (m.type == "video") {
-                if (pager.currentPage == page) { LaunchedEffect(m.id) { if (!m.fromMe) Repo.markPlayed(m.id) }; VideoPage(path) }
+                if (pager.currentPage == page) VideoPage(path) { if (!m.fromMe) Repo.markPlayed(m.id) }
                 else AsyncImage(File(path), null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
             } else {
                 val z = rememberZoom(path)
@@ -162,7 +163,7 @@ fun MediaViewer(nav: NavController, msgId: String) {
                     val group = remember(chat?.members) { chat?.takeIf { it.isGroup }?.let { ua.dvoie.chat.data.Groups.members(it) } }
                     Text(if (cur == null) "" else if (cur.fromMe) L("Ви") else if (chat?.isGroup == true) memberName(group?.firstOrNull { it.uid == cur.sender }) else chat?.peerName.orEmpty(),
                         color = Color.White, fontSize = 16.sp, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-                    if (cur != null) Text("${dayLabel(cur.ts)}, ${timeOf(cur.ts)}", color = Color.White.copy(alpha = 0.7f), fontSize = 13.sp)
+                    if (cur != null) Text("${dayLabel(cur.ts)}, ${timeOf(cur.ts)}", color = Color.White.copy(alpha = 0.7f), fontSize = 13.sp, lineHeight = 18.sp)
                 }
                 if (cur?.type == "image" && cur.localPath != null) IconButton({ editSrc = cur }) { Icon(Lu.Pencil, L("Редагувати"), tint = Color.White) }
                 // дотик — показати в чаті, потримати — одразу відповісти на це фото
@@ -203,7 +204,7 @@ internal fun videoRatio(path: String): Float = runCatching {
  * велика ▶/⏸, подвійний тап зліва/справа — ±10 с. Системний MediaController губився під жестами перегляду.
  */
 @androidx.compose.runtime.Composable
-private fun VideoPage(path: String) {
+private fun VideoPage(path: String, onSeen: () -> Unit) {
     var vv by remember { mutableStateOf<VideoView?>(null) }
     var pos by remember { androidx.compose.runtime.mutableIntStateOf(0) }
     var dur by remember { androidx.compose.runtime.mutableIntStateOf(0) }
@@ -211,7 +212,13 @@ private fun VideoPage(path: String) {
     var drag by remember { mutableStateOf<Float?>(null) }
     var controls by remember { mutableStateOf(true) }
     var hint by remember { mutableStateOf<String?>(null) }
-    var rendering by remember { mutableStateOf(false) }
+    var rendering by remember { mutableStateOf(false) }; var failed by remember { mutableStateOf(false) }; var again by remember { androidx.compose.runtime.mutableIntStateOf(0) }
+    val view = androidx.compose.ui.platform.LocalView.current
+    // «переглянуто» — коли людина справді побачила кадр: гортання повз чи зіпсований файл не рахуються (Astra, 30.12)
+    val seen = rendering || pos > 300; LaunchedEffect(seen) { if (seen) onSeen() }
+    var slow by remember { mutableStateOf(false) }; LaunchedEffect(seen, again) { slow = false; if (!seen) { kotlinx.coroutines.delay(500); slow = true } }
+    var opened by remember { mutableStateOf(false) }
+    val waiting = slow && !seen && !failed && (playing || !opened)
     // Пропорції — до створення програвача: інакше вікно відео спершу на весь екран і перші кадри сплющені
     val ratio by androidx.compose.runtime.produceState<Float?>(null, path) {
         value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { videoRatio(path) }
@@ -228,14 +235,13 @@ private fun VideoPage(path: String) {
     // Дзвінок, музика чи висмикнуті навушники забрали звук — пауза. Раніше відео грало далі поверх розмови
     LaunchedEffect(vv) { ua.dvoie.chat.media.MediaFocus.owner.collect { if (it == "external") vv?.let { v -> if (v.isPlaying) { v.pause(); playing = false; controls = true } } } }
     // Згорнули й повернулись: VideoView відкриває файл наново — раніше відео починалось спочатку й одразу зі звуком
-    var opened by remember { mutableStateOf(false) }
     KeepScreen(playing)
 
     fun toggle() { vv?.let { v -> if (v.isPlaying) v.pause() else { ua.dvoie.chat.media.MediaFocus.take("viewer"); v.start() }; playing = v.isPlaying }; controls = true }
     fun fmt(ms: Int): String = durText(ms.toLong())
 
     androidx.compose.foundation.layout.Box(Modifier.fillMaxSize()) {
-        ratio?.let { r ->
+        ratio?.let { r -> androidx.compose.runtime.key(again) {
         AndroidView(
             factory = { c ->
                 VideoView(c).apply {
@@ -250,12 +256,13 @@ private fun VideoPage(path: String) {
                         }
                     }
                     setOnCompletionListener { playing = false; controls = true }
+                    setOnErrorListener { _, _, _ -> ua.dvoie.chat.data.Metrics.tally("play_fail"); failed = true; playing = false; true }   // інакше система показує своє вікно англійською
                     vv = this
                 }
             },
             modifier = Modifier.align(androidx.compose.ui.Alignment.Center).padding(vertical = 56.dp)
                 .then(if (r > 0f) Modifier.aspectRatio(r) else Modifier.fillMaxSize())
-        )
+        ) }
         }
         // Поки програвач готується — перший кадр замість чорного екрана
         if (!rendering) AsyncImage(File(path), null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize().padding(vertical = 56.dp))
@@ -266,7 +273,7 @@ private fun VideoPage(path: String) {
                     onTap = { controls = !controls },
                     onDoubleTap = { o ->
                         vv?.let { v ->
-                            val back = o.x < size.width / 2
+                            val back = o.x < size.width / 2; Haptic.tick(view)
                             v.seekTo((v.currentPosition + if (back) -10_000 else 10_000).coerceIn(0, v.duration.coerceAtLeast(0)))
                             pos = v.currentPosition; hint = if (back) L("« 10 с") else L("10 с »")
                         }
@@ -274,13 +281,18 @@ private fun VideoPage(path: String) {
                 )
             }
         )
+        if (failed) androidx.compose.foundation.layout.Column(Modifier.align(androidx.compose.ui.Alignment.Center).clip(ua.dvoie.chat.ui.Rd.m).background(androidx.compose.ui.graphics.Color(0xB3000000)).padding(horizontal = 20.dp, vertical = 14.dp), horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally) {
+            androidx.compose.material3.Text(L("Не вдалося відтворити"), color = androidx.compose.ui.graphics.Color.White, fontSize = 16.sp)
+            androidx.compose.material3.TextButton({ Haptic.tick(view); failed = false; opened = false; vv = null; again++ }) { androidx.compose.material3.Text(L("Спробувати ще"), color = androidx.compose.ui.graphics.Color.White) }
+        }
+        else if (waiting) androidx.compose.material3.CircularProgressIndicator(Modifier.align(androidx.compose.ui.Alignment.Center).size(28.dp), color = androidx.compose.ui.graphics.Color.White, strokeWidth = 2.dp)
         hint?.let {
             androidx.compose.material3.Text(it, color = androidx.compose.ui.graphics.Color.White, fontSize = 18.sp,
                 modifier = Modifier.align(androidx.compose.ui.Alignment.Center).clip(ua.dvoie.chat.ui.Rd.s)
                     .background(androidx.compose.ui.graphics.Color(0x88000000)).padding(horizontal = 16.dp, vertical = 8.dp))
         }
         androidx.compose.animation.AnimatedVisibility(
-            controls && hint == null, modifier = Modifier.align(androidx.compose.ui.Alignment.Center),
+            controls && hint == null && !failed && !waiting, modifier = Modifier.align(androidx.compose.ui.Alignment.Center),
             enter = androidx.compose.animation.fadeIn(), exit = androidx.compose.animation.fadeOut()
         ) {
             androidx.compose.foundation.layout.Box(

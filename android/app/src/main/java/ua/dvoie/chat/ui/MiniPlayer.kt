@@ -142,7 +142,7 @@ private fun Nudge(id: String?, modifier: Modifier, content: @Composable androidx
     val c = LocalChat.current; val view = LocalView.current; val scope = androidx.compose.runtime.rememberCoroutineScope()
     val x = androidx.compose.runtime.remember { androidx.compose.animation.core.Animatable(0f) }; val gate = with(androidx.compose.ui.platform.LocalDensity.current) { 38.dp.toPx() }
     val now by androidx.compose.runtime.rememberUpdatedState(id)
-    fun skip(ms: Long, whose: String? = now) { Haptic.confirm(view); AudioPlayer.nudge(whose, ms) }
+    fun skip(ms: Long, whose: String? = now) { Haptic.tick(view); AudioPlayer.nudge(whose, ms) }
     val back = L("Назад на 7 секунд"); val fwd = L("Уперед на 7 секунд")
     Box(modifier.clipToBounds().semantics { customActions = listOf(CustomAccessibilityAction(back) { skip(-7_000); true }, CustomAccessibilityAction(fwd) { skip(7_000); true }) }
         .pointerInput(Unit) {

@@ -214,7 +214,7 @@ private fun AddButton(have: Boolean, busy: Boolean, done: Int, total: Int, onAdd
             Icon(Lu.Check, null, tint = c.accent, modifier = Modifier.size(16.dp))
             Text(L("Додано"), color = c.accent, fontSize = 13.sp, modifier = Modifier.padding(start = 4.dp))
         }
-        else -> Text(L("Додати"), color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp,
+        else -> Text(L("Додати"), color = c.onBrand, fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp,
             modifier = Modifier.clip(Rd.s).background(c.brand).clickable(onClick = onAdd).padding(horizontal = 14.dp, vertical = 7.dp))
     }
 }

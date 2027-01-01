@@ -21,7 +21,7 @@ import java.net.URLEncoder
 object ChatHtml {
     /** Кольори поточного стилю застосунку, вже у вигляді CSS. */
     class Theme(val dark: Boolean, val bg: List<String>, val header: String, val onHeader: String, val out: List<String>, val textOut: String,
-                val metaOut: String, val bubbleIn: String, val text: String, val meta: String, val accent: String, val accentOut: String, val chip: String)
+                val metaOut: String, val bubbleIn: String, val text: String, val meta: String, val accent: String, val accentOut: String, val chip: String, val quote: String)
 
     fun esc(s: String): String = buildString(s.length + 16) {
         for (ch in s) when (ch) { '&' -> append("&amp;"); '<' -> append("&lt;"); '>' -> append("&gt;"); '"' -> append("&quot;"); '\'' -> append("&#39;"); else -> append(ch) }
@@ -149,7 +149,7 @@ main{max-width:760px;margin:0 auto;padding:12px 10px;display:flex;flex-direction
 .tx{white-space:pre-wrap}.tr{opacity:.8;font-size:14px;margin-top:4px}.meta{text-align:right;font-size:11.5px;margin-top:2px;color:${t.meta}}.o .meta{color:${t.metaOut}}
 .who{font-size:13px;font-weight:600;padding:0 10px 2px}.fwd{font-size:13px;font-style:italic;opacity:.75}
 .q{display:block;text-decoration:none;border-left:3px solid ${t.accent};background:${t.accent};background:color-mix(in srgb,${t.accent} 13%,transparent);border-radius:6px;padding:3px 8px;margin-bottom:5px;font-size:14px;color:inherit!important}
-.o .q{border-color:${t.accentOut};background:#ffffff2e}.q b,.q span{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.o .q{border-color:${t.accentOut};background:${t.quote}}.q b,.q span{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .media .b{padding:3px}.media .tx,.media .fwd{padding:4px 8px 0}.media .meta{padding:0 8px 3px}.ph{display:block}.ph img,.b video:not(.round){display:block;width:300px;max-width:100%;max-height:480px;object-fit:cover;border-radius:14px;background:#0003}
 .alb{display:flex;flex-direction:column;gap:2px;width:380px;max-width:100%;border-radius:14px;overflow:hidden}.al{display:flex;gap:2px;width:100%}.c{position:relative;min-width:0;overflow:hidden;background:#0003}.c .ph{height:100%}.alb .c img,.alb .c video{width:100%;height:100%;max-height:none;border-radius:0}.c em{position:absolute;left:5px;bottom:5px;font-style:normal;background:#0007;border-radius:10px;padding:1px 6px;font-size:14px}
 .bare .b{background:none!important;box-shadow:none;color:inherit!important;padding:2px 4px}.bare .tx{font-size:44px;line-height:1.2}.bare .tr{font-size:14px}.bare .meta{color:inherit;opacity:.65}.st{display:block;max-width:200px;max-height:240px;border-radius:12px}

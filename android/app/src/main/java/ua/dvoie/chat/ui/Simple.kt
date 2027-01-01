@@ -78,7 +78,7 @@ internal fun SimpleHome(nav: NavController, rows: List<ChatRow>, loaded: Boolean
             MiniPlayer { nav.navigate("chat/$it") }
             if (rows.isNotEmpty()) NotifOffCard()
             if (loaded) LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 6.dp, bottom = 40.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                items(rows, key = { it.chat.chatId }) { r -> PersonCard(r, Modifier.animateItem(), onOpen = { nav.navigate("chat/${r.chat.chatId}") }) { video -> Haptic.confirm(view); CallSoon.wanted = r.chat.chatId to video; nav.navigate("chat/${r.chat.chatId}") } }
+                items(rows, key = { it.chat.chatId }) { r -> PersonCard(r, Modifier.animateItem(), onOpen = { nav.navigate("chat/${r.chat.chatId}") }) { video -> Haptic.tick(view); CallSoon.wanted = r.chat.chatId to video; nav.navigate("chat/${r.chat.chatId}") } }
                 item { Spacer(Modifier.height(4.dp)); BigAction(Lu.UserPlus, L("Додати людину"), main = rows.isEmpty()) { onInvite() }; Spacer(Modifier.navigationBarsPadding()) }
             }
         }
@@ -116,7 +116,7 @@ private fun Big(icon: ImageVector, text: String, say: String, main: Boolean, mod
     val c = LocalChat.current
     Row(modifier.clip(Rd.m).then(if (main) Modifier.background(c.brand) else Modifier.background(c.text.copy(alpha = .09f))).clickable(role = Role.Button, onClick = onClick).semantics { contentDescription = say }.heightIn(min = 58.dp).padding(horizontal = 12.dp),
         horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
-        val ink = if (main) androidx.compose.ui.graphics.Color.White else c.text
+        val ink = if (main) c.onBrand else c.text
         Icon(icon, null, tint = ink, modifier = Modifier.size(23.dp)); Spacer(Modifier.width(9.dp)); FitText(text, 18f, 13f, 1.25f, androidx.compose.material3.LocalTextStyle.current.copy(color = ink, fontWeight = FontWeight.SemiBold))
     }
 }
@@ -128,7 +128,7 @@ internal fun SimpleSheet(onDismiss: () -> Unit) {
     val c = LocalChat.current; val view = LocalView.current; val on = Prefs.simple.value; var who by rememberSaveable { mutableStateOf(false) }
     GlassSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = c.card, scroll = true) {
         Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 20.dp).padding(bottom = 18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text(L("Простий вигляд"), color = c.text, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+            SheetTitle(L("Простий вигляд"))
             Text(L("Для мами, тата чи дідуся: замість списку — великі картки людей із кнопками «Подзвонити» й «Відео», більший текст, нічого зайвого."), color = c.secondary, fontSize = 15.sp, lineHeight = 21.sp)
             BigAction(if (on) Lu.LayoutGrid else Lu.Smile, if (on) L("Повернути звичайний вигляд") else L("Увімкнути на цьому телефоні"), main = !on) { Haptic.confirm(view); Simple.set(!on); onDismiss() }
             BigAction(Lu.SendHorizontal, L("Порадити близькій людині"), main = false) { who = true }

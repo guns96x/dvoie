@@ -51,7 +51,7 @@ private fun css(c: Color): String =
 
 // бульбашки й шапка в темі напівпрозорі — змішуємо з фоном, щоб на сторінці вийшов той самий відтінок
 private fun ChatColors.htmlTheme() = ChatHtml.Theme(dark, wallpaper.map(::css), css(header.compositeOver(bg.copy(alpha = 1f))), css(onHeader), outGradient.map(::css), css(textOut),
-    css(metaOut), css(bubbleIn.compositeOver(bg.copy(alpha = 1f))), css(text), css(metaIn), css(accent), css(accentOut), css(Color.Black.copy(alpha = if (dark) 0.45f else 0.38f)))
+    css(metaOut), css(bubbleIn.compositeOver(bg.copy(alpha = 1f))), css(text), css(metaIn), css(accent), css(accentOut), css(Color.Black.copy(alpha = if (dark) 0.45f else 0.38f)), css(quoteOut))
 
 /**
  * «Зберегти» виділене: назва папки → «Чат і файли» або «Лише файли» → Завантаження/Dvoie/<назва>, і зверху [SavedHint] «Відкрити».
@@ -110,7 +110,7 @@ fun ExportSheet(chat: Chat?, msgs: List<Msg>, all: Map<String, Msg>, onClose: (d
 
     GlassSheet(onDismissRequest = { close(false) }, containerColor = c.card) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp)) {
-            Text(L("Зберегти на телефон"), color = c.text, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+            SheetTitle(L("Зберегти на телефон"))
             Text(L("Повідомлень: {0}", msgs.size) + remember(msgs) { ChatExport.sizeOf(msgs) }.let { if (it > 0) " · " + sizeText(it) else "" }, color = c.secondary, fontSize = 14.sp, modifier = Modifier.padding(top = 4.dp, bottom = 10.dp))
             androidx.compose.material3.OutlinedTextField(name, { name = it.take(80) }, Modifier.fillMaxWidth(), enabled = job == null, singleLine = true,
                 label = { Text(L("Назва папки")) }, supportingText = { Text(L("Завантаження") + " / Dvoie") },
@@ -125,7 +125,7 @@ fun ExportSheet(chat: Chat?, msgs: List<Msg>, all: Map<String, Msg>, onClose: (d
             SettingsItem(Lu.Forward, L("Поділитися одним файлом"), L("ZIP — пошта, хмара, інший застосунок"), Color(0xFF2BB673), divider = false) { share() }
         }
         Text(L("Збережені файли не зашифровано: вони доступні кожному, хто має доступ до файлів телефона."),
-            color = c.secondary, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 24.dp).padding(top = 10.dp))
+            color = c.secondary, fontSize = 13.sp, lineHeight = 18.sp, modifier = Modifier.padding(horizontal = 24.dp).padding(top = 10.dp))
         Spacer(Modifier.height(28.dp))
     }
 }

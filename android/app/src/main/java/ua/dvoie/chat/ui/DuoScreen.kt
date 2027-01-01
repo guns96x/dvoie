@@ -81,21 +81,21 @@ fun DuoSheet(chatId: String, onDismiss: () -> Unit) {
     fun go(k: Duo.Kind, d: JSONObject = JSONObject()) { Haptic.confirm(view); onDismiss(); Duo.start(chatId, k, d) }
     GlassSheet(onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), scroll = true) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 18.dp).navigationBarsPadding().imePadding().padding(bottom = 12.dp)) {
-            Text(Duo.Kind.entries.firstOrNull { it.id == kind }?.title ?: L("Удвох"), color = c.text, fontSize = 20.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(bottom = 10.dp))
+            SheetTitle(Duo.Kind.entries.firstOrNull { it.id == kind }?.title ?: L("Удвох"), Modifier.padding(bottom = 10.dp))
             when (kind) {
                 null -> {
                     for (k in Duo.Kind.entries) Column(Modifier.fillMaxWidth().padding(bottom = 8.dp).clip(Rd.m).background(c.text.copy(alpha = .06f))
                         .clickable { Haptic.tick(view); if (k == Duo.Kind.LOOK || k == Duo.Kind.WAVE) kind = k.id else go(k) }.padding(horizontal = 14.dp, vertical = 11.dp)) {
-                        Text(k.title, color = c.text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold); Text(k.about, color = c.secondary, fontSize = 13.sp)
+                        Text(k.title, color = c.text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold); Text(k.about, color = c.secondary, fontSize = 13.sp, lineHeight = 18.sp)
                     }
                     // випадок, однаковий в обох: «хто миє посуд?» — грати можна й коли людина не в мережі
-                    Row(Modifier.fillMaxWidth().padding(bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        for ((e, l) in listOf("🎲" to L("Кинути кубик"), "🪙" to L("Підкинути монетку"))) Column(Modifier.weight(1f).clip(Rd.m).background(c.text.copy(alpha = .06f))
+                    Row(Modifier.fillMaxWidth().height(androidx.compose.foundation.layout.IntrinsicSize.Min).padding(bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {   // однакова висота, хоч підпис і на два рядки
+                        for ((e, l) in listOf("🎲" to L("Кинути кубик"), "🪙" to L("Підкинути монетку"))) Column(Modifier.weight(1f).fillMaxHeight().clip(Rd.m).background(c.text.copy(alpha = .06f))
                             .clickable { Haptic.confirm(view); onDismiss(); Repo.sendText(chatId, e, null) }.padding(vertical = 12.dp, horizontal = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                             Text(e, fontSize = 26.sp); Text(l, color = c.text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                         }
                     }
-                    Text(L("Грати можна, коли обоє в чаті й в обох Dvoie 2.23.2 або новіша. У листуванні нічого не лишається."), color = c.secondary, fontSize = 12.sp)
+                    Text(L("Грати можна, коли обоє в чаті й в обох Dvoie 2.23.2 або новіша. У листуванні нічого не лишається."), color = c.secondary, fontSize = 12.sp, lineHeight = 16.sp)
                 }
                 Duo.Kind.LOOK.id -> if (photos.isEmpty()) Text(L("У чаті ще немає фото"), color = c.secondary, fontSize = 15.sp) else {
                     Text(L("Виберіть фото"), color = c.secondary, fontSize = 14.sp, modifier = Modifier.padding(bottom = 8.dp))
@@ -114,7 +114,7 @@ fun DuoSheet(chatId: String, onDismiss: () -> Unit) {
 
 @Composable private fun Big(text: String, on: Boolean = true, onClick: () -> Unit) {
     val c = LocalChat.current
-    Button(onClick, Modifier.fillMaxWidth().heightIn(min = 50.dp), enabled = on, colors = ButtonDefaults.buttonColors(containerColor = c.accent, contentColor = if (c.dark) Color.Black else Color.White)) { Text(text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold) }
+    Button(onClick, Modifier.fillMaxWidth().heightIn(min = 52.dp), enabled = on, colors = ButtonDefaults.buttonColors(containerColor = c.accent, contentColor = c.onAccent)) { Text(text, fontSize = 16.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold) }
 }
 @Composable private fun WordField(value: String, hint: String, max: Int, onChange: (String) -> Unit) {
     val c = LocalChat.current
@@ -146,7 +146,7 @@ fun DuoHost(chatId: String, peer: String) {
                 !g.on && g.over == null -> Note(L("Чекаємо, поки {0} погодиться…", peer))
                 !g.on -> Note(g.over!!)
                 else -> {
-                    g.over?.let { Text(it, color = c.secondary, fontSize = 13.sp) }
+                    g.over?.let { Text(it, color = c.secondary, fontSize = 13.sp, lineHeight = 18.sp) }
                     when (g.kind) { Duo.Kind.DRAW -> Draw(g, peer); Duo.Kind.LOOK -> Look(g, peer); Duo.Kind.DUET -> Duet(g, peer); Duo.Kind.WAVE -> Wave(g, peer) }
                 }
             }
@@ -174,7 +174,7 @@ private val PAPER = Color(0xFFF7F3EA); private val INK = Color(0xFF22201C)
     val done = other != null && sent; val his = remember(other) { Duo.unpack(other) }; val hint = remember(g.theirs[0]) { if (g.host) emptyList() else Duo.unpack(g.theirs[0]?.optString("e")) }
     val myTurn = g.host || g.theirs[0] != null
     if (!myTurn) { Note(L("{0} малює верхню половину. Вам дістанеться краєчок ліній", peer)); return }
-    Text(when { done -> L("Ось що вийшло"); sent -> L("Тепер {0} домальовує низ", peer); g.host -> L("Малюйте верхню половину й доведіть лінії до краю"); else -> L("Домалюйте нижню половину від цих ліній") }, color = c.secondary, fontSize = 15.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(bottom = 10.dp))
+    Text(when { done -> L("Ось що вийшло"); sent -> L("Тепер {0} домальовує низ", peer); g.host -> L("Малюйте верхню половину й доведіть лінії до краю"); else -> L("Домалюйте нижню половину від цих ліній") }, color = c.secondary, fontSize = 15.sp, lineHeight = 21.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(bottom = 10.dp))
     val pad = L("Полотно")
     Canvas(Modifier.fillMaxWidth().aspectRatio(if (done) 1f else 2f).clip(Rd.m).background(PAPER).clipToBounds().semantics { contentDescription = pad }.pointerInput(sent) {
         if (sent) return@pointerInput
@@ -254,7 +254,7 @@ private fun picture(top: List<List<Pair<Int, Int>>>, low: List<List<Pair<Int, In
         if (both) { Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) { for ((t, who) in listOf(a!! to L("Ви"), b!! to peer)) Column(Modifier.weight(1f).clip(Rd.m).background(if (hit) c.accent.copy(alpha = .22f) else c.text.copy(alpha = .07f)).padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) { Text(t, color = c.text, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center); Text(who, color = c.secondary, fontSize = 13.sp) } }
             Spacer(Modifier.height(18.dp)); Text(if (hit) L("На одній хвилі!") else L("А яке слово їх єднає?"), color = c.text, fontSize = 17.sp, textAlign = TextAlign.Center) }
         else if (a != null) Text(L("Ваше слово: {0}", a) + "\n" + L("Чекаємо, що напише {0}", peer), color = c.secondary, fontSize = 16.sp, textAlign = TextAlign.Center)
-        else Text(if (n == 0) L("Напишіть перше слово, що спадає на думку") else L("Слово, яке єднає попередні"), color = c.secondary, fontSize = 16.sp, textAlign = TextAlign.Center)
+        else Text(if (n == 0) L("Напишіть перше слово, що спадає на думку") else L("Слово, яке єднає попередні"), color = c.secondary, fontSize = 16.sp, lineHeight = 22.sp, textAlign = TextAlign.Center)
     }
     Column(Modifier.fillMaxWidth().padding(vertical = 12.dp)) {
         if (a == null) { WordField(word, L("Одне слово"), 30) { word = it }; Spacer(Modifier.height(10.dp)); Big(L("Готово"), word.any { it.isLetterOrDigit() }) { Haptic.confirm(view); Duo.move(n, JSONObject().put("w", word.trim())) } }
@@ -279,7 +279,7 @@ private fun picture(top: List<List<Pair<Int, Int>>>, low: List<List<Pair<Int, In
         ids.getOrNull(n)?.let { pool.play(it, .8f, .8f, 1, 0, 1f) }; Haptic.tick(view); rec = rec + (n to (now - start).toInt().coerceIn(0, Duo.LONG))
         scope.launch { shake[n].snapTo(1f); shake[n].animateTo(0f, spring(.12f, 900f)) } }
     Text(when { both -> L("Готово. Послухайте, як ви звучите разом"); sent -> L("Чекаємо партію, яку зіграє {0}", peer); ended -> L("Подобається? Надсилайте або зіграйте ще раз"); start > 0 -> L("Грайте…"); else -> L("Проведіть пальцем по струнах: запис почнеться з першого звуку") },
-        color = c.secondary, fontSize = 15.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(bottom = 10.dp))
+        color = c.secondary, fontSize = 15.sp, lineHeight = 21.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(bottom = 10.dp))
     val label = L("Струни")
     Canvas(Modifier.fillMaxWidth().weight(1f).clip(Rd.m).background(c.text.copy(alpha = .05f)).semantics { contentDescription = label }.pointerInput(sent, ended) {   // без ids: звуки довантажувались посеред жесту, він обривався, і решта струн губилась
         awaitEachGesture {

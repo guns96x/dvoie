@@ -1,5 +1,6 @@
 package ua.dvoie.chat.ui
 
+import androidx.compose.foundation.layout.navigationBars
 import android.content.Context
 import android.media.AudioAttributes
 import android.media.AudioManager
@@ -77,9 +78,13 @@ object Awake {
     /** Пишемо голосове чи кружечок: камері й мікрофону — усі сили. */
     val recording = mutableStateOf(false)
 
+    internal var last = 0L   // тест переводить назад, щоб не чекати трьох хвилин
+    /** Скільки мілісекунд до екрана не торкались. */
+    val idle get() = android.os.SystemClock.uptimeMillis() - last
+
     fun touch() {
         if (windows <= 0) return
-        on.value = true
+        on.value = true; last = android.os.SystemClock.uptimeMillis()
         h.removeCallbacks(sleep); h.postDelayed(sleep, FOR)
     }
 
@@ -216,6 +221,23 @@ object Prefs {
 }
 
 /**
+ * Поділки на повзунку без прилипання: тік — коли дійшли до поділки чи перескочили її; на тій самій вдруге — лише відійшовши далі за [gap],
+ * інакше тремтіння пальця біля неї дзижчало б.
+ */
+internal class Notches(private val gap: Float, private vararg val marks: Float) {
+    private var at = Float.NaN; private var held: Float? = null
+    /** Повзунок тепер на [v]: true — час для тіку. Перший виклик — лише початкове місце. */
+    fun move(v: Float): Boolean {
+        val from = at; at = v
+        if (from.isNaN()) { held = marks.firstOrNull { kotlin.math.abs(it - v) <= gap }; return false }
+        val hit = marks.firstOrNull { it != held && it != from && it in minOf(from, v)..maxOf(from, v) }
+        if (hit != null) { held = hit.takeIf { kotlin.math.abs(it - v) <= gap }; return true }   // проскочили далеко — поділка вже вільна
+        if (held?.let { kotlin.math.abs(it - v) > gap } == true) held = null
+        return false
+    }
+}
+
+/**
  * Тактильні відгуки. Використовуємо смислові константи Android:
  * система сама підбирає чітку коротку вібрацію під конкретний телефон і поважає налаштування користувача.
  */
@@ -242,8 +264,8 @@ object Haptic {
         v, if (Build.VERSION.SDK_INT >= 30) HapticFeedbackConstants.REJECT else HapticFeedbackConstants.LONG_PRESS
     )
 
-    /** Дотик до віджета: екрана застосунку немає, вібруємо самі. */
-    fun quick(ctx: Context) { if (Prefs.haptics.value && !Quiet.active()) runCatching { Buzz.vibrator(ctx).vibrate(android.os.VibrationEffect.createOneShot(24, 150)) } }
+    /** Дотик до віджета: екрана застосунку немає, вібруємо самі. [soft] — ледь чутно: файл, якого довго чекали, уже тут. */
+    fun quick(ctx: Context, soft: Boolean = false) { if (Prefs.haptics.value && !Quiet.active()) runCatching { Buzz.vibrator(ctx).vibrate(android.os.VibrationEffect.createOneShot(if (soft) 12 else 24, if (soft) 70 else 150)) } }
 
     /** Довгий тап: відкрилось меню. */
     fun long(v: View) = play(v, HapticFeedbackConstants.LONG_PRESS)
@@ -325,8 +347,23 @@ object SoundFx {
 
     internal fun allowed() = Prefs.sounds.value && !Quiet.active() && ::am.isInitialized && am.ringerMode == AudioManager.RINGER_MODE_NORMAL
 
-    fun send() { if (allowed()) pool?.play(sendId, 0.55f, 0.55f, 1, 0, 1f) }
-    fun receive() { if (allowed()) pool?.play(recvId, 0.6f, 0.6f, 1, 0, 1f) }
+    private val sentBurst = Burst(0.55f, 0.24f)
+    /** Альбом чи серія своїх — перший звук звичайний, далі тихіше й рідше. */
+    fun send() { if (allowed()) sentBurst.next(android.os.SystemClock.uptimeMillis())?.let { pool?.play(sendId, it, it, 1, 0, 1f) } }
+    fun receive() = arrived(0.6f)
+    private fun arrived(v: Float) { if (allowed()) pool?.play(recvId, v, v, 1, 0, 1f) }
+    private val burst = Burst()
+    /** Повідомлення у відкритому чаті: серія звучить раз, а не п'ять разів поспіль (Astra, 30.12). */
+    fun receiveInChat() { burst.next(android.os.SystemClock.uptimeMillis())?.let(::arrived) }
+    /** Гучність наступного звуку або null — мовчимо: перше — звичайне; частіше за 0,45 с — ні; серія триває — тихше; 1,2 с тиші — знову як перше. */
+    internal class Burst(private val full: Float = 0.6f, private val soft: Float = 0.32f) {
+        private var came = -10_000L; private var played = -10_000L
+        @Synchronized fun next(now: Long): Float? {
+            val series = now - came < 1_200; came = now
+            if (series && now - played < 450) return null
+            played = now; return if (series) soft else full
+        }
+    }
     fun recStart() { if (allowed()) pool?.play(recStartId, 0.45f, 0.45f, 1, 0, 1f) }
     fun recStop() { if (allowed()) pool?.play(recStopId, 0.45f, 0.45f, 1, 0, 1f) }
     fun lock() { if (allowed()) pool?.play(lockId, 0.5f, 0.5f, 1, 0, 1f) }
@@ -421,6 +458,17 @@ fun androidx.compose.ui.Modifier.springClick(shape: androidx.compose.ui.graphics
             .combinedClickable(interactionSource = src, indication = androidx.compose.material3.ripple(), onLongClick = onLongClick, onClick = onClick)
     })
 
+/**
+ * Довгий важкий екран — частинами: спершу те, що видно, далі щокадру ще одна. Усе разом — і дотик «залипає»: «Теми й кольори» вперше відкривались 0,8 с на емуляторі (30.12.2026).
+ * Нове лише дописується знизу, тож нічого на екрані не стрибає. [atOnce] — усе відразу (повернулись до місця, де гортали).
+ */
+@androidx.compose.runtime.Composable
+internal fun rememberParts(n: Int, atOnce: Boolean = false): Int {
+    val k = androidx.compose.runtime.remember { androidx.compose.runtime.mutableIntStateOf(if (atOnce) n else 1) }
+    androidx.compose.runtime.LaunchedEffect(Unit) { while (k.intValue < n) { androidx.compose.runtime.withFrameNanos { }; k.intValue++ } }
+    return k.intValue
+}
+
 /** Переходи між екранами: коротке проявлення (зсув назад на слабких телефонах сіпався — прибрали). */
 object NavFx {
     // Лише коротке згасання в обидва боки (08.12, власник: виїзди й «перельоти» нервують і забирають час).
@@ -429,6 +477,12 @@ object NavFx {
     val exit = androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(90))
     val popEnter = enter
     val popExit = exit
+    /** Тло вікна — кольору теми. Поки один екран згасає, а другий проявляється, крізь обидва видно вікно, а воно було темно-фіолетове, як заставка:
+     *  у світлих темах вихід із чату блимав темним (відео 31.12.2026). */
+    @androidx.compose.runtime.Composable fun Ground() {
+        val ctx = androidx.compose.ui.platform.LocalContext.current; val c = LocalChat.current.list
+        androidx.compose.runtime.LaunchedEffect(c) { (ctx as? android.app.Activity)?.window?.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.rgb(c.red, c.green, c.blue))) }
+    }
     private val tabs = setOf("chats", "notes", "settings")
     /** Для NavHost: перемикання вкладок нижньої панелі — без зсуву. */
     fun enterOf(s: androidx.compose.animation.AnimatedContentTransitionScope<androidx.navigation.NavBackStackEntry>) =
@@ -442,6 +496,13 @@ object NavFx {
  */
 fun androidx.compose.ui.Modifier.fadeBottom(clear: androidx.compose.ui.unit.Dp, fade: androidx.compose.ui.unit.Dp = 36.dp): androidx.compose.ui.Modifier =
     fadeBottom(fade) { clear.toPx() }
+
+/** Екран без нижньої панелі: написи тануть перед рискою навігації телефона, а не проходять крізь неї. Останньому рядку лишити знизу системний відступ + 24 dp. */
+@androidx.compose.runtime.Composable
+fun androidx.compose.ui.Modifier.fadeNav(): androidx.compose.ui.Modifier {
+    val bar = androidx.compose.foundation.layout.WindowInsets.navigationBars   // читаємо під час малювання
+    return fadeBottom(20.dp) { bar.getBottom(this).toFloat() }
+}
 
 /** Те саме, але висоту знизу читаємо лише під час малювання: клавіатура їде щокадру, а екран не перебудовується. */
 fun androidx.compose.ui.Modifier.fadeBottom(fade: androidx.compose.ui.unit.Dp, clear: androidx.compose.ui.unit.Density.() -> Float): androidx.compose.ui.Modifier =

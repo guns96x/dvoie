@@ -208,21 +208,22 @@ fun SealScreen(nav: NavController) {
             })
             return@Column
         }
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Column(Modifier.fillMaxSize().fadeNav().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).navigationBarsPadding(), horizontalAlignment = Alignment.CenterHorizontally) {
             Spacer(Modifier.height(12.dp))
-            Box(Modifier.size(180.dp).clip(CircleShape).glass(CircleShape, strong = true, depth = 10.dp), contentAlignment = Alignment.Center) {
+            // печатки ще немає — коло менше: найбільшим на екрані було порожнє місце
+            Box(Modifier.size(if (current != null) 180.dp else 112.dp).clip(CircleShape).glass(CircleShape, strong = true, depth = 10.dp), contentAlignment = Alignment.Center) {
                 if (current != null) MetalSeal(current, Modifier.size(150.dp).graphicsLayer { rotationZ = -8f }.semantics { contentDescription = L("Ваша печатка") })
                 // порожнє коло з самим текстом виглядало як незавантажена картинка — лінійний значок, як в інших порожніх станах
                 else Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    androidx.compose.material3.Icon(Lu.Stamp, null, tint = c.secondary, modifier = Modifier.size(44.dp))
-                    Spacer(Modifier.height(8.dp))
-                    Text(L("Ще немає"), color = c.secondary, fontSize = 14.sp)
+                    androidx.compose.material3.Icon(Lu.Stamp, null, tint = c.secondary, modifier = Modifier.size(34.dp))
+                    Spacer(Modifier.height(5.dp))
+                    FitText(L("Ще немає"), 13f, 10f, 1.2f, androidx.compose.material3.LocalTextStyle.current.copy(color = c.secondary))
                 }
             }
             Text(
                 L("Ваш особистий знак, який можна поставити на повідомлення одним дотиком. ") +
                     L("Торкніться повідомлення: печатка буде першою в рядку реакцій. Співрозмовник побачить її на бульбашці."),
-                color = c.secondary, fontSize = 13.sp, modifier = Modifier.padding(vertical = 16.dp, horizontal = 8.dp)
+                color = c.secondary, fontSize = 13.sp, lineHeight = 18.sp, modifier = Modifier.padding(vertical = 16.dp, horizontal = 8.dp)
             )
             Column(Modifier.fillMaxWidth().glass(Rd.m, strong = true, depth = 8.dp)) {
                 SealRow(Lu.Pencil, L("Намалювати пальцем")) { Haptic.tick(view); drawing = true }
@@ -237,11 +238,12 @@ fun SealScreen(nav: NavController) {
 @Composable
 private fun SealRow(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, danger: Boolean = false, onClick: () -> Unit) {
     val c = LocalChat.current
-    val tint = if (danger) Color(0xFFE5484D) else c.accent
+    val tint = if (danger) c.danger else c.accent
     Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
         androidx.compose.material3.Icon(icon, null, tint = tint, modifier = Modifier.size(22.dp))
         Spacer(Modifier.size(14.dp))
-        Text(title, color = if (danger) tint else c.text, fontSize = 16.sp)
+        Text(title, color = if (danger) tint else c.text, fontSize = 16.sp, modifier = Modifier.weight(1f))
+        if (!danger) More()
     }
 }
 

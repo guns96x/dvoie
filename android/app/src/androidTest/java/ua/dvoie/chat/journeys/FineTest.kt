@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onAllNodesWithText as allText
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotDisplayed
@@ -13,13 +14,16 @@ import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.centerRight
 import androidx.compose.ui.test.hasSetTextAction
-import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -36,8 +40,10 @@ import ua.dvoie.chat.data.Msg
 import ua.dvoie.chat.data.Repo
 import ua.dvoie.chat.data.Reports
 import ua.dvoie.chat.journeys.J.hasDesc
+import ua.dvoie.chat.journeys.J.still
 import ua.dvoie.chat.journeys.J.t
 import ua.dvoie.chat.journeys.J.waitDesc
+import ua.dvoie.chat.journeys.J.openOksana
 import ua.dvoie.chat.journeys.J.waitText
 import ua.dvoie.chat.ui.Skins
 import ua.dvoie.chat.ui.TryAvatar
@@ -45,6 +51,31 @@ import ua.dvoie.chat.ui.TryAvatar
 /** Нове у 2.23.2: звіти про збої, розумні дрібниці, шторка в руці, живі стилі — короткими шляхами, як руками. */
 @RunWith(AndroidJUnit4::class)
 class FineTest {
+    /** Кілька повідомлень однією миттю, а людина внизу — чат їде до найновішого, а не лишає їх під полем вводу чи панеллю рації. */
+    @Test fun severalAtOnceKeepBottom() {
+        val run = "SO" + System.currentTimeMillis(); val inst = InstrumentationRegistry.getInstrumentation(); val dao = ua.dvoie.chat.data.Repo.dao
+        fun three(k: String) = kotlinx.coroutines.runBlocking { val t = System.currentTimeMillis(); dao.insertAll((1..3).map { ua.dvoie.chat.data.Msg("$run$k$it", "a_b", false, "text", "разом $k$it", t + it, 1, seen = true) }) }
+        try { J.launchFake("start" to "chat/a_b").use {
+            rule.waitDesc(t("Розгорнути")); rule.waitForIdle(); Thread.sleep(500)
+            three("А"); rule.waitUntil("чат не доїхав донизу", J.WAIT) { rule.onAllNodesWithText("разом А3").fetchSemanticsNodes().isNotEmpty() }
+            rule.waitForIdle(); rule.onNodeWithText("разом А3").assertIsDisplayed(); assertTrue("лишився «Вниз»", rule.onAllNodesWithContentDescription(t("Вниз")).fetchSemanticsNodes().isEmpty())
+            inst.runOnMainSync { ua.dvoie.chat.call.Radio.set("a_b", true) }; rule.waitDesc(t("Утримуйте, щоб говорити")); rule.waitForIdle(); three("Б"); rule.waitForIdle(); Thread.sleep(700); rule.waitForIdle()
+            val row = rule.onNodeWithText("разом Б3").fetchSemanticsNode().boundsInRoot; val panel = rule.onNodeWithContentDescription(t("Вимкнути рацію")).fetchSemanticsNode().boundsInRoot
+            assertTrue("повідомлення під панеллю рації: $row і $panel", row.bottom <= panel.top + 1f); J.shot("radio_three")
+            rule.onRoot().performTouchInput { swipeDown(startY = height * .35f, endY = height * .5f) }; rule.waitForIdle(); J.shot("radio_scrolled")
+        } } finally { inst.runOnMainSync { ua.dvoie.chat.call.Radio.set("a_b", false); ua.dvoie.chat.call.Radio.forget() }
+            kotlinx.coroutines.runBlocking { for (k in listOf("А", "Б")) for (i in 1..3) dao.msg("$run$k$i")?.let { dao.update(it.copy(deleted = true, ts = 1)) } } }
+    }
+
+    /** Крізь перехід між екранами видно тло вікна: у світлій темі воно світле, а не колір заставки. */
+    @Test fun windowMatchesTheme() {
+        val was = Skins.current.value.id
+        try { J.launchFake("skin" to "paper").use { sc -> rule.waitText("Оксана"); rule.waitForIdle(); var c = 0
+            sc.onActivity { c = (it.window.decorView.background as? android.graphics.drawable.ColorDrawable)?.color ?: 0 }
+            assertTrue("тло вікна темне: ${Integer.toHexString(c)}", android.graphics.Color.luminance(c) > .6f && android.graphics.Color.alpha(c) == 255) }
+        } finally { InstrumentationRegistry.getInstrumentation().runOnMainSync { Skins.set(was) } }
+    }
+
     @get:Rule val rule = createEmptyComposeRule()
     private val inst = InstrumentationRegistry.getInstrumentation()
     private fun has(s: String) = rule.onAllNodesWithText(s, substring = true).fetchSemanticsNodes().isNotEmpty()
@@ -53,7 +84,7 @@ class FineTest {
     /** Кружечки інших тестів самі грають у цьому чаті: емулятор малює їх так повільно, що віртуальний час тесту майже стоїть і меню «не відкривається». */
     @org.junit.Before fun noRounds() = drop("RT1", "RT2")
     private fun field() = rule.onNode(hasSetTextAction())
-    private fun openOksana() { rule.waitText("Оксана").performClick(); rule.waitUntil(J.WAIT) { rule.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().isNotEmpty() && !has("Я спекла пиріг") } }   // список уже зник: інакше дотик ішов у його рядок із тим самим текстом
+    private fun openOksana() = rule.openOksana()
 
     /** Впав → наступного разу картка в списку чатів і запис у «Звітах»; закрили — не вертається. */
     @Test fun crashCard() {
@@ -135,23 +166,208 @@ class FineTest {
         rule.waitUntil(J.WAIT) { rule.hasDesc(t("Розгорнути")) && !has(t("Нотатки")) }
     } }
 
-    /** Жива картинка в налаштуваннях вигляду: у кожному стилі водимо пальцем усюди — не падає, і врешті все стоїть. */
-    @Test fun livePictures() {
+    /**
+     * Затемнення за шторкою — без жодної видимої лінії, і шапка світла (власник, 30.12: «чорна смуга між шторкою та бровкою»).
+     * Смужка біля самого краю екрана, де немає ні шапки, ні повідомлень: наскільки кожен її рядок потемнів проти закритої шторки.
+     */
+    @Test fun shadeHasNoEdge() {
+        val before = Skins.current.value.id; val d = inst.targetContext.resources.displayMetrics.density
+        fun edge(): FloatArray { rule.waitForIdle(); Thread.sleep(700); val b = inst.uiAutomation.takeScreenshot().copy(android.graphics.Bitmap.Config.ARGB_8888, false); val w = (3 * d).toInt(); val px = IntArray(w)
+            return FloatArray(b.height) { y -> b.getPixels(px, 0, w, 1, y, w, 1); px.sumOf { android.graphics.Color.red(it) + android.graphics.Color.green(it) + android.graphics.Color.blue(it) } / (3f * w) } }
+        // фон чату — «Пісок»: рівний і нерухомий. На живому краєвиді різниця двох знімків показувала б сніжинки й гори, а не затемнення
+        val wall = ua.dvoie.chat.ui.Looks.wall; val had = wall.intValue
+        try { for (skin in listOf("paper", "aurora")) J.launchFake("skin" to skin).use {
+            inst.runOnMainSync { ua.dvoie.chat.ui.PanelPrefs.reset(); wall.intValue = 6 }; openOksana(); val closed = edge()
+            fun look(what: String) { var now = edge(); val mid = (now.size * .62f).toInt(); val till = System.currentTimeMillis() + 4_000
+                while (closed[mid] - now[mid] < 1f && System.currentTimeMillis() < till) now = edge()   // під тестом кадр зі шторкою часом з'являється лише за секунду після «спокою» — однаково в старій збірці й новій
+                J.shot("shade_${skin}_${if (what == "посеред руху") 0 else 1}"); val dark = FloatArray(now.size) { closed[it] - now[it] }; val step = (2 * d).toInt(); val from = (30 * d).toInt(); val to = now.size - (60 * d).toInt()   // рядок стану й смуга жестів — не наші
+                val worst = (from until to - step).maxBy { kotlin.math.abs(dark[it + step] - dark[it]) }; val jump = kotlin.math.abs(dark[worst + step] - dark[worst])
+                assertTrue("$skin, $what: на висоті ${(worst / d).toInt()} dp видно лінію — різниця $jump із 255", jump < 7f)
+                val head = rule.waitDesc(t("Назад")).fetchSemanticsNode().boundsInRoot.center.y.toInt(); assertTrue("$skin, $what: обабіч шапки потемніло на ${dark[head]}", dark[head] < 16f)   // там лише м'яка тінь самого тіла, спільна зі шторкою
+                assertTrue("$skin, $what: затемнення немає зовсім — було ${closed[mid]}, стало ${now[mid]}", dark[mid] > if (what == "посеред руху") 4f else 12f) }
+            val x = inst.targetContext.resources.displayMetrics.widthPixels * .5f
+            rule.onRoot().performTouchInput { down(Offset(x, 60.dp.toPx())); repeat(12) { moveBy(Offset(0f, 10.dp.toPx()), 32) } }; look("посеред руху")
+            rule.onRoot().performTouchInput { repeat(6) { moveBy(Offset(0f, 12.dp.toPx()), 32) }; advanceEventTime(200); move(); up() }; rule.waitText(t("Нотатки")).assertIsDisplayed(); look("відкрито")
+        } } finally { inst.runOnMainSync { Skins.set(before); wall.intValue = had } }
+    }
+
+    /** Знімок екрана рядками пікселів: [px] — середній колір віконця 5×5 dp з центром у ([x], [y]) dp. */
+    private class Look(private val b: android.graphics.Bitmap, private val d: Float) {
+        fun px(x: Float, y: Float, half: Float = 2.5f): FloatArray { val r = (half * d).toInt().coerceAtLeast(1); val n = r * 2; val a = IntArray(n * n); b.getPixels(a, 0, n, (x * d).toInt() - r, (y * d).toInt() - r, n, n)
+            return floatArrayOf(a.sumOf { android.graphics.Color.red(it) } / a.size.toFloat(), a.sumOf { android.graphics.Color.green(it) } / a.size.toFloat(), a.sumOf { android.graphics.Color.blue(it) } / a.size.toFloat()) }
+        /** Де зліва починається тіло кольору [c] на висоті [y], у пікселях. */
+        fun left(y: Float, c: FloatArray): Int { val yy = (y * d).toInt(); for (x in 0 until b.width / 2) { val p = b.getPixel(x, yy); if (abs3(floatArrayOf(android.graphics.Color.red(p).toFloat(), android.graphics.Color.green(p).toFloat(), android.graphics.Color.blue(p).toFloat()), c) < 9f) return x }; return -1 }
+        val wide = b.width / d
+        /** Докуди вниз від [y] тягнеться колір [c], у dp. */
+        fun low(x: Float, y: Float, c: FloatArray): Float { val xx = (x * d).toInt(); var yy = (y * d).toInt(); while (yy < b.height - 1) { val p = b.getPixel(xx, yy + 1); if (abs3(floatArrayOf(android.graphics.Color.red(p).toFloat(), android.graphics.Color.green(p).toFloat(), android.graphics.Color.blue(p).toFloat()), c) > 9f) break; yy++ }; return yy / d }
+        companion object { fun abs3(a: FloatArray, b: FloatArray) = maxOf(kotlin.math.abs(a[0] - b[0]), kotlin.math.abs(a[1] - b[1]), kotlin.math.abs(a[2] - b[2])) }
+    }
+    /** Система часом не віддає знімка з першого разу (Android 14 у хмарі, 31.12.2026). */
+    private fun screen() = (1..10).firstNotNullOf { inst.uiAutomation.takeScreenshot() ?: null.also { Thread.sleep(300) } }
+    private fun look() = Look(screen().copy(android.graphics.Bitmap.Config.ARGB_8888, false), inst.targetContext.resources.displayMetrics.density)
+
+    /**
+     * Шапка й шторка — одне тіло зі швом (власник, 30.12: «не подобається, як нахльостом і водночас якось окремо»): одна ширина, один колір обабіч стику, а посередині — валик.
+     * Шторка сіла — від центру спалахує м'яке світло й гасне зовсім.
+     */
+    @Test fun seamIsOneBody() {
+        val before = Skins.current.value.id; val d = inst.targetContext.resources.displayMetrics.density
+        try { for (skin in listOf("paper", "aurora", "iron")) J.launchFake("skin" to skin).use {
+            inst.runOnMainSync { ua.dvoie.chat.ui.PanelPrefs.reset() }; openOksana()
+            val at = rule.waitDesc(t("Назад")).fetchSemanticsNode().boundsInRoot.center.y / d + 27f   // нижній край шапки
+            rule.waitDesc(t("Розгорнути")); rule.mainClock.autoAdvance = false; rule.waitDesc(t("Розгорнути")).performClick()
+            // шторка летить угору-вниз кадрами тесту: ловимо найяскравішу мить світла посередині стику
+            val glow = (1..40).map { rule.mainClock.advanceTimeBy(32); Thread.sleep(60); look().px(look().wide / 2, at, .8f) }
+            rule.mainClock.autoAdvance = true; rule.waitText(t("Нотатки")).assertIsDisplayed(); rule.waitForIdle(); Thread.sleep(500); val l = look(); J.shot("seam_$skin")
+            val up = l.px(l.wide * .7f, at - 8); val low = l.px(l.wide * .7f, at + 8)
+            assertTrue("$skin: шапка й шторка різного кольору: ${up.toList()} і ${low.toList()}", Look.abs3(up, low) < 5f)
+            val a = l.left(at - 20, up); val b = l.left(at + 20, low); assertTrue("$skin: різна ширина — ліві краї $a і $b", a > 0 && kotlin.math.abs(a - b) <= 2)
+            val seam = l.px(l.wide * .7f, at, .8f); assertTrue("$skin: шва не видно — ${seam.toList()} на ${up.toList()}", Look.abs3(seam, up) > 4f)
+            val calm = l.px(l.wide / 2, at, .8f); val flash = glow.maxOf { Look.abs3(it, calm) }; assertTrue("$skin: спалаху не було — $flash", flash > 12f)
+            assertTrue("$skin: світло не згасло", Look.abs3(l.px(l.wide / 2, at + 6), l.px(l.wide * .8f, at + 6)) < 4f)
+        } } finally { rule.mainClock.autoAdvance = true; inst.runOnMainSync { Skins.set(before) } }
+    }
+
+    /**
+     * Ледь потягнули — тягнеться сама шапка (власник, відео 31.12.2026: під шапкою вилазила окрема сплюснута «лінза», а «Усі функції» налазило на ім'я).
+     * На кожній висоті, тримаючи палець: боки рівні аж до нижнього кута (виїмки посередині немає), колір один, на самій шапці нічого зайвого.
+     */
+    @Test fun bodyGrowsFromHeader() {
+        val before = Skins.current.value.id; val d = inst.targetContext.resources.displayMetrics.density
+        try { for (skin in listOf("paper", "aurora", "iron", "horizon")) J.launchFake("skin" to skin).use {
+            inst.runOnMainSync { ua.dvoie.chat.ui.PanelPrefs.reset() }; openOksana(); rule.waitForIdle()
+            val at = rule.waitDesc(t("Назад")).fetchSemanticsNode().boundsInRoot.center.y / d + 27f; val x = inst.targetContext.resources.displayMetrics.widthPixels * .5f
+            rule.onRoot().performTouchInput { down(Offset(x, 60.dp.toPx())); moveBy(Offset(0f, 9.dp.toPx()), 32) }
+            for ((n, step) in listOf(12, 8, 10, 16, 30).withIndex()) {
+                rule.onRoot().performTouchInput { moveBy(Offset(0f, step.dp.toPx()), 32) }; rule.waitForIdle(); Thread.sleep(250); val l = look(); J.shot("grow_${skin}_$n")
+                val up = l.px(l.wide * .72f, at - 9, 1.5f); val low = l.low(l.wide * .72f, at - 9, up); val h = low - at   // докуди вниз тягнеться той самий колір
+                assertTrue("$skin, крок $n: під шапкою не її колір — тіло скінчилось на $h dp", h > 5f)
+                // боки рівні від середини шапки аж до нижнього кута: на 1,6 dp углиб від краю всюди колір самого тіла (біля стику високо піднятої шторки — навмисна неглибока талія під шов)
+                var y = at - 27f; while (y < at + h - 28f) { if (h < 45f || kotlin.math.abs(y - at) > 11f) { val side = l.px(l.wide * .025f + 1.6f, y, .4f); val mid = l.px(l.wide * .72f, y, .4f)
+                    assertTrue("$skin, крок $n: на ${y - at} dp від стику тіло вужче за шапку — ${side.toList()} замість ${mid.toList()} (висота $h dp)", Look.abs3(side, mid) < 12f) }; y += .5f }
+                // напис і ручка — на самій шторці, не на шапці
+                val spread = (0..12).map { i -> l.px(l.wide / 2 + i * 3f, at - 6, 1f) }.maxOf { Look.abs3(it, l.px(l.wide / 2 + 60f, at - 6, 1f)) }
+                assertTrue("$skin, крок $n: на шапці над стиком щось написано — різниця $spread", spread < 14f)
+            }
+            rule.onRoot().performTouchInput { up() }; rule.waitForIdle()
+        } } finally { inst.runOnMainSync { Skins.set(before) } }
+    }
+
+    /** Співрозмовник почав друкувати, а ми внизу чату: бульбашка з крапками стає НАД полем вводу, і повідомлення поступаються їй місцем (відео власника, 31.12.2026: вона ховалась за полем). */
+    @Test fun typingIsSeen() {
+        val m = Msg("TYP", "a_b", true, "text", "Останнє слово за мною", System.currentTimeMillis(), 1); put(m)
+        try { J.launchFake().use {
+            openOksana(); rule.waitText("Останнє слово за мною"); rule.waitForIdle()
+            fun low() = rule.onAllNodesWithText("Останнє слово за мною", substring = true)[0].fetchSemanticsNode().boundsInRoot.bottom / inst.targetContext.resources.displayMetrics.density
+            val calm = low(); Repo._typing.value = mapOf("a_b" to System.currentTimeMillis()); rule.waitForIdle(); Thread.sleep(500); J.shot("typing_seen"); val busy = low()
+            assertTrue("бульбашка «друкує…» лишилась за полем вводу: повідомлення зрушило на ${calm - busy} dp", calm - busy > 30f)
+            Repo._typing.value = emptyMap(); rule.waitForIdle(); Thread.sleep(500); val after = low(); assertTrue("дописав, а порожнє місце лишилось: $calm і $after", kotlin.math.abs(calm - after) < 2f)
+            // читають старе — нічого не смикається
+            rule.onRoot().performTouchInput { val c = Offset(width * .5f, height * .5f); down(c); repeat(10) { moveBy(Offset(0f, 14.dp.toPx()), 16) }; advanceEventTime(200); move(); up() }; rule.waitForIdle(); val far = low()
+            Repo._typing.value = mapOf("a_b" to System.currentTimeMillis()); rule.waitForIdle(); assertTrue("гортаємо вище, а «друкує…» посунуло стрічку", kotlin.math.abs(low() - far) < 2f)
+        } } finally { Repo._typing.value = emptyMap(); drop("TYP") }
+    }
+
+    /** Посилання в нагадуванні — справжнє: дотик по ньому відкриває його, а по решті картки — правку (власник, 30.12). І в списку покупок теж: рядок при цьому не викреслюється. */
+    @Test fun noteLinkOpens() {
+        val now = System.currentTimeMillis(); val ids = listOf("LNK1", "LNK2")
+        val opened = inst.addMonitor(android.content.IntentFilter(android.content.Intent.ACTION_VIEW).apply { addDataScheme("https") }, null, true)
+        fun tapOn(part: String) { val n = rule.onAllNodesWithText(part, substring = true, useUnmergedTree = true)[0].performScrollTo(); val r = ArrayList<androidx.compose.ui.text.TextLayoutResult>()
+            n.fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult].action!!(r); val l = r[0]; val box = l.getBoundingBox(l.layoutInput.text.text.indexOf(part) + part.length / 2); n.performTouchInput { down(box.center); up() } }
+        runBlocking {
+            ua.dvoie.chat.data.Notes.put(ua.dvoie.chat.data.Note(ids[0], "reminder", now, org.json.JSONObject().put("text", "Сплатити за світло https://example.com/pay.").put("at", now + 3_600_000).toString()))
+            ua.dvoie.chat.data.Notes.put(ua.dvoie.chat.data.Note(ids[1], "list", now + 1, org.json.JSONObject().put("title", "Подарунки").put("items", org.json.JSONArray().put(org.json.JSONObject().put("t", "Книга www.example.org/book").put("d", false))).toString()))
+        }
+        try { J.launchFake("start" to "notes").use {
+            rule.waitText("example.com/pay"); J.shot("note_link"); tapOn("example.com/pay"); rule.waitUntil("посилання з нагадування не відкрилось", J.WAIT) { opened.hits == 1 }
+            assertFalse("замість посилання відкрилась правка", rule.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().any { "Сплатити" in it.config.getOrElse(androidx.compose.ui.semantics.SemanticsProperties.EditableText) { androidx.compose.ui.text.AnnotatedString("") }.text })
+            tapOn("example.org/book"); rule.waitUntil("посилання зі списку не відкрилось", J.WAIT) { opened.hits == 2 }; rule.waitText(t("Готово {0} із {1}").replace("{0}", "0").replace("{1}", "1")).assertIsDisplayed()
+            // слово стоїть рядком вище за посилання: його дотик — правка, а не сайт
+            tapOn("Сплатити"); rule.waitUntil("правка не відкрилась", J.WAIT) { rule.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().any { "Сплатити" in it.config.getOrElse(androidx.compose.ui.semantics.SemanticsProperties.EditableText) { androidx.compose.ui.text.AnnotatedString("") }.text } }; assertEquals(2, opened.hits)
+        } } finally { inst.removeMonitor(opened); runBlocking { ids.forEach { Repo.dao.deleteNote(it) } }; ids.forEach { ua.dvoie.chat.data.Reminders.cancel(inst.targetContext, it) } }
+    }
+
+    /** У сповіщенні нагадування з посиланням є кнопка, що його відкриває; сховано текст рівнем сповіщень — немає й кнопки. */
+    @Test fun reminderLinkButton() {
+        val ctx = inst.targetContext; val nm = ctx.getSystemService(android.app.NotificationManager::class.java); ua.dvoie.chat.data.Reminders.channel(ctx)
+        if (android.os.Build.VERSION.SDK_INT >= 33) inst.uiAutomation.grantRuntimePermission(ctx.packageName, android.Manifest.permission.POST_NOTIFICATIONS)
+        fun names(text: String, body: String): List<String> { nm.cancel(4242); ua.dvoie.chat.data.Reminders.notify(ctx, 4242, "Нагадування", text, actions = "LNK3", body = body); var n: android.app.Notification? = null
+            for (i in 1..40) { n = nm.activeNotifications.firstOrNull { it.id == 4242 }?.notification; if (n != null) break; Thread.sleep(100) }; return n!!.actions.map { it.title.toString() } }
+        try {
+            assertEquals(listOf(t("Готово"), t("+10 хв"), t("Відкрити посилання")), names("Сплатити https://example.com/pay", "Сплатити https://example.com/pay"))
+            assertEquals(listOf(t("Готово"), t("+10 хв"), t("+1 год")), names("Сплатити за світло", "Сплатити за світло"))
+            assertEquals("текст сховано, а посилання видно", listOf(t("Готово"), t("+10 хв"), t("+1 год")), names(t("Відкрийте Dvoie, щоб побачити"), "Сплатити https://example.com/pay"))
+        } finally { nm.cancel(4242) }
+    }
+
+    /** Перемотка голосового: час, на якому відпустимо, видно над пальцем; відпустили — зникає (Astra, 30.12). */
+    @Test fun timeOverFinger() {
+        put(Msg("WAVE", "a_b", false, "voice", null, System.currentTimeMillis(), 1, durationMs = 84_000, waveform = "3k5p9zq2h7m4t8w1".repeat(3), seen = true, played = true))
+        try { J.launchFake().use {
+            openOksana(); val b = rule.onNodeWithTag("msg:WAVE").performScrollTo()
+            b.performTouchInput { down(center); repeat(12) { moveBy(Offset(5f, 0f), 16) } }; rule.waitText(" / 1:24").assertIsDisplayed(); J.shot("over_finger")
+            b.performTouchInput { up() }; rule.waitUntil(J.WAIT) { rule.onAllNodesWithText(" / 1:24", substring = true).fetchSemanticsNodes().isEmpty() }
+        } } finally { drop("WAVE") }
+    }
+
+    /** Накладка розкриття закрилась: до того вона забирає дотики собі. */
+    private fun bloomGone() = rule.waitUntil(SLOW) { rule.onAllNodes(androidx.compose.ui.test.hasTestTag("bloom")).fetchSemanticsNodes().isEmpty() }
+
+    /** Тема стала. Ні — кажемо, що на екрані: «дотик не дійшов», «відкрилась гра замість вибору» чи «ще розкривається» — різні вади (30.12, Android 12 під навантаженням: 10 с і жодної підказки). */
+    private fun became(id: String) = try { rule.waitUntil(SLOW) { Skins.current.value.id == id } } catch (e: androidx.compose.ui.test.ComposeTimeoutException) {
+        val seen = rule.onAllNodes(androidx.compose.ui.test.hasTestTag("bloom")).fetchSemanticsNodes().size; val play = rule.allText(t("Готово")).fetchSemanticsNodes().size
+        throw AssertionError("$id: тема не стала за ${SLOW / 1000} с; зараз ${Skins.current.value.id}, накладок $seen, кнопок «Готово» $play", e) }
+    private val SLOW = 3 * J.WAIT   // розкриття — десятки кадрів, а на перевантаженому емуляторі кадр триває чверть секунди
+
+    /** Вибір теми: одразу плитки стилів, без великої живої картинки над ними (власник, 29.12: заважає); стилі перемикаються. */
+    @Test fun stylesWithoutPicture() {
         val before = Skins.current.value.id
         try { J.launchFake("start" to "appearance").use {
-            for (s in Skins.all) {
-                inst.runOnMainSync { Skins.set(s.id) }
-                val pic = rule.waitDesc(t("Картинка стилю: торкніться, щоб вона ожила")).performScrollTo()
-                rule.mainClock.autoAdvance = false
-                for ((x, y) in listOf(.5f to .3f, .78f to .74f, .5f to .6f, .3f to .86f, .1f to .5f)) {
-                    pic.performTouchInput { down(Offset(width * x, height * y)); repeat(6) { moveBy(Offset(width * .02f, height * -.008f), 16) } }
-                    rule.mainClock.advanceTimeBy(260); if (x == .5f && y == .6f) J.shot("live_${s.id}")
-                    pic.performTouchInput { up() }; rule.mainClock.advanceTimeBy(200)
-                }
-                J.shot("live2_${s.id}"); rule.mainClock.autoAdvance = true
-                rule.waitForIdle()   // не заспокоїлось би — тест не дочекався б
+            val head = rule.waitText(t("Стиль").uppercase()).performScrollTo().fetchSemanticsNode().boundsInRoot
+            val tile = rule.allText(Skins.all[0].name)[0].fetchSemanticsNode().boundsInRoot
+            val dp = inst.targetContext.resources.displayMetrics.density; val w = inst.targetContext.resources.displayMetrics.widthPixels
+            assertTrue("між заголовком «Стиль» і плитками щось велике: ${(tile.top - head.bottom) / dp} dp", tile.top - head.bottom < w * .5f)
+            for (s in Skins.all) { rule.waitText(s.name).performScrollTo().performClick(); became(s.id); bloomGone() }
+            J.shot("styles")
+        } } finally { inst.runOnMainSync { Skins.set(before) } }
+    }
+
+    /** Дотик до плитки — тема поглинає екран і вже стоїть (власник, 29.12); кадри посеред розкриття — подивитись очима: shots/bloom_*. */
+    @Test fun tapBloomsAndApplies() {
+        val before = Skins.current.value.id
+        try { J.launchFake("start" to "appearance").use {
+            for (s in Skins.all.sortedBy { it.id == before }) {   // з іншої теми: вибрана плитка вистави не починає
+                val tile = rule.waitText(s.name).performScrollTo(); rule.mainClock.autoAdvance = false
+                tile.performClick(); rule.mainClock.advanceTimeBy(300); assertFalse("${s.id}: тема змінилась ще до того, як поглинула екран", Skins.current.value.id == s.id); J.shot("bloom_${s.id}_1")
+                rule.mainClock.advanceTimeBy(260); J.shot("bloom_${s.id}_2"); rule.mainClock.advanceTimeBy(260); J.shot("bloom_${s.id}_3")
+                rule.mainClock.autoAdvance = true; became(s.id); bloomGone()
+                rule.waitText(t("Теми й кольори")).assertIsDisplayed()
             }
         } } finally { rule.mainClock.autoAdvance = true; inst.runOnMainSync { Skins.set(before) } }
+    }
+
+    /** Телефон повернули саме посеред розкриття: тема, яку вибрали, однаково стоїть, і екран цілий. */
+    @Test fun bloomSurvivesRotation() {
+        val before = Skins.current.value.id; val other = Skins.all.first { it.id != before }
+        try { J.launchFake("start" to "appearance").use { sc ->
+            val tile = rule.waitText(other.name).performScrollTo(); rule.mainClock.autoAdvance = false
+            tile.performClick(); rule.mainClock.advanceTimeBy(300); sc.recreate(); rule.mainClock.autoAdvance = true
+            became(other.id); bloomGone(); rule.waitText(t("Теми й кольори")).assertIsDisplayed()
+        } } finally { rule.mainClock.autoAdvance = true; inst.runOnMainSync { Skins.set(before) } }
+    }
+
+    /** Утримали плитку — гра на весь екран: сама вона теми не міняє, вийти — «Готово», лишити — «Увімкнути цю тему». */
+    @Test fun holdPlaysWithoutApplying() {
+        val before = Skins.current.value.id; val other = Skins.all.first { it.id != before }
+        try { J.launchFake("start" to "appearance").use {
+            fun hold() { rule.waitText(other.name).performScrollTo().performTouchInput { down(center); advanceEventTime(900); up() } }
+            // палець ще лежить: рамка обводиться навколо плитки (подивитись очима: shots/bloom_hold); забрали — нічого не сталося
+            rule.waitText(other.name).performScrollTo(); rule.mainClock.autoAdvance = false; rule.waitText(other.name).performTouchInput { down(center) }; rule.mainClock.advanceTimeBy(330); J.shot("bloom_hold")
+            rule.waitText(other.name).performTouchInput { cancel() }; rule.mainClock.autoAdvance = true; rule.waitForIdle(); assertEquals(before, Skins.current.value.id)
+            hold(); rule.waitText(t("Увімкнути цю тему")).assertIsDisplayed(); J.shot("bloom_play"); assertEquals(before, Skins.current.value.id)
+            rule.waitText(t("Готово")).performClick(); rule.waitUntil(J.WAIT) { rule.allText(t("Увімкнути цю тему")).fetchSemanticsNodes().isEmpty() }; assertEquals("гра змінила тему", before, Skins.current.value.id)
+            hold(); rule.waitText(t("Увімкнути цю тему")).performClick(); rule.waitUntil(J.WAIT) { Skins.current.value.id == other.id }
+        } } finally { inst.runOnMainSync { Skins.set(before) } }
     }
 
     /** Те саме слово за мить від обох: зійшлись і розійшлись, нічого не поламавши. */
@@ -259,7 +475,9 @@ class FineTest {
             rule.waitUntil("немає медіа", J.WAIT) { rule.onAllNodes(androidx.compose.ui.test.hasTestTag("media")).fetchSemanticsNodes().size >= 2 }
             rule.onAllNodes(androidx.compose.ui.test.hasTestTag("media"))[0].performScrollTo().performClick()
             rule.waitDesc(t("Показати в чаті")).performTouchInput { longClick() }
-            rule.waitText(t("Відповідь: {0}").substringBefore("{")).assertIsDisplayed(); J.shot("photo_reply")
+            // найновіше фото може бути й моїм, і Оксани — залежить, що лишили попередні тести
+            val his = t("Відповідь: {0}").substringBefore("{"); val own = t("Відповідь собі")
+            rule.waitUntil("немає рядка відповіді", J.WAIT) { rule.allText(his, substring = true).fetchSemanticsNodes().isNotEmpty() || rule.allText(own).fetchSemanticsNodes().isNotEmpty() }; J.shot("photo_reply")
         }
     }
 
@@ -283,7 +501,7 @@ class FineTest {
 
     /** «Чернетка-гармошка»: звели пальці — один рядок і скільки їх; торкнулись — розгорнулась, текст цілий. */
     @Test fun draftFolds() { J.launchFake().use {
-        openOksana(); val text = (1..5).joinToString("\n") { "Рядок $it" }; field().performTextInput(text); rule.waitForIdle()
+        openOksana(); val text = (1..5).joinToString("\n") { "Рядок $it" }; field().performTextInput(text); rule.still { field() }
         field().performTouchInput { val y = centerY; down(0, Offset(width * .2f, y)); down(1, Offset(width * .8f, y)); repeat(12) { moveBy(0, Offset(width * .02f, 0f)); moveBy(1, Offset(width * -.02f, 0f), 16) }; up(0); up(1) }
         rule.waitText(L("рядків: {0}", 5)).assertIsDisplayed(); J.shot("fold"); rule.waitText(L("рядків: {0}", 5)).performClick()
         rule.waitUntil(J.WAIT) { !has(L("рядків: {0}", 5)) }; field().assertTextContains(text)

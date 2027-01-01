@@ -31,7 +31,9 @@ object ListenQueue {
     /** Чого чекаємо: файл завантажується й зараз увімкнеться. */
     var waiting by mutableStateOf<String?>(null); private set
     /** «Слухати» в нагадуванні, коли застосунок під кодом: увімкнути, щойно список відкриється. */
-    var asked by mutableStateOf(false)
+    internal var wish by ua.dvoie.chat.ui.Soon<Wish>()
+    /** [chat] — чий список (null — усі), [ids] — про що саме нагадували; порожньо — усе непрослухане. */
+    internal class Wish(val chat: String?, private val ids: List<String> = emptyList()) { fun of(here: List<String>) = if (ids.isEmpty()) here else ids.filter { it in here } }
 
     fun ready(m: Msg) = PlaySoon.ready(m) && File(m.localPath!!).exists()
     /** Файл уже не дістати: немає ні на телефоні, ні в хмарі. */
@@ -54,14 +56,15 @@ object ListenQueue {
         job?.cancel(); waiting = null
         if (at < 0) return
         job = scope.launch {
-            if (ua.dvoie.chat.call.CallManager.busy || ua.dvoie.chat.call.Radio.chat != null) { toast(L("Зараз триває розмова")); return@launch }
-            var i = at
+            if (talking()) { toast(L("Зараз триває розмова")); return@launch }
+            var i = at; val base = Repo.base()
             while (i < ids.size) {
                 val pickedByHand = first && i == at
                 val m = Repo.dao.msg(ids[i])
                 // решту черги, прослухану тим часом деінде, не повторюємо
                 if (m != null && !m.deleted && !m.once && (pickedByHand || !m.played)) {
                     val r = if (ready(m)) m else fetch(m)
+                    if (talking() || !Repo.sameBase(base)) return@launch   // поки качалось, подзвонили чи ввели інший код
                     if (r != null && begin(r)) return@launch
                     if (r == null && pickedByHand) toast(L("Не вдалося завантажити"))
                 }
@@ -72,16 +75,18 @@ object ListenQueue {
         }
     }
 
+    private fun talking() = ua.dvoie.chat.call.CallManager.busy || ua.dvoie.chat.call.Radio.chat != null
+
     private suspend fun fetch(m: Msg): Msg? {
         if (m.remotePath == null || m.mediaKey == null) return null
         AudioPlayer.stop(); RoundPlayer.stop()
-        waiting = m.id
+        waiting = m.id; val mine = job
         try {
             Repo.downloadNow(m.id)
             // «помилка» могла лишитись від минулої спроби: рахуємо її, лише якщо нова спроба вже почалась
             var tried = m.dl != 3
             return withTimeoutOrNull(PATIENCE) { Repo.dao.msgFlow(m.id).first { if (it?.dl == 2) tried = true; it == null || ready(it) || it.dl == 3 && tried } }?.takeIf { ready(it) }
-        } finally { if (waiting == m.id) waiting = null }
+        } finally { if (waiting == m.id && job === mine) waiting = null }   // скасували й одразу попросили знову — чекає вже наступна спроба
     }
 
     private suspend fun begin(m: Msg): Boolean {

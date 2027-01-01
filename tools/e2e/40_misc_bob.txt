@@ -4,9 +4,12 @@ sleep 5
 send alice Під примусом @R
 expect alice Сигнал2 @R
 send alice Заблоковано @R
+screen on
 expect alice Сигнал3 @R
+expectseen alice on
 send alice Розблоковано @R
 typing alice
+screen off
 expectttl alice 3600
 expect alice Сигнал4 @R
 send alice TTL ок @R

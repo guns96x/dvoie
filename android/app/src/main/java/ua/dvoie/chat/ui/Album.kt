@@ -94,12 +94,12 @@ fun AlbumBubble(
                 var fired = false
                 detectHorizontalDragGestures(
                     onDragStart = { fired = false },
-                    onDragEnd = { if (drag.value <= -trigger) onSwipeReply(first); scope.launch { drag.animateTo(0f) } },
+                    onDragEnd = { if (fired) onSwipeReply(first); scope.launch { drag.animateTo(0f) } },
                     onDragCancel = { scope.launch { drag.animateTo(0f) } },
                 ) { ch, dx ->
                     ch.consume()
                     val v = (drag.value + dx).coerceIn(-limit, 0f)
-                    if (!fired && v <= -trigger) { fired = true; Haptic.threshold(view) }
+                    if (!fired && v <= -trigger) { fired = true; Haptic.threshold(view) } else if (fired && v > -trigger * 0.82f) fired = false
                     scope.launch { drag.snapTo(v) }
                 }
             }

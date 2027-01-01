@@ -90,7 +90,7 @@ object RadioNotif {
     fun post(ctx: Context, id: Int, n: Notification) { try { NotificationManagerCompat.from(ctx).notify(id, n) } catch (_: SecurityException) {} }
 
     private fun open(ctx: Context, chatId: String, code: Int, join: Boolean) = PendingIntent.getActivity(ctx, code,
-        Intent(ctx, MainActivity::class.java).setAction(if (join) "radio.join" else "radio.open").putExtra("chatId", chatId).putExtra("radio", join)
+        ua.dvoie.chat.ui.Wishes.own(ctx, Intent(ctx, MainActivity::class.java)).setAction(if (join) "radio.join" else "radio.open").putExtra("chatId", chatId).putExtra("radio", join)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP), FLAGS)
 
     fun ongoing(ctx: Context, name: String): Notification {

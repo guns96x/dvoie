@@ -1,0 +1,4 @@
+cloud http://10.0.2.2:8787
+expect bob Готовий @R
+halfup bob 30
+expect bob Велике ціле @R

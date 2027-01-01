@@ -15,13 +15,16 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import ua.dvoie.chat.data.Msg
+import ua.dvoie.chat.data.Repo
+import ua.dvoie.chat.data.safeScope
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -35,6 +38,37 @@ object SaveToPhone {
     /** Що з повідомлення можна зберегти (файл уже на телефоні). */
     fun canSave(m: Msg) = m.localPath != null && m.dl == 0 && !m.deleted && !m.once &&
         m.type in setOf("image", "video", "round", "voice", "file") && File(m.localPath).exists()
+
+    /** Файла тут ще нема, але його можна докачати. Прибране з телефона ([Space.GONE]) не повертаємо: людина сама звільняла місце. */
+    internal fun canFetch(m: Msg) = !canSave(m) && !m.deleted && !m.once && m.dl != ua.dvoie.chat.data.Space.GONE &&
+        m.type in setOf("image", "video", "round", "voice", "file") && m.remotePath != null && m.mediaKey != null
+
+    /** У базі файл є, а на телефоні його прибрали (очищення сховища): качаємо наново. */
+    private fun gone(m: Msg) = m.dl == 0 && m.localPath?.let { !File(it).exists() } == true
+
+    /** Докачати й повернути свіже повідомлення; null — не вийшло за [ms]. Файл уже качає черга — чекаємо на неї. */
+    private suspend fun fetch(m: Msg, ms: Long = 180_000): Msg? = withTimeoutOrNull(ms) {
+        while (true) {
+            Repo.downloadNow(m.id).join()
+            val now = Repo.dao.msg(m.id) ?: return@withTimeoutOrNull null
+            if (canSave(now)) return@withTimeoutOrNull now
+            if (now.dl != 1 && now.dl != 2 && !gone(now)) return@withTimeoutOrNull null
+            delay(700)
+        }
+        @Suppress("UNREACHABLE_CODE") null
+    }
+
+    /** Зберегти кілька: що є — одразу, чого ще нема — докачавши ([get]). Повертає, скільки збережено. */
+    internal suspend fun saveAll(items: List<Msg>, get: suspend (Msg) -> Msg? = { fetch(it) }, go: () -> Boolean = { true }, put: (Msg) -> Boolean): Int {
+        val (here, later) = items.partition { canSave(it) }
+        // [go] — чи ще та сама база: ввели код під примусом, і справжні фото не мають далі сипатись у галерею (рев'ю Astra, 31.12.2026)
+        return here.count { go() && put(it) } + later.filter { canFetch(it) }.count { m -> go() && get(m)?.let { go() && put(it) } ?: false }
+    }
+
+    /** Що зберігається просто зараз: другий дотик не робить копій. */
+    internal val busy: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+    /** Довше альбом не чекаємо: людина вже забула, що просила. */
+    internal const val LIMIT = 300_000L
 
     private enum class Kind(val dir: String) {
         IMAGE(Environment.DIRECTORY_PICTURES), VIDEO(Environment.DIRECTORY_MOVIES),
@@ -115,6 +149,9 @@ object SaveToPhone {
     }
 }
 
+/** Збереження триває й тоді, коли з чату вже вийшли: альбом може ще докачуватись. */
+private val saving = safeScope("save", Dispatchers.Main)
+
 /**
  * Зберігач для екранів: сам просить дозвіл на старих Android, зберігає у фоні й показує, куди збережено.
  * Повертає функцію, яку можна викликати з одним або кількома повідомленнями.
@@ -122,20 +159,26 @@ object SaveToPhone {
 @Composable
 fun rememberSaver(): (List<Msg>) -> Unit {
     val ctx = LocalContext.current
-    val scope = rememberCoroutineScope()
     val pending = remember { arrayOfNulls<List<Msg>>(1) }
     fun run(items: List<Msg>) {
-        val list = items.filter { SaveToPhone.canSave(it) }
-        if (list.isEmpty()) { Toast.makeText(ctx, L("Немає чого зберегти: файл ще не завантажено"), Toast.LENGTH_SHORT).show(); return }
-        scope.launch {
-            val ok = withContext(Dispatchers.IO) { list.count { SaveToPhone.save(ctx, it) } }
+        val all = items.filter { !it.deleted && !it.once }; val list = all.filter { it.id !in SaveToPhone.busy }
+        if (list.isEmpty() && all.isNotEmpty()) return   // це вже зберігається
+        val wait = list.count { SaveToPhone.canFetch(it) }
+        if (wait == 0 && list.none { SaveToPhone.canSave(it) }) { Toast.makeText(ctx, L("Немає чого зберегти: файл ще не завантажено"), Toast.LENGTH_SHORT).show(); return }
+        val app = ctx.applicationContext
+        if (wait > 0) Toast.makeText(app, L("Завантажуємо й збережемо: ще {0}", wait), Toast.LENGTH_SHORT).show()
+        val base = Repo.base(); val same = { Repo.sameBase(base) }; SaveToPhone.busy += list.map { it.id }
+        saving.launch {
+            var ok = 0
+            try { withContext(Dispatchers.IO) { withTimeoutOrNull(SaveToPhone.LIMIT) { SaveToPhone.saveAll(list, go = same) { m -> SaveToPhone.save(app, m).also { if (it) ok++ } } } } } finally { SaveToPhone.busy -= list.map { it.id }.toSet() }
+            if (!same()) return@launch
             val msg = when {
                 ok == 0 -> L("Не вдалося зберегти")
                 list.size == 1 -> L("Збережено в «{0}» → Dvoie", SaveToPhone.where(list[0]))
                 ok == list.size -> L("Збережено: {0} (папки Dvoie на телефоні)", ok)
                 else -> L("Збережено {0} з {1}", ok, list.size)
             }
-            Toast.makeText(ctx, msg, Toast.LENGTH_SHORT).show()
+            Toast.makeText(app, msg, Toast.LENGTH_SHORT).show()
         }
     }
     val perm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->

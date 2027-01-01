@@ -158,7 +158,7 @@ fun SoundPickRow(kind: String, chatId: String?, title: String, tint: Color) {
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
             Text(title, color = c.text, fontSize = 16.sp)
-            Text(sub, color = c.secondary, fontSize = 13.sp)
+            Text(sub, color = c.secondary, fontSize = 13.sp, lineHeight = 18.sp)
         }
         if (chatId != null && Sounds.get(ctx, kind, chatId) != null) TextButton({ Sounds.set(ctx, kind, chatId, null); tick++ }) { Text(L("Скинути")) }
     }
@@ -178,7 +178,7 @@ fun ChatSoundsDialog(chatId: String, peerName: String, onDismiss: () -> Unit) {
                 SoundPickRow(Sounds.MSG, chatId, L("Повідомлення"), Color(0xFFF2B33D))
                 SoundPickRow(Sounds.CALL, chatId, L("Дзвінки"), Color(0xFF2BB673))
                 RhythmRow(chatId, peerName)
-                Text(L("Свій звук для цієї людини замінює загальний."), color = c.secondary, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp))
+                Text(L("Свій звук для цієї людини замінює загальний."), color = c.secondary, fontSize = 12.sp, lineHeight = 16.sp, modifier = Modifier.padding(top = 6.dp))
             }
         },
         confirmButton = { TextButton(onDismiss) { Text(L("Готово")) } }

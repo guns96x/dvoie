@@ -46,6 +46,8 @@ async function within(id, add, limit) {
   });
 }
 
+exports.within = within;   // та сама денна межа — для стікерів (index.js)
+
 // Видати (або повернути вже виданий) ключ відправника для сервера: kid — псевдонім, а не uid.
 exports.meshKey = onRequest({ region: "europe-central2", maxInstances: 3, invoker: "public", memory: "256MiB" }, async (req, res) => {
   let uid;

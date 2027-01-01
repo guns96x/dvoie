@@ -39,6 +39,16 @@ object Ink {
         return Marks(time, sent, read)
     }
 
+    /** Куди відсувати тло від літер кольору [fg]: від світлих — у темне, від темних — у світле. */
+    fun away(fg: Color): Color = if (contrast(fg, listOf(Color.Black)) >= contrast(fg, listOf(Color.White))) Color.Black else Color.White
+
+    /** Тло, на якому [fg] читається щонайменше на [min]: читалось і так — [bg] без змін, ні — відсунуте рівно настільки, скільки треба. */
+    fun under(bg: Color, fg: Color, min: Float = TIME): Color {
+        if (contrast(fg, listOf(bg)) >= min) return bg
+        val pole = away(fg)
+        return (1..25).map { lerp(bg, pole, it / 25f) }.firstOrNull { contrast(fg, listOf(it)) >= min } ?: pole
+    }
+
     /** Позначка [tint] на звичайному фоні екрана (список чатів). */
     fun on(tint: Color, bgs: List<Color>, min: Float = TICK): Color {
         val solid = bgs.map { it.compositeOver(Color.White) }

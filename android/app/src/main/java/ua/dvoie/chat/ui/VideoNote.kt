@@ -209,7 +209,8 @@ class VideoNoteController(private val ctx: Context) {
         camera?.cameraControl?.enableTorch(!front && flash)
     }
 
-    suspend fun start(owner: LifecycleOwner, id: String) {
+    /** [live] — камера вже справді пише: до цієї миті «говоріть» казати зарано. */
+    suspend fun start(owner: LifecycleOwner, id: String, live: () -> Unit = {}) {
         if (recording != null) return
         val current = RoundTake(File(Media.dir(ctx), "$id.mp4"))
         take = current
@@ -217,7 +218,7 @@ class VideoNoteController(private val ctx: Context) {
         try {
             if (provider == null) provider = ProcessCameraProvider.getInstance(ctx).await()
             if (take !== current || current.stopped) return // відпустили кнопку до готовності камери
-            begin(current)
+            begin(current, live)
         } catch (e: Exception) {
             if (take === current) {
                 take = null
@@ -237,7 +238,7 @@ class VideoNoteController(private val ctx: Context) {
 
     @SuppressLint("MissingPermission")
     @OptIn(ExperimentalPersistentRecording::class)
-    private fun begin(current: RoundTake) {
+    private fun begin(current: RoundTake, live: () -> Unit) {
         // свій запис — чужий кружечок чи голосове, що грає, зупиняємо
         ua.dvoie.chat.media.MediaFocus.recording()
         active = true; locked = false; cancelDrag = 0f; lockDrag = 0f
@@ -250,6 +251,7 @@ class VideoNoteController(private val ctx: Context) {
             .withAudioEnabled()
             .asPersistentRecording()
             .start(ContextCompat.getMainExecutor(ctx)) { ev ->
+                if (ev is VideoRecordEvent.Start && take === current && !current.stopped) { startedAt = System.currentTimeMillis(); live() }
                 if (ev is VideoRecordEvent.Status && take === current && !current.stopped) {
                     level = runCatching { (ev.recordingStats.audioStats.audioAmplitude * 4.0).toFloat().coerceIn(0f, 1f) }.getOrDefault(0f)
                 }
@@ -286,7 +288,7 @@ class VideoNoteController(private val ctx: Context) {
         ua.dvoie.chat.media.MediaFocus.release("rec")
         val r = recording ?: run {
             if (take?.stopped == false) take = null
-            active = false
+            active = false; locked = false
             done(null, 0)
             return
         }
@@ -334,6 +336,7 @@ fun VideoNoteOverlay(vc: VideoNoteController, reply: Boolean, onSend: () -> Unit
     val elapsed = (now - vc.startedAt).coerceAtLeast(0)
     val progress = (elapsed / ROUND_MAX_MS.toFloat()).coerceIn(0f, 1f)
     val bg = animateFloatAsState(if (screenFlash) 1f else 0f, label = "flash")
+    if (!screenFlash) NightBars()
     androidx.compose.foundation.layout.BoxWithConstraints(
         Modifier.fillMaxSize()
             .drawBehind { drawRect(if (screenFlash) Color(0xFFFFF4E0) else Color(0xE6000000).copy(alpha = 0.9f - bg.value * 0.9f)) }
@@ -418,7 +421,7 @@ fun VideoNoteOverlay(vc: VideoNoteController, reply: Boolean, onSend: () -> Unit
             Text(
                 if (vc.zoom > 0.01f) "%.1f×".format(vc.zoomRatio) else L("Зум: розведіть пальці або проведіть угору по колу"),
                 color = Color.White.copy(alpha = if (vc.zoom > 0.01f) 1f else 0.6f),
-                fontSize = if (vc.zoom > 0.01f) 15.sp else 12.sp, fontWeight = if (vc.zoom > 0.01f) FontWeight.SemiBold else FontWeight.Normal,
+                fontSize = if (vc.zoom > 0.01f) 15.sp else 12.sp, lineHeight = 21.sp, fontWeight = if (vc.zoom > 0.01f) FontWeight.SemiBold else FontWeight.Normal,
             )
             Spacer(Modifier.height(14.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(18.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -434,7 +437,7 @@ fun VideoNoteOverlay(vc: VideoNoteController, reply: Boolean, onSend: () -> Unit
 }
 
 @Composable
-private fun RoundBtn(icon: ImageVector, desc: String, active: Boolean = false, big: Boolean = false, tint: Color = Color.White, onClick: () -> Unit) {
+private fun RoundBtn(icon: ImageVector, desc: String, active: Boolean = false, big: Boolean = false, tint: Color? = null, onClick: () -> Unit) {
     val c = LocalChat.current
     val s: Dp = if (big) 64.dp else 52.dp
     Box(
@@ -442,7 +445,7 @@ private fun RoundBtn(icon: ImageVector, desc: String, active: Boolean = false, b
             .background(if (big) c.brand else Brush.linearGradient(listOf(if (active) Color(0xCCFFC94D) else Color(0x55FFFFFF), if (active) Color(0xCCFFB020) else Color(0x55FFFFFF))))
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center
-    ) { Icon(icon, desc, tint = if (active) Color(0xFF3A2A00) else tint, modifier = Modifier.size(if (big) 30.dp else 24.dp)) }
+    ) { Icon(icon, desc, tint = if (active) Color(0xFF3A2A00) else tint ?: if (big) c.onBrand else Color.White, modifier = Modifier.size(if (big) 30.dp else 24.dp)) }
 }
 
 /**

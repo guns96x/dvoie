@@ -57,7 +57,7 @@ class MsgPick {
 
 /** Відкрити чат саме на цьому повідомленні: повертаємось у вже відкритий чат, а не кладемо поверх ще один. */
 fun openInChat(nav: NavController, m: Msg, reply: Boolean = false) {
-    ChatJump.reply = reply; ChatJump.pending = m.id
+    ChatJump.to(m.chatId, m.id, reply)
     val open = runCatching { nav.getBackStackEntry("chat/{id}") }.getOrNull()?.arguments?.getString("id")
     if (open == m.chatId) nav.popBackStack("chat/{id}", false)
     else nav.navigate("chat/${m.chatId}") { popUpTo("chats"); launchSingleTop = true }
@@ -96,7 +96,7 @@ fun PickBar(pick: MsgPick, all: List<Msg>, chat: Chat?, nav: NavController, modi
             list.singleOrNull()?.let { m -> Act(Lu.MessageCircle, L("Показати в чаті")) { Haptic.tick(v); pick.clear(); openInChat(nav, m) } }
             val fwd = list.filter { Repo.canForward(it) }
             if (fwd.isNotEmpty()) Act(Lu.Forward, L("Переслати")) { Haptic.tick(v); forward = fwd }
-            val save = list.filter { SaveToPhone.canSave(it) }
+            val save = list.filter { SaveToPhone.canSave(it) || SaveToPhone.canFetch(it) }
             if (save.isNotEmpty()) Act(Lu.Download, L("Зберегти на телефон")) { Haptic.confirm(v); saver(save); pick.clear() }
             val share = list.filter { ShareOut.canShare(it) }
             if (share.isNotEmpty()) Act(Lu.ShareTwo, L("Поділитися")) { Haptic.tick(v); scope.launch { if (ShareOut.share(ctx, chat ?: Repo.dao.chat(share[0].chatId), share)) pick.clear() } }
@@ -104,8 +104,7 @@ fun PickBar(pick: MsgPick, all: List<Msg>, chat: Chat?, nav: NavController, modi
     }
     forward?.let { l ->
         ForwardDialog(chat?.chatId ?: "", l.size, onDismiss = { forward = null }) { to ->
-            Repo.forward(l, to); forward = null; pick.clear()
-            Toast.makeText(ctx, if (to.size > 1) L("Переслано в чати: {0}", to.size) else L("Переслано"), Toast.LENGTH_SHORT).show()
+            Repo.forward(l, to, done = if (to.size > 1) L("Переслано в чати: {0}", to.size) else L("Переслано")); forward = null; pick.clear()
         }
     }
 }

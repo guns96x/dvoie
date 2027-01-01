@@ -69,7 +69,7 @@ class NotifPlayer : Service() {
         fun action(ctx: Context, code: Int, chatId: String, clips: List<Msg>): PendingIntent {
             val f = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
             if (AppLock.enabled.value || Prefs.notifLevel() > 0)
-                return PendingIntent.getActivity(ctx, code, open(ctx, chatId, clips.first().id).putExtra("ask", true), f)
+                return PendingIntent.getActivity(ctx, code, ua.dvoie.chat.ui.Wishes.own(ctx, open(ctx, chatId, clips.first().id)).putExtra("ask", true), f)
             return service(ctx, code, chatId, clips, false)
         }
         /** «Слухати» в нагадуванні про непрослухані: підряд, хоч би з різних чатів. */

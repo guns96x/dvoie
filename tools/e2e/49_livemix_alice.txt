@@ -1,0 +1,13 @@
+# Один із Cloudflare, другий без нього (стара версія чи закрита адреса): бачать одне одного, як досі. Сторона alice
+cloud http://10.0.2.2:8787
+screen on
+send cat Агов @R
+expect cat Я тут @R
+expectseen cat on
+expectdirect cat off
+expectread cat google Агов @R
+typingvia cat google
+expect cat Бачила @R
+send cat Бувай @R
+expectseen cat off
+screen off

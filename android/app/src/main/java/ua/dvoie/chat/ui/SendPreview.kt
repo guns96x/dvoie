@@ -82,6 +82,7 @@ internal fun SendPreview(first: List<Uri>, caption: String, canCaption: Boolean,
     val more = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.PickMultipleVisualMedia(MAX)) { l -> list = (list + l.map { it.toString() }).distinct().take(MAX) }
     val at = pager.currentPage.coerceIn(0, list.lastIndex); val video = remember(list[at]) { Media.mimeOf(ctx, Uri.parse(list[at])).orEmpty().startsWith("video/") }
     edit?.let { i -> ImageEditor(Uri.parse(list[i]), onCancel = { edit = null }, onDone = { f -> list = list.toMutableList().also { it[i] = Uri.fromFile(f).toString() }; edit = null; drawn = true }, send = false); return@Dialog }
+    NightBars()
     Column(Modifier.fillMaxSize().background(Color(0xFF0B0A12)).clickable(remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, null) {}.statusBarsPadding().navigationBarsPadding().imePadding()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton({ Haptic.tick(view); leave = 1 }) { Icon(Lu.X, L("Скасувати"), tint = Color.White) }
@@ -117,7 +118,7 @@ internal fun SendPreview(first: List<Uri>, caption: String, canCaption: Boolean,
             Spacer(Modifier.size(10.dp))
             // двічі натиснути не можна: перший дотик уже все забрав
             Box(Modifier.size(50.dp).clip(CircleShape).background(c.brand).clickable(enabled = !sent, onClickLabel = L("Надіслати")) { sent = true; Haptic.confirm(view); onSend(list.map { Uri.parse(it) }, text.trim()) }, contentAlignment = Alignment.Center) {
-                Icon(Lu.SendHorizontal, L("Надіслати"), tint = Color.White, modifier = Modifier.size(22.dp))
+                Icon(Lu.SendHorizontal, L("Надіслати"), tint = c.onBrand, modifier = Modifier.size(22.dp))
             }
         }
     }

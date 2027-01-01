@@ -38,7 +38,7 @@ object Care {
     /** «Зроблено»: тихе повідомлення в чат. */
     suspend fun confirm(ctx: Context, space: String, id: String, text: String) {
         Reminders.dropLater(ctx, id); Reminders.did(ctx, id, System.currentTimeMillis()); NotificationManagerCompat.from(ctx).cancel(id.hashCode()); Metrics.count("care_did")
-        Repo.sendText(space, "✅ " + text.lineSequence().first().take(120) + " — " + L("зроблено"), null, preview = json(id), silent = true, mode = false, keepDraft = true).join()
+        Repo.sendText(space, "✅ " + text.lineSequence().first().take(120) + " — " + L("зроблено"), null, preview = json(id), silent = true, mode = false).join()
     }
     /** Підтвердження прийшло — тривогу, якщо вона вже на екрані, прибираємо; коли саме — пам'ятаємо окремо: саме повідомлення може стерти автовидалення. */
     fun arrived(ctx: Context, preview: String?, ts: Long = System.currentTimeMillis()) { of(preview)?.let { NotificationManagerCompat.from(ctx).cancel("care", it.hashCode()); Reminders.did(ctx, it, ts) } }
@@ -62,7 +62,7 @@ object Care {
             .setContentIntent(PendingIntent.getActivity(ctx, code, open, flags)).setAutoCancel(true).setPriority(NotificationCompat.PRIORITY_HIGH).setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             // у групі дзвонимо самій людині — в особистий чат, якщо він є
             .apply { val direct = if (chat.isGroup) runCatching { Repo.chatIdWith(j.optString("who")) }.getOrNull()?.takeIf { d -> Repo.dao.chat(d) != null } else space
-                if (direct != null && level == 0) addAction(0, L("Подзвонити"), PendingIntent.getActivity(ctx, code + 1, Intent(open).putExtra("chatId", direct).putExtra("call", false), flags)) }.build()
+                if (direct != null && level == 0) addAction(0, L("Подзвонити"), PendingIntent.getActivity(ctx, code + 1, ua.dvoie.chat.ui.Wishes.own(ctx, Intent(open)).putExtra("chatId", direct).putExtra("call", false), flags)) }.build()
         try { NotificationManagerCompat.from(ctx).notify("care", id.hashCode(), n) } catch (_: SecurityException) {}
         return true
     }

@@ -2,8 +2,8 @@ package ua.dvoie.chat.journeys
 
 import android.graphics.Bitmap
 import androidx.compose.ui.test.hasSetTextAction
-import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -19,6 +19,7 @@ import org.junit.runner.RunWith
 import ua.dvoie.chat.data.Repo
 import ua.dvoie.chat.journeys.J.t
 import ua.dvoie.chat.journeys.J.waitDesc
+import ua.dvoie.chat.journeys.J.openOksana
 import ua.dvoie.chat.journeys.J.waitText
 import java.io.File
 
@@ -46,14 +47,18 @@ class EditorTest {
 @RunWith(AndroidJUnit4::class)
 class TurnTest {
     @get:Rule val rule = createEmptyComposeRule()
-    @Test fun realChatsNeverFlash() {
+    @Test fun realChatsNeverFlash() = never(0)
+    /** Телефон підвис одразу після коду: час іде, а кадрів немає (30.12.2026, Android 14: замок відкривав годинник). */
+    @Test fun realChatsNeverFlashOnSlowPhone() = never(2_200)
+
+    private fun never(stuck: Long) {
         val lock = InstrumentationRegistry.getInstrumentation().targetContext.getSharedPreferences("lock", 0); val L = ua.dvoie.chat.ui.AppLock
         J.launchFake().use {
             try {
                 rule.waitText("Оксана"); L.setPin("1111"); L.setDuress("2222"); L.locked.value = true; rule.waitText(t("Введіть код")); rule.mainClock.autoAdvance = false
                 for (code in listOf("2222", "1111")) {
                     L.locked.value = true; repeat(3) { rule.mainClock.advanceTimeByFrame() }
-                    assertTrue(L.check(code)); val decoy = Repo.inDecoy; var open = 0
+                    assertTrue(L.check(code)); val decoy = Repo.inDecoy; var open = 0; Thread.sleep(stuck)
                     for (i in 0 until 400) {
                         rule.mainClock.advanceTimeByFrame(); Thread.sleep(4)
                         val pad = rule.onAllNodesWithText(t("Введіть код")).fetchSemanticsNodes().isNotEmpty(); val real = rule.onAllNodesWithText("Оксана", substring = true).fetchSemanticsNodes().isNotEmpty()
@@ -80,7 +85,7 @@ class RotateEditTest {
         fun mine() = runBlocking { dao.lastIn("a_b", 200) }.filter { it.fromMe && it.type == "text" }
         J.launchFake().use { s ->   // у чат — дотиком: «start» після повороту відкрив би його вдруге
             runBlocking { dao.insert(ua.dvoie.chat.data.Msg(id, "a_b", true, "text", was, System.currentTimeMillis(), 2, seen = true)) }   // своє: репліки з прикладу в довгому прогоні виїжджають з екрана
-            rule.waitText("Оксана").performClick()
+            rule.openOksana()
             rule.waitText(was).performClick()
             rule.waitText(t("Редагувати")).performClick()
             rule.waitUntil(J.WAIT) { rule.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().isNotEmpty() }

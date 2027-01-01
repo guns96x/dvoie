@@ -321,7 +321,9 @@ object Shared {
     }
 
     suspend fun deleteWish(chatId: String, id: String) {
-        col(chatId, "wishes").document(id).delete().orLater()
+        val ref = col(chatId, "wishes").document(id)
+        val gone = suspend { !ref.get(com.google.firebase.firestore.Source.SERVER).await().exists() }
+        try { ref.delete().orLater() } catch (e: Exception) { if (!e.butDone(gone)) throw e }
     }
 
     /** Таємно забронювати бажання партнера (він цього не побачить). */
@@ -493,15 +495,19 @@ object Reminders {
             .apply { if (chat != null) putExtra("chatId", chat).putExtra("jump", msg) else putExtra("notes", true).putExtra("notesChat", notesChat) }
         val open = PendingIntent.getActivity(ctx, if (chat != null || notesChat != null) nid else 77, target
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        // посилання в тексті — кнопкою: з шторки сповіщень текст не натиснеш. Текст сховано рівнем сповіщень — немає й кнопки. Кнопок система показує три, тож «+1 год» поступається
+        val link = if (actions != null && text == body) LinkPreview.firstUrl(body) else null
         val n = NotificationCompat.Builder(ctx, CH).setSmallIcon(R.drawable.ic_notif).setColor(0xFF7C5CFF.toInt())
             .setContentTitle(title).setContentText(text)   // guard:notif ім'я й текст уже за рівнем: showNew і ReminderReceiver
             .setStyle(NotificationCompat.BigTextStyle().bigText(text))
             .setContentIntent(open).setAutoCancel(true).setPriority(NotificationCompat.PRIORITY_HIGH).apply {
-                if (actions != null) listOf(if (care) "did" to L("Зроблено") else "done" to L("Готово"), "10" to L("+10 хв"), "60" to L("+1 год")).forEach { (act, label) ->
+                if (actions != null) listOfNotNull(if (care) "did" to L("Зроблено") else "done" to L("Готово"), "10" to L("+10 хв"), ("60" to L("+1 год")).takeIf { link == null }).forEach { (act, label) ->
                     addAction(0, label, PendingIntent.getBroadcast(ctx, "$act|$actions".hashCode(), Intent(ctx, ReminderReceiver::class.java)
                         .setAction("ua.dvoie.chat.REMINDER_$act").putExtra("act", act).putExtra("id", actions).putExtra("text", body)
                         .putExtra("chat", chat).putExtra("msg", msg).putExtra("space", notesChat).putExtra("care", care), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
                 }
+                if (link != null) addAction(0, L("Відкрити посилання"), PendingIntent.getActivity(ctx, "link|$actions".hashCode(), Intent(Intent.ACTION_VIEW, android.net.Uri.parse(link))
+                    .addCategory(Intent.CATEGORY_BROWSABLE).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
             }.build()
         try { NotificationManagerCompat.from(ctx).notify(nid, n) } catch (_: SecurityException) {}
     }

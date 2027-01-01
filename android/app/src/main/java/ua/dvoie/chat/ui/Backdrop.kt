@@ -1,5 +1,7 @@
 package ua.dvoie.chat.ui
 
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -18,10 +20,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -52,6 +56,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import ua.dvoie.chat.L
 import ua.dvoie.chat.data.Metrics
@@ -63,22 +68,24 @@ import kotlin.math.max
 
 /**
  * Своє фото на фоні чату (24.12.2026): для однієї розмови або для всіх. Лежить уже готовим — зменшене до екрана й, якщо просили, розмите, тож малювати його не дорожче,
- * ніж будь-яку картинку. Під кодом під примусом — жодного: фото теж каже, чий це телефон. Вийшли з акаунта чи стерли листування — стирається.
+ * ніж будь-яку картинку. «У нас обох» — той самий фон у всіх у чаті: [ua.dvoie.chat.data.SharedWall]. Під кодом під примусом — жодного: фото теж каже, чий це телефон. Вийшли з акаунта чи стерли листування — стирається.
  */
 object Backdrop {
     const val ALL = "*"
     /** Що показати: готовий файл, затемнення й коли зроблено (ключ для кешу). */
-    class Look(val key: String, val file: File, val blur: Int, val dim: Float, val at: Long)
+    class Look(val key: String, val file: File, val blur: Int, val dim: Float, val at: Long, val shared: Boolean = false)
     private val rev = mutableIntStateOf(0)
+    /** Запис фону й читання його для надсилання — по одному: файл у спільного й особистого один, і особисте фото могло піти іншим (Astra, 30.12). */
+    internal val gate = kotlinx.coroutines.sync.Mutex()
     @Volatile private var hot: Pair<String, ImageBitmap>? = null
     // «порожній» застосунок має свої, теж порожні: справжнє фото видно було в самій панелі вибору, а «Прибрати» там стирало його насправді
     private fun place(decoy: Boolean = Repo.inDecoy) = if (decoy) "walls0" else "walls"
-    private fun sp(ctx: Context) = ctx.getSharedPreferences(place(), Context.MODE_PRIVATE)
-    private fun dir(ctx: Context) = File(ctx.filesDir, place()).apply { mkdirs() }
+    private fun sp(ctx: Context, decoy: Boolean = Repo.inDecoy) = ctx.getSharedPreferences(place(decoy), Context.MODE_PRIVATE)
+    private fun dir(ctx: Context, decoy: Boolean = Repo.inDecoy) = File(ctx.filesDir, place(decoy)).apply { mkdirs() }
     private fun name(key: String) = if (key == ALL) "all" else MessageDigest.getInstance("SHA-256").digest(key.toByteArray()).joinToString("") { "%02x".format(it) }.take(24)
     internal fun raw(ctx: Context, key: String) = File(dir(ctx), name(key) + ".src.jpg")
 
-    internal fun own(ctx: Context, key: String): Look? = sp(ctx).getString(key, null)?.split('|')?.takeIf { it.size == 3 }?.let { (b, d, at) -> Look(key, File(dir(ctx), name(key) + ".jpg"), b.toInt(), d.toFloat(), at.toLong()) }?.takeIf { it.file.isFile }
+    internal fun own(ctx: Context, key: String, decoy: Boolean = Repo.inDecoy): Look? = sp(ctx, decoy).getString(key, null)?.split('|')?.takeIf { it.size in 3..4 }?.let { p -> Look(key, File(dir(ctx, decoy), name(key) + ".jpg"), p[0].toInt(), p[1].toFloat(), p[2].toLong(), p.size == 4) }?.takeIf { it.file.isFile }
     /** Фото цього чату, а немає — спільне; null — звичайний фон стилю. */
     fun of(ctx: Context, chat: String): Look? { rev.intValue; return own(ctx, chat) ?: own(ctx, ALL) }
 
@@ -119,13 +126,22 @@ object Backdrop {
         return Bitmap.createScaledBitmap(Bitmap.createBitmap(from, w, h, Bitmap.Config.ARGB_8888), max(1, b.width / 2), max(1, b.height / 2), true)
     }
 
-    internal suspend fun set(ctx: Context, key: String, src: Bitmap, blur: Int, dim: Float) = withContext(Dispatchers.IO) {
-        val f = File(dir(ctx), name(key) + ".jpg"); val t = File(f.path + ".new"); val r = raw(ctx, key)
+    internal suspend fun set(ctx: Context, key: String, src: Bitmap, blur: Int, dim: Float, shared: Boolean = false, decoy: Boolean = Repo.inDecoy) = withContext(Dispatchers.IO) { gate.withLock {
+        val f = File(dir(ctx, decoy), name(key) + ".jpg"); val t = File(f.path + ".new"); val r = File(dir(ctx, decoy), name(key) + ".src.jpg")
+        // спершу забути старий запис: обірветься посередині — фото без позначки «спільне», а не чуже під старою
+        if (own(ctx, key, decoy)?.shared == true && !shared) sp(ctx, decoy).edit().remove(key).commit()
         t.outputStream().use { soften(src, blur).compress(Bitmap.CompressFormat.JPEG, 86, it) }; if (!t.renameTo(f)) { f.delete(); t.renameTo(f) }
         val rt = File(r.path + ".new"); rt.outputStream().use { src.compress(Bitmap.CompressFormat.JPEG, 88, it) }; if (!rt.renameTo(r)) { r.delete(); rt.renameTo(r) }   // щоб потім змінити розмиття, не вибираючи знову
-        sp(ctx).edit().putString(key, "$blur|$dim|${System.currentTimeMillis()}").commit(); Metrics.count("wall_photo"); changed()
-    }
-    fun drop(ctx: Context, key: String) { sp(ctx).edit().remove(key).apply(); File(dir(ctx), name(key) + ".jpg").delete(); raw(ctx, key).delete(); changed() }
+        sp(ctx, decoy).edit().putString(key, "$blur|$dim|${System.currentTimeMillis()}" + if (shared) "|s" else "").commit(); Metrics.count("wall_photo"); changed()
+    } }
+    fun drop(ctx: Context, key: String, decoy: Boolean = Repo.inDecoy) { sp(ctx, decoy).edit().remove(key).apply(); File(dir(ctx, decoy), name(key) + ".jpg").delete(); File(dir(ctx, decoy), name(key) + ".src.jpg").delete(); changed() }
+    // Спільний фон ([ua.dvoie.chat.data.SharedWall]): номер останньої зміни й хто її зробив; «#owe» — кому ще не дійшло через стару версію
+    internal fun stamp(ctx: Context, chat: String, decoy: Boolean = Repo.inDecoy): Pair<Long, String> = sp(ctx, decoy).getString("$chat#at", null)?.split('|', limit = 2)?.let { (it[0].toLongOrNull() ?: 0L) to it.getOrElse(1) { "" } } ?: (0L to "")
+    internal fun stamp(ctx: Context, chat: String, at: Long, by: String, decoy: Boolean = Repo.inDecoy) { sp(ctx, decoy).edit().putString("$chat#at", "$at|$by").putBoolean("$chat#gone", own(ctx, chat, decoy) == null).commit() }
+    /** Останньою спільною зміною фон прибрали (а не «я поставив собі інше»). */
+    internal fun gone(ctx: Context, chat: String) = sp(ctx).getBoolean("$chat#gone", false)
+    internal fun owed(ctx: Context, chat: String): List<String> = sp(ctx).getString("$chat#owe", null)?.split(',')?.filter { it.isNotEmpty() }.orEmpty()
+    internal fun owe(ctx: Context, chat: String, who: List<String>, decoy: Boolean = Repo.inDecoy) { sp(ctx, decoy).edit().apply { if (who.isEmpty()) remove("$chat#owe") else putString("$chat#owe", who.joinToString(",")) }.apply() }
     fun forget(ctx: Context, decoy: Boolean = Repo.inDecoy) { hot = null; ctx.getSharedPreferences(place(decoy), Context.MODE_PRIVATE).edit().clear().commit(); File(ctx.filesDir, place(decoy)).deleteRecursively(); changed() }
     /** Базу перемкнули (код під примусом чи назад): з пам'яті — геть, показ — за новими правилами. */
     fun changed() { hot = null; rev.intValue++ }
@@ -155,45 +171,69 @@ fun BackdropSheet(chat: String, onDismiss: () -> Unit) {
     val c = LocalChat.current; val ctx = LocalContext.current.applicationContext; val view = LocalView.current
     val had = remember { Backdrop.own(ctx, chat) ?: Backdrop.own(ctx, Backdrop.ALL) }
     var src by remember { mutableStateOf<Bitmap?>(null) }; var blur by rememberSaveable { mutableFloatStateOf((had?.blur ?: 0).toFloat()) }; var dim by rememberSaveable { mutableFloatStateOf(had?.dim ?: 0.2f) }
-    var all by rememberSaveable { mutableStateOf(chat == Backdrop.ALL || had?.key == Backdrop.ALL) }; var bad by remember { mutableStateOf(false) }; var busy by remember { mutableStateOf(false) }
+    val group = remember { ua.dvoie.chat.data.Groups.isGroupId(chat) }
+    /** Чи можна міняти всім: в особистому чаті — завжди, у групі — адмінові. */
+    val may by produceState(!group && chat != Backdrop.ALL, chat) { if (group) value = ua.dvoie.chat.data.SharedWall.may(chat) }
+    // де показувати: 0 — у всіх у цьому чаті, 1 — лише в мене, 2 — у всіх моїх чатах; доки не торкнулись — як було, а вперше — у всіх
+    var chosen by rememberSaveable { mutableIntStateOf(-1) }
+    val where = if (chat == Backdrop.ALL) 2 else if (chosen >= 0) chosen else if (had?.key == Backdrop.ALL) 2 else if (may && had?.shared != false) 0 else 1
+    val all = where == 2; var bad by remember { mutableStateOf(false) }; var busy by remember { mutableStateOf(false) }
     val picked = rememberSaveable { mutableStateOf<String?>(null) }
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { u -> if (u != null) picked.value = u.toString() }
     LaunchedEffect(picked.value) {
         val u = picked.value
         val b = if (u != null) Backdrop.take(ctx, Uri.parse(u)) else had?.let { l -> withContext(Dispatchers.IO) { runCatching { BitmapFactory.decodeFile(Backdrop.raw(ctx, l.key).path) }.getOrNull() } }
-        bad = u != null && b == null; if (b != null) src = b else if (u == null) pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+        bad = u != null && b == null; if (u != null || b != null) src = b; if (b != null) Unit else if (u == null) pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
     }
     val level = Math.round(blur); val s = src
     val shown by produceState<ImageBitmap?>(null, s, level) { value = s?.let { withContext(Dispatchers.Default) { Backdrop.soften(it, level).asImageBitmap() } } }
     fun finish() { Haptic.confirm(view); onDismiss() }
     GlassSheet(onDismiss, sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true), scroll = true) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 28.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(L("Фон чату"), color = c.text, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp))
+            SheetTitle(L("Фон чату"), Modifier.fillMaxWidth().padding(bottom = 12.dp))
             Box(Modifier.width(190.dp).height(300.dp).clip(Rd.l).background(c.list).then(shown?.let { Modifier.backdrop(it, dim, c.dark) } ?: Modifier)
                 .clickable(onClickLabel = L("Вибрати фото")) { Haptic.tick(view); pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }.padding(12.dp)) {
-                Text(L("Привіт!"), color = c.text, fontSize = 14.sp, modifier = Modifier.align(Alignment.CenterStart).padding(bottom = 60.dp).clip(Rd.m).background(c.bubbleIn).padding(horizontal = 12.dp, vertical = 7.dp))
-                Text(L("Як ти?"), color = c.textOut, fontSize = 14.sp, modifier = Modifier.align(Alignment.CenterEnd).padding(top = 30.dp).clip(Rd.m).background(c.outBrush).padding(horizontal = 12.dp, vertical = 7.dp))
+                Column(Modifier.align(Alignment.Center).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {   // одна під одною: великим шрифтом налазили
+                    Text(L("Привіт!"), color = c.text, fontSize = 14.sp, modifier = Modifier.clip(Rd.m).background(c.bubbleIn).padding(horizontal = 12.dp, vertical = 7.dp))
+                    Text(L("Як ти?"), color = c.textOut, fontSize = 14.sp, modifier = Modifier.align(Alignment.End).clip(Rd.m).background(c.outBrush).padding(horizontal = 12.dp, vertical = 7.dp))
+                }
             }
-            if (bad) Text(L("Не вдалося відкрити фото"), color = Color(0xFFE5484D), fontSize = 14.sp, modifier = Modifier.padding(top = 8.dp))
-            @Composable fun Knob(name: String, v: Float, range: ClosedFloatingPointRange<Float>, steps: Int, set: (Float) -> Unit) = Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(name, color = c.text, fontSize = 15.sp, modifier = Modifier.width(118.dp))
+            if (bad) Text(L("Не вдалося відкрити фото"), color = c.danger, fontSize = 14.sp, modifier = Modifier.padding(top = 8.dp))
+            @Composable fun Knob(name: String, v: Float, range: ClosedFloatingPointRange<Float>, steps: Int, percent: Int, set: (Float) -> Unit) {
+                // великий шрифт: назва над повзунком — збоку «Затемнення» рвалось посеред слова
+                val above = androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.15f
+                if (above) Text(name, color = c.text, fontSize = 15.sp, lineHeight = 21.sp, modifier = Modifier.fillMaxWidth().padding(top = 8.dp))
+                Row(Modifier.fillMaxWidth().padding(top = if (above) 0.dp else 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (!above) Text(name, color = c.text, fontSize = 15.sp, lineHeight = 21.sp, modifier = Modifier.width(118.dp))
                 Slider(v, set, Modifier.weight(1f).semantics { contentDescription = name }, valueRange = range, steps = steps, enabled = s != null, colors = SliderDefaults.colors(thumbColor = c.accent, activeTrackColor = c.accent, inactiveTrackColor = c.divider))
+                Text("$percent%", color = c.secondary, fontSize = 13.sp, maxLines = 1, softWrap = false, textAlign = androidx.compose.ui.text.style.TextAlign.End, modifier = Modifier.widthIn(min = 44.dp).clearAndSetSemantics { })
+            }
             }
             Spacer(Modifier.height(8.dp))
-            Knob(L("Розмиття"), blur, 0f..4f, 3) { if (Math.round(it) != level) Haptic.tick(view); blur = it }
-            Knob(if (c.dark) L("Затемнення") else L("Висвітлення"), dim, 0f..0.7f, 0) { dim = it }
-            if (chat != Backdrop.ALL) Row(Modifier.fillMaxWidth().clip(Rd.s).clickable { Haptic.tick(view); all = !all }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(L("Для всіх чатів"), color = c.text, fontSize = 15.sp, modifier = Modifier.weight(1f)); Switch(all, null, colors = SwitchDefaults.colors(checkedTrackColor = c.accent))
+            Knob(L("Розмиття"), blur, 0f..4f, 3, level * 25) { if (Math.round(it) != level) Haptic.tick(view); blur = it }
+            val notches = remember { Notches(.02f, 0f, .2f, .4f, .6f, .7f).also { it.move(dim) } }
+            Knob(if (c.dark) L("Затемнення") else L("Висвітлення"), dim, 0f..0.7f, 0, Math.round(dim * 100)) { if (notches.move(it)) Haptic.tick(view); dim = it }
+            if (chat != Backdrop.ALL) Column(Modifier.fillMaxWidth().padding(top = 6.dp).selectableGroup()) {
+                Text(L("Де показувати"), color = c.secondary, fontSize = 13.sp, modifier = Modifier.padding(bottom = 2.dp))
+                for ((n, name) in listOfNotNull((0 to if (group) L("У всіх у цій групі") else L("У нас обох")).takeIf { may }, 1 to L("Лише в мене"), 2 to L("У всіх моїх чатах")))
+                    Row(Modifier.fillMaxWidth().clip(Rd.s).selectable(where == n, role = androidx.compose.ui.semantics.Role.RadioButton) { Haptic.tick(view); chosen = n }.padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                        RadioButton(where == n, null, colors = RadioButtonDefaults.colors(selectedColor = c.accent, unselectedColor = c.secondary)); Spacer(Modifier.width(12.dp))
+                        Text(name, color = c.text, fontSize = 15.sp, lineHeight = 21.sp, modifier = Modifier.weight(1f))
+                    }
             }
             Spacer(Modifier.height(10.dp))
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                BigAction(Lu.Check, L("Готово"), main = true, enabled = s != null && !busy) {
+                BigAction(Lu.Check, when (where) { 0 -> if (group) L("Поставити всій групі") else L("Поставити нам обом"); 1 -> L("Поставити лише собі"); else -> L("Поставити в усіх моїх чатах") }, main = true, enabled = s != null && !busy) {
                     val b = s ?: return@BigAction; busy = true; val key = if (all) Backdrop.ALL else chat
                     // не в межах панелі: закрили одразу — фото однаково має зберегтись
-                    Repo.scope.launch { withFallback(Unit) { if (all && chat != Backdrop.ALL) Backdrop.drop(ctx, chat); Backdrop.set(ctx, key, b, level, dim) } }; finish()
+                    Repo.scope.launch {
+                        val ok = withFallback(false) { if (where == 0) ua.dvoie.chat.data.SharedWall.put(chat, b, level, dim) else { if (all && chat != Backdrop.ALL) Backdrop.drop(ctx, chat); Backdrop.set(ctx, key, b, level, dim); true } }
+                        if (!ok) withContext(Dispatchers.Main) { android.widget.Toast.makeText(ctx, L("Не вдалося змінити фон. Спробуйте ще раз."), android.widget.Toast.LENGTH_LONG).show() }
+                    }; finish()
                 }
                 BigAction(Lu.Image, L("Вибрати інше фото"), main = false) { pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
-                if (had != null) BigAction(Lu.TrashTwo, L("Прибрати фото"), main = false) { Backdrop.drop(ctx, had.key); finish() }
+                if (had?.shared == true && may) BigAction(Lu.TrashTwo, if (group) L("Прибрати в усіх") else L("Прибрати в нас обох"), main = false) { Repo.scope.launch { withFallback(Unit) { ua.dvoie.chat.data.SharedWall.clear(chat) } }; finish() }
+                if (had != null) BigAction(Lu.TrashTwo, if (had.shared) L("Прибрати лише в мене") else L("Прибрати фото"), main = false) { Backdrop.drop(ctx, had.key); finish() }
             }
         }
     }

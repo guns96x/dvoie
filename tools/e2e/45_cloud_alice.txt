@@ -1,0 +1,13 @@
+# Файли через Cloudflare: фото, великий файл з обривом, група. Сторона alice. Запускає cloud.sh
+cloud http://10.0.2.2:8787
+expect bob Двері в мене відчинено @R
+bigfile bob 900
+expect bob Перший дійшов @R
+halfup bob 30
+expect bob Велике ціле @R
+group Хмара-@R bob,cat
+expectgroup Хмара-@R 3
+expect g:Хмара-@R Кіт теж дістається @R
+bigimage g:Хмара-@R
+expect g:Хмара-@R Bob має @R
+expect g:Хмара-@R Cat має @R

@@ -1,0 +1,29 @@
+cloud http://10.0.2.2:8787
+screen on
+expectdirect alice on
+expect alice Раз @R
+read alice
+send alice Побачив @R
+expecttyping alice
+send alice Друкувала @R
+expect alice Згорни @R
+screen off
+expect alice Два @R
+read alice
+screen on
+send alice Повернувся @R
+expect alice Обрізало @R
+read alice
+expectdirect alice off
+expectseen alice on
+send alice Дивлюсь @R
+expecttyping alice
+send alice Друкувала знову @R
+expectdirect alice on
+expect alice Кінець @R
+read alice
+expecttyping alice
+sleep 7
+send alice Стихло @R
+nottyping alice
+screen off

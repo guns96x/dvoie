@@ -5,7 +5,13 @@ import ua.dvoie.chat.L
 import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -22,9 +28,13 @@ import kotlinx.coroutines.flow.map
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.foundation.layout.padding
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
@@ -65,12 +75,21 @@ data class ChatColors(
     /** Оздоблення стилю (null — «Аврора»). */
     val look: Look? = null,
 ) {
-    // у стилях кнопки — кольору вихідних бульбашок (вони темніші за акцент, білий текст на них читається)
-    val brand get() = Brush.linearGradient(if (look != null) outGradient else listOf(accent, accent2))
-    /** Напис чи значок на [accent]: у темних стилях акцент світлий, біле на ньому не читається. */
-    val onAccent get() = if (accent.luminance() > 0.24f) androidx.compose.ui.graphics.lerp(look?.base ?: Color(0xFF1C1836), Color.Black, 0.25f).let { if (dark) it else Color.Black } else Color.White
-    /** Напис чи значок на [brand]. */
-    val onBrand get() = if (look != null) textOut else onAccent
+    // кнопки — кольору власних бульбашок: вони темніші за акцент, і [onBrand] на них читається за будь-якого вибраного кольору ([Looks.apply])
+    val brand get() = Brush.linearGradient(outGradient)
+    /** Напис чи значок на [accent]: біле — поки воно читається; на світлому акценті темних стилів — темне. */
+    val onAccent: Color by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        if (Ink.contrast(Color.White, listOf(accent)) >= Ink.TIME) Color.White
+        else if (dark) androidx.compose.ui.graphics.lerp(look?.base ?: Color(0xFF1C1836), Color.Black, 0.25f) else Color.Black
+    }
+    /** Напис чи значок на [brand]. Не Color.White: у «Бурбоні», «Залізі» й «Тактичному» літери темні, у «Ночі» — тьмяно-червоні. */
+    val onBrand get() = textOut
+    /** Небезпечне й помилки: читається на картках і світлих, і темних стилів. */
+    val danger get() = if (dark) Color(0xFFFF6B5E) else Color(0xFFB3261E)
+    /** Застереження: янтарне на темному, коричневе на світлому (янтар на білій картці — контраст 2). */
+    val warn get() = if (dark) Color(0xFFFFB13D) else Color(0xFF8F5600)
+    /** Підкладка цитати у власній бульбашці: відсуває тло від літер. Біла плівка робила бузкове ще світлішим, і цитата читалась найгірше. */
+    val quoteOut get() = Ink.away(textOut).copy(alpha = 0.22f)
     val outBrush get() = Brush.linearGradient(outGradient)
     /** Час і галочки на вихідній бульбашці — за її справжнім кольором ([Ink]). */
     val marks: Ink.Marks by lazy(LazyThreadSafetyMode.PUBLICATION) { Ink.marks(metaOut, marksBg) }
@@ -83,6 +102,16 @@ data class ChatColors(
     // у світлій темі — насиченіше й щільніше: на світлому фоні напівпрозоре темне виглядає брудно-сірим
     val scrim get() = if (dark) androidx.compose.ui.graphics.lerp(Color.Black, outGradient.first(), 0.35f).copy(alpha = 0.6f)
         else androidx.compose.ui.graphics.lerp(Color.Black, outGradient.first(), 0.6f).copy(alpha = 0.78f)
+    /**
+     * Затемнення екрана за шторкою чату, нижньою панеллю й бічним меню: глибока тінь кольору самого тла, непрозора — силу дає [veilPower].
+     * Одна холодна на всі теми робила кремовий «Папір» брудно-сірим (власник, 30.12.2026: «додати затемненню плавності та елегантності»).
+     */
+    val veil: Color by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        val b = Aurora.base(this); val top = maxOf(b.red, b.green, b.blue, 0.004f)
+        fun tone(v: Float) = Math.pow((v / top).toDouble(), if (dark) 2.0 else 6.0).toFloat() * (if (dark) 0.03f else 0.10f)   // той самий відтінок, лише густіший
+        Color(tone(b.red), tone(b.green), tone(b.blue))
+    }
+    val veilPower get() = if (dark) 0.52f else 0.34f
 }
 
 val LightChat = ChatColors(
@@ -90,7 +119,7 @@ val LightChat = ChatColors(
     header = Color(0xFFF6F5FB), onHeader = Color(0xFF17162B),
     bg = Color(0xFFF1EFFA),
     wallpaper = listOf(Color(0xFFF3F0FF), Color(0xFFF7EEFB), Color(0xFFEAF2FF)),
-    bubbleOut = Color(0xFF7B5CFF), outGradient = listOf(Color(0xFF7C5CFF), Color(0xFFA25BF7)),
+    bubbleOut = Color(0xFF7B5CFF), outGradient = listOf(Color(0xFF7657F2), Color(0xFF9350E2)),   // білий текст — від 4,6 : 1
     bubbleIn = Color.White,
     text = Color(0xFF17162B), textOut = Color.White,
     metaOut = Color(0xE6FFFFFF), metaIn = Color(0xFF615E80),
@@ -106,7 +135,7 @@ val DarkChat = ChatColors(
     header = Color(0xFF221D41), onHeader = Color(0xFFF2F1FA),
     bg = Color(0xFF1C1836),
     wallpaper = listOf(Color(0xFF1F1A3D), Color(0xFF2A2250), Color(0xFF1B2140)),
-    bubbleOut = Color(0xFF7A62F2), outGradient = listOf(Color(0xFF735AF0), Color(0xFF9B5CEB)),
+    bubbleOut = Color(0xFF7A62F2), outGradient = listOf(Color(0xFF735AF0), Color(0xFF9054DC)),
     bubbleIn = Color(0x30FFFFFF),   // скляна вхідна бульбашка поверх «Аврори»
     text = Color(0xFFF2F1FA), textOut = Color.White,
     metaOut = Color(0xE6FFFFFF), metaIn = Color(0xFFC0BED8),
@@ -170,7 +199,7 @@ fun DvoieTheme(content: @Composable () -> Unit) {
         surfaceContainer = c.card, surfaceContainerHigh = c.card, surfaceContainerHighest = c.card, surfaceContainerLowest = c.list,
         onSurfaceVariant = c.secondary, outline = c.secondary, outlineVariant = c.divider, onSecondary = c.onAccent,
         secondaryContainer = Color(0xFF3B3270), onSecondaryContainer = c.text, surfaceTint = Color.Transparent,
-        inverseSurface = Color(0xFFF2F1FA), inverseOnSurface = Color(0xFF17162B),
+        inverseSurface = Color(0xFFF2F1FA), inverseOnSurface = Color(0xFF17162B), error = c.danger,
     ) else lightColorScheme(
         primary = c.accent, onPrimary = c.onAccent, background = c.list, surface = c.card,
         surfaceVariant = Color(0xFFF0EEF8), onSurface = c.text, onBackground = c.text,
@@ -178,28 +207,49 @@ fun DvoieTheme(content: @Composable () -> Unit) {
         surfaceContainer = c.card, surfaceContainerHigh = c.card, surfaceContainerHighest = c.card, surfaceContainerLowest = c.list,
         onSurfaceVariant = c.secondary, outline = c.secondary, outlineVariant = c.divider, onSecondary = c.onAccent,
         secondaryContainer = Color(0xFFEDE8FF), onSecondaryContainer = c.text, surfaceTint = Color.Transparent,
-        inverseSurface = Color(0xFF2B2A3B), inverseOnSurface = Color(0xFFF2F1FA),
+        inverseSurface = Color(0xFF2B2A3B), inverseOnSurface = Color(0xFFF2F1FA), error = c.danger,
     )
     // Значки статус-бару й навігації — за темою застосунку, а не системи (інакше білі значки на світлому фоні)
     val view = androidx.compose.ui.platform.LocalView.current
+    val nights = androidx.compose.runtime.remember { androidx.compose.runtime.mutableIntStateOf(0) }
+    val darkIcons = !dark && nights.intValue == 0
     if (!view.isInEditMode) androidx.compose.runtime.SideEffect {
         var ctx = view.context
         while (ctx is android.content.ContextWrapper && ctx !is android.app.Activity) ctx = ctx.baseContext
         (ctx as? android.app.Activity)?.window?.let { w ->
             androidx.core.view.WindowCompat.getInsetsController(w, view).apply {
-                isAppearanceLightStatusBars = !dark
-                isAppearanceLightNavigationBars = !dark
+                isAppearanceLightStatusBars = darkIcons
+                isAppearanceLightNavigationBars = darkIcons
             }
+            // До Android 10 смугу з кнопками фарбує застосунок, а бібліотека бере для неї тему системи: у темних темах білі кнопки лежали на білому (31.12.2026)
+            @Suppress("DEPRECATION") if (android.os.Build.VERSION.SDK_INT < 29) w.navigationBarColor = (if (nights.intValue > 0) Color.Black else c.list).copy(alpha = .86f).toArgb()
+        }
+        // До Android 9 система сама віддає фокус першому ж полю: повернули телефон у чаті — і вискакує клавіатура. Хай його бере порожня рамка довкола екрана
+        if (android.os.Build.VERSION.SDK_INT < 28) (view.parent as? android.view.ViewGroup)?.run {
+            isFocusableInTouchMode = true; descendantFocusability = android.view.ViewGroup.FOCUS_BEFORE_DESCENDANTS; importantForAccessibility = android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO
         }
     }
-    CompositionLocalProvider(LocalChat provides c, LocalChatBase provides base, LocalDisplayFont provides display) {
+    CompositionLocalProvider(LocalChat provides c, LocalChatBase provides base, LocalDisplayFont provides display, LocalNights provides nights) {
         // Текст без явного кольору завжди береться з палітри — більше ніякого «то білий, то чорний».
         // Кути діалогів, меню, панелей і полів — з тієї ж шкали, що й решта (Rd): усе «з одного тіста»
         val shapes = androidx.compose.material3.Shapes(extraSmall = Rd.s, small = Rd.s, medium = Rd.m, large = Rd.l, extraLarge = Rd.l)
         MaterialTheme(colorScheme = scheme, typography = type, shapes = shapes) {
-            CompositionLocalProvider(androidx.compose.material3.LocalContentColor provides c.text, content = content)
+            CompositionLocalProvider(androidx.compose.material3.LocalContentColor provides c.text) { BesideBar({ if (nights.intValue > 0) Color.Black else c.list }, content) }
         }
     }
+}
+
+/**
+ * Телефон боком і три системні кнопки: вони стоять збоку, і під ними лишались мікрофон, «Надіслати все», перемикачі (31.12.2026).
+ * Від них відступає весь застосунок одразу, а смугу під кнопками зафарбовуємо. Жести чи телефон сторч — відступ нульовий.
+ */
+@Composable
+private fun BesideBar(color: () -> Color, content: @Composable () -> Unit) {
+    val bar = WindowInsets.navigationBars.only(WindowInsetsSides.Horizontal)
+    Box(Modifier.fillMaxSize().drawBehind {
+        val l = bar.getLeft(this, layoutDirection).toFloat(); val r = bar.getRight(this, layoutDirection).toFloat()
+        if (l > 0f) drawRect(color(), size = Size(l, size.height)); if (r > 0f) drawRect(color(), Offset(size.width - r, 0f), Size(r, size.height))
+    }.windowInsetsPadding(bar), propagateMinConstraints = true) { content() }
 }
 
 /** Схема Material для стилю: усе виводиться з його палітри (діалоги, меню, календар — у тон стилю). */
@@ -214,7 +264,7 @@ private fun skinScheme(c: ChatColors): androidx.compose.material3.ColorScheme {
         surfaceContainer = c.card, surfaceContainerHigh = c.card, surfaceContainerHighest = c.card, surfaceContainerLowest = c.list,
         onSurfaceVariant = c.secondary, outline = c.secondary, outlineVariant = c.divider, onSecondary = onAcc,
         secondaryContainer = secCont, onSecondaryContainer = c.text, surfaceTint = Color.Transparent,
-        inverseSurface = c.text, inverseOnSurface = c.list, error = Color(0xFFFF6B5E),
+        inverseSurface = c.text, inverseOnSurface = c.list, error = c.danger,
     ) else lightColorScheme(
         primary = c.accent, onPrimary = onAcc, background = c.list, surface = c.card,
         surfaceVariant = variant, onSurface = c.text, onBackground = c.text,
@@ -222,8 +272,24 @@ private fun skinScheme(c: ChatColors): androidx.compose.material3.ColorScheme {
         surfaceContainer = c.card, surfaceContainerHigh = c.card, surfaceContainerHighest = c.card, surfaceContainerLowest = c.list,
         onSurfaceVariant = c.secondary, outline = c.secondary, outlineVariant = c.divider, onSecondary = onAcc,
         secondaryContainer = secCont, onSecondaryContainer = c.text, surfaceTint = Color.Transparent,
-        inverseSurface = c.text, inverseOnSurface = c.list,
+        inverseSurface = c.text, inverseOnSurface = c.list, error = c.danger,
     )
+}
+
+/** Скільки темних екранів зараз поверх світлої теми: поки є хоч один, годинник і значки системи — світлі. */
+private val LocalNights = staticCompositionLocalOf<androidx.compose.runtime.MutableIntState?> { null }
+
+/** Темний екран поверх світлої теми (вхід, код, дзвінок, перегляд фото): без цього годинник і заряд темні на темному. */
+@Composable
+internal fun NightBars() {
+    val view = androidx.compose.ui.platform.LocalView.current
+    val own = (view.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window   // вікно поверх екрана — значки там свої
+    if (own != null) androidx.compose.runtime.SideEffect {
+        androidx.core.view.WindowCompat.getInsetsController(own, view).run { isAppearanceLightStatusBars = false; isAppearanceLightNavigationBars = false }
+    } else {
+        val n = LocalNights.current
+        androidx.compose.runtime.DisposableEffect(n) { n?.let { it.intValue++ }; onDispose { n?.let { it.intValue-- } } }
+    }
 }
 
 private val avatarGradients = listOf(
@@ -251,13 +317,42 @@ internal fun ChatText(content: @Composable () -> Unit) {
     val k = Prefs.chatScale.floatValue; val d = androidx.compose.ui.platform.LocalDensity.current
     if (k == 1f) content() else androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalDensity provides remember(d.density, d.fontScale, k) { androidx.compose.ui.unit.Density(d.density, d.fontScale * k) }, content = content)
 }
-/** Підказка в однорядковому полі: довга — з «…», а не на два рядки, з яких видно півтора. */
+/** Підказка в однорядковому полі: довга — з «…», а не на два рядки, з яких видно півтора. [lines] — полю, що росте: там підказку видно цілою. */
 @Composable
-internal fun Hint(text: String, size: Float, color: Color) = Text(text, color = color, fontSize = size.sp, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+internal fun Hint(text: String, size: Float, color: Color, lines: Int = 1) = Text(text, color = color, fontSize = size.sp, lineHeight = (size * 1.35f).sp, maxLines = lines, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+/** Найбільше збільшення інтерфейсу. Зі шрифтом телефона 180–200 % усе було забите: шапка й три чати на екран (власник, 30.12.2026: «гігантський шрифт, усе забите»). Текст розмов збільшують ще й окремо — [Prefs.chatScale]. */
+internal const val FONT_MAX = 1.5f
+/** Викликати в attachBaseContext кожного екрана: діалоги, меню й нижні панелі — окремі вікна, і розмір вони беруть саме звідти. Решту налаштувань телефона не чіпаємо. */
+internal fun android.view.ContextThemeWrapper.calmFont(base: android.content.Context) {
+    if (base.resources.configuration.fontScale > FONT_MAX) applyOverrideConfiguration(android.content.res.Configuration().apply { fontScale = FONT_MAX })
+}
+/** Шрифт телефона великий (від 140 %): рядки з кількох частин розкладаємо вниз, а не стискаємо. */
+@Composable
+internal fun bigFont(from: Float = 1.4f) = androidx.compose.ui.platform.LocalDensity.current.fontScale >= from
+
+/** Перемикач — один на весь застосунок. [onChange] = null — дотик ловить увесь рядок ([androidx.compose.foundation.selection.toggleable]), тоді й місця довкола не треба. */
+@Composable
+internal fun OnOff(value: Boolean, onChange: ((Boolean) -> Unit)? = null) {
+    val c = LocalChat.current
+    val sw = @Composable {
+        androidx.compose.material3.Switch(value, onChange, Modifier.graphicsLayer { scaleX = 0.82f; scaleY = 0.82f }, colors = androidx.compose.material3.SwitchDefaults.colors(
+            checkedThumbColor = c.onAccent, checkedTrackColor = c.accent, checkedBorderColor = Color.Transparent,
+            uncheckedThumbColor = Color.White, uncheckedTrackColor = c.secondary.copy(alpha = 0.32f), uncheckedBorderColor = c.secondary.copy(alpha = 0.5f)))
+    }
+    if (onChange != null) sw() else CompositionLocalProvider(androidx.compose.material3.LocalMinimumInteractiveComponentSize provides 0.dp) { sw() }
+}
+
+/** Рядок веде далі або розкривається ([open] — уже розкрито). */
+@Composable
+internal fun More(open: Boolean? = null) {
+    val turn = androidx.compose.animation.core.animateFloatAsState(if (open == true) 90f else 0f, label = "more")
+    androidx.compose.material3.Icon(Lu.ChevronRight, null, tint = LocalChat.current.secondary.copy(alpha = 0.8f), modifier = Modifier.size(18.dp).graphicsLayer { rotationZ = turn.value })
+}
 /** Одним рядком і цілком: не вміщується — дрібнішає від [size] до [least], і лише далі «…». */
 @Composable
 internal fun FitText(text: String, size: Float, least: Float, max: Float, style: androidx.compose.ui.text.TextStyle, modifier: Modifier = Modifier) = androidx.compose.foundation.text.BasicText(
-    text, modifier, style = style, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+    // рядок росте лише разом із літерами: інакше на шрифті 200 % підпис від'їжджав від свого значка
+    text, modifier, style = if (style.lineHeight.isSp) style.copy(lineHeight = spUpTo(style.lineHeight.value, max)) else style, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
     autoSize = androidx.compose.foundation.text.TextAutoSize.StepBased(minFontSize = spUpTo(least, 1f), maxFontSize = spUpTo(size, max), stepSize = 0.5.sp))
 
 /** Дві перші літери імені. Емодзі — це два знаки поспіль, і «перший» із них — пів значка: слова без літер пропускаємо, а саме емодзі показуємо цілим. */
@@ -279,7 +374,8 @@ fun Avatar(name: String, photo: String?, seed: String, size: Dp, modifier: Modif
     val letters = remember(name) { initials(name) }
     Box(modifier.size(size)) {
         Box(Modifier.size(size).clip(CircleShape).background(Brush.linearGradient(g)), contentAlignment = Alignment.Center) {
-            spUpTo(size.value * 0.36f, 1f).let { Text(letters, color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = it, lineHeight = it, maxLines = 1, softWrap = false) }   // кружечок сталий — і літери теж
+            if (name.isBlank()) androidx.compose.material3.Icon(Lu.User, null, tint = Color.White, modifier = Modifier.size(size * 0.5f))   // «?» читалось як помилка чи незнайомець
+            else spUpTo(size.value * 0.36f, 1f).let { Text(letters, color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = it, lineHeight = it, maxLines = 1, softWrap = false) }   // кружечок сталий — і літери теж
             if (!photo.isNullOrEmpty()) {
                 AsyncImage(photo, null, Modifier.size(size).clip(CircleShape), contentScale = ContentScale.Crop)
             }
@@ -340,7 +436,9 @@ internal fun rememberAsk(why: String, onOk: () -> Unit = {}): (List<String>) -> 
         if (res.isEmpty()) return@rememberLauncherForActivityResult   // запит перервали — це не відмова
         if (res.values.all { it }) { ok(); return@rememberLauncherForActivityResult }
         android.widget.Toast.makeText(ctx, say, android.widget.Toast.LENGTH_LONG).show()
-        if (android.os.SystemClock.elapsedRealtime() - at[0] < 400) runCatching {
+        // система більше не питає — лише тоді в налаштування: швидке «ні» людини туди вести не має
+        val never = (ctx as? android.app.Activity)?.let { a -> res.filterValues { !it }.keys.none { p -> androidx.core.app.ActivityCompat.shouldShowRequestPermissionRationale(a, p) } } ?: true
+        if (never && android.os.SystemClock.elapsedRealtime() - at[0] < 400) runCatching {
             ctx.startActivity(android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.fromParts("package", ctx.packageName, null)).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
         }
     }
@@ -388,6 +486,9 @@ fun durText(ms: Long): String {
 /** «1 повідомлення», «2 повідомлення», «5 повідомлень». */
 internal fun plural(n: Long, one: String, few: String, many: String): String { val a = n % 10; val b = n % 100
     return "$n " + when { a == 1L && b != 11L -> one; a in 2..4 && b !in 12..14 -> few; else -> many } }
+
+/** Десятковий дріб мовою застосунку: «2,37» українською, «2.37» англійською. */
+internal fun decimal(v: Float, digits: Int = 2): String = String.format(Locale(ua.dvoie.chat.I18n.lang), "%.${digits}f", v)
 
 fun sizeText(b: Long): String = when {
     b < 1024 -> L("{0} Б", b)

@@ -26,8 +26,8 @@ class RoundTakeTest {
     @Test fun failedOrShortClipNeverSent() {
         for ((ok, duration) in listOf(false to 2000L, true to 700L)) {
             val take = RoundTake(dir.newFile())
-            take.stop(true) { file, _ -> assertNull(file) }
-            take.complete(ok, duration)
+            var why = 0L; take.stop(true) { file, ms -> assertNull(file); why = ms }
+            take.complete(ok, duration); assertEquals("невдалий — −1, короткий — скільки було", if (ok) duration else -1L, why)
             assertFalse(take.file.exists())
         }
     }

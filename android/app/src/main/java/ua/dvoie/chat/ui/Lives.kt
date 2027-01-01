@@ -57,7 +57,7 @@ internal object Lives {
         Scene.NONE -> if (c.bg == Color.Black) listOf(::InTheDark) else listOf(::ColorDrop, ::SoftSpot)
     }
 
-    /** Підказка в налаштуваннях вигляду: де торкатися. */
+    /** Підказка в грі з темою ([Bloom]): де торкатися. */
     fun hint(c: ChatColors): String = when (c.scene) {
         Scene.LIGHTS -> L("Проведіть по сяйву — воно потягнеться за пальцем. Почніть із зірки — намалюєте сузір'я")
         Scene.DAWN -> L("Розсуньте туман рукою або потягніть за сонце")
@@ -96,9 +96,10 @@ internal class Curtain(s: Space) : Life(s) {
     private var fx0 = 0f; private var fy0 = 0f; private var on = false
     private val sheets = r.all.map { o ->
         val teal = Color(0xFF45E3C2); val acc = s.c.accent; val px = IntArray(n * 64)
-        for (j in 0 until 64) { val v = j / 63f
-            for (i in 0 until n) { val a = o.a[i]
-                px[j * n + i] = (if (v < .45f) acc.copy(alpha = a * .45f * v / .45f) else if (v < .86f) lerp(acc.copy(alpha = a * .45f), teal.copy(alpha = a), (v - .45f) / .41f) else teal.copy(alpha = a * (1f - (v - .86f) / .14f))).toArgb() } }
+        // колір у рядка один, міняється лише прозорість: змішувати кольори для кожної з 34 тисяч точок — третина секунди на емуляторі просто під час показу (30.12.2026)
+        for (j in 0 until 64) { val v = j / 63f; val t = ((v - .45f) / .41f).coerceIn(0f, 1f); val rgb = lerp(acc, teal, t).toArgb() and 0xFFFFFF
+            val f = if (v < .45f) v else if (v < .86f) .45f + .55f * t else 1f - (v - .86f) / .14f
+            for (i in 0 until n) px[j * n + i] = ((o.a[i] * f * 255f + .5f).toInt().coerceIn(0, 255) shl 24) or rgb }
         android.graphics.Bitmap.createBitmap(px, n, 64, android.graphics.Bitmap.Config.ARGB_8888)
     }
     private val mesh = FloatArray(n * 4)
@@ -184,14 +185,16 @@ internal class Morning(val W: Float, val H: Float, val U: Float, val base: Color
 /** Туман над долиною: сітка густини, що сама повертається до спокою. */
 internal class Fog(val W: Float, val H: Float) {
     val nx = 66; val ny = (57 * H / 344f).roundToInt().coerceIn(20, 80)
-    val f = Field(nx, ny, W, H); val rest = FloatArray(nx * ny)
+    val f = Field(nx, ny, W, H); val rest = FloatArray(nx * ny); /** Скільки сам спокій розпливався б за крок: віднімаємо, щоб туман повертався точно до нього, а не до розмитого. */ val drift = FloatArray(nx * ny)
     init {
         val r = Random(3)
         for (j in 0 until ny) for (i in 0 until nx) { val x = i / nx.toFloat(); val y = j / ny.toFloat()
             val v = exp(-sq((y - .67f - .03f * sin(x * 7f + 1f)) / .12f)) * .95f + exp(-sq((y - .83f) / .095f)) * 1.25f
             rest[j * nx + i] = (v * (.8f + .2f * sin(x * 13f + y * 21f) + .12f * (r.nextFloat() - .5f))).coerceIn(0f, 1f) }
+        for (j in 0 until ny) for (i in 0 until nx) drift[j * nx + i] = spread(rest, i, j)
         rest.copyInto(f.a); f.bake(LUT)
     }
+    fun spread(a: FloatArray, i: Int, j: Int): Float { val q = j * nx + i; return a[if (i > 0) q - 1 else q] + a[if (i < nx - 1) q + 1 else q] + a[if (j > 0) q - nx else q] + a[if (j < ny - 1) q + nx else q] - 4 * a[q] }
     companion object { val LUT = table(0f to Color(0x00FFF8F3), 1f to Color(0xEDFFFAF6)) }
 }
 
@@ -212,8 +215,7 @@ internal class FogHand(s: Space) : Life(s) {
     override fun step(dt: Float): Boolean {
         hush -= dt; var go = on; val a = g.f.a; val b = g.f.b; val nx = g.nx; val ny = g.ny; val m = min(.2f, 2.2f * dt)
         for (j in 0 until ny) for (i in 0 until nx) { val q = j * nx + i; val v = a[q]
-            val sum = a[if (i > 0) q - 1 else q] + a[if (i < nx - 1) q + 1 else q] + a[if (j > 0) q - nx else q] + a[if (j < ny - 1) q + nx else q] - 4 * v
-            b[q] = v + sum * m + (g.rest[q] - v) * .48f * dt; if (abs(b[q] - v) > .022f * dt) go = true }
+            b[q] = v + (g.spread(a, i, j) - g.drift[q]) * m + (g.rest[q] - v) * .48f * dt; if (abs(b[q] - v) > .022f * dt) go = true }
         g.f.swap(); g.f.bake(Fog.LUT); return go
     }
     override fun DrawScope.draw() = with(g.f) { paint() }
@@ -280,7 +282,9 @@ internal class Ice(s: Space) : Life(s) {
             if (l.x - l.w / 2 < -wall) { l.x = l.w / 2 - wall; if (l.v < -11f * z) clink(-l.v); l.v = abs(l.v) * .5f }
             if (r.x + r.w / 2 > wall) { r.x = wall - r.w / 2; if (r.v > 11f * z) clink(r.v); r.v = -abs(r.v) * .5f }
         }
-        return on || abs(a) > .002f || abs(av) > .03f || abs(b) > .004f || abs(bv) > .05f || ice.any { abs(it.v) > .4f || abs(it.x - it.home) > .12f }
+        val go = on || abs(a) > .002f || abs(av) > .03f || abs(b) > .004f || abs(bv) > .05f || ice.any { abs(it.v) > .4f || abs(it.x - it.home) > .12f }
+        if (!go) { a = 0f; av = 0f; b = 0f; bv = 0f; for (q in ice) { q.x = q.home; q.v = 0f } }   // рівно на місце: далі малює нерухома картинка, і чверть пікселя було видно
+        return go
     }
     override fun DrawScope.draw() = t.draw(this, ice, a, b)
 }
@@ -439,7 +443,7 @@ internal class MapTouch(s: Space) : Life(s) {
                 drawArc(mark.copy(alpha = .2f), -90f, end * 180f / PI.toFloat(), true, Offset(P.x - q, P.y - q), Size(q * 2, q * 2), alpha = k) }
             seg(mark.copy(alpha = k), P.x, P.y, mix(P.x, qx, grow), mix(P.y, qy, grow), 1.8f)
             drawCircle(mark, 9f, Offset(qx, qy), alpha = k, style = Stroke(1.8f)); for (i in 0..3) { val t = (i * 90f + 45f) * PI.toFloat() / 180f; seg(mark.copy(alpha = k), qx + cos(t) * 6, qy + sin(t) * 6, qx + cos(t) * 13, qy + sin(t) * 13, 1.8f) }
-            tag(qx, qy, L("{0} км", String.format(java.util.Locale.ROOT, "%.2f", d / (U * .27f)).replace('.', ',')) + " · " + (az().roundToInt() % 360).toString().padStart(3, '0') + "°")
+            tag(qx, qy, L("{0} км", decimal(d / (U * .27f))) + " · " + (az().roundToInt() % 360).toString().padStart(3, '0') + "°")
         } else line?.let { l ->
             for ((w, a, c) in listOf(Triple(8f, .16f, 0xFFF4FFB0), Triple(4f, .3f, 0xFFF4FFB0), Triple(1.7f, 1f, 0xFFFBFFDC))) drawPath(l, Color(c), alpha = a * k, style = Stroke(w, cap = StrokeCap.Round))
             disc(x, y, 3.2f, mark.copy(alpha = k)); tag(x, y, L("{0} м", (120 + at * 420).roundToInt()))
@@ -520,6 +524,7 @@ internal class GridWave(s: Space) : Life(s) {
     private val g = Grid(W, H, s.c); private class Q(val x: Float, val z: Float, val a: Float) { var t = 0f }
     private val w = ArrayList<Q>(); private var px = 0f
     private val floor = Brush.verticalGradient(listOf(Color(0xFF3A0F6B), Aurora.base(s.c)), g.hz, H)
+    private val shade = Brush.horizontalGradient(listOf(Aurora.base(s.c).copy(alpha = .72f), Color.Transparent), endX = W * .42f)   // те саме затемнення ліворуч, що в нерухомої підлоги
     override fun wants(x: Float, y: Float) = y > g.hz + 4f
     private fun hit(x: Float, y: Float, a: Float) { val p = ((y - g.hz) / (H - g.hz)).coerceIn(.02f, 1f); if (w.size >= 5) w.removeAt(0); w += Q((x - g.sx) / (W * (.028f + .162f * p)), 3f / g.near(p), a); px = x
         val f = LifeFx.PENTA[(x / W * 8).toInt().coerceIn(0, 7)] / 2; fx.tone(f, .7f, .05f); fx.tone(f * 2, .3f, .014f) }
@@ -527,7 +532,8 @@ internal class GridWave(s: Space) : Life(s) {
     override fun move(x: Float, y: Float) { if (abs(x - px) > 34f && y > g.hz) hit(x, y, 14f) }
     override fun step(dt: Float): Boolean { for (q in w) q.t += dt; w.removeAll { it.t >= 3f }; return w.isNotEmpty() }
     override fun DrawScope.draw() { drawRect(floor, Offset(0f, g.hz), Size(W, H - g.hz))
-        g.draw(this) { X, Z -> var h = 0f; for (q in w) { val e = hypot(X - q.x, (Z - q.z) * 1.15f) - q.t * 10.5f; if (abs(e) < 5f) h += q.a * exp(-q.t * 1.15f - e * e * .32f) * cos(e * 1.5f) }; h } }
+        g.draw(this) { X, Z -> var h = 0f; for (q in w) { val e = hypot(X - q.x, (Z - q.z) * 1.15f) - q.t * 10.5f; if (abs(e) < 5f) h += q.a * exp(-q.t * 1.15f - e * e * .32f) * cos(e * 1.5f) }; h }
+        drawRect(shade, Offset(0f, g.hz + 2f), Size(W, H - g.hz)) }
 }
 
 /** Передні будинки: у спокої й у русі малює те саме. */
@@ -568,7 +574,7 @@ internal class City(s: Space) : Life(s) {
 /** Крапля туші розпливається волокнами й висихає. */
 internal class InkDrop(s: Space) : Life(s) {
     override val over = "paper"
-    private val f = Field(150, (129 * H / 344f).roundToInt().coerceIn(48, 170), W, H); private val perm = FloatArray(f.nx * f.ny)
+    private val f = Field(150, (129 * H / 344f).roundToInt().coerceIn(48, 170), W, H, fine = true); private val perm = FloatArray(f.nx * f.ny)
     private val lut = table(0f to Color(0x002A2620), .035f to Color(0x002A2620), .07f to Color(0x801D1A16), .13f to Color(0x4D2A2620), .34f to Color(0x801A1814), .75f to Color(0xD1121110), 1f to Color(0xED0C0B0A))
     private var px = 0f; private var py = 0f; private var on = false; private var age = 9f; private var fade = 0f; private var wet = false
     init { val r = Random(12); for (i in perm.indices) perm[i] = .18f + .82f * r.nextFloat().pow(1.7f)

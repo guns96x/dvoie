@@ -21,6 +21,8 @@ class DvoieApp : Application(), SingletonImageLoader.Factory, androidx.work.Conf
         var emu = false; private set
         /** Порт локальної бази: число у files/emu або 8080. */
         var emuDb = 8080; private set
+        /** Хмарні функції: перевірка на локальному сервері не має стукати у справжній (28.12: 431 із 459 запитів iceServers за тиждень — відмови 401). */
+        val functions get() = if (emu) "http://10.0.2.2:5001/dvoie-chat-1611/europe-central2" else "https://europe-central2-dvoie-chat-1611.cloudfunctions.net"
         /** Локальна база для щойно створеного з'єднання (після виходу з акаунта воно нове); у справжній збірці — нічого. */
         fun pointToEmu() { if (emu) com.google.firebase.Firebase.firestore.useEmulator("10.0.2.2", emuDb) }
     }

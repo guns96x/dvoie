@@ -130,7 +130,7 @@ object Capsules {
             val n = NotificationCompat.Builder(ctx, if (Quiet.active()) Quiet.channel(ctx) else CH)
                 .setSmallIcon(R.drawable.ic_notif).setColor(0xFFE0A84A.toInt())
                 .setContentTitle(L("📦 Капсула часу відкрилась"))
-                .setContentText(if (Prefs.notifLevel() > 1) L("Відкрийте Dvoie, щоб побачити") else if (list.size > 1) L("{0}: {1} капсули — відкрийте чат", Prefs.shown(name), list.size) else L("Від {0} — відкрийте чат", Prefs.shown(name)))
+                .setContentText(if (Prefs.notifLevel() > 1) L("Відкрийте Dvoie, щоб побачити") else if (list.size > 1) L("{0}: {1} капсули — відкрийте чат", Prefs.shown(name), list.size) else L("{0}: відкрийте чат", Prefs.shown(name)))
                 .setAutoCancel(true).setContentIntent(open).setSilent(Quiet.active() || Prefs.isMuted(chatId)).build()
             try { NotificationManagerCompat.from(ctx).notify(("cap$chatId").hashCode(), n) } catch (_: SecurityException) {}
         }
@@ -195,7 +195,7 @@ fun CapsuleDialog(onDismiss: () -> Unit, onPick: (Long) -> Unit) {
             title = { Text(L("Коли відкрити капсулу?")) },
             text = {
                 Column {
-                    Text(L("До цього часу співрозмовник бачитиме лише конверт із датою."), color = c.secondary, fontSize = 14.sp,
+                    Text(L("До цього часу співрозмовник бачитиме лише конверт із датою."), color = c.secondary, fontSize = 14.sp, lineHeight = 19.sp,
                         modifier = Modifier.padding(bottom = 8.dp))
                     listOf(
                         L("Сьогодні") to dayAfter(Calendar.DAY_OF_YEAR, 0),
@@ -249,7 +249,7 @@ fun CapsuleDialog(onDismiss: () -> Unit, onPick: (Long) -> Unit) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(Capsules.dateLabel(ts()).substringBefore(L(" о ")), color = c.secondary, fontSize = 14.sp, modifier = Modifier.padding(bottom = 8.dp))
                         androidx.compose.material3.TimePicker(tp)
-                        if (past) Text(L("Цей час уже минув — оберіть пізніший"), color = Color(0xFFE5484D), fontSize = 13.sp)
+                        if (past) Text(L("Цей час уже минув — оберіть пізніший"), color = c.danger, fontSize = 13.sp)
                     }
                 },
                 confirmButton = { TextButton({ onPick(ts()) }, enabled = !past) { Text(L("Запечатати")) } },

@@ -1,0 +1,5 @@
+# Cloudflare впав (cloud.sh його саме зупинив): файли самі йдуть через Firebase. Сторона alice
+bigfile bob 900
+expect bob Запас працює @R
+bigfile bob 9000
+expect bob І великий теж @R

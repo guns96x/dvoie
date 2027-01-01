@@ -115,7 +115,7 @@ fun LiveTicks(status: Int, tint: Color, size: Int = 16) {
     val say = tickSay(status)
     Canvas(Modifier.size(size.dp).semantics { contentDescription = say }) { ticks(status, 1f, if (status >= 2) 1f else 0f, tint) }
 }
-private fun tickSay(status: Int) = when (status) { 1 -> L("Надіслано"); 2 -> L("Доставлено"); else -> L("Прочитано") }
+private fun tickSay(status: Int) = when (status) { 1 -> L("Надіслано"); 2 -> L("Доставлено"); else -> L("Уже прочитано") }   // не «Прочитано»: це кнопка сповіщення, англійською — «Mark as read»
 
 @Composable
 private fun MovingTicks(born: Int, from: Color, status: Int, tint: Color, size: Int) {

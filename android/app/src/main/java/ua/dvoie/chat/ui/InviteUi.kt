@@ -74,7 +74,7 @@ fun MyLinkSheet(onDismiss: () -> Unit) {
                 val n = nick
                 if (n != null) {
                     QrPicture(Invite.link(n), L("QR-код вашого посилання"), Modifier.fillMaxWidth())
-                    Text("@$n", color = Color(0xFF1D1836), fontSize = spUpTo(18f, 1.3f), fontWeight = FontWeight.SemiBold, maxLines = 1, modifier = Modifier.padding(top = 12.dp))
+                    Text("@$n", color = Color(0xFF1D1836), fontSize = spUpTo(18f, 1.3f), lineHeight = spUpTo(24f, 1.3f), fontWeight = FontWeight.SemiBold, maxLines = 1, modifier = Modifier.padding(top = 12.dp))
                 } else Box(Modifier.size(220.dp), contentAlignment = Alignment.Center) {
                     if (!failed) CircularProgressIndicator(color = Color(0xFF7C5CFF))
                     else Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -103,9 +103,9 @@ internal fun BigAction(icon: ImageVector, text: String, main: Boolean, modifier:
     Row(modifier.widthIn(max = 420.dp).fillMaxWidth().clip(Rd.l).then(if (main && enabled) Modifier.background(c.brand) else Modifier.background(c.text.copy(alpha = 0.08f)))
         .clickable(enabled = enabled, onClick = onClick).heightIn(min = 52.dp).padding(horizontal = 18.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
-        val ink = if (!enabled) c.secondary else if (main) Color.White else c.text
+        val ink = if (!enabled) c.secondary else if (main) c.onBrand else c.text
         Icon(icon, null, tint = ink, modifier = Modifier.size(20.dp)); Spacer(Modifier.width(10.dp))
-        Text(text, color = ink, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
+        Text(text, color = ink, fontSize = 16.sp, lineHeight = 22.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
     }
 }
 

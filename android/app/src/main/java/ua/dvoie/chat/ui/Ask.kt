@@ -124,7 +124,7 @@ internal fun SosDialog(ch: ua.dvoie.chat.data.Chat, askId: String?, onDone: () -
     var where by rememberSaveable { mutableStateOf(false) }; val view = LocalView.current; val c = LocalChat.current; val ctx = androidx.compose.ui.platform.LocalContext.current
     if (where) { ua.dvoie.chat.geo.LocationSheet(ch.chatId, auto = true, onDismiss = onDone); return }
     val net by ua.dvoie.chat.data.Net.online.collectAsState(); val write = Groups.canSendTo(ch)
-    fun call(place: Boolean) { Haptic.confirm(view); askId?.let { Repo.answer(it, Ask.SOS) }; if (write) Repo.sendText(ch.chatId, Ask.SOS + " " + L("Мені потрібна допомога"), askId, urgent = true, mode = false, keepDraft = true); if (place) where = true else onDone() }
+    fun call(place: Boolean) { Haptic.confirm(view); askId?.let { Repo.answer(it, Ask.SOS) }; if (write) Repo.sendText(ch.chatId, Ask.SOS + " " + L("Мені потрібна допомога"), askId, urgent = true, mode = false); if (place) where = true else onDone() }
     @Composable fun big(text: String, main: Boolean, onClick: () -> Unit) = Box(Modifier.fillMaxWidth().heightIn(min = 54.dp).clip(Rd.m).background(if (main) Color(0xFFE5383B) else c.text.copy(alpha = .09f)).clickable(role = Role.Button, onClick = onClick).padding(horizontal = 14.dp, vertical = 10.dp),
         contentAlignment = Alignment.Center) { Text(text, color = if (main) Color.White else c.text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, textAlign = androidx.compose.ui.text.style.TextAlign.Center) }
     GlassDialog(onDismissRequest = onDone, title = { Text(L("Покликати на допомогу?")) }, text = { Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -142,20 +142,23 @@ fun AskSheet(group: Boolean, draft: String, onDismiss: () -> Unit, onSend: (text
     fun send(a: Ask) { Haptic.confirm(view); ua.dvoie.chat.data.Metrics.count("ask_" + a.id); onSend(a.text(group, own), a.json); onDismiss() }
     GlassSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = c.card, scroll = true) {
         Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 18.dp).padding(bottom = 18.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
-            Text(L("Спитати"), color = c.text, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+            SheetTitle(L("Спитати"))
             Text(if (group) L("Кожен відповість одним дотиком — просто зі сповіщення. Хто мовчить, буде видно.") else L("Відповідь — один дотик, просто зі сповіщення."), color = c.secondary, fontSize = 14.sp, lineHeight = 19.sp, modifier = Modifier.padding(bottom = 3.dp))
             for (a in listOfNotNull(Ask.OK, Ask.HOME, if (group) null else Ask.TALK)) Row(Modifier.fillMaxWidth().clip(Rd.m).background(c.text.copy(alpha = .06f)).clickable(role = Role.Button) { send(a) }.padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(a.icon, fontSize = 25.sp); Spacer(Modifier.width(14.dp))
-                Column { Text(a.title(group), color = c.text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold); Text(a.emoji.joinToString(" · ") { a.says(it) }, color = c.secondary, fontSize = 13.sp, lineHeight = 17.sp) }
+                Column { Text(a.title(group), color = c.text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold); Text(a.emoji.joinToString(" · ") { a.says(it) }, color = c.secondary, fontSize = 13.sp, lineHeight = 18.sp) }
             }
-            Row(Modifier.fillMaxWidth().clip(Rd.m).background(c.text.copy(alpha = .06f)).padding(start = 16.dp, end = 6.dp, top = 5.dp, bottom = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+            // своє питання — це поле: обведене й світліше за готові відповіді; великим шрифтом кнопка стає під ним, а підказка видна цілою
+            val big = bigFont()
+            val ask = @Composable { TextButton({ send(Ask.YES) }, enabled = own.isNotBlank()) { Text(L("👍 чи 👎"), fontSize = 16.sp) } }
+            Column(Modifier.fillMaxWidth().clip(Rd.m).border(1.dp, c.accent.copy(alpha = .4f), Rd.m).padding(start = 16.dp, end = 6.dp, top = 5.dp, bottom = 5.dp)) { Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.weight(1f).heightIn(min = 44.dp).padding(vertical = 11.dp), contentAlignment = Alignment.CenterStart) {
                     BasicTextField(own, { own = it.take(300) }, Modifier.fillMaxWidth().semantics { contentDescription = L("Своє питання") }, textStyle = TextStyle(color = c.text, fontSize = 16.sp), cursorBrush = SolidColor(c.accent), maxLines = 4,
                         keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.Sentences),
-                        decorationBox = { f -> if (own.isEmpty()) Hint(L("Своє: «Купити хліба?»"), 16f, c.secondary); f() })
+                        decorationBox = { f -> if (own.isEmpty()) Hint(L("Своє: «Купити хліба?»"), 16f, c.secondary, if (big) 2 else 1); f() })
                 }
-                TextButton({ send(Ask.YES) }, enabled = own.isNotBlank()) { Text(L("👍 чи 👎"), fontSize = 16.sp) }
-            }
+                if (!big) ask()
+            }; if (big) Box(Modifier.align(Alignment.End)) { ask() } }
         }
     }
 }

@@ -112,7 +112,7 @@ class MeshService : Service() {
         }.joinToString(" · ").ifEmpty { L("Передає повідомлення між пристроями без інтернету") }
         return NotificationCompat.Builder(this, CH)
             .setSmallIcon(R.drawable.ic_notif).setColor(0xFF2BB673.toInt())
-            .setContentTitle(L("Мережа Dvoie увімкнена"))
+            .setContentTitle(L("Мережа Dvoie (бета) увімкнена"))
             .setContentText(text)
             .setOngoing(true).setSilent(true).setShowWhen(false)
             .setContentIntent(open)

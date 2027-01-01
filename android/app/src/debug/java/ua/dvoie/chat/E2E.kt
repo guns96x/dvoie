@@ -13,6 +13,7 @@ import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withTimeoutOrNull
 import ua.dvoie.chat.data.Groups
 import ua.dvoie.chat.data.Msg
+import ua.dvoie.chat.data.Live
 import ua.dvoie.chat.data.Repo
 import java.io.File
 import ua.dvoie.chat.L
@@ -61,6 +62,8 @@ object E2E {
         File(ctx.filesDir, "e2e.out").writeText(out.toString())
     }
 
+    private fun peerOf(c: String) = c.split('_').first { it != Repo.uid }
+    private suspend fun docTime(c: String, field: String, who: String) = ((Repo.chatRef(c).get(com.google.firebase.firestore.Source.SERVER).await().get(field) as? Map<*, *>)?.get(who) as? Number)?.toLong() ?: 0L
     private suspend fun chatOf(t: String): String {
         if (t.startsWith("g:")) {
             val title = t.removePrefix("g:")
@@ -325,6 +328,8 @@ object E2E {
             "crawl" -> {   // crawl on|off — файли йдуть через повільний місток (угору 8 КБ/с), листи як завжди: зв'язок псується посеред надсилання
                 Crawl.close(); val on = a[1] == "on"; val port = if (on) Crawl.open("10.0.2.2", 9199) else 9199
                 com.google.firebase.storage.FirebaseStorage.getInstance().useEmulator(if (on) "127.0.0.1" else "10.0.2.2", port)
+                val cloud = File(ctx.filesDir, "cloud").takeIf { it.exists() }?.readText()   // і дорога до Cloudflare така сама повільна (cloud.sh)
+                if (cloud != null) ctx.getSharedPreferences("cloud", 0).edit().putString("url", if (on) "http://127.0.0.1:${Crawl.open("10.0.2.2", 8787)}" else cloud).commit()
                 if (!on) ua.dvoie.chat.data.Net.sent(4_000_000, 1_000)   // інакше ще п'ять хвилин усе йшло б стисненим
                 log("     місток: ${a[1]}")
             }
@@ -343,7 +348,8 @@ object E2E {
             }
             "bigimage" -> {   // велике строкате фото: через сховище, а стиснене — в рази менше
                 val c = chatOf(a[1]); val b = android.graphics.Bitmap.createBitmap(1400, 1000, android.graphics.Bitmap.Config.ARGB_8888); val cv = android.graphics.Canvas(b); val p = android.graphics.Paint(); val r = java.util.Random(7)
-                repeat(9000) { p.color = r.nextInt() or 0xFF000000.toInt(); cv.drawCircle(r.nextFloat() * 1400, r.nextFloat() * 1000, 4f + r.nextFloat() * 26, p) }
+                val fine = a.getOrNull(2) == "fine"   // дрібно строкате: і після стиснення понад 350 КБ, тож не вміщається в саме повідомлення
+                repeat(if (fine) 40_000 else 9000) { p.color = r.nextInt() or 0xFF000000.toInt(); cv.drawCircle(r.nextFloat() * 1400, r.nextFloat() * 1000, if (fine) 2f + r.nextFloat() * 9 else 4f + r.nextFloat() * 26, p) }
                 val f = File(ctx.cacheDir, "big_${System.currentTimeMillis()}.jpg"); f.outputStream().use { b.compress(android.graphics.Bitmap.CompressFormat.JPEG, 92, it) }
                 Repo.sendMedia(c, Uri.fromFile(f), "image", null).join(); log("     bigimage ${a[1]} (${f.length()} Б)")
             }
@@ -354,6 +360,36 @@ object E2E {
             "clearnow" -> { Repo.sendClear(); log("     чітке надіслано") }
             "expectclear" -> { val c = chatOf(a[1]); suspend fun m() = lastOf(Repo.dao.lastIn(c, 20), a[2])
                 ok(waitFor(90) { Repo.downloadPending(); m()?.let { !it.lite && it.hq == null && it.fileHash != null && it.localPath?.let { p -> File(p).exists() && ua.dvoie.chat.crypto.Crypto.sha256(File(p)) == it.fileHash } == true } == true }, "чітке ${a[2]} у ${a[1]} (${m()?.localPath?.let { File(it).length() }} Б)") }
+            // ---- файли через Cloudflare (tools/e2e/cloud.sh) ----
+            "cloud" -> {   // cloud <адреса|off> — де файловий сервер: перевіряємо двері й кажемо про це у профілі
+                File(ctx.filesDir, "cloud").apply { if (a[1] == "off") delete() else writeText(a[1]) }
+                ua.dvoie.chat.data.Cloud.forget(); ua.dvoie.chat.data.Cloud.check(force = true); log("     Cloudflare: ${a[1]}")
+            }
+            // ---- живий зв'язок (tools/e2e/cloud.sh, 48–49) ----
+            "screen" -> {   // screen on|off — ніби Dvoie відкрили чи згорнули (служба сама екрана не має)
+                Repo.foreground = a[1] == "on"; if (a[1] == "on") { Repo.presenceWrites = 0; Repo.startHeartbeat(); Live.start() } else Repo.goQuiet(); log("     екран: ${a[1]}")
+            }
+            "expectdirect" -> { val p = peerOf(chatOf(a[1])); ok(waitFor(30) { Live.on(p) == (a[2] == "on") }, "напряму з ${a[1]}: ${a[2]}") }
+            "expectseen" -> { val p = peerOf(chatOf(a[1])); ok(waitFor(60) { (Repo.presence.value[p]?.online == true) == (a[2] == "on") }, "${a[1]} онлайн: ${a[2]}") }
+            "expectread" -> {   // expectread <ціль> cloud|google <текст> — прочитано, і якою дорогою про це сказали
+                val c = chatOf(a[1]); val t = rest(3); ok(waitFor { find(c, t, true)?.status == 3 }, "прочитано в ${a[1]}: $t"); delay(1_000)
+                ok((docTime(c, "read", peerOf(c)) >= find(c, t, true)!!.ts) == (a[2] == "google"), "сказали через ${a[2]}")
+            }
+            "typingvia" -> {   // typingvia <ціль> cloud|google — друкую, і якою дорогою це йде
+                val c = chatOf(a[1]); val t = System.currentTimeMillis(); Repo.typing(c); delay(1_500); ok((docTime(c, "typing", Repo.uid!!) >= t) == (a[2] == "google"), "друкую в ${a[1]} через ${a[2]}")
+            }
+            "nottyping" -> { val c = chatOf(a[1]); ok(!waitFor(6) { Repo.typing.value[c] != null }, "не друкує в ${a[1]}") }
+            "beats" -> ok(Repo.presenceWrites <= a[1].toInt(), "записів «онлайн» відтоді, як відкрили: ${Repo.presenceWrites} (межа ${a[1]})")
+            "livecut" -> { Live.stop(); ctx.getSharedPreferences("cloud", 0).edit().putString("url", "http://10.0.2.2:9").commit(); Live.start(); log("     живий зв'язок обрізано") }
+            "liveback" -> { Live.stop(); ctx.getSharedPreferences("cloud", 0).edit().putString("url", File(ctx.filesDir, "cloud").readText().trim().substringBefore(' ')).commit(); Live.start(); log("     живий зв'язок повернувся") }
+            "cloudcut" -> {   // тут Cloudflare закритий, а решта цього ще не знає
+                File(ctx.filesDir, "cloud").writeText("http://10.0.2.2:9"); ctx.getSharedPreferences("cloud", 0).edit().putString("url", "http://10.0.2.2:9").commit(); log("     до Cloudflare не дістатись")
+            }
+            "expectvia" -> {   // expectvia <ціль> <тип> cloud|google [від КБ] — де лежав отриманий файл; байт у байт. Дрібне фото їде в самому повідомленні
+                val c = chatOf(a[1]); var m: Msg? = null; val since = File(ctx.filesDir, "e2e.txt").lastModified()   // лише з цього прогону
+                ok(waitFor(120) { Repo.downloadPending(); m = lastOf(Repo.dao.lastIn(c, 20).filter { it.ts >= since && it.fileSize >= (a.getOrNull(4)?.toLong() ?: 0L) * 1024 }, a[2]); m?.localPath != null && m?.dl == 0 }, "файл (${a[2]}) уже тут")
+                ok(m?.localPath?.let { ua.dvoie.chat.crypto.Crypto.sha256(File(it)) } == m?.fileHash, "байт у байт"); ok(ua.dvoie.chat.data.Cloud.mine(m?.remotePath) == (a[3] == "cloud"), "йшов через ${a[3]}")
+            }
             "losefile" -> {   // файла вже немає ні тут, ні на сервері (минуло 14 днів)
                 val c = chatOf(a[1]); val m = lastOf(Repo.dao.lastIn(c, 20), "image")!!; m.localPath?.let { File(it).delete() }; Repo.dao.update(m.copy(localPath = null, dl = 1, remotePath = "gmedia/$c/nema_0")); Repo.downloadPending(); log("     файл зник") }
             "expectfound" -> { val c = chatOf(a[1]); suspend fun m() = lastOf(Repo.dao.lastIn(c, 20), "image")
@@ -372,7 +408,7 @@ object E2E {
 
     private val PLANS = setOf("decoydl", "bynick", "nonick", "albumcap", "expectcap", "expectnamed", "plan", "plananswer", "expectplan", "expectnoplan", "meshagain", "meshbroken", "revivetest", "gmiss", "expectmask",
         "askq", "answerq", "expectanswer", "expectasked", "nameit", "expectnoname", "carenote", "expectcare", "didnote", "expectdid", "micfail")
-    private val STAGES = setOf("slow", "crawl", "expectsent", "meshown", "meshoff", "talk", "bigimage", "expectlite", "clearnow", "expectclear", "losefile", "expectfound", "meshkeys", "duo", "duoaccept", "duomove", "expectduo", "duoend", "expectduoover")
+    private val STAGES = setOf("slow", "crawl", "expectsent", "meshown", "meshoff", "talk", "bigimage", "expectlite", "clearnow", "expectclear", "losefile", "expectfound", "cloud", "cloudcut", "expectvia", "screen", "expectdirect", "expectseen", "expectread", "typingvia", "nottyping", "beats", "livecut", "liveback", "meshkeys", "duo", "duoaccept", "duomove", "expectduo", "duoend", "expectduoover")
     private suspend fun moreStep(ctx: Context, l: String): Boolean {
         val a = l.split(' '); val rest = { i: Int -> a.drop(i).joinToString(" ") }
         when (a[0]) { in PLANS -> plans(a, rest); in STAGES -> stages(ctx, a, rest); else -> return false }
@@ -637,6 +673,22 @@ object E2E {
             "expectgphoto" -> {
                 val c = chatOf("g:" + a[1])
                 ok(waitFor { Repo.dao.chat(c)?.peerPhoto?.let { File(it).length() > 100 } == true }, "фото групи ${a[1]}")
+            }
+            "wall" -> {   // wall <ціль> <колір RRGGBB> — спільний фон чату; off — прибрати в усіх
+                val c = chatOf(a[1])
+                if (a[2] == "off") ua.dvoie.chat.data.SharedWall.clear(c)
+                else ua.dvoie.chat.data.SharedWall.put(c, android.graphics.Bitmap.createBitmap(600, 1300, android.graphics.Bitmap.Config.ARGB_8888).also { it.eraseColor(0xFF000000.toInt() or a[2].toInt(16)) }, 0, .2f)
+                log("     wall ${a[2]} у ${a[1]}")
+            }
+            "walllost" -> { ua.dvoie.chat.ui.Backdrop.forget(ctx); log("     walllost") }   // наче була стара версія: фону не отримали
+            "walllate" -> {   // walllate <u> — людина оновилась, я відкрив чат
+                val c = chatOf(a[1]); ua.dvoie.chat.ui.Backdrop.owe(ctx, c, listOf(profile(a[2]).uid)); ua.dvoie.chat.data.SharedWall.late(c)
+                ok(ua.dvoie.chat.ui.Backdrop.owed(ctx, c).isEmpty(), "борг за фон ${a[2]} закрито")
+            }
+            "expectwall" -> {   // expectwall <ціль> <колір|off> — такий фон і в мене
+                val c = chatOf(a[1]); fun now() = ua.dvoie.chat.ui.Backdrop.own(ctx, c)?.let { android.graphics.BitmapFactory.decodeFile(it.file.path)?.getPixel(50, 50) }
+                fun near(p: Int?, w: Int) = p != null && listOf(0, 8, 16).all { kotlin.math.abs((p shr it and 255) - (w shr it and 255)) < 12 }
+                ok(waitFor { if (a[2] == "off") ua.dvoie.chat.ui.Backdrop.own(ctx, c) == null else near(now(), a[2].toInt(16)) }, "фон ${a[2]} у ${a[1]}")
             }
             "expectgone" -> {
                 val c = chatOf(a[1]); val t = rest(2)

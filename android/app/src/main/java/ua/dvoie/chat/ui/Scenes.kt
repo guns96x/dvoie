@@ -40,19 +40,23 @@ internal val ChatColors.scene: Scene get() = look?.scene ?: if (dark) Scene.LIGH
 internal val ChatColors.scenic get() = scene != Scene.NONE
 
 /** [dim] — наскільки приглушити (під текстом), [heightFraction] — де закінчується картинка; вище й нижче вона тане у фоні стилю. */
-internal fun Modifier.scene(c: ChatColors, dim: Float = 0f, heightFraction: Float = 1f, stage: Stage? = null): Modifier = when (c.scene) {
+internal fun Modifier.scene(c: ChatColors, dim: Float = 0f, heightFraction: Float = 1f, stage: Stage? = null, full: Boolean = false): Modifier = when (c.scene) {
     Scene.NONE -> if (stage == null) this else liveScene(c, stage, 0f, 1f) { _, _, _ -> emptyList() }
-    Scene.LAKE -> lakeside(dim, heightFraction, stage, c)
-    else -> liveScene(c, stage, dim, heightFraction) { w, h, px -> when (c.scene) {
-        Scene.LIGHTS -> lights(c, w, h, px)
-        Scene.DAWN -> dawn(c, w, h)
-        Scene.BAR -> bar(c, w, h, px)
-        Scene.MILL -> mill(c, w, h, px)
-        Scene.MAP -> map(c, w, h, px)
-        Scene.WATCH -> watch(c, w, h, px)
-        Scene.SYNTH -> synth(c, w, h, px)
-        else -> ink(c, w, h, px)
-    } }
+    Scene.LAKE -> lakeside(dim, heightFraction, stage, c, full)
+    else -> liveScene(c, stage, dim, heightFraction, full) { w, h, px -> parts(c, w, h, px) }
+}
+
+/** Нерухомі частини сцени. Те, що [Lives] малює замість них, у спокої має збігатися з ними точка в точку (`LivesTest#restsAsItWas`): інакше тло блимає на початку й наприкінці руху. */
+internal fun parts(c: ChatColors, w: Float, h: Float, px: Float): List<Part> = when (c.scene) {
+    Scene.LIGHTS -> lights(c, w, h, px)
+    Scene.DAWN -> dawn(c, w, h)
+    Scene.BAR -> bar(c, w, h, px)
+    Scene.MILL -> mill(c, w, h, px)
+    Scene.MAP -> map(c, w, h, px)
+    Scene.WATCH -> watch(c, w, h, px)
+    Scene.SYNTH -> synth(c, w, h, px)
+    Scene.INK -> ink(c, w, h, px)
+    else -> emptyList()
 }
 
 /** Та сама сцена, але одна на всі рекомпозиції: інакше контури рахувались би наново щокадру (пульс аватарки на екрані дзвінка). */
@@ -61,7 +65,7 @@ internal fun rememberScene(c: ChatColors, dim: Float = 0f, heightFraction: Float
     remember(c, dim, heightFraction, stage) { Modifier.scene(c, dim, heightFraction, stage) }
 
 /** Те саме в одиницях сцени (ширина 400) — для частин, спільних із живими деталями ([Lives]). */
-private fun DrawScope.inUnits(w: Float, draw: DrawScope.() -> Unit) = scale(w / 400f, w / 400f, Offset.Zero) { draw() }
+private fun DrawScope.inUnits(w: Float, draw: DrawScope.() -> Unit) = with(crisp()) { scale(w / 400f, w / 400f, Offset.Zero) { draw() } }
 
 /** Силует хребта (і сосен на ньому, якщо [forest] > 0). Координати точок — частки від [w] і [h]. */
 internal fun ridgePath(w: Float, h: Float, rng: Random, floor: Float, points: List<Pair<Float, Float>>, forest: Float = 0f): Path {

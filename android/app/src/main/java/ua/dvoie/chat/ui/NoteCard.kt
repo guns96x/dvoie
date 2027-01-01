@@ -53,6 +53,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -63,6 +64,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
@@ -76,6 +78,15 @@ import ua.dvoie.chat.data.Repeat
 import ua.dvoie.chat.data.Shared
 import java.time.LocalDate
 import java.time.ZoneId
+
+/** Посилання ловить палець не далі свого рядка: типові 48 dp накрили б і сусідній, і дотик по словах відкривав би сайт замість правки. */
+@Composable
+private fun LinkArea(content: @Composable () -> Unit) {
+    val v = LocalViewConfiguration.current
+    androidx.compose.runtime.CompositionLocalProvider(LocalViewConfiguration provides remember(v) {
+        object : androidx.compose.ui.platform.ViewConfiguration by v { override val minimumTouchTargetSize = DpSize(48.dp, 34.dp) }
+    }, content)
+}
 
 /** Картка запису. [chat] — з ким спільна (аватарка праворуч), [author] — хто написав, якщо не я. */
 @OptIn(ExperimentalFoundationApi::class)
@@ -93,12 +104,15 @@ internal fun NoteCard(i: Shared.Item, now: Long, modifier: Modifier = Modifier, 
     val full = i.full()
     val head = full.substringBefore('\n').ifBlank { if (i.kind == "list") L("Список") else "" }
     val body = full.substringAfter('\n', "")
+    // «якщо в нагадуваннях є посилання, треба, щоб воно було посиланням» (власник, 30.12): дотик по ньому відкриває його, по решті картки — правка
+    // [struck] — риска й на посиланні: у заголовку її кладе сам текст, а рядки списку викреслює StrikeText
+    @Composable fun link(s: String, faded: Boolean = false, struck: Boolean = false) = remember(s, faded, struck, c) { RichText.links(s, if (faded) c.secondary else c.accent, struck) }
     val rows = d.rows
     val got = rows.objects().count { it.optBoolean("d") }
     val leaving = remember(i.id) { androidx.compose.runtime.mutableStateListOf<Int>() }   // щойно закреслене: рядок зникає, коли риска дійшла кінця
     val strike = androidx.compose.runtime.rememberCoroutineScope()
     Column(modifier.fillMaxWidth().glass(RoundedCornerShape(22.dp), strong = true, depth = 8.dp)
-        .combinedClickable(onLongClick = { Haptic.threshold(view); menu = true }) { onEdit() }.padding(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 8.dp).animateContentSize()) {
+        .combinedClickable(onLongClick = { Haptic.long(view); menu = true }) { onEdit() }.padding(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 8.dp).animateContentSize()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             if (i.kind == "reminder" && i.repeat == Repeat.NONE) DoneMark(i.done) { onDone(!i.done) }
             else Box(Modifier.size(34.dp).clip(CircleShape).background(c.accent.copy(alpha = 0.15f)), contentAlignment = Alignment.Center) {
@@ -106,8 +120,8 @@ internal fun NoteCard(i: Shared.Item, now: Long, modifier: Modifier = Modifier, 
             }
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
-                Text(head, color = if (i.done) c.secondary else c.text, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, maxLines = 3, overflow = TextOverflow.Ellipsis,
-                    textDecoration = if (i.done) TextDecoration.LineThrough else null)
+                LinkArea { Text(link(head, i.done, i.done), color = if (i.done) c.secondary else c.text, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, lineHeight = 22.sp, maxLines = 3, overflow = TextOverflow.Ellipsis,
+                    textDecoration = if (i.done) TextDecoration.LineThrough else null) }
                 if (at > 0) Text(whenLabel(at, i.repeat), fontSize = 13.sp, fontWeight = FontWeight.Medium,
                     color = if (i.done || (i.kind == "list" && at < now)) c.secondary else if (at < now) MaterialTheme.colorScheme.error else c.accent)
             }
@@ -126,7 +140,7 @@ internal fun NoteCard(i: Shared.Item, now: Long, modifier: Modifier = Modifier, 
                 }
             }
         }
-        if (body.isNotBlank()) Text(body, color = c.text, fontSize = 15.sp, maxLines = 6, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 2.dp, end = 8.dp, top = 6.dp, bottom = 2.dp))
+        if (body.isNotBlank()) LinkArea { Text(link(body), color = c.text, fontSize = 15.sp, lineHeight = 21.sp, maxLines = 6, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 2.dp, end = 8.dp, top = 6.dp, bottom = 2.dp)) }
         if (rows.length() > 0) {
             Row(Modifier.fillMaxWidth().heightIn(min = 40.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(if (got == rows.length()) L("Усе готово") else L("Готово {0} із {1}", got, rows.length()), color = c.accent, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
@@ -141,7 +155,7 @@ internal fun NoteCard(i: Shared.Item, now: Long, modifier: Modifier = Modifier, 
                     .toggleable(on, role = Role.Checkbox) { Haptic.tick(view); onToggle(n, it); if (remaining && it) { leaving.add(n); strike.launch { delay(320); leaving.remove(n) } } }.padding(horizontal = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                     Icon(if (on) Lu.SquareCheck else Lu.Square, null, tint = if (on) c.accent else c.secondary, modifier = Modifier.size(22.dp))
                     Spacer(Modifier.width(9.dp))
-                    StrikeText(o.optString("t"), on, if (on) c.secondary else c.text, 15.sp)
+                    LinkArea { StrikeText(link(o.optString("t"), on), on, if (on) c.secondary else c.text, 15.sp) }
                 }
             }
         }
@@ -178,7 +192,7 @@ private fun DoneMark(done: Boolean, onToggle: () -> Unit) {
     Box(Modifier.size(34.dp).clip(CircleShape).semantics { contentDescription = L("Виконано") }.toggleable(on, enabled = on == done, role = Role.Checkbox) {
         on = it; if (it) Haptic.confirm(view) else Haptic.tick(view)
         scope.launch { s.snapTo(0.6f); s.animateTo(1f, spring(0.38f, 420f)) }
-        scope.launch { delay(330); onToggle() }
+        ua.dvoie.chat.data.Repo.scope.launch(kotlinx.coroutines.Dispatchers.Main) { delay(330); onToggle() }   // не в корутині картки: вийшли з екрана за ці 0,3 с — позначка губилась (Astra, 30.12)
     }, contentAlignment = Alignment.Center) {
         Box(Modifier.size(24.dp).graphicsLayer { scaleX = s.value; scaleY = scaleX }.clip(CircleShape).background(if (on) c.accent else Color.Transparent).border(2.dp, c.accent, CircleShape), contentAlignment = Alignment.Center) {
             if (on) Icon(Lu.Check, null, tint = Color.White, modifier = Modifier.size(15.dp))
@@ -304,7 +318,7 @@ internal fun WhenDialog(at0: Long, rep0: Repeat, onDismiss: () -> Unit, onPick: 
         listOf(L("Через 1 годину") to now + 3_600_000L, L("Сьогодні о 20:00") to on(0, 20), L("Завтра о 9:00") to on(1, 9), L("Завтра о 20:00") to on(1, 20),
             L("Через тиждень") to on(7, 9)).filter { it.second > now }
     }
-    @Composable fun pill(t: String, sel: Boolean, click: () -> Unit) = Text(t, color = if (sel) Color.White else c.text, fontSize = 13.sp, fontWeight = FontWeight.Medium,
+    @Composable fun pill(t: String, sel: Boolean, click: () -> Unit) = Text(t, color = if (sel) c.onBrand else c.text, fontSize = 13.sp, fontWeight = FontWeight.Medium,
         modifier = Modifier.clip(CircleShape).background(if (sel) c.brand else SolidColor(c.text.copy(alpha = 0.06f))).clickable { Haptic.tick(view); click() }
             .padding(horizontal = 13.dp, vertical = 9.dp))
     GlassDialog(

@@ -162,11 +162,11 @@ fun SignInScreen(onDone: () -> Unit) {
                 shape = Rd.s,
                 colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color(0xFF1F1F1F)),
             ) {
-                if (busy) CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)
+                if (busy) { CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp); Text(if (choosing) L("Виберіть акаунт Google") else L("Входимо…"), fontSize = 16.sp, modifier = Modifier.padding(start = 12.dp)) }
                 else Text(L("Увійти через Google"), fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
             }
             // хто не може ввійти, той не може й поскаржитись із застосунку: після двох невдач — лист розробнику
-            if (fails >= 2 && !busy) Text(L("Не виходить увійти? Напишіть розробнику"), color = Color.White.copy(alpha = 0.92f), fontSize = 14.sp, textAlign = TextAlign.Center,
+            if (fails >= 2 && !busy) Text(L("Не виходить увійти? Напишіть розробнику"), color = Color.White.copy(alpha = 0.92f), fontSize = 14.sp, lineHeight = 19.sp, textAlign = TextAlign.Center,
                 modifier = Modifier.padding(top = 10.dp).clip(Rd.s).clickable { writeToDeveloper(ctx, L("Не вдається увійти в Dvoie"), tech) }.padding(horizontal = 14.dp, vertical = 12.dp))
         }
     }
@@ -216,7 +216,7 @@ fun SetupScreen(first: Boolean, onDone: () -> Unit) {
     var hint by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }   // нікнейм, який пропонуємо
     val name = typedName ?: saved?.name?.ifEmpty { null } ?: user?.displayName ?: ""
     val username = typedNick ?: saved?.username?.ifEmpty { null } ?: hint
-    var free by remember { mutableStateOf<Boolean?>(null) }     // вільний / зайнятий / не знаємо
+    var free by remember { mutableStateOf<Boolean?>(null) }; var asking by remember { mutableStateOf(false) }     // вільний / зайнятий / не знаємо; саме питаємо
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
@@ -228,13 +228,15 @@ fun SetupScreen(first: Boolean, onDone: () -> Unit) {
     }
     LaunchedEffect(username) {
         free = null
+        asking = false
         if (username.length < 3 || username == saved?.username) return@LaunchedEffect
         kotlinx.coroutines.delay(450)
-        free = Repo.nickFree(username)
+        asking = true
+        free = Repo.nickFree(username); asking = false
     }
 
     fun save() {
-        if (busy) return
+        if (busy || free == false) return   // «Готово» на клавіатурі — ті самі умови, що й кнопка
         busy = true; error = null
         scope.launch {
             // раз почали — до кінця: поворот посеред збереження лишав зайнятий нікнейм без профілю
@@ -251,11 +253,11 @@ fun SetupScreen(first: Boolean, onDone: () -> Unit) {
         verticalArrangement = Arrangement.spacedBy(16.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Spacer(Modifier.height(24.dp))
+        // заголовок і поля — першими: з великим шрифтом до поля з іменем доводилось гортати, а на початку стояв «?»
+        Spacer(Modifier.height(8.dp))
         val meP by Repo.me.collectAsState()
-        Avatar(name.ifEmpty { "?" }, meP?.photo, user?.uid ?: "", 96.dp)
-        Text(L("Фото можна поставити в налаштуваннях"), color = MaterialTheme.colorScheme.secondary, fontSize = 13.sp, textAlign = TextAlign.Center)
-        Text(if (first) L("Ваш профіль") else L("Редагувати профіль"), fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
+        Text(if (first) L("Ваш профіль") else L("Редагувати профіль"), fontSize = 24.sp, lineHeight = 32.sp, fontWeight = FontWeight.SemiBold)
+        Avatar(name, meP?.photo, user?.uid ?: "", 72.dp)
         Text(
             L("За нікнеймом вас зможуть знайти. Пошук також працює за поштою Google."),
             color = MaterialTheme.colorScheme.secondary, textAlign = TextAlign.Center
@@ -272,20 +274,21 @@ fun SetupScreen(first: Boolean, onDone: () -> Unit) {
                 username.isNotEmpty() && username.length < 3 -> L("Щонайменше 3 символи")
                 free == false -> L("Цей нікнейм уже зайнятий")
                 free == true -> L("Вільний")
+                asking -> L("Перевіряю нікнейм…")
                 else -> L("Латиниця, цифри або _")
             }) },
             keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Done),
             keyboardActions = androidx.compose.foundation.text.KeyboardActions(onDone = { save() })
         )
         error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-        Spacer(Modifier.height(8.dp))
+        Text(L("Фото можна поставити в налаштуваннях"), color = MaterialTheme.colorScheme.secondary, fontSize = 13.sp, lineHeight = 18.sp, textAlign = TextAlign.Center)
         Button(
             onClick = { save() },
             enabled = !busy && free != false,
             modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
-            shape = Rd.s,
+            shape = Rd.l,
         ) {
-            if (busy) CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp, color = Color.White)
+            if (busy) CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onPrimary)
             else Text(if (first) L("Продовжити") else L("Зберегти"), fontSize = 16.sp)
         }
     }

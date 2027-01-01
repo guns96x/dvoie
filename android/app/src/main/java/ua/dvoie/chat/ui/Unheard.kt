@@ -157,7 +157,7 @@ object Unheard {
         val chats = l.map { it.chatId }.distinct()
         val who = if (Prefs.notifLevel() > 1) "" else chats.take(3).mapNotNull { Repo.dao.chat(it)?.peerName }.joinToString(", ") + if (chats.size > 3) "…" else ""
         fun list(code: Int, listen: Boolean) = PendingIntent.getActivity(ctx, code,
-            Intent(ctx, MainActivity::class.java).putExtra("unheard", chats.singleOrNull() ?: "*").putExtra("listen", listen).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            Wishes.own(ctx, Intent(ctx, MainActivity::class.java)).putExtra("unheard", chats.singleOrNull() ?: "*").putExtra("listen", listen).putExtra("clips", if (listen) queue(l).take(50).map { it.id }.toTypedArray() else null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val open = list(NOTIF, false)
         // «Слухати» — картка програвача просто в шторці; з кодом на застосунок — через сам застосунок
@@ -182,7 +182,7 @@ object Unheard {
 
 class UnheardWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, params) {
     override suspend fun doWork(): Result {
-        runCatching { Unheard.remind(applicationContext) }.onFailure { Repo.logError("unheard", it) }
+        runCatching { Unheard.remind(applicationContext) }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it; Repo.logError("unheard", it) }
         return Result.success()
     }
 }
@@ -238,11 +238,15 @@ fun UnheardScreen(nav: NavController, chatId: String?) {
         }
     }
     // «Слухати» в нагадуванні, а застосунок був під кодом
-    LaunchedEffect(ListenQueue.asked, queue, left, AppLock.locked.value) {
-        if (ListenQueue.asked && !AppLock.locked.value && left != null && queue.any { it.id in left }) { ListenQueue.asked = false; playAll() }
+    // саме те, про що нагадували: старі й «не нагадувати» самі не грають
+    val wish = ListenQueue.wish?.takeIf { it.chat == chatId }
+    LaunchedEffect(wish, queue, left, AppLock.covered) {
+        if (wish == null || AppLock.covered || left == null || queue.none { it.id in left }) return@LaunchedEffect
+        ListenQueue.wish = null
+        val l = wish.of(queue.map { it.id }.filter { it in left }); l.firstOrNull()?.let { ListenQueue.start(l, it) }
     }
     LaunchedEffect(Unit) { Unheard.cancel(ctx) }
-    DisposableEffect(Unit) { onDispose { ListenQueue.cancelWait(); ListenQueue.asked = false } }
+    DisposableEffect(Unit) { onDispose { ListenQueue.cancelWait() } }
 
     val ls = rememberLazyListState()
     // черга перейшла до наступного — рядок сам виїжджає на екран
@@ -252,7 +256,7 @@ fun UnheardScreen(nav: NavController, chatId: String?) {
         if (i >= 0 && info.visibleItemsInfo.none { it.index == i && it.offset >= 0 && it.offset + it.size < info.viewportEndOffset - info.afterContentPadding }) ls.animateScrollToItem(i)
     }
 
-    AuroraBackground(Modifier.fillMaxSize()) {
+    AuroraBackground(Modifier.fillMaxSize(), rest = { ls.isScrollInProgress }) {
         Column(Modifier.fillMaxSize()) {
             ScreenHeader(L("Непрослухані"), { nav.back() }) {
                 Act(Lu.BellRing, L("Нагадування")) { Haptic.tick(v); often = true }
@@ -298,7 +302,7 @@ private fun ListenAll(rest: List<Msg>, mine: Boolean, on: Boolean, onClick: () -
         Icon(if (on) Lu.PauseFill else Lu.PlayFill, null, tint = c.onBrand, modifier = Modifier.size(26.dp))
         Column(Modifier.weight(1f).padding(horizontal = 12.dp, vertical = 8.dp)) {
             Text(if (on) L("Пауза") else if (mine) L("Продовжити") else L("Слухати все"), color = c.onBrand, fontSize = 16.5.sp, fontWeight = FontWeight.SemiBold)
-            if (rest.isNotEmpty()) Text((if (mine) L("Ще") + " " else "") + Unheard.text(rest) + " · " + durText(rest.sumOf { it.durationMs }), color = c.onBrand.copy(alpha = 0.85f), fontSize = 12.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (rest.isNotEmpty()) Text((if (mine) L("Ще") + " " else "") + Unheard.text(rest) + " · " + durText(rest.sumOf { it.durationMs }), color = c.onBrand.copy(alpha = 0.85f), fontSize = 12.5.sp, lineHeight = 17.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
         if (mine && ListenQueue.hasNext(ListenQueue.waiting ?: ListenQueue.playing())) Act(Lu.SkipForward, L("Далі"), c.onBrand) { Haptic.tick(v); ListenQueue.skip() }
     }
@@ -327,7 +331,7 @@ private fun UnheardRow(m: Msg, who: String, active: Boolean, playing: Boolean, w
                     waiting -> L("Зараз увімкнеться")
                     gone -> (typeLabel(m.type, null, false, null) ?: "") + " · " + durText(m.durationMs) + " · " + L("файл уже недоступний")
                     else -> (typeLabel(m.type, null, false, null) ?: "") + " · " + durText(m.durationMs) + " · " + dayLower(dayLabel(m.ts)) + L(" о ") + timeOf(m.ts)
-                }, color = c.secondary, fontSize = 12.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }, color = c.secondary, fontSize = 12.5.sp, lineHeight = 17.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)   // час надсилання — в кінці рядка: одним рядком він зникав першим
             }
             if (pick.on) PickMark(on, Modifier.padding(horizontal = 13.dp))
             else {
@@ -343,7 +347,7 @@ private fun UnheardRow(m: Msg, who: String, active: Boolean, playing: Boolean, w
                     val at by remember { androidx.compose.runtime.derivedStateOf { durText(st.value.posMs) + " / " + durText(st.value.durMs) } }
                     val speed by AudioPlayer.speed.collectAsState()
                     Column(Modifier.padding(start = 4.dp)) {
-                        Waveform(m.waveform, m.id, { st.value.progress }, c.accent, c.accent.copy(alpha = 0.35f), m.durationMs) { f -> m.localPath?.let { AudioPlayer.seek(m.id, it, f, st.value.title, m.chatId) } }
+                        Waveform(m.waveform, m.id, { st.value.progress }, c.accent, c.accent.copy(alpha = 0.5f), m.durationMs) { f -> m.localPath?.let { AudioPlayer.seek(m.id, it, f, st.value.title, m.chatId) } }
                         Text(at, color = c.secondary, fontSize = 11.5.sp)
                     }
                     Spacer(Modifier.weight(1f))
@@ -354,7 +358,7 @@ private fun UnheardRow(m: Msg, who: String, active: Boolean, playing: Boolean, w
             }
             // ті самі швидкі реакції, що й у меню повідомлення; ➕ — усі смайлики
             var all by remember(m.id) { mutableStateOf(false) }
-            fun put(e: String) { Haptic.confirm(v); if (m.reactionMine != e) QuickReactions.used(ctx, e); Repo.react(m, e); all = false }
+            fun put(e: String) { Haptic.tick(v); if (m.reactionMine != e) QuickReactions.used(ctx, e); Repo.react(m, e); all = false }
             Row(Modifier.fillMaxWidth().padding(top = 2.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 QuickReactionRow(m.reactionMine, ::put) { e -> Haptic.long(v); Prefs.setDoubleTap(e); android.widget.Toast.makeText(ctx, L("Подвійний дотик тепер ставить {0}", e), android.widget.Toast.LENGTH_SHORT).show() }
                 Act(Lu.Plus, L("Усі емодзі"), c.accent) { Haptic.tick(v); all = true }
@@ -372,7 +376,7 @@ fun UnheardDialog(onDone: () -> Unit) {
     val v = LocalView.current
     GlassDialog(onDone, confirmButton = { TextButton(onDone) { Text(L("Готово")) } }, title = { Text(L("Нагадувати про непрослухані")) }, text = {
         Column {
-            Text(L("Голосові, кружечки й відео, які ви ще не відкривали, навіть якщо листування прочитане. У тихому режимі нагадувань немає."), color = c.secondary, fontSize = 14.sp)
+            Text(L("Голосові, кружечки й відео, які ви ще не відкривали, навіть якщо листування прочитане. У тихому режимі нагадувань немає."), color = c.secondary, fontSize = 14.sp, lineHeight = 19.sp)
             Spacer(Modifier.height(8.dp))
             Unheard.hours.forEach { h ->
                 val on = Unheard.every.intValue == h

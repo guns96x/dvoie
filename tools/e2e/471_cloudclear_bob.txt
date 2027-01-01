@@ -1,0 +1,7 @@
+cloud http://10.0.2.2:8787
+send alice Готовий @R
+expectlite alice image
+cloudcut
+send alice Стиснуте вже є @R
+expectclear alice image
+send alice Чітке прийшло @R

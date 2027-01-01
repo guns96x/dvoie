@@ -1,0 +1,10 @@
+cloud http://10.0.2.2:8787
+send alice Двері в мене відчинено @R
+expectvia alice file cloud 900
+send alice Перший дійшов @R
+expecthalf alice
+expectvia alice file cloud 20000
+send alice Велике ціле @R
+expectgroup Хмара-@R 3
+expectvia g:Хмара-@R image cloud
+send g:Хмара-@R Bob має @R

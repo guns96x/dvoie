@@ -106,7 +106,7 @@ fun ReportsSettings(nav: NavController) {
             Icon(Lu.ShieldCheck, null, tint = c.online, modifier = Modifier.size(30.dp))
             Spacer(Modifier.height(8.dp))
             Text(L("Збоїв не було"), color = c.text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-            Text(L("Якщо щось піде не так, запис з'явиться тут."), color = c.secondary, fontSize = 13.sp)
+            Text(L("Якщо щось піде не так, запис з'явиться тут."), color = c.secondary, fontSize = 13.sp, lineHeight = 18.sp)
         }
         items.take(30).forEachIndexed { n, i ->
             if (n > 0) RowDivider()
@@ -145,7 +145,7 @@ private fun Fact(icon: androidx.compose.ui.graphics.vector.ImageVector, tint: Co
         IconTile(icon, tint)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
-            Text(title, color = c.text, fontSize = 15.sp)
+            Text(title, color = c.text, fontSize = 15.sp, lineHeight = 21.sp)
             Text(text, color = c.secondary, fontSize = 13.sp, lineHeight = 18.sp)
         }
     }

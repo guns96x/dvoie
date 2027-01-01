@@ -101,9 +101,9 @@ class RoundScrollTest {
         inst.runOnMainSync { RoundPlayer.toggle(); RoundPlayer.seek(0.25f) }
         until("не став на чверть") { !st.playing && st.progress in 0.2f..0.3f }
         Thread.sleep(800)
-        sh("input motionevent DOWN ${(x + r).toInt()} $y")
-        for (k in 1..3) { val a = Math.toRadians(k * 30.0); sh("input motionevent MOVE ${(x + r * Math.cos(a)).toInt()} ${(y + r * Math.sin(a)).toInt()}") }
-        sh("input motionevent UP $x ${(y + r).toInt()}")
+        J.finger("DOWN", (x + r).toInt(), y)
+        for (k in 1..3) { val a = Math.toRadians(k * 30.0); J.finger("MOVE", (x + r * Math.cos(a)).toInt(), (y + r * Math.sin(a)).toInt()) }
+        J.finger("UP", x, (y + r).toInt())
         until("крапка не перемотала") { st.progress in 0.45f..0.55f }
     }
 
@@ -131,12 +131,21 @@ class RoundScrollTest {
     }
 
     /**
-     * Відкритий чат, якого ніхто не торкається, не малює нічого — на кожному Android: інакше телефон грівся б, доки чат на екрані. Не чекаємо 20 с, поки [ua.dvoie.chat.ui.Awake] засне сам, — присипляємо.
+     * Скільки чат малює, коли його ніхто не торкається, — інакше телефон грівся б, доки чат на екрані. Тема без краєвиду («Проста») раз на 7–10 с програє один короткий рух (SelfPlay), а між рухами спить.
+     * Живий краєвид (власник, 31.12.2026: рухатись має весь і постійно) — щонайбільше 30–36 кадрів за секунду, а за три хвилини без дотику спиняється зовсім. Трьох хвилин не чекаємо: [ua.dvoie.chat.ui.Awake] переводимо руками.
      */
-    @Test fun chatFallsAsleep() = J.launchFake("start" to "chat/a_b").use {
+    @Test fun chatFallsAsleep() {
+        val awake = ua.dvoie.chat.ui.Awake; val before = ua.dvoie.chat.ui.Skins.current.value.id
         fun frames(): Int = inst.uiAutomation.executeShellCommand("dumpsys gfxinfo " + inst.targetContext.packageName).use { android.os.ParcelFileDescriptor.AutoCloseInputStream(it).readBytes().decodeToString() }.let { Regex("Total frames rendered: (\\d+)").find(it)!!.groupValues[1].toInt() }
-        wait(L("Прикріпити")); Thread.sleep(3_000); inst.runOnMainSync { ua.dvoie.chat.ui.Awake.on.value = false }; Thread.sleep(4_500)   // плями тла спиняються плавно
-        val was = frames(); Thread.sleep(3_000); val n = frames() - was; assertTrue("чат мав спати, а намалював за 3 с кадрів: $n", n in 0..12)
+        fun secs(n: Int): List<Int> { var was = frames(); return List(n) { val t = android.os.SystemClock.uptimeMillis(); Thread.sleep(1_000); val now = frames(); ((now - was) * 1000 / (android.os.SystemClock.uptimeMillis() - t)).toInt().also { was = now } } }
+        try {
+            J.launchFake("skin" to "simple", "start" to "chat/a_b").use { wait(L("Прикріпити")); Thread.sleep(3_000); inst.runOnMainSync { awake.on.value = false }; Thread.sleep(1_500)
+                val s = secs(12); assertTrue("«Проста»: між рухами теми чат має спати; кадрів за кожну секунду: $s", s.windowed(4).any { w -> w.all { it <= 4 } }) }
+            J.launchFake("skin" to "horizon", "start" to "chat/a_b").use { wait(L("Прикріпити")); Thread.sleep(3_000)
+                val s = secs(5); android.util.Log.i("VISTA", "кадрів за секунду: $s"); assertTrue("краєвид малюється частіше, ніж треба: $s", s.sorted()[2] <= 40)
+                inst.runOnMainSync { awake.on.value = false; awake.last = android.os.SystemClock.uptimeMillis() - 200_000 }; Thread.sleep(6_500)
+                val was = frames(); Thread.sleep(3_000); val n = frames() - was; assertTrue("три хвилини без дотику — чат мав спати, а намалював за 3 с кадрів: $n", n in 0..12) }
+        } finally { inst.runOnMainSync { ua.dvoie.chat.ui.Skins.set(before) } }
     }
 
     /** Згорнули застосунок — рухоме (плями тла, беззвучні кружечки) спить і не їсть батарею; повернулись — рухається. */
@@ -159,6 +168,29 @@ class RoundScrollTest {
         } } finally { inst.runOnMainSync { p.stop() }; f.delete() }
     }
 
+    private fun said(v: View, s: String): Boolean {
+        fun has(n: SemanticsNode): Boolean = n.config.getOrNull(SemanticsProperties.Text)?.any { it.text == s } == true || n.children.any(::has)
+        return v is RootForTest && has(v.semanticsOwner.unmergedRootSemanticsNode) || v is ViewGroup && (0 until v.childCount).any { said(v.getChildAt(it), s) }
+    }
+
+    /** Поруч грають два кружечки, а торкаються тексту: меню повідомлення відкривається щоразу. Справжній дотик, без годинника тестів (31.12.2026). */
+    @Test fun tapOpensMenuBesideRounds() = J.launchFake("roundtest" to true).use {
+        fun msg(id: String) = runBlocking { Repo.dao.msg(id) }
+        // меню — окреме вікно, а пошуку системи за текстом Compose не вміє: дивимось семантику всіх вікон
+        fun menu(): Boolean { var yes = false; inst.runOnMainSync { yes = android.view.inspector.WindowInspector.getGlobalWindowViews().any { said(it, L("Редагувати")) } }; return yes }
+        until("немає тестових кружечків") { msg("RT1") != null && msg("RT2") != null }
+        val now = System.currentTimeMillis()
+        runBlocking { Repo.dao.update(msg("RT1")!!.copy(ts = now)); Repo.dao.update(msg("RT2")!!.copy(ts = now + 1)); Repo.dao.insert(ua.dvoie.chat.data.Msg("RTtap", "a_b", true, "text", "Дотик поруч", now + 2, 3, seen = true)) }
+        try {
+            openChat(); wait(L("Кружечок")); Thread.sleep(2_000)
+            for (n in 1..3) {
+                still("Дотик поруч").let { sh("input tap ${it.centerX()} ${it.centerY()}") }
+                until("дотик $n: меню не відкрилось", 5_000) { menu() }
+                Thread.sleep(600); sh("input keyevent 4"); until("меню не закрилось", 5_000) { !menu() }; Thread.sleep(400)
+            }
+        } finally { runBlocking { Repo.dao.forget("RTtap") } }
+    }
+
     /** Одразу після запуску дотик по чату інколи пропадає: не відкрилось — торкаємось ще раз. */
     private fun openChat() { for (n in 1..4) {
         still("Оксана").let { sh("input tap ${it.centerX()} ${it.centerY()}") }
@@ -169,7 +201,7 @@ class RoundScrollTest {
 
     /** Систему перебила дотик (дзвінок, шторка): голосове не надсилається саме, а чекає «послухати й надіслати». */
     @Test fun takenTouchDoesNotSend() {
-        inst.uiAutomation.grantRuntimePermission(inst.targetContext.packageName, android.Manifest.permission.RECORD_AUDIO)
+        J.grant(android.Manifest.permission.RECORD_AUDIO)
         inst.targetContext.getSharedPreferences("ui", 0).edit().putBoolean("videoMode", false).commit()
         val began = System.currentTimeMillis()
         fun mine() = runBlocking { Repo.dao.lastIn("a_b", 30) }.filter { it.fromMe && it.type == "voice" && it.ts >= began }
@@ -179,9 +211,9 @@ class RoundScrollTest {
             val y = wait(L("Прикріпити")).centerY(); val x = (inst.targetContext.resources.displayMetrics.widthPixels - 37 * dp).toInt()
             val bar = answering()
             try {
-                sh("input motionevent DOWN $x $y"); Thread.sleep(80); sh("input motionevent CANCEL $x $y"); Thread.sleep(1_200)
+                J.finger("DOWN", x, y); Thread.sleep(80); J.finger("CANCEL", x, y); Thread.sleep(1_200)
                 assertTrue("запис почався без пальця", find(L("Видалити запис")) == null && mine().isEmpty())
-                sh("input motionevent DOWN $x $y"); speaking(); Thread.sleep(1_200); val seen = find(bar)?.let(::seen); sh("input motionevent CANCEL $x $y"); assertTrue("під час запису не видно, на що відповідаєш", seen == true)   // разом із самою командою — до 3 с: довшу тишу застосунок і так не надсилає
+                J.finger("DOWN", x, y); speaking(); Thread.sleep(1_200); val seen = find(bar)?.let(::seen); J.finger("CANCEL", x, y); assertTrue("під час запису не видно, на що відповідаєш", seen == true)   // разом із самою командою — до 3 с: довшу тишу застосунок і так не надсилає
                 val bin = wait(L("Видалити запис")); assertTrue("надіслалось саме", mine().isEmpty()); assertTrue("це «тихий запис», а не перерваний", find(L("Схоже, запис дуже тихий. Прослухайте його або запишіть ще раз")) == null)
                 sh("input tap ${bin.centerX()} ${bin.centerY()}"); until("не видалилось") { find(L("Видалити запис")) == null }; assertTrue(mine().isEmpty())
             } finally { runBlocking { mine().forEach { Repo.dao.update(it.copy(deleted = true, ts = 1)) } } }
@@ -191,7 +223,7 @@ class RoundScrollTest {
     /** Відповідаємо: на що саме — видно й під час запису (25.12.2026: смужка над полем зникала, щойно натиснеш мікрофон). Повертає її напис. */
     private fun answering(): String {
         val asked = runBlocking { Repo.dao.lastIn("a_b", 40) }.first { !it.fromMe && it.type == "text" && !it.deleted }
-        inst.runOnMainSync { ua.dvoie.chat.ui.ChatJump.reply = true; ua.dvoie.chat.ui.ChatJump.pending = asked.id }; return L("Відповідь: {0}", "Оксана").also { wait(it) }
+        inst.runOnMainSync { ua.dvoie.chat.ui.ChatJump.to("a_b", asked.id, reply = true) }; return L("Відповідь: {0}", "Оксана").also { wait(it) }
     }
     /** Видно очима, а не лише є в дереві екрана: прозоре дерево теж показує, і тест був зелений даремно. Напис помітно світліший чи темніший за тло. */
     private fun seen(r: Rect): Boolean {
@@ -202,20 +234,44 @@ class RoundScrollTest {
 
     /** Кружечок у відповідь: поки знімаєш, видно, на що, і смужка не лягає на кнопки камери. */
     @Test fun roundShowsWhatItAnswers() {
-        listOf(android.Manifest.permission.RECORD_AUDIO, android.Manifest.permission.CAMERA).forEach { inst.uiAutomation.grantRuntimePermission(inst.targetContext.packageName, it) }
+        J.grant(android.Manifest.permission.RECORD_AUDIO, android.Manifest.permission.CAMERA)
         val ui = inst.targetContext.getSharedPreferences("ui", 0); ui.edit().putBoolean("videoMode", true).commit()
         try { J.launchFake().use {
             openChat(); wait(L("Прикріпити")); Thread.sleep(1_500); val y = wait(L("Прикріпити")).centerY(); val x = (inst.targetContext.resources.displayMetrics.widthPixels - 37 * dp).toInt(); val bar = answering()
-            sh("input motionevent DOWN $x $y")
+            J.finger("DOWN", x, y)
             try { val flash = wait(L("Спалах")); Thread.sleep(1_200); val r = find(bar); assertTrue("під час зйомки не видно, на що відповідаєш", r != null && seen(r)); J.shot("reply_filming"); assertTrue("смужка лягла на кнопки камери: $flash, $r", flash.bottom <= r!!.top) }
-            finally { sh("input motionevent CANCEL $x $y") }
+            finally { J.finger("CANCEL", x, y) }
             until("зйомка не спинилась") { find(L("Спалах")) == null }
         } } finally { ui.edit().putBoolean("videoMode", false).commit() }
     }
 
+    /** Запис із замком: торкнулись «Надіслати» й відвели палець — запис триває; відпустили на кнопці — пішло. І межа «скасувати» — від місця дотику, а не від середини кнопки. */
+    @Test fun lockedWaitsForRelease() {
+        J.grant(android.Manifest.permission.RECORD_AUDIO)
+        inst.targetContext.getSharedPreferences("ui", 0).edit().putBoolean("videoMode", false).commit()
+        val began = System.currentTimeMillis(); fun mine() = runBlocking { Repo.dao.lastIn("a_b", 30) }.filter { it.fromMe && it.type == "voice" && it.ts >= began }
+        J.launchFake().use {
+            openChat(); wait(L("Прикріпити")); Thread.sleep(1_500)
+            val y = wait(L("Прикріпити")).centerY().toFloat(); val x = inst.targetContext.resources.displayMetrics.widthPixels - 37 * dp; var t0 = 0L
+            fun ev(a: Int, px: Float, py: Float = y) { if (a == android.view.MotionEvent.ACTION_DOWN) t0 = android.os.SystemClock.uptimeMillis(); android.view.MotionEvent.obtain(t0, android.os.SystemClock.uptimeMillis(), a, px, py, 0).let { it.source = android.view.InputDevice.SOURCE_TOUCHSCREEN; inst.uiAutomation.injectInputEvent(it, true); it.recycle() } }
+            val down = android.view.MotionEvent.ACTION_DOWN; val move = android.view.MotionEvent.ACTION_MOVE; val up = android.view.MotionEvent.ACTION_UP; val on = ua.dvoie.chat.ui.Awake.recording
+            try {
+                ev(down, x); speaking(); for (k in 1..10) { ev(move, x, y - 80 * dp * k / 10); Thread.sleep(16) }; ev(up, x, y - 80 * dp); wait(L("Прослухати")); Thread.sleep(1_200)   // замкнули
+                ev(down, x); Thread.sleep(600); assertTrue("пішло від самого дотику", on.value && mine().isEmpty())
+                for (k in 1..8) { ev(move, x - 90 * dp * k / 8); Thread.sleep(16) }; ev(up, x - 90 * dp); Thread.sleep(700); assertTrue("палець відвели, а запис надіслався", on.value && mine().isEmpty())
+                ev(down, x); Thread.sleep(80); ev(up, x); until("відпустили на кнопці, а запис триває") { !on.value && !ua.dvoie.chat.media.VoiceRecorder.live }
+                // мікрофон емулятора мовчить: довгий запис «дуже тихий» — чекає в прослуханні, а не йде сам
+                until("відпустили на кнопці, а запису немає") { mine().size == 1 || find(L("Видалити запис")) != null }
+                find(L("Видалити запис"))?.let { b -> sh("input tap ${b.centerX()} ${b.centerY()}"); until("не видалилось") { find(L("Видалити запис")) == null } }; Thread.sleep(700); val n = mine().size
+                val edge = x - 20 * dp; ev(down, edge); speaking(); Thread.sleep(1_300); for (k in 1..8) { ev(move, edge - 44 * dp * k / 8); Thread.sleep(16) }; ev(up, edge - 44 * dp)
+                until("скасувалось раніше за межу: рахує від середини кнопки, а не від пальця") { mine().size == n + 1 }
+            } finally { if (on.value) { ev(down, x); ev(up, x) }; Thread.sleep(500); runBlocking { mine().forEach { Repo.dao.update(it.copy(deleted = true, ts = 1)) } } }
+        }
+    }
+
     /** Голосове утриманням: пішло те, що сказали; короткий дотик і рух убік — нічого; два записи поспіль — два різні файли. */
     @Test fun holdToRecord() {
-        inst.uiAutomation.grantRuntimePermission(inst.targetContext.packageName, android.Manifest.permission.RECORD_AUDIO)
+        J.grant(android.Manifest.permission.RECORD_AUDIO)
         inst.targetContext.getSharedPreferences("ui", 0).edit().putBoolean("videoMode", false).commit()   // кнопка пам'ятає режим
         val began = System.currentTimeMillis()
         fun mine() = runBlocking { Repo.dao.lastIn("a_b", 30) }.filter { it.fromMe && it.type == "voice" && it.ts >= began }

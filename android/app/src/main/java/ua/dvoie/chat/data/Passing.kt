@@ -37,12 +37,12 @@ object Passing {
     internal fun trusted(m: Msg, from: String) = m.fileHash != null || m.sender == from
 
     /** Файла на сервері немає — питаємо в групі. [again] — людина натиснула сама: не чекаємо доби. */
-    suspend fun ask(m: Msg, again: Boolean = false) = gate.withLock {
+    suspend fun ask(m: Msg, again: Boolean = false, /** До Cloudflare не дістаємось — лише у Firebase. */ google: Boolean = false) = gate.withLock {
         if (Repo.inDecoy || m.fromMe || !fit(m) || !Groups.active(Repo.dao.chat(m.chatId))) return@withLock
         val now = System.currentTimeMillis(); val s = state(m.id) ?: JSONObject()
         val n = s.optInt("n")
         if (!again && (now - s.optLong("t") < DAY || n >= TRIES) || again && now - s.optLong("t") < 60_000) return@withLock
-        put(m.id, s.put("n", if (again) 1 else n + 1).put("t", now)); chosen.remove(m.id)
+        put(m.id, s.put("n", if (again) 1 else n + 1).put("t", now).also { if (google) it.put("g", 1) }); chosen.remove(m.id)
         // відбитка немає — решту питати марно: приймемо лише від автора
         send(m.chatId, JSONObject().put("k", "gwant").put("target", m.id), if (m.fileHash == null) listOfNotNull(m.sender) else null)
     }
@@ -70,12 +70,12 @@ object Passing {
                 val now = System.currentTimeMillis()
                 // хтось уже вивантажує; за 10 хв не вийшло — просимо наступного, хто відгукнувся
                 val was = chosen.compute(m.id) { _, c -> if (c != null && now - c.second < 10 * 60_000) c else from to now }!!
-                if (was.first == from && was.second == now) send(gid, JSONObject().put("k", "gsend").put("target", m.id), listOf(from))
+                if (was.first == from && was.second == now) send(gid, JSONObject().put("k", "gsend").put("target", m.id).also { if (state(m.id)?.optInt("g") == 1) it.put("g", 1) }, listOf(from))
             }
-            "gsend" -> if (mine(m)) give(m, from)
+            "gsend" -> if (mine(m)) give(m, from, j.optInt("g") == 1)
             "ghave" -> {
                 if (state(m.id) == null || !trusted(m, from)) return
-                val p = j.optString("p"); val key = j.optString("key"); if (!p.startsWith("gmedia/$gid/") || ".." in p || key.isEmpty()) return
+                val p = j.optString("p"); val key = j.optString("key"); if (!Repo.fileAt(p, gid, true) || key.isEmpty()) return
                 if (m.fileHash != null && j.optString("hs") != m.fileHash) return
                 Repo.found(m, p, key)
             }
@@ -88,16 +88,16 @@ object Passing {
     /** Відкритий запис (до 24.12.2026) нечинний: ключ файла лежав повз зашифровану базу — прибере [sweep], вивантажимо наново. */
     private fun open(s: String): JSONObject? = runCatching { JSONObject(String(ua.dvoie.chat.crypto.Crypto.ksOpen(s))) }.getOrNull()
     private val giving = Mutex()
-    private suspend fun give(m: Msg, to: String) = giving.withLock {
+    private suspend fun give(m: Msg, to: String, google: Boolean = false) = giving.withLock {
         val now = System.currentTimeMillis(); val f = File(m.localPath!!)
         // уже вивантажували комусь — та сама адреса ще жива (на сервері 14 днів)
-        val old = sp.getString("g_${m.id}", null)?.let { open(it) }?.takeIf { now - it.optLong("t") < 10 * DAY }
+        val old = sp.getString("g_${m.id}", null)?.let { open(it) }?.takeIf { now - it.optLong("t") < 10 * DAY && !(google && Cloud.mine(it.optString("p"))) }
         val j = old ?: run {
             val day = now / DAY; val used = if (sp.getLong("day", 0) == day) sp.getInt("used", 0) else 0
             // чужі прохання не мають з'їсти чийсь мобільний інтернет: великі — лише через Wi‑Fi, і не більше 40 файлів на добу
             val metered = Repo.app.getSystemService(android.net.ConnectivityManager::class.java)?.isActiveNetworkMetered != false
             if (used >= 40 || metered && f.length() > BIG || Net.seconds(f.length()) > 600) return@withLock
-            val u = Repo.reupload(m) ?: return@withLock
+            val u = Repo.reupload(m, google) ?: return@withLock
             sp.edit().putLong("day", day).putInt("used", used + 1).apply()
             JSONObject().put("p", u.first).put("key", u.second).put("hs", u.third).put("t", now).also { sp.edit().putString("g_${m.id}", ua.dvoie.chat.crypto.Crypto.ksSeal(it.toString().toByteArray())).apply() }   // тут ключ файла: лише зашифровано
         }

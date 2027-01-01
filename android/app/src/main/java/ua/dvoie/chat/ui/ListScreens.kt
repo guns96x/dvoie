@@ -117,7 +117,7 @@ fun TopBar(
         Box(Modifier.weight(1f)) {
             androidx.compose.runtime.CompositionLocalProvider(
                 androidx.compose.material3.LocalTextStyle provides androidx.compose.material3.LocalTextStyle.current.copy(
-                    fontSize = spUpTo(20f, 1.25f), fontWeight = FontWeight.SemiBold, letterSpacing = (-0.3).sp, color = c.text, fontFamily = LocalDisplayFont.current)
+                    fontSize = spUpTo(20f, 1.25f), lineHeight = spUpTo(26f, 1.25f), fontWeight = FontWeight.SemiBold, letterSpacing = (-0.3).sp, color = c.text, fontFamily = LocalDisplayFont.current)
             ) { title() }
         }
         actions()
@@ -151,11 +151,13 @@ internal fun StillTicks(status: Int, tint: Color, size: Int = 16) {
 internal fun FollowBase(nav: NavController) {
     val gen by Repo.dbGen.collectAsState()
     var shown by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(Repo.base()) }
+    androidx.compose.runtime.DisposableEffect(Unit) { AppLock.followers++; onDispose { AppLock.followers-- } }
     LaunchedEffect(gen) {
         if (!Repo.sameBase(shown)) {
             runCatching { nav.navigate("chats") { popUpTo(0) } }; shown = Repo.base()
             // попередній екран ще згасає — замок відкриваємо, коли від нього нічого не лишилось
-            kotlinx.coroutines.withTimeoutOrNull(1_200) { nav.visibleEntries.first { it.size <= 1 && it.lastOrNull()?.destination?.route == "chats" } }
+            // (рахуємо кадри, а не час: поки телефон висить, час іде, а кадрів немає)
+            var n = 0; while (n++ < 400 && nav.visibleEntries.value.let { it.size > 1 || it.lastOrNull()?.destination?.route != "chats" }) androidx.compose.runtime.withFrameNanos { }
             androidx.compose.runtime.withFrameNanos { }
         }
         AppLock.turning.value = false
@@ -193,6 +195,7 @@ fun ChatListScreen(nav: NavController) {
     val c = LocalChat.current
 
     LaunchedEffect(Unit) { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { Repo.startSync() } }
+    LaunchedEffect(c.scene) { kotlinx.coroutines.delay(700); kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { Vista.warm(c) } }
     val sctx = LocalContext.current
     LaunchedEffect(rows.map { it.chat.chatId to it.chat.peerPhoto }) {
         if (rows.isNotEmpty()) kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { Shortcuts.publish(sctx, rows.map { it.chat }) } }
@@ -239,7 +242,7 @@ fun ChatListScreen(nav: NavController) {
     androidx.activity.compose.BackHandler(enabled = drawer.isOpen) { dscope.launch { drawer.close() } }
     androidx.compose.material3.ModalNavigationDrawer(
         drawerState = drawer,
-        scrimColor = Color(0x66000000),
+        scrimColor = LocalChat.current.let { it.veil.copy(alpha = it.veilPower) },
         drawerContent = { AppDrawer(onClose = { dscope.launch { drawer.close() } }) { route ->
             dscope.launch { drawer.snapTo(androidx.compose.material3.DrawerValue.Closed) }
             nav.navigate(route)
@@ -247,7 +250,7 @@ fun ChatListScreen(nav: NavController) {
     ) {
     var tab by Home.tab
     var filter by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(InboxFilter.ALL) }
-    var query by remember(tab) { mutableStateOf<String?>(null) }
+    var query by androidx.compose.runtime.saveable.rememberSaveable(tab) { mutableStateOf<String?>(null) }
     androidx.activity.compose.BackHandler(enabled = query != null && !drawer.isOpen) { query = null }
     val activeFilter = if (tab == 0 && query == null) filter else InboxFilter.ALL
     val term = query.orEmpty().trim().removePrefix("@")
@@ -262,12 +265,14 @@ fun ChatListScreen(nav: NavController) {
     }
     val found = rememberFound(dao, if (tab == 0) term else "")
     val byChat = remember(rows) { rows.associateBy { it.chat.chatId } }
-    AuroraBackground(Modifier.fillMaxSize()) {
+    val rows0 = remember { mutableStateOf<androidx.compose.foundation.lazy.LazyListState?>(null) }   // гортають чати чи відкрите меню — тема на тлі завмирає
+    AuroraBackground(Modifier.fillMaxSize(), rest = { rows0.value?.isScrollInProgress == true || drawer.isOpen }) {
         Column(Modifier.fillMaxSize().statusBarsPadding()) {
             val meP by Repo.me.collectAsState()
             // Шапка: моя аватарка (меню з функціями), пошук, новий чат; під ними — заголовок на сцені стилю
+            // Нижча, ніж була (156 dp): краєвид лишився, а на великому шрифті на екрані чотири розмови, а не три
             val compact = androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp < 550
-            Box(Modifier.fillMaxWidth().height(if (compact) 64.dp else if (c.scenic) 156.dp else 122.dp)) {
+            Box(Modifier.fillMaxWidth().height(if (compact) 64.dp else if (bigFont(1.5f)) 116.dp else if (c.scenic) 132.dp else 114.dp)) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 5.dp),
                     verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.size(48.dp).clip(CircleShape).semantics { contentDescription = L("Меню профілю") }
@@ -287,9 +292,9 @@ fun ChatListScreen(nav: NavController) {
                     }
                 }
                 if (!compact) Text(if (tab == 0) L("Чати") else L("Дзвінки"),
-                    fontFamily = LocalDisplayFont.current, fontWeight = FontWeight.Bold, fontSize = 36.sp, letterSpacing = (-1.1).sp, color = c.text,
+                    fontFamily = LocalDisplayFont.current, fontWeight = FontWeight.Bold, fontSize = spUpTo(33f, 1.25f), lineHeight = spUpTo(40f, 1.25f), letterSpacing = (-1).sp, color = c.text,
                     maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.align(Alignment.BottomStart).padding(start = 22.dp, bottom = if (c.scenic) 15.dp else 8.dp))
+                    modifier = Modifier.align(Alignment.BottomStart).padding(start = 22.dp, bottom = 8.dp))
             }
             if (query != null) {
                 val focus = remember { FocusRequester() }
@@ -305,11 +310,16 @@ fun ChatListScreen(nav: NavController) {
                     })
             } else if (tab == 0) InboxFilters(filter, rows.count { it.unread > 0 }) { filter = it }
             MiniPlayer { nav.navigate("chat/$it") }
-            if (query == null) CrashCard(nav)
-            if (query == null && tab == 0 && rows.isNotEmpty() && ua.dvoie.chat.data.Reports.ask.value == null) NewsCard { news = true }
-            if (query == null && rows.isNotEmpty()) NotifOffCard()
             val calm = remember { !News.fresh.value }   // дві картки разом займали пів екрана: про копію нагадаємо, коли «Що нового» вже переглянуто
-            if (query == null && tab == 0) { ComeBackCard { restore = true }; if (calm) NoBackupCard { nav.navigate("settings/backup") } }
+            val cards = @Composable {
+                CrashCard(nav)
+                if (tab == 0 && rows.isNotEmpty() && ua.dvoie.chat.data.Reports.ask.value == null) NewsCard { news = true }
+                if (rows.isNotEmpty()) NotifOffCard()
+                if (tab == 0) { ComeBackCard { restore = true }; if (calm) NoBackupCard { nav.navigate("settings/backup") } }
+            }
+            // є розмови — картки їдуть разом із ними (перший рядок списку), а не тримають пів екрана
+            val withChats = tab == 0 && rows.isNotEmpty()
+            if (query == null && !withChats) cards()
             // Обрані: швидкий доступ до розмов
             if (!c.scenic && query == null && filter == InboxFilter.ALL && tab == 0 && rows.size > 6) {
                 androidx.compose.foundation.lazy.LazyRow(
@@ -356,7 +366,7 @@ fun ChatListScreen(nav: NavController) {
                             verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally
                         ) {
                             Box(Modifier.size(88.dp).clip(CircleShape).background(c.brand), contentAlignment = Alignment.Center) {
-                                Icon(Lu.MessageCircle, null, tint = Color.White, modifier = Modifier.size(40.dp))
+                                Icon(Lu.MessageCircle, null, tint = c.onBrand, modifier = Modifier.size(40.dp))
                             }
                             Spacer(Modifier.height(20.dp))
                             Text(L("Почнімо розмову"), fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = c.text)
@@ -371,14 +381,16 @@ fun ChatListScreen(nav: NavController) {
                             BigAction(Lu.Search, L("Знайти за нікнеймом"), main = false) { nav.navigate("search") }
                         }
                     } else androidx.compose.runtime.key(activeFilter, term.isEmpty()) {
-                        val ls = androidx.compose.foundation.lazy.rememberLazyListState()
+                        val ls = androidx.compose.foundation.lazy.rememberLazyListState(); androidx.compose.runtime.DisposableEffect(ls) { rows0.value = ls; onDispose { if (rows0.value === ls) rows0.value = null } }
                         // «Чати» ще раз — догори списку
-                        LaunchedEffect(DockFx.again.intValue) { if (DockFx.fresh(0) && ls.canScrollBackward) { if (ls.firstVisibleItemIndex > 20) ls.scrollToItem(12); ls.animateScrollToItem(0) } }
+                        val up = remember(ls) { ScrollSpeed() }; val upDensity = androidx.compose.ui.platform.LocalDensity.current.density
+                        LaunchedEffect(DockFx.again.intValue) { if (DockFx.fresh(0) && ls.canScrollBackward) ls.flyDown(up, upDensity, this, touch = 60f) }   // теж одним рухом: стрибок до 12-го рядка й розгін із нуля було видно
                         LazyColumn(
                             Modifier.fillMaxSize(), state = ls,
                             contentPadding = PaddingValues(start = 8.dp, end = 8.dp, top = 4.dp,
                                 bottom = 96.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding())
                         ) {
+                            if (query == null) item(key = "cards") { Column { cards() } }
                             items(visibleRows, key = { it.chat.chatId }) { r ->
                                 val isTyping = Repo.typing.at(r.chat.chatId) != null   // гасить сам Repo за 6 с
                                 Box(Modifier.animateItem(placementSpec = androidx.compose.animation.core.spring(dampingRatio = 0.85f, stiffness = 380f))) {
@@ -387,7 +399,7 @@ fun ChatListScreen(nav: NavController) {
                             }
                             if (term.isNotEmpty()) item(key = "find") { FindInDvoie(term) { Home.seed = term; nav.navigate("search") } }
                             foundMessages(found, byChat, term) { h ->
-                                ChatJump.memory = 0L; ChatJump.pending = h.id; byChat[h.chatId]?.let { Repo.chatSeen[h.chatId] = it.chat }
+                                ChatJump.to(h.chatId, h.id); byChat[h.chatId]?.let { Repo.chatSeen[h.chatId] = it.chat }
                                 nav.navigate("chat/${h.chatId}")
                             }
                         }
@@ -545,7 +557,8 @@ fun AppDock(nav: NavController, current: Int, modifier: Modifier = Modifier, unr
 private fun CallsTab(nav: NavController) {
     val c = LocalChat.current
     val ctx = LocalContext.current
-    val calls by remember(Repo.dao) { Repo.dao.calls() }.collectAsState(initial = emptyList())
+    val read = remember(Repo.dao) { Repo.dao.calls() }.collectAsState(initial = null).value   // null — ще читається: «дзвінків ще не було» казати зарано
+    val calls = read.orEmpty()
     val rows by remember(Repo.dao) { Repo.dao.chatRows() }.collectAsState(initial = LastRows.get(Repo.dao).orEmpty())
     val chats = remember(rows) { rows.associateBy { it.chat.chatId } }
     var pending by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
@@ -560,11 +573,13 @@ private fun CallsTab(nav: NavController) {
         pending = chatId to video
         if (need.isEmpty()) ua.dvoie.chat.call.CallManager.startOutgoing(ctx, chatId, peer, video) else perms(need)
     }
+    if (read == null) return
     if (calls.isEmpty()) {
         Column(Modifier.fillMaxSize().padding(32.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
             Icon(Lu.Phone, null, tint = c.secondary, modifier = Modifier.size(44.dp))
             Spacer(Modifier.height(14.dp))
             Text(L("Дзвінків ще не було"), color = c.secondary, fontSize = 16.sp)
+            Text(L("Відкрийте чат і натисніть слухавку"), color = c.secondary, fontSize = 13.5.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 6.dp))
         }
         return
     }
@@ -660,7 +675,7 @@ private fun ChatRowItem(r: ChatRow, typing: Boolean, online: Boolean, onLong: ()
                 PeekLine(
                     androidx.compose.ui.text.buildAnnotatedString {
                         if (draft != null) {
-                            pushStyle(androidx.compose.ui.text.SpanStyle(color = Color(0xFFE5484D))); append(L("Чернетка: ")); pop()
+                            pushStyle(androidx.compose.ui.text.SpanStyle(color = c.danger)); append(L("Чернетка: ")); pop()
                         } else if (r.lastFromMe == true && !typing && r.lastType != "sys") append(L("Ви: "))
                         else if (author != null) { pushStyle(androidx.compose.ui.text.SpanStyle(color = c.text.copy(alpha = 0.85f))); append("$author: "); pop() }
                         append(preview.replace('\n', ' '))
@@ -686,7 +701,7 @@ private fun ChatRowItem(r: ChatRow, typing: Boolean, online: Boolean, onLong: ()
 @Composable
 fun SearchScreen(nav: NavController) {
     val c = LocalChat.current
-    var q by remember { mutableStateOf(Home.seed.also { Home.seed = "" }) }
+    var q by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(Home.seed.also { Home.seed = "" }) }   // поворот, інша тема чи шрифт набраного не гублять
     var results by remember { mutableStateOf<List<Repo.Profile>>(emptyList()) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -699,7 +714,7 @@ fun SearchScreen(nav: NavController) {
     LaunchedEffect(Unit) { focus.requestFocus() }
     LaunchedEffect(Unit) { myNick = runCatching { Repo.myProfile() }.getOrNull()?.username }
     LaunchedEffect(q) {
-        error = null
+        error = null; results = results.filter { fits(it, q) }
         if (q.trim().length < 3) { results = emptyList(); busy = false; return@LaunchedEffect }
         busy = true   // ще до паузи: інакше між літерами блимало «Нікого не знайдено»
         delay(350)
@@ -714,12 +729,14 @@ fun SearchScreen(nav: NavController) {
             title = {
                 BasicTextField(
                     q, { q = it }, singleLine = true,
-                    textStyle = TextStyle(color = c.text, fontSize = 18.sp, fontFamily = Onest),
+                    textStyle = TextStyle(color = c.text, fontSize = 16.sp, fontFamily = Onest),
                     cursorBrush = SolidColor(c.accent),
-                    modifier = Modifier.fillMaxWidth().focusRequester(focus),
-                    decorationBox = { inner ->
-                        if (q.isEmpty()) Hint(L("Нікнейм або пошта"), 18f, c.onHeader.copy(alpha = 0.6f))
-                        inner()
+                    modifier = Modifier.fillMaxWidth().padding(end = 8.dp).focusRequester(focus),
+                    decorationBox = { inner ->   // капсула поля, як у виборі людей для групи: сам текст на тлі читався як заголовок
+                        Row(Modifier.fillMaxWidth().heightIn(min = 46.dp).glass(CircleShape, strong = true, depth = 6.dp).padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Lu.Search, null, tint = c.secondary, modifier = Modifier.size(18.dp)); Spacer(Modifier.width(10.dp))
+                            Box(Modifier.weight(1f)) { if (q.isEmpty()) Hint(L("Нікнейм або пошта"), 16f, c.secondary); inner() }
+                        }
                     }
                 )
             }
@@ -729,26 +746,26 @@ fun SearchScreen(nav: NavController) {
             verticalAlignment = Alignment.CenterVertically
         ) {
             Box(Modifier.size(48.dp).clip(CircleShape).background(c.brand), contentAlignment = Alignment.Center) {
-                Icon(Lu.Users, null, tint = Color.White, modifier = Modifier.size(24.dp))
+                Icon(Lu.Users, null, tint = c.onBrand, modifier = Modifier.size(24.dp))
             }
             Spacer(Modifier.width(12.dp))
             Column {
-                Text(L("Нова група"), fontWeight = FontWeight.SemiBold, fontSize = 16.sp, color = c.text)
-                Text(L("Родина, друзі — до {0} людей", ua.dvoie.chat.data.Groups.MAX), color = c.secondary, fontSize = 13.sp)
+                Text(L("Нова група"), fontWeight = FontWeight.SemiBold, fontSize = 16.sp, lineHeight = 22.sp, color = c.text)
+                Text(L("Родина, друзі — до {0} людей", ua.dvoie.chat.data.Groups.MAX), color = c.secondary, fontSize = 13.sp, lineHeight = 18.sp)
             }
         }
         if (q.isBlank()) Row(
             Modifier.fillMaxWidth().clickable { link = true }.padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically
         ) {
-            Box(Modifier.size(48.dp).clip(CircleShape).background(c.brand), contentAlignment = Alignment.Center) { Icon(Lu.QrCode, null, tint = Color.White, modifier = Modifier.size(24.dp)) }
+            Box(Modifier.size(48.dp).clip(CircleShape).background(c.brand), contentAlignment = Alignment.Center) { Icon(Lu.QrCode, null, tint = c.onBrand, modifier = Modifier.size(24.dp)) }
             Spacer(Modifier.width(12.dp))
             Column {
-                Text(L("Моє посилання й QR-код"), fontWeight = FontWeight.SemiBold, fontSize = 16.sp, color = c.text)
-                Text(L("Хай напишуть вам — без пошуку нікнейма"), color = c.secondary, fontSize = 13.sp)
+                Text(L("Моє посилання й QR-код"), fontWeight = FontWeight.SemiBold, fontSize = 16.sp, lineHeight = 22.sp, color = c.text)
+                Text(L("Хай напишуть вам — без пошуку нікнейма"), color = c.secondary, fontSize = 13.sp, lineHeight = 18.sp)
             }
         }
         if (link) MyLinkSheet { link = false }
-        if (busy) Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+        if (busy) Searching(Modifier.fillMaxWidth().padding(24.dp))
         error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(16.dp)) }
         if (!busy && q.trim().length >= 3 && results.isEmpty() && error == null) {
             Text(L("Нікого не знайдено"), color = c.secondary, modifier = Modifier.padding(16.dp))
@@ -756,12 +773,12 @@ fun SearchScreen(nav: NavController) {
             Row(Modifier.fillMaxWidth().clickable { inviteToDvoie(ctx, myNick) }
                 .padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(48.dp).clip(CircleShape).background(c.brand), contentAlignment = Alignment.Center) {
-                    Icon(Lu.UserPlus, null, tint = Color.White, modifier = Modifier.size(24.dp))
+                    Icon(Lu.UserPlus, null, tint = c.onBrand, modifier = Modifier.size(24.dp))
                 }
                 Spacer(Modifier.width(12.dp))
                 Column {
-                    Text(L("Запросити в Dvoie"), fontWeight = FontWeight.SemiBold, fontSize = 16.sp, color = c.text)
-                    Text(L("Надіслати посилання будь-яким застосунком"), color = c.secondary, fontSize = 13.sp)
+                    Text(L("Запросити в Dvoie"), fontWeight = FontWeight.SemiBold, fontSize = 16.sp, lineHeight = 22.sp, color = c.text)
+                    Text(L("Надіслати посилання будь-яким застосунком"), color = c.secondary, fontSize = 13.sp, lineHeight = 18.sp)
                 }
             }
         }
@@ -811,7 +828,7 @@ fun SettingsScreen(nav: NavController, section: String? = null) {
     var bigDlg by remember { mutableStateOf(false) }
     if (bigDlg) GlassDialog(onDismissRequest = { bigDlg = false }, title = { Text(L("Автозавантаження на мобільному інтернеті")) }, text = {
         Column {
-            Text(L("Більші файли чекатимуть на ваш дотик або Wi‑Fi."), color = c.secondary, fontSize = 14.sp, modifier = Modifier.padding(bottom = 8.dp))
+            Text(L("Більші файли чекатимуть на ваш дотик або Wi‑Fi."), color = c.secondary, fontSize = 14.sp, lineHeight = 19.sp, modifier = Modifier.padding(bottom = 8.dp))
             listOf(5, 20, 50, 0).forEach { mb ->
                 Row(Modifier.fillMaxWidth().clip(Rd.s).selectable(Prefs.bigLimit.intValue == mb, role = androidx.compose.ui.semantics.Role.RadioButton) {
                     Prefs.setBigLimit(mb); bigDlg = false; Repo.scheduleDownloads(); Repo.scope.launch { Repo.downloadPending() }
@@ -841,7 +858,7 @@ fun SettingsScreen(nav: NavController, section: String? = null) {
     val footer: @Composable () -> Unit = {
         Text(
             L("Dvoie {0} · повідомлення зберігаються лише на ваших телефонах", ua.dvoie.chat.BuildConfig.VERSION_NAME),
-            color = c.secondary, fontSize = 12.sp, textAlign = TextAlign.Center,
+            color = c.secondary, fontSize = 12.sp, lineHeight = 16.sp, textAlign = TextAlign.Center,
             modifier = Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 24.dp, vertical = 18.dp)
                 .padding(bottom = if (section == null) 84.dp else 0.dp)
         )
@@ -859,7 +876,7 @@ fun SettingsScreen(nav: NavController, section: String? = null) {
     Box(Modifier.fillMaxSize().auroraStatic(c)) {
     val density = androidx.compose.ui.platform.LocalDensity.current
     Column(Modifier.fillMaxSize().then(Modifier.onSizeChanged { viewH = it.height })
-        .then(if (section == null) Modifier.fadeBottom(WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 62.dp) else Modifier)
+        .then(if (section == null) Modifier.fadeBottom(WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 62.dp) else Modifier.fadeNav())
         .verticalScroll(scroll)
         .then(if (section == null && viewH > 0) Modifier.heightIn(min = with(density) { (viewH + range).toDp() }) else Modifier)) {
         if (section == null) {
@@ -1084,7 +1101,7 @@ private fun NotifCheckDialog(onClose: () -> Unit) {
                 if (aggressive) {
                     Text(
                         L("На телефонах {0} також увімкніть для Dvoie «Автозапуск» і режим батареї «Без обмежень». Інакше система блокує сповіщення, коли застосунок закрито.", android.os.Build.MANUFACTURER),
-                        color = c.secondary, fontSize = 13.sp
+                        color = c.secondary, fontSize = 13.sp, lineHeight = 18.sp
                     )
                     TextButton({
                         ctx.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + ctx.packageName)))
@@ -1103,7 +1120,7 @@ private fun CheckRow(ok: Boolean, text: String, action: String, onFix: () -> Uni
     Row(verticalAlignment = Alignment.CenterVertically) {
         Icon(if (ok) Lu.CircleCheck else Lu.CircleAlert, null, tint = if (ok) c.online else Color(0xFFFF5C74), modifier = Modifier.size(20.dp))
         Spacer(Modifier.width(10.dp))
-        Text(text, color = c.text, fontSize = 15.sp, modifier = Modifier.weight(1f))
+        Text(text, color = c.text, fontSize = 15.sp, lineHeight = 21.sp, modifier = Modifier.weight(1f))
         if (!ok) TextButton({ runCatching(onFix) }) { Text(action) }
     }
 }
@@ -1157,28 +1174,33 @@ internal fun RowDivider() {
     Box(Modifier.padding(start = 56.dp).fillMaxWidth().height(0.6.dp).background(LocalChat.current.divider))
 }
 
-/** Пояснення в налаштуваннях: звичайно до двох рядків, з великим шрифтом — скільки треба, щоб дочитати. */
+/** Пояснення в налаштуваннях: звичайно до двох рядків; на вузькому екрані й з великим шрифтом — скільки треба, щоб дочитати. */
 @Composable
-private fun subLines() = if (androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.3f) 6 else 2
+private fun subLines() = if (androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.3f) 6 else if (androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp < 350) 4 else 2
 
 @Composable
-internal fun ToggleItem(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, sub: String, value: Boolean, tint: Color, onChange: (Boolean) -> Unit) {
+internal fun ToggleItem(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, sub: String, value: Boolean, tint: Color, beta: Boolean = false, onChange: (Boolean) -> Unit) {
     val c = LocalChat.current
     // щільно: перемикач без обов'язкової «зони дотику» 48 dp (дотик і так ловить увесь рядок), підпис — до двох рядків
     // назва й стан — одним рядком і для TalkBack: «Без звуку, перемикач, увімкнено»
-    Row(Modifier.fillMaxWidth().toggleable(value, role = androidx.compose.ui.semantics.Role.Switch, onValueChange = onChange).padding(start = 14.dp, end = 10.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        IconTile(icon, tint)
-        Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f)) {
-            Text(title, fontSize = 15.5.sp, lineHeight = 19.sp, color = c.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            if (sub.isNotEmpty()) Text(sub, color = c.secondary, fontSize = 12.5.sp, lineHeight = 15.sp, maxLines = subLines(), overflow = TextOverflow.Ellipsis)
+    val big = bigFont() && sub.isNotEmpty()
+    val about = @Composable { if (sub.isNotEmpty()) Text(sub, color = c.secondary, fontSize = 12.5.sp, lineHeight = 16.sp, maxLines = subLines(), overflow = TextOverflow.Ellipsis) }
+    Column(Modifier.fillMaxWidth().toggleable(value, role = androidx.compose.ui.semantics.Role.Switch, onValueChange = onChange).padding(start = 14.dp, end = 10.dp, top = 8.dp, bottom = 8.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconTile(icon, tint)
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(title, Modifier.weight(1f, fill = false), fontSize = 15.5.sp, lineHeight = 20.sp, color = c.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    if (beta) BetaBadge()
+                }
+                if (!big) about()
+            }
+            Spacer(Modifier.width(8.dp))
+            OnOff(value)
         }
-        Spacer(Modifier.width(8.dp))
-        androidx.compose.runtime.CompositionLocalProvider(androidx.compose.material3.LocalMinimumInteractiveComponentSize provides 0.dp) {
-        Switch(value, null, modifier = Modifier.graphicsLayer { scaleX = 0.82f; scaleY = 0.82f }, colors = SwitchDefaults.colors(
-            checkedThumbColor = c.onAccent, checkedTrackColor = c.accent, checkedBorderColor = Color.Transparent,
-            uncheckedThumbColor = Color.White, uncheckedTrackColor = c.secondary.copy(alpha = 0.32f), uncheckedBorderColor = c.secondary.copy(alpha = 0.5f)))
-        }
+        // великий шрифт: вузький стовпчик пояснення поруч із перемикачем розтягував одну картку на пів екрана
+        if (big) Box(Modifier.padding(top = 6.dp, end = 4.dp)) { about() }
     }
 }
 
@@ -1191,18 +1213,27 @@ private fun RenameDialog(now: String, own: Boolean, onDismiss: () -> Unit, onSav
     var v by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(now) }
     GlassDialog(onDismissRequest = onDismiss, title = { Text(L("Як записати?")) },
         text = { Column { androidx.compose.material3.OutlinedTextField(v, { v = it.take(60) }, singleLine = true, modifier = Modifier.fillMaxWidth(), keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(capitalization = androidx.compose.ui.text.input.KeyboardCapitalization.Words))
-            Text(L("Це ім'я бачите лише ви: у списку, сповіщеннях і дзвінках."), color = LocalChat.current.secondary, fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp)) } },
+            Text(L("Це ім'я бачите лише ви: у списку, сповіщеннях і дзвінках."), color = LocalChat.current.secondary, fontSize = 13.sp, lineHeight = 18.sp, modifier = Modifier.padding(top = 8.dp)) } },
         confirmButton = { TextButton({ onSave(v) }, enabled = v.isNotBlank()) { Text(L("Зберегти")) } },
         dismissButton = { TextButton({ if (own) onSave(null) else onDismiss() }) { Text(if (own) L("Як у профілі") else L("Скасувати")) } })
 }
 
-/** Дія вгорі профілю: значок і назва, чверть ширини. */
+/** Дії вгорі профілю: значок і назва в чверть ширини; великим шрифтом — двома рядами, щоб підписи росли разом із рештою тексту. */
 @Composable
-private fun androidx.compose.foundation.layout.RowScope.PeerAction(icon: androidx.compose.ui.graphics.vector.ImageVector, text: String, onClick: () -> Unit) {
-    val c = LocalChat.current
-    Column(Modifier.weight(1f).glass(Rd.m, strong = true, depth = 8.dp).clickable(onClick = onClick).padding(vertical = 11.dp, horizontal = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Icon(icon, null, tint = c.accent, modifier = Modifier.size(22.dp)); Spacer(Modifier.height(5.dp))
-        FitText(text, 13f, 10f, 1.25f, androidx.compose.material3.LocalTextStyle.current.copy(color = c.text, textAlign = TextAlign.Center))
+private fun PeerActions(list: List<Triple<androidx.compose.ui.graphics.vector.ImageVector, String, () -> Unit>>) {
+    val c = LocalChat.current; val big = bigFont(1.5f)
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        list.chunked(if (big) 2 else 4).forEach { row ->
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                row.forEach { (icon, text, act) ->
+                    Column(Modifier.weight(1f).glass(Rd.m, strong = true, depth = 8.dp).clickable(onClick = act).padding(vertical = 11.dp, horizontal = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Icon(icon, null, tint = c.accent, modifier = Modifier.size(if (big) 26.dp else 22.dp)); Spacer(Modifier.height(5.dp))
+                        FitText(text, 13f, 10f, if (big) 1.6f else 1.25f, androidx.compose.material3.LocalTextStyle.current.copy(color = c.text, textAlign = TextAlign.Center))
+                    }
+                }
+                if (big && row.size < 2) Spacer(Modifier.weight(1f))
+            }
+        }
     }
 }
 
@@ -1215,7 +1246,7 @@ private fun NotifContentDialog(onDismiss: () -> Unit) {
         title = { Text(L("Вміст сповіщень")) },
         text = {
             Column {
-                Text(L("Що показувати в сповіщенні про нове повідомлення. Корисно, якщо екран телефона можуть бачити інші."), color = c.secondary, fontSize = 14.sp)
+                Text(L("Що показувати в сповіщенні про нове повідомлення. Корисно, якщо екран телефона можуть бачити інші."), color = c.secondary, fontSize = 14.sp, lineHeight = 19.sp)
                 Spacer(Modifier.height(8.dp))
                 listOf(0, 1, 2).forEach { l ->
                     Row(Modifier.fillMaxWidth().clip(Rd.s).clickable { Prefs.setNotifContent(l); onDismiss() }
@@ -1245,7 +1276,7 @@ internal fun SettingsItem(
             Text(title, fontSize = 15.5.sp, lineHeight = 19.sp, color = c.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
             if (sub.isNotEmpty()) Text(sub, color = c.secondary, fontSize = 12.5.sp, lineHeight = 15.sp, maxLines = subLines(), overflow = TextOverflow.Ellipsis)
         }
-        if (chevron) Icon(Lu.ChevronRight, null, tint = c.secondary.copy(alpha = 0.55f), modifier = Modifier.size(18.dp))
+        if (chevron) More()
     }
     if (divider) RowDivider()
 }
@@ -1278,32 +1309,33 @@ fun PeerScreen(nav: NavController, chatId: String) {
     val range = with(androidx.compose.ui.platform.LocalDensity.current) { 170.dp.toPx() }
     val progress = { if (ls.firstVisibleItemIndex > 0) 1f else collapseOf(ls.firstVisibleItemScrollOffset, range) }
     Box(Modifier.fillMaxSize()) {
-    LazyColumn(Modifier.fillMaxSize().auroraStatic(c), state = ls) {
+    LazyColumn(Modifier.fillMaxSize().auroraStatic(c).fadeNav(), state = ls) {
         item {
             ProfileHeader(ch.peerName, lastSeenText(pr?.online == true, pr?.lastSeen ?: 0), peerP?.photos ?: listOfNotNull(ch.peerPhoto), ch.peerUid,
                 editable = false, progress = progress, showBack = false) { nav.back() }
         }
         item {
             Column(Modifier.padding(horizontal = 14.dp)) {
+                // профіль відкривають, щоб зв'язатися: дії — одразу під ім'ям
+                val mute = Prefs.isMuted(chatId); val hv = LocalView.current; var hushing by remember { mutableStateOf(false) }
+                fun chat(call: Boolean?) { Haptic.tick(hv); if (call != null) CallSoon.wanted = chatId to call; nav.navigate("chat/$chatId") { popUpTo("chats"); launchSingleTop = true } }
+                PeerActions(buildList {
+                    add(Triple(Lu.MessageCircle, L("Написати")) { chat(null) })
+                    if (!ua.dvoie.chat.data.Blocks.isBlocked(ch.peerUid)) { add(Triple(Lu.Phone, L("Дзвінок")) { chat(false) }); add(Triple(Lu.Video, L("Відео")) { chat(true) }) }
+                    add(Triple(if (mute) Lu.BellOff else Lu.Bell, if (Prefs.isOff(chatId)) L("Вимкнено") else if (mute) L("Без звуку") else L("Звук")) { Haptic.tick(hv); if (mute) Prefs.setMute(chatId, 0) else hushing = true })
+                })
+                if (hushing) MuteDialog(chatId) { hushing = false }
+                Spacer(Modifier.height(10.dp))
                 Column(Modifier.fillMaxWidth().glass(Rd.m, strong = true, depth = 8.dp).padding(14.dp)) {
                     Text("@${ch.peerUsername}", color = c.accent, fontSize = 16.sp)
                     Text(L("Нікнейм"), color = c.secondary, fontSize = 13.sp)
                     var naming by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
                     Row(Modifier.padding(top = 10.dp).fillMaxWidth().clip(Rd.s).clickable { naming = true }.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text(if (ch.alias != null) L("У профілі: {0}", ch.realName) else L("Записати по-своєму: «Мама», «Оля з роботи»…"), color = c.text, fontSize = 14.5.sp, modifier = Modifier.weight(1f))
+                        Text(if (ch.alias != null) L("У профілі: {0}", ch.realName) else L("Записати по-своєму: «Мама», «Оля з роботи»…"), color = c.text, fontSize = 14.5.sp, lineHeight = 20.sp, modifier = Modifier.weight(1f))
                         Icon(Lu.Pencil, L("Змінити ім'я"), tint = c.accent, modifier = Modifier.size(18.dp))
                     }
                     if (naming) RenameDialog(ch.alias ?: ch.peerName, ch.alias != null, { naming = false }) { naming = false; Repo.rename(chatId, it) }
                 }
-                Spacer(Modifier.height(10.dp))
-                val mute = Prefs.isMuted(chatId); val hv = LocalView.current; var hushing by remember { mutableStateOf(false) }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    fun chat(call: Boolean?) { Haptic.tick(hv); if (call != null) CallSoon.wanted = chatId to call; nav.navigate("chat/$chatId") { popUpTo("chats"); launchSingleTop = true } }
-                    PeerAction(Lu.MessageCircle, L("Написати")) { chat(null) }
-                    if (!ua.dvoie.chat.data.Blocks.isBlocked(ch.peerUid)) { PeerAction(Lu.Phone, L("Дзвінок")) { chat(false) }; PeerAction(Lu.Video, L("Відео")) { chat(true) } }
-                    PeerAction(if (mute) Lu.BellOff else Lu.Bell, if (Prefs.isOff(chatId)) L("Вимкнено") else if (mute) L("Без звуку") else L("Звук")) { Haptic.tick(hv); if (mute) Prefs.setMute(chatId, 0) else hushing = true }
-                }
-                if (hushing) MuteDialog(chatId) { hushing = false }
                 Spacer(Modifier.height(10.dp))
                 // Шифрування — компактно; розгортається тапом
                 Column(Modifier.fillMaxWidth().glass(Rd.m, strong = true, depth = 8.dp).clickable { showCode = !showCode }.padding(14.dp)) {
@@ -1315,18 +1347,19 @@ fun PeerScreen(nav: NavController, chatId: String) {
                             Text(if (ch.verified) L("Код безпеки перевірено") else L("Код безпеки"), color = c.text, fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
                             if (!showCode) Text(code.take(3).joinToString(" ") + " …", color = c.secondary, fontFamily = FontFamily.Monospace, fontSize = 14.sp)
                         }
+                        More(open = showCode)
                     }
                     if (ch.keyChanged) {
                         Spacer(Modifier.height(8.dp))
-                        Text(L("Ключ змінився. Так буває після перевстановлення чи нового телефона, але так само виглядає й перехоплення. Спитайте людину іншим способом і звірте код."), color = Color(0xFFFFA000), fontSize = 13.sp)
+                        Text(L("Ключ змінився. Так буває після перевстановлення чи нового телефона, але так само виглядає й перехоплення. Спитайте людину іншим способом і звірте код."), color = c.warn, fontSize = 13.sp, lineHeight = 18.sp)
                     }
                     if (showCode) {
                         Spacer(Modifier.height(12.dp))
                         SafetyDigits(code)
                         Text(L("Відкрийте цей екран на обох телефонах. Якщо всі цифри однакові, розмову захищено від перехоплення."),
-                            color = c.secondary, fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp))
+                            color = c.secondary, fontSize = 13.sp, lineHeight = 18.sp, modifier = Modifier.padding(top = 4.dp))
                         if (!covered) Text(L("У людини стара версія Dvoie: дзвінки, геопозицію й спільні нотатки цей код ще не охоплює. Попросіть оновити застосунок."),
-                            color = Color(0xFFFFA000), fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp))
+                            color = c.warn, fontSize = 13.sp, lineHeight = 18.sp, modifier = Modifier.padding(top = 6.dp))
                         fun decide(f: suspend () -> Boolean) = scope.launch {
                             if (!f()) android.widget.Toast.makeText(ctx, L("Не вдалося підтвердити: немає зв'язку або ключ знову змінився. Звірте код ще раз."), android.widget.Toast.LENGTH_LONG).show()
                         }
@@ -1344,8 +1377,9 @@ fun PeerScreen(nav: NavController, chatId: String) {
                     Icon(Lu.Image, null, tint = c.accent); Spacer(Modifier.width(10.dp))
                     Column(Modifier.weight(1f)) {
                         Text(L("«Вікно» на головний екран"), color = c.text, fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
-                        Text(L("Останнє фото від цієї людини — просто на екрані телефона"), color = c.secondary, fontSize = 13.sp)
+                        Text(L("Останнє фото від цієї людини — просто на екрані телефона"), color = c.secondary, fontSize = 13.sp, lineHeight = 18.sp)
                     }
+                    More()
                 }
                 Spacer(Modifier.height(16.dp))
             }
@@ -1376,8 +1410,8 @@ internal fun MediaTabs(media: PeerMediaData, tab: Int, onTab: (Int) -> Unit) {
                     Column(Modifier.weight(1f).clip(RoundedCornerShape(11.dp)).background(if (sel) c.brand else SolidColor(Color.Transparent))
                         .clickable { onTab(i) }.padding(vertical = 7.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                         // чверть екрана на назву: довша («Voice messages») дрібнішає, а не обривається на півслові
-                        FitText(l, 13f, 9.5f, 1.2f, androidx.compose.material3.LocalTextStyle.current.copy(color = if (sel) Color.White else c.text, fontWeight = FontWeight.SemiBold), Modifier.padding(horizontal = 3.dp))
-                        Text("$n", color = if (sel) Color.White.copy(alpha = 0.8f) else c.secondary, fontSize = 11.sp)
+                        FitText(l, 13f, 9.5f, 1.2f, androidx.compose.material3.LocalTextStyle.current.copy(color = if (sel) c.onBrand else c.text, fontWeight = FontWeight.SemiBold), Modifier.padding(horizontal = 3.dp))
+                        Text("$n", color = if (sel) c.onBrand.copy(alpha = 0.8f) else c.secondary, fontSize = spUpTo(11f, 1.2f), lineHeight = spUpTo(14f, 1.2f))
                     }
                 }
             }

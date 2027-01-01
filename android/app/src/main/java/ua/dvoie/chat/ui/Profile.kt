@@ -142,7 +142,7 @@ fun ProfileHeader(
                 HorizontalPager(pager, Modifier.fillMaxSize(), userScrollEnabled = !trying) { i ->
                     AsyncImage(photos[i], null, contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize().pointerInput(Unit) { awaitEachGesture { awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial); try { do { val e = awaitPointerEvent(PointerEventPass.Initial) } while (e.changes.any { it.pressed }) } finally { trying = false } } }
-                            .combinedClickable(onLongClickLabel = L("Приміряти аватарку"), onLongClick = { trying = true; Haptic.threshold(view) }, onClick = { expanded = false }))
+                            .combinedClickable(onLongClickLabel = L("Приміряти аватарку"), onLongClick = { trying = true; Haptic.long(view) }, onClick = { expanded = false }))
                 }
                 Box(Modifier.fillMaxWidth().height(110.dp).background(Brush.verticalGradient(listOf(Color(0x99000000), Color.Transparent))))
                 Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(130.dp)
@@ -158,7 +158,7 @@ fun ProfileHeader(
                 }
                 Column(Modifier.align(Alignment.BottomStart).padding(18.dp)) {
                     Text(name, color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.SemiBold, fontFamily = LocalDisplayFont.current)
-                    if (sub.isNotBlank()) Text(sub, color = Color.White.copy(alpha = 0.85f), fontSize = 14.sp)
+                    if (sub.isNotBlank()) Text(sub, color = Color.White.copy(alpha = 0.85f), fontSize = 14.sp, lineHeight = 19.sp)
                 }
                 TryAvatar(trying, name, photos.getOrNull(pager.currentPage), seed)
             }
@@ -167,24 +167,27 @@ fun ProfileHeader(
             Column(
                 Modifier.fillMaxWidth().statusBarsPadding().padding(top = 52.dp, bottom = 18.dp)
                     .graphicsLayer {
-                        // зменшується разом із підписами, «прилипаючи» до низу; наприкінці м'яко згасає
+                        // зменшується разом із підписами, «прилипаючи» до низу; згасає, лише коли ім'я вже видно в смужці вгорі ([PinnedBackBar]):
+                        // раніше воно тьмяніло з 60 %, а вгорі з'являлось із 80 % — між ними людини на екрані не було
                         val p = progress().coerceIn(0f, 1f)
-                        val s = 1f - 0.45f * p
+                        val s = 1f - 0.35f * p
                         scaleX = s; scaleY = s
                         transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 1f)
-                        alpha = 1f - ((p - 0.6f) / 0.4f).coerceIn(0f, 1f)
+                        alpha = 1f - ((p - 0.78f) / 0.22f).coerceIn(0f, 1f)
                     },
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 Box {
-                    Box(Modifier.clip(CircleShape).clickable { if (canExpand) { expanded = true; Haptic.tick(view) } else if (editable) menu = true }) {
-                        Avatar(name, photos.firstOrNull(), seed, 104.dp)
-                        if (busy) Box(Modifier.size(104.dp).clip(CircleShape).background(Color(0x66000000)), contentAlignment = Alignment.Center) {
+                    val face = if (bigFont(1.5f)) 84.dp else 104.dp   // великий шрифт: місце потрібніше написам
+                    Box(Modifier.clip(CircleShape).clickable(enabled = canExpand || editable) { if (canExpand) { expanded = true; Haptic.tick(view) } else if (editable) menu = true }) {
+                        Avatar(name, photos.firstOrNull(), seed, face)
+                        if (busy) Box(Modifier.size(face).clip(CircleShape).background(Color(0x66000000)), contentAlignment = Alignment.Center) {
                             CircularProgressIndicator(color = Color.White, strokeWidth = 2.dp)
                         }
                     }
                     // «Додати фото» — збоку на аватарці; під час прокрутки швидко зникає
-                    if (editable) Box(Modifier.align(Alignment.BottomEnd).offset(x = 4.dp, y = 2.dp)
+                    val seen by remember { androidx.compose.runtime.derivedStateOf { progress() < 0.33f } }   // прозора кнопка не має ловити дотики
+                    if (editable && (seen || menu)) Box(Modifier.align(Alignment.BottomEnd).offset(x = 4.dp, y = 2.dp)
                         .graphicsLayer { alpha = (1f - progress() * 3f).coerceIn(0f, 1f) }) {
                         Box(Modifier.size(34.dp).glass(CircleShape, strong = true, depth = 8.dp).clickable { menu = true },
                             contentAlignment = Alignment.Center) {
@@ -195,7 +198,7 @@ fun ProfileHeader(
                 }
                 Spacer(Modifier.height(12.dp))
                 Text(name, color = c.text, fontSize = 22.sp, fontWeight = FontWeight.SemiBold, fontFamily = LocalDisplayFont.current)
-                if (sub.isNotBlank()) Text(sub, color = c.secondary, fontSize = 14.sp)
+                if (sub.isNotBlank()) Text(sub, color = c.secondary, fontSize = 14.sp, lineHeight = 19.sp)
             }
         }
         // Назад (якщо стрілку не закріплено над сторінкою)
@@ -224,7 +227,7 @@ fun PinnedBackBar(title: String, progress: () -> Float, onBack: (() -> Unit)?, m
     val c = LocalChat.current
     val base = Aurora.base(c)
     Box(modifier.fillMaxWidth()) {
-        Box(Modifier.matchParentSize().graphicsLayer { alpha = ((progress() - 0.6f) / 0.2f).coerceIn(0f, 1f) }
+        Box(Modifier.matchParentSize().graphicsLayer { alpha = ((progress() - 0.5f) / 0.2f).coerceIn(0f, 1f) }
             .background(Brush.verticalGradient(0f to base, 0.88f to base, 1f to base.copy(alpha = 0f))))
         Row(Modifier.statusBarsPadding().padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 14.dp), verticalAlignment = Alignment.CenterVertically) {
             // null — екран-вкладка нижньої панелі (Налаштування): «Назад» там зайве (аудит 07.12)
@@ -235,7 +238,7 @@ fun PinnedBackBar(title: String, progress: () -> Float, onBack: (() -> Unit)?, m
                 Spacer(Modifier.width(12.dp))
             } else Box(Modifier.height(40.dp).padding(start = 8.dp))
             Text(title, color = c.text, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, fontFamily = LocalDisplayFont.current,
-                modifier = Modifier.graphicsLayer { alpha = ((progress() - 0.8f) / 0.2f).coerceIn(0f, 1f) })
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.graphicsLayer { alpha = ((progress() - 0.58f) / 0.2f).coerceIn(0f, 1f) })
         }
     }
 }

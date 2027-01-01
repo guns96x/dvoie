@@ -16,7 +16,9 @@ import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
-import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.performClick
 import androidx.core.content.pm.ShortcutManagerCompat
 import androidx.navigation.NavController
 import androidx.navigation.compose.rememberNavController
@@ -34,6 +36,7 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import ua.dvoie.chat.L
 import ua.dvoie.chat.call.Radio
 import ua.dvoie.chat.call.RadioNotif
 import ua.dvoie.chat.data.*
@@ -258,8 +261,17 @@ class SecurityTest {
         assertEquals("файли там, де їх не чекали", emptyList<String>(), made); assertEquals("упало", emptyList<String>(), crash)
         // …і чат із цим усім відкривається й гортається
         val scr = mutableStateOf(chat); J.launchFake("keep" to true).use { sc -> sc.onActivity { a -> a.setContentView(ComposeView(a).apply { setContent { DvoieTheme { key(scr.value) { val nav = rememberNavController(); ChatScreen(nav, scr.value) } } } }) }
-            for (c in listOf(chat, gid)) { inst.runOnMainSync { scr.value = c }; Thread.sleep(1500); repeat(25) { J.sh("input swipe 540 700 540 1900 60"); Thread.sleep(120) }; Thread.sleep(600) }
-            sc.onActivity { a -> a.setContentView(ComposeView(a).apply { setContent { DvoieTheme { ChatListScreen(rememberNavController()) } } }) }; Thread.sleep(900) }
+            // 31.12.2026: час екрана тут веде rule. Доти тест лише спав, чат стояв на першому, порожньому кадрі, а пальці тягли вікно «хоче бачити, що ви слухаєте»
+            fun seen(s: String) = rule.onAllNodesWithText(s, substring = true).fetchSemanticsNodes().isNotEmpty()
+            for (c in listOf(chat, gid)) { inst.runOnMainSync { scr.value = c }; rule.waitUntil("$c: у шапці немає імені", J.WAIT) { seen(NAME) }
+                // запит музики — справжній, хоч і від ворога: питаємо словами, з іменем, і «Ні» його прибирає
+                if (c == chat) { rule.waitUntil("не спитали дозволу на музику", J.WAIT) { seen(L("{0} хоче бачити, що ви слухаєте", NAME)) }; rule.onAllNodesWithText(L("Ні"))[0].performClick(); rule.waitUntil("«Ні» не прибрало запиту", J.WAIT) { Music.requests[chat] != true } }
+                rule.waitForIdle(); Thread.sleep(400)
+                fun texts() = rule.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.Text)).fetchSemanticsNodes().map { n -> n.config[SemanticsProperties.Text].joinToString() + "@" + n.boundsInRoot.top.toInt() }.toSet()
+                val first = texts(); repeat(25) { J.sh("input swipe 540 700 540 1900 60"); rule.waitForIdle() }; Thread.sleep(600); rule.waitForIdle()
+                sc.onActivity { assertTrue("$c: гортали не чат: поверх нього інше вікно", it.hasWindowFocus()) }
+                if (c == chat) assertTrue("чат не зрушив: нічого не гортали", texts() != first) }
+            sc.onActivity { a -> a.setContentView(ComposeView(a).apply { setContent { DvoieTheme { ChatListScreen(rememberNavController()) } } }) }; rule.waitUntil("у списку чатів порожньо", J.WAIT) { seen(NAME) }; rule.waitForIdle() }
         runBlocking { Repo.dao.deleteChat(other) }
     }
 
@@ -272,6 +284,16 @@ class SecurityTest {
         for (u in listOf("file:///data/data/ua.dvoie.chat/databases/dvoie.db", "content://${ctx.packageName}.files/media/x", "content://0@${ctx.packageName}.files/media/x"))
             assertNull("прийняв посилання на власні файли: $u", Shortcuts.parse(Intent(Intent.ACTION_SEND).putExtra(Intent.EXTRA_STREAM, android.net.Uri.parse(u))))
         assertEquals("рація сама не вмикається", null, Radio.chat)
+        // подзвонити, увімкнути вголос, «потрібна допомога» — лише з власного сповіщення: чужа програма позначки не знає (рев'ю Astra, 31.12.2026)
+        val asks = Intent(ctx, ua.dvoie.chat.MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP).putExtra("chatId", "nobody_here").putExtra("call", false).putExtra("sos", "x").putExtra("play", "x").putExtra("ask", true).putExtra("listen", true)
+        ctx.startActivity(Intent(asks)); Thread.sleep(1_200)
+        assertNull("чужа програма змусила дзвонити", ua.dvoie.chat.ui.CallSoon.wanted); assertNull(ua.dvoie.chat.ui.CallSoon.sos); assertNull(ua.dvoie.chat.media.PlaySoon.wanted); assertNull(ua.dvoie.chat.media.ListenQueue.wish)
+        ctx.startActivity(Intent(asks).putExtra("own", "вгадали")); Thread.sleep(1_200); assertNull("повірив чужій позначці", ua.dvoie.chat.ui.CallSoon.wanted)
+        ctx.startActivity(ua.dvoie.chat.ui.Wishes.own(ctx, Intent(asks))); val end = System.currentTimeMillis() + 5_000; while (ua.dvoie.chat.ui.CallSoon.wanted == null && System.currentTimeMillis() < end) Thread.sleep(50)
+        assertEquals("власне сповіщення не дзвонить", "nobody_here" to false, ua.dvoie.chat.ui.CallSoon.wanted)
+        ctx.startActivity(Intent(ctx, ua.dvoie.chat.MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP).putExtra("chatId", "other_one")); Thread.sleep(1_200)
+        assertNull("натиснули інше сповіщення, а попереднє прохання подзвонити лишилось", ua.dvoie.chat.ui.CallSoon.wanted)
+        ua.dvoie.chat.ui.Wishes.forget(); ua.dvoie.chat.MainActivity.pendingChat.value = null   // прохання живуть у процесі: наступний тест слухав би замість цього
         // запрошення може надіслати будь-хто: чуже й зіпсоване — повз, справжнє — лише питає, чату саме не відкриває
         fun view(u: String) { ctx.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(u)).setClass(ctx, ua.dvoie.chat.MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); Thread.sleep(500) }
         ua.dvoie.chat.data.Invite.done(ctx)

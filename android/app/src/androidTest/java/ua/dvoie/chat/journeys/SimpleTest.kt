@@ -1,8 +1,9 @@
 package ua.dvoie.chat.journeys
 
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.hasSetTextAction
-import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.performClick
@@ -24,6 +25,7 @@ import ua.dvoie.chat.data.Msg
 import ua.dvoie.chat.data.Repo
 import ua.dvoie.chat.journeys.J.t
 import ua.dvoie.chat.journeys.J.waitDesc
+import ua.dvoie.chat.journeys.J.openOksana
 import ua.dvoie.chat.journeys.J.waitText
 import ua.dvoie.chat.ui.Prefs
 import ua.dvoie.chat.ui.Simple
@@ -42,7 +44,7 @@ class SimpleTest {
         J.launchFake().use {
             rule.waitText(t("Мої люди")); rule.waitDesc(L("Подзвонити: {0}", "Оксана")).assertHeightIsAtLeast(56.dp); rule.waitDesc(L("Відеодзвінок: {0}", "Оксана")); J.shot("simple_home")
             assertTrue("нижньої панелі немає", rule.onAllNodesWithText(t("Нотатки")).fetchSemanticsNodes().isEmpty())
-            rule.waitText("Оксана").performClick(); rule.waitUntil(J.WAIT) { rule.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().isNotEmpty() }
+            rule.openOksana(); rule.waitUntil(J.WAIT) { rule.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().isNotEmpty() }
             rule.waitDesc(t("Відеодзвінок")); assertTrue("шторки немає", rule.onAllNodesWithContentDescription(t("Розгорнути")).fetchSemanticsNodes().isEmpty()); J.shot("simple_chat")
         }
         simple(false); assertEquals("розмір вернувся", 1f, Prefs.chatScale.floatValue, .001f)
@@ -68,10 +70,20 @@ class SimpleTest {
         val ctx = ins.targetContext; ins.runOnMainSync { ua.dvoie.chat.ui.News.fresh.value = true }
         J.launchFake().use {
             rule.waitText(t("Dvoie оновився")).performClick(); rule.waitText(t("Що нового")); J.shot("news"); assertFalse("удруге не показуємо", ua.dvoie.chat.ui.News.fresh.value)
-            rule.waitText(t("Простий вигляд")).performClick(); rule.waitText(t("Увімкнути на цьому телефоні"))
+            rule.waitText(t("Торкніться плитки — тема розкриється. Утримайте — заграє.")).performClick(); rule.waitText(t("Теми й кольори"))
         }
         ins.runOnMainSync { ua.dvoie.chat.ui.News.init(ctx) }; assertFalse(ua.dvoie.chat.ui.News.fresh.value)
-        J.launchFake("start" to "settings/app").use { rule.waitText(t("Що нового")).performScrollTo().performClick(); rule.waitText(t("«Мамо, ліки о 9:00»")) }
+        J.launchFake("start" to "settings/app").use { rule.waitText(t("Що нового")).performScrollTo().performClick(); rule.waitText(t("«Мамо, ліки о 9:00»"))
+            rule.waitText(t("Великі картки людей і кнопки дзвінка — для мами чи дідуся. Можна порадити просто в чаті.")).performScrollTo().performClick(); rule.waitText(t("Увімкнути на цьому телефоні")) }
+    }
+
+    /** Картка з'явилась, коли список уже відкрито: її видно, а не десь над списком (30.12.2026 картки стали його першим рядком і гортаються разом із ним). */
+    @Test fun lateCardIsSeen() {
+        ins.runOnMainSync { ua.dvoie.chat.ui.News.fresh.value = false }
+        try { J.launchFake("long" to true).use {
+            rule.waitText("Мама"); rule.waitForIdle(); ins.runOnMainSync { ua.dvoie.chat.ui.News.fresh.value = true }
+            rule.waitText(t("Dvoie оновився")); rule.waitForIdle(); rule.waitText(t("Dvoie оновився")).assertIsDisplayed(); rule.waitText("Мама").assertIsDisplayed()
+        } } finally { ins.runOnMainSync { ua.dvoie.chat.ui.News.fresh.value = false } }
     }
 
     /** Порада в чаті нічого не вмикає сама — лише після дотику й згоди. */

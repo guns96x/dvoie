@@ -60,6 +60,7 @@ class PushService : FirebaseMessagingService() {
         Repo.diag("lastPush", mapOf("type" to (d["type"] ?: ""), "prio" to message.priority, "origPrio" to message.originalPriority))
         // Google знижує терміновість застосункам, що будять даремно, — тоді й дзвінок приходить запізно. Стежимо, чи не про нас це
         ua.dvoie.chat.data.Metrics.tally("push_" + (d["type"] ?: "none")); if (message.originalPriority == RemoteMessage.PRIORITY_HIGH && message.priority != RemoteMessage.PRIORITY_HIGH) ua.dvoie.chat.data.Metrics.tally("push_lowered")
+        ua.dvoie.chat.data.Quality.push(d["type"], message.sentTime, d["msgId"] ?: d["sigId"])
         when (d["type"]) {
             "call", "hangup" -> runBlocking {
                 val chatId = d["chatId"] ?: return@runBlocking
@@ -252,21 +253,22 @@ object Notifier {
     /** Коли й про що востаннє сповіщали в чаті: час, чи було це фото/відео, від кого. */
     private val lastAlert = java.util.concurrent.ConcurrentHashMap<String, Triple<Long, Boolean, String?>>()
 
-    suspend fun showChat(ctx: Context, chatId: String) {
+    /** true — сповіщення справді віддано системі (лише такі йдуть у статистику затримок). */
+    suspend fun showChat(ctx: Context, chatId: String): Boolean {
         // Відкритий саме цей чат — повідомлення й так перед очима. В інших випадках (список чатів, інший чат,
         // налаштування) — звичайне сповіщення зі спливанням, як коли застосунок закритий.
-        if (Repo.foreground && Repo.activeChat == chatId) return
+        if (Repo.foreground && Repo.activeChat == chatId) return false
         if (!NotificationManagerCompat.from(ctx).areNotificationsEnabled()) {
             Repo.diag("notifBlocked", mapOf("reason" to "notifications disabled for app"))
-            return
+            return false
         }
-        val chat = Repo.dao.chat(chatId) ?: return
+        val chat = Repo.dao.chat(chatId) ?: return false
         val msgs = Repo.dao.unseen(chatId).reversed()
-        if (msgs.isEmpty()) { cancel(ctx, chatId, answers = false); return }   // відповідь на моє питання приходить саме так — без нових повідомлень
+        if (msgs.isEmpty()) { cancel(ctx, chatId, answers = false); return false }   // відповідь на моє питання приходить саме так — без нових повідомлень
 
         val total = Repo.dao.unseenCount(chatId)
         val ava = avatar(ctx, chat)
-        if (Repo.dao.chat(chatId) == null) return   // поки вантажилось фото, ввели код під примусом: шторку вже прибрано, і повертати туди ім'я не можна
+        if (Repo.dao.chat(chatId) == null) return false   // поки вантажилось фото, ввели код під примусом: шторку вже прибрано, і повертати туди ім'я не можна
         val me = Person.Builder().setName(L("Ви")).build()
         val peer = Person.Builder().setName(chat.peerName).setKey(chat.peerUid)
             .setIcon(IconCompat.createWithBitmap(ava)).build()
@@ -331,7 +333,7 @@ object Notifier {
         val sos = last.text?.startsWith(ua.dvoie.chat.ui.Ask.SOS) == true
         val urgent = last.urgent && ua.dvoie.chat.ui.Quiet.urgentPass.value && System.currentTimeMillis() - last.ts < (if (sos) 12 * 60 else 30) * 60_000L
         // сповіщення чату вимкнено зовсім: доходить лише «потрібна допомога»
-        if (ua.dvoie.chat.ui.Prefs.isOff(chatId) && !(urgent && sos)) return
+        if (ua.dvoie.chat.ui.Prefs.isOff(chatId) && !(urgent && sos)) return false
         val quiet = ua.dvoie.chat.ui.Quiet.active() && !urgent
         // Мене згадали в групі («@мійнікнейм») — звук попри «Без звуку» для групи (але не попри тихий режим)
         val mentioned = chat.isGroup && ua.dvoie.chat.ui.Mentions.mentions(last.text,
@@ -361,13 +363,13 @@ object Notifier {
             // «Писати можуть лише адміни», а я ні — без «Відповісти» (відповідь однаково не пішла б)
             // питання з готовими відповідями — кнопками просто тут; «потрібна допомога» відкриває застосунок: там одразу й місце
             .apply { if (canAnswer) ask?.emoji?.forEach { e -> addAction(0, "$e ${ask.brief(e)}", if (e == ua.dvoie.chat.ui.Ask.SOS) PendingIntent.getActivity(ctx, code + 6,
-                Intent(ctx, MainActivity::class.java).putExtra("chatId", chatId).putExtra("sos", asked!!.id).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+                ua.dvoie.chat.ui.Wishes.own(ctx, Intent(ctx, MainActivity::class.java)).putExtra("chatId", chatId).putExtra("sos", asked!!.id).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
                 else PendingIntent.getBroadcast(ctx, (asked!!.id + e).hashCode(), Intent(ctx, NotifActionReceiver::class.java).setAction(ACTION_ANSWER).putExtra("chatId", chatId).putExtra("msg", asked.id).putExtra("e", e), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)) } }
             .apply { if (canReply && (ask == null || !canAnswer || ask.emoji.size < 3)) addAction(replyAction) }
             // без setAuthenticationRequired: воно згортає шторку, а картка має грати в ній. На заблокованому екрані з прихованим вмістом Android ховає й кнопки
             .apply { if (playPi != null) addAction(0, if (clip.type == "round") L("Дивитися") else L("Слухати"), playPi) }
             .apply { if (last.type == "call" && !last.fromMe && !chat.isGroup) addAction(0, L("Передзвонити"), PendingIntent.getActivity(ctx, code + 5,
-                Intent(ctx, MainActivity::class.java).putExtra("chatId", chatId).putExtra("call", last.text?.startsWith("v") == true).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+                ua.dvoie.chat.ui.Wishes.own(ctx, Intent(ctx, MainActivity::class.java)).putExtra("chatId", chatId).putExtra("call", last.text?.startsWith("v") == true).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP),
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)) }
             .apply { if (ask == null || !canAnswer) addAction(readAction) }
             .setAutoCancel(true)
@@ -380,11 +382,8 @@ object Notifier {
             .setShowWhen(true)
             .setSilent(!urgent && (quiet || last.silent || (ua.dvoie.chat.ui.Prefs.isMuted(chatId) && !mentioned)))
             .build()
-        if (Repo.dao.chat(chatId) == null) return
-        try {
-            NotificationManagerCompat.from(ctx).notify(code, n)
-        } catch (_: SecurityException) {
-        }
+        if (Repo.dao.chat(chatId) == null) return false
+        return try { NotificationManagerCompat.from(ctx).notify(code, n); true } catch (_: SecurityException) { false }
     }
 
     /** Людина вибрала «без імен» — жодне сповіщення, і службове теж, не каже, з ким вона листується. */
@@ -398,7 +397,7 @@ object Notifier {
         val pi = PendingIntent.getActivity(ctx, code, Intent(ctx, MainActivity::class.java).setAction(Intent.ACTION_VIEW).putExtra("chatId", chatId)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val n = NotificationCompat.Builder(ctx, "mesh_got").setSmallIcon(R.drawable.ic_notif).setColor(0xFF2BB673.toInt())
-            .setContentTitle(L("Доставлено без інтернету")).setContentText(if (nameless()) L("Повідомлення дійшло через мережу Dvoie") else L("Повідомлення для {0} дійшло через мережу Dvoie", ua.dvoie.chat.ui.Prefs.shown(peerName))).setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .setContentTitle(L("Доставлено без інтернету")).setContentText(if (nameless()) L("Повідомлення дійшло через мережу Dvoie") else L("{0}: повідомлення дійшло через мережу Dvoie", ua.dvoie.chat.ui.Prefs.shown(peerName))).setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .setContentIntent(pi).setAutoCancel(true).setSilent(true).build()
         try { NotificationManagerCompat.from(ctx).notify(code, n) } catch (_: SecurityException) {}
     }
@@ -418,7 +417,7 @@ object Notifier {
             .setSmallIcon(R.drawable.ic_notif)
             .setColor(0xFF7C5CFF.toInt())
             .setContentTitle(L("Не вдалося надіслати"))
-            .setContentText(if (nameless()) L("Відкрийте чат і натисніть «Повторити»") else L("Повідомлення для {0} — відкрийте чат і натисніть «Повторити»", ua.dvoie.chat.ui.Prefs.shown(peerName)))
+            .setContentText(if (nameless()) L("Відкрийте чат і натисніть «Повторити»") else L("{0}: відкрийте чат і натисніть «Повторити»", ua.dvoie.chat.ui.Prefs.shown(peerName)))
             .setContentIntent(pi)
             .setAutoCancel(true)
             .build()
@@ -492,7 +491,7 @@ object Notifier {
             .apply { if (level < 2) setLargeIcon(avatar(ctx, chat)) }
             .setContentIntent(PendingIntent.getActivity(ctx, code + 7, open, flags)).setAutoCancel(true).setCategory(NotificationCompat.CATEGORY_MESSAGE).setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .setPriority(if (quiet) NotificationCompat.PRIORITY_LOW else NotificationCompat.PRIORITY_HIGH).setOnlyAlertOnce(chat.isGroup && !sos).setSilent(!loud && ua.dvoie.chat.ui.Prefs.isMuted(chatId))
-            .apply { if (a == ua.dvoie.chat.ui.Ask.TALK && e == "👍" && level == 0) addAction(0, L("Подзвонити"), PendingIntent.getActivity(ctx, code + 8, Intent(open).putExtra("call", false), flags)) }
+            .apply { if (a == ua.dvoie.chat.ui.Ask.TALK && e == "👍" && level == 0) addAction(0, L("Подзвонити"), PendingIntent.getActivity(ctx, code + 8, ua.dvoie.chat.ui.Wishes.own(ctx, Intent(open)).putExtra("call", false), flags)) }
             .build()
         if (Repo.dao.msg(msgId) == null) return   // тим часом ввели код під примусом
         try { NotificationManagerCompat.from(ctx).notify(if (sos) "sos:" + from.orEmpty() else "ask", code, n) } catch (_: SecurityException) {}

@@ -14,8 +14,7 @@ import java.net.URL
  * Крім цього, як і раніше, копія лишається в приватному розділі акаунта (users/{uid}/private/err_*).
  */
 object Diag {
-    private val base get() = if (ua.dvoie.chat.DvoieApp.emu) "http://10.0.2.2:5001/dvoie-chat-1611/europe-central2"
-        else "https://europe-central2-dvoie-chat-1611.cloudfunctions.net"
+    private val base get() = ua.dvoie.chat.DvoieApp.functions
 
     /**
      * Текст винятку може містити дані: JSONException — сам розшифрований рядок («Value … of type»), інші — значення в лапках, назву файла, адресу.
@@ -127,12 +126,12 @@ object Diag {
         runCatching {
             val user = com.google.firebase.auth.FirebaseAuth.getInstance().currentUser ?: return@withContext NO_USER
             val token = user.getIdToken(false).await().token ?: return@withContext NO_USER
-            val body = JSONObject().put("w", Metrics.tag())
+            val body = JSONObject().put("w", Metrics.tag(if (kind == "fb") "tag_fb" else "tag"))
                 .put("k", kind).put("where", where).put("msg", msg).put("stack", stack).put("text", text)
                 .put("app", ua.dvoie.chat.BuildConfig.VERSION_NAME + if (ua.dvoie.chat.BuildConfig.DEBUG) "-debug" else "")
                 .put("vc", ua.dvoie.chat.BuildConfig.VERSION_CODE)
                 .put("device", "${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}").put("sdk", android.os.Build.VERSION.SDK_INT)
-                .put("t", at)
+                .put("t", if (kind == "use") at / 3_600_000L * 3_600_000L else at)   // статистиці досить години
             val c = URL("$base/diag").openConnection() as HttpURLConnection
             try {
                 c.connectTimeout = 5000; c.readTimeout = 5000
@@ -140,7 +139,7 @@ object Diag {
                 c.setRequestProperty("Authorization", "Bearer $token")
                 c.setRequestProperty("Content-Type", "application/json")
                 c.outputStream.use { it.write(body.toString().toByteArray()) }
-                c.responseCode
+                c.responseCode.also { Quality.clock(c.date) }   // за годинником сервера міряємо затримку сповіщень
             } finally { c.disconnect() }
         }.getOrDefault(-1)
     }

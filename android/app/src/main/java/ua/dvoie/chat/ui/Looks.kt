@@ -1,5 +1,15 @@
 package ua.dvoie.chat.ui
 
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.graphics.addOutline
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.foundation.combinedClickable
 import ua.dvoie.chat.L
 
 import android.content.Context
@@ -46,6 +56,8 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -178,6 +190,8 @@ object Looks {
             c = c.copy(wallpaper = if (d) listOf(lerp(x, Color.Black, 0.82f), lerp(x, Color.Black, 0.72f), lerp(x, Color.Black, 0.86f))
                 else listOf(lerp(x, Color.White, 0.86f), lerp(x, Color.White, 0.78f), lerp(x, Color.White, 0.9f)))
         }
+        // колір може бути який завгодно, а читатись має завжди: бульбашку відсуваємо від її літер, акцент — від карток, на яких ним пишуть
+        c = c.copy(outGradient = c.outGradient.map { Ink.under(it, c.textOut) }, accent = Ink.on(c.accent, listOf(c.card, c.list), Ink.TIME))
         return c.copy(metaOut = c.marks.time)
     }
 }
@@ -191,9 +205,14 @@ fun AppearanceScreen(nav: NavController) {
     val c = LocalChat.current
     val view = LocalView.current
     var pick by remember { mutableStateOf<Pair<String, String>?>(null) }
-    Column(Modifier.fillMaxSize().auroraStatic(c)) {
+    var opening by remember { mutableStateOf<Opening?>(null) }
+    Box(Modifier.fillMaxSize()) {
+    // тема на весь екран: нижнього екрана для TalkBack зараз немає
+    Column(Modifier.fillMaxSize().then(if (opening != null) Modifier.clearAndSetSemantics { } else Modifier).auroraStatic(c)) {
         ScreenHeader(L("Теми й кольори"), { nav.back() })
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
+        val scroll = rememberScrollState()
+        val part = rememberParts(8, atOnce = scroll.value > 0)   // повернулись на те саме місце — потрібне все й одразу
+        Column(Modifier.fillMaxSize().fadeNav().verticalScroll(scroll).padding(bottom = 24.dp).navigationBarsPadding()) {
             // Живе прев'ю
             Column(Modifier.padding(14.dp).fillMaxWidth().clip(Rd.l)
                 .background(c.wallBrush).then(androidx.compose.runtime.remember(c, Looks.wall.intValue, Looks.myWall.intValue) { if (Looks.wall.intValue == 0 && Looks.myWall.intValue == 0) Modifier.scene(c, .48f) else Modifier }).padding(14.dp),
@@ -212,16 +231,19 @@ fun AppearanceScreen(nav: NavController) {
                     valueRange = Prefs.CHAT_SCALE, colors = androidx.compose.material3.SliderDefaults.colors(thumbColor = c.accent, activeTrackColor = c.accent, inactiveTrackColor = c.divider),
                     modifier = Modifier.weight(1f).padding(horizontal = 12.dp).semantics { contentDescription = L("Розмір тексту в чаті") })
                 Text("А", color = c.text, fontSize = spUpTo(24f, 1f), fontWeight = FontWeight.SemiBold)   // guard:hard-text літера-зразок розміру
+                Text("${Math.round(Prefs.chatScale.floatValue * 100)}%", color = c.secondary, fontSize = 13.sp, maxLines = 1, softWrap = false, textAlign = androidx.compose.ui.text.style.TextAlign.End,
+                    modifier = Modifier.padding(start = 6.dp).widthIn(min = 44.dp).clearAndSetSemantics { })   // без відступу великим шрифтом виходило «A100%»
             }
 
             Section(L("Стиль"))
-            LivePicture()
-            SkinPicker()
+            SkinPicker(rows = part, busy = opening != null, moving = { scroll.isScrollInProgress }) { opening = it }
+            if (part < 6) return@Column
+            Text(L("Дотик — увімкнути. Утримайте плитку — пограти з темою на весь екран."), color = c.secondary, fontSize = 12.5.sp, lineHeight = 17.sp, modifier = Modifier.padding(horizontal = 20.dp).padding(top = 10.dp))
             Text(
                 if (c.horizon) L("Кольори й фон «Обрію» можна змінювати окремо. Іконка стандартна.")
                 else if (Skins.current.value.colors == null) L("Іконка на робочому столі також зміниться після виходу із застосунку.")
                 else L("Стиль визначає шрифт, фактуру та іконку. Кольори й фон нижче налаштовуються окремо для кожного стилю. Іконка зміниться після виходу із застосунку."),
-                color = c.secondary, fontSize = 12.5.sp, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp)
+                color = c.secondary, fontSize = 12.5.sp, lineHeight = 17.sp, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp)
             )
 
             if (Skins.current.value.colors == null) {
@@ -229,7 +251,7 @@ fun AppearanceScreen(nav: NavController) {
             Row(Modifier.padding(horizontal = 14.dp).fillMaxWidth().glass(Rd.s, strong = true, depth = 8.dp).padding(3.dp)) {
                 listOf(L("Авто"), L("Світла"), L("Темна")).forEachIndexed { i, l ->
                     val sel = Prefs.theme.intValue == i
-                    Text(l, color = if (sel) Color.White else c.text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
+                    Text(l, color = if (sel) c.onBrand else c.text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
                         textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                         modifier = Modifier.weight(1f).clip(RoundedCornerShape(11.dp)).background(if (sel) c.brand else SolidColor(Color.Transparent))
                             .clickable { Haptic.tick(view); Prefs.setTheme(i) }.padding(vertical = 9.dp))
@@ -257,6 +279,7 @@ fun AppearanceScreen(nav: NavController) {
                 }
             }
 
+            if (part < 7) return@Column
             Section(L("Фон чату"))
             val LkCtx = androidx.compose.ui.platform.LocalContext.current.applicationContext
             var ownWall by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
@@ -285,7 +308,7 @@ fun AppearanceScreen(nav: NavController) {
                 Row(Modifier.fillMaxWidth().clip(Rd.m).clickable { Haptic.tick(view); ownWall = true }.padding(horizontal = 6.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text(L("Своє фото"), color = c.text, fontSize = 15.sp)
-                        Text(L("На всіх чатах. Для одного — у самому чаті: шторка вгорі → «Фон»"), color = c.secondary, fontSize = 12.sp)
+                        Text(L("На всіх чатах. Для одного — у самому чаті: шторка вгорі → «Фон»"), color = c.secondary, fontSize = 12.sp, lineHeight = 16.sp)
                     }
                     Icon(Lu.Image, null, tint = c.accent)
                 }
@@ -297,11 +320,11 @@ fun AppearanceScreen(nav: NavController) {
                         Text(L("Візерунок"), color = c.text, fontSize = 15.sp)
                         Text(L("Серця й іскри в кольорі теми"), color = c.secondary, fontSize = 12.sp)
                     }
-                    androidx.compose.material3.Switch(Looks.pattern.intValue == 1, { Haptic.tick(view); Looks.set("pattern", if (it) 1 else 0) },
-                        colors = androidx.compose.material3.SwitchDefaults.colors(checkedTrackColor = c.accent))
+                    OnOff(Looks.pattern.intValue == 1, { Haptic.tick(view); Looks.set("pattern", if (it) 1 else 0) })
                 }
             }
 
+            if (part < 8) return@Column
             Section(L("Свої кольори"))
             Column(Modifier.padding(horizontal = 14.dp).fillMaxWidth().glass(Rd.m, strong = true, depth = 8.dp)) {
                 CustomRow(L("Мої повідомлення"), Looks.myBubble.intValue) { pick = "myBubble" to L("Мої повідомлення") }
@@ -321,7 +344,7 @@ fun AppearanceScreen(nav: NavController) {
                 Column(Modifier.weight(1f)) {
                     Text(L("Моя печатка"), color = c.text, fontSize = 16.sp)
                     Text(if (sealImg == null) L("Намалюйте або візьміть фото") else L("Ставиться на повідомлення одним дотиком"),
-                        color = c.secondary, fontSize = 12.sp)
+                        color = c.secondary, fontSize = 12.sp, lineHeight = 16.sp)
                 }
                 if (sealImg != null) androidx.compose.foundation.Image(sealImg, null, Modifier.size(40.dp))
                 else Icon(Lu.ChevronRight, null, tint = c.secondary)
@@ -329,40 +352,38 @@ fun AppearanceScreen(nav: NavController) {
             Spacer(Modifier.navigationBarsPadding())
         }
     }
-    pick?.let { (key, title) -> ColorPickDialog(title, key) { pick = null } }
-}
-
-/** Картинка вибраного стилю на всю ширину: її можна торкнутися — вона жива (ui/Life.kt). */
-@Composable
-private fun LivePicture() {
-    val c = LocalChat.current
-    val stage = rememberStage(c)
-    Column(Modifier.padding(horizontal = 14.dp).padding(bottom = 14.dp)) {
-        Box(Modifier.fillMaxWidth().aspectRatio(400f / 344f).clip(Rd.l).background(c.bg).border(1.dp, c.divider, Rd.l).touches(stage, grab = true)
-            .semantics { contentDescription = L("Картинка стилю: торкніться, щоб вона ожила") }) {
-            Spacer(Modifier.matchParentSize().then(rememberScene(c, stage = stage)))
-        }
-        Text(Lives.hint(c), color = c.secondary, fontSize = 13.sp, lineHeight = 17.sp, modifier = Modifier.padding(start = 10.dp, end = 10.dp, top = 8.dp))
+    opening?.let { o -> androidx.compose.runtime.key(o) { BloomLayer(o) { opening = null } } }
     }
+    pick?.let { (key, title) -> ColorPickDialog(title, key) { pick = null } }
 }
 
 /** Вибір стилю: плитки-мініатюри з фоном, бульбашками, акцентом і назвою шрифтом стилю. */
 @Composable
-private fun SkinPicker() {
+private fun SkinPicker(/** Скільки рядів плиток уже будувати ([rememberParts]). */ rows: Int, /** Тема саме розкривається: плитки спочивають, дотики чекають. */ busy: Boolean, moving: () -> Boolean, open: (Opening) -> Unit) {
     val c = LocalChat.current
     val view = LocalView.current
-    Column(Modifier.padding(horizontal = 14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Skins.all.chunked(3).forEach { row ->
+    val show = rememberTileShow(rest = busy, moving = moving)
+    val cols = if (bigFont()) 2 else 3   // великим шрифтом описи не вміщались у третину екрана
+    Column(Modifier.padding(horizontal = 14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Skins.all.chunked(cols).take(rows).forEach { row ->
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 row.forEach { s ->
                     val sel = Skins.current.value.id == s.id
                     val (bg, inB, outB, acc) = s.swatch
-                    val pal = s.colors ?: DarkChat
-                    Column(Modifier.weight(1f).clickable { Haptic.tick(view); Skins.set(s.id) },
+                    val pal = s.colors ?: when (Prefs.theme.intValue) { 1 -> LightChat; 2 -> DarkChat; else -> if (androidx.compose.foundation.isSystemInDarkTheme()) DarkChat else LightChat }   // як у DvoieTheme
+                    val stage = rememberStage(pal, quiet = true)
+                    val at = remember { arrayOfNulls<androidx.compose.ui.layout.LayoutCoordinates>(1) }
+                    fun from() = at[0]?.takeIf { it.isAttached }?.boundsInRoot()
+                    val touch = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+                    Column(Modifier.weight(1f).combinedClickable(interactionSource = touch, indication = androidx.compose.foundation.LocalIndication.current, enabled = !busy, onClickLabel = L("Увімкнути цю тему"), onLongClickLabel = L("Пограти з темою"),
+                        onLongClick = { from()?.let { Haptic.long(view); open(Opening(s, pal, it, play = true)) } }) {
+                        Haptic.tick(view); val f = from()
+                        // «Прибрати анімації» чи тема вже ця — без вистави
+                        if (sel) Unit else if (f == null || Stage.still(view)) Skins.set(s.id) else open(Opening(s, pal, f, play = false)) }.semantics { selected = sel },
                         horizontalAlignment = Alignment.CenterHorizontally) {
-                        Box(Modifier.fillMaxWidth().aspectRatio(0.82f).clip(Rd.m).background(bg)
-                            .then(androidx.compose.runtime.remember(pal) { Modifier.scene(pal, heightFraction = .62f) })
-                            .border(if (sel) 3.dp else 1.dp, if (sel) c.accent else acc.copy(alpha = 0.35f), Rd.m)
+                        Box(Modifier.fillMaxWidth().aspectRatio(0.82f).onGloballyPositioned { at[0] = it }.clip(Rd.m).background(bg)
+                            .then(show.tile(s.id, pal, stage)).then(rememberScene(pal, heightFraction = .62f, stage = stage))
+                            .border(if (sel) 3.dp else 1.dp, if (sel) c.accent else acc.copy(alpha = 0.35f), Rd.m).holdFrame(touch, acc)
                             .padding(9.dp)) {
                             // міні-іконка стилю
                             if (!pal.scenic) Box(Modifier.align(Alignment.TopStart).size(22.dp).clip(RoundedCornerShape(6.dp))
@@ -375,12 +396,41 @@ private fun SkinPicker() {
                         }
                         Text(s.name, color = if (sel) c.accent else c.text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
                             fontFamily = s.display() ?: s.font(), maxLines = 1, modifier = Modifier.padding(top = 5.dp))
-                        Text(s.desc, color = c.secondary, fontSize = 10.5.sp, lineHeight = 13.sp, maxLines = 2,
+                        Text(s.desc, color = c.secondary, fontSize = 12.sp, lineHeight = 15.sp, maxLines = 3, overflow = TextOverflow.Ellipsis,
                             textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                     }
                 }
-                repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
+                repeat(cols - row.size) { Spacer(Modifier.weight(1f)) }
             }
+        }
+    }
+}
+
+/**
+ * Плитку тримають — рамка обводиться навколо неї й замикається саме тоді, коли відкриється гра: видно, що далі щось буде, і скільки ще тримати.
+ * Сама плитка не рухається (власник, 29.12.2026). Відпустили раніше — рамка тане.
+ */
+@Composable
+private fun Modifier.holdFrame(touch: androidx.compose.foundation.interaction.InteractionSource, color: Color): Modifier {
+    val view = LocalView.current; val whole = androidx.compose.ui.platform.LocalViewConfiguration.current.longPressTimeoutMillis
+    val round = remember { androidx.compose.animation.core.Animatable(0f) }; val shown = remember { androidx.compose.animation.core.Animatable(0f) }
+    LaunchedEffect(touch) {
+        touch.interactions.collectLatest { i ->
+            if (i is androidx.compose.foundation.interaction.PressInteraction.Press) {
+                if (Stage.still(view)) return@collectLatest
+                round.snapTo(0f); shown.snapTo(0f); delay(60)   // короткий дотик рамки не вмикає; ще ~100 мс система чекала, чи це не гортання
+                shown.snapTo(1f); round.animateTo(1f, androidx.compose.animation.core.tween((whole - 160L).toInt().coerceAtLeast(120), easing = androidx.compose.animation.core.LinearEasing))
+            } else shown.animateTo(0f, androidx.compose.animation.core.tween(180))
+        }
+    }
+    return drawWithCache {
+        val w = 3.dp.toPx(); val m = androidx.compose.ui.graphics.PathMeasure(); val part = androidx.compose.ui.graphics.Path()
+        val o = Rd.m.createOutline(androidx.compose.ui.geometry.Size(size.width - w, size.height - w), layoutDirection, this)
+        m.setPath(androidx.compose.ui.graphics.Path().apply { addOutline(o); translate(Offset(w / 2, w / 2)) }, false)
+        val line = androidx.compose.ui.graphics.drawscope.Stroke(w, cap = androidx.compose.ui.graphics.StrokeCap.Round)
+        onDrawWithContent {
+            drawContent(); val a = shown.value; if (a <= 0f) return@onDrawWithContent
+            part.rewind(); m.getSegment(0f, m.length * round.value, part, true); drawPath(part, color, alpha = a, style = line)
         }
     }
 }
@@ -400,7 +450,7 @@ private fun PreviewBubble(t: String, out: Boolean) {
     Box(Modifier.fillMaxWidth(), contentAlignment = if (out) Alignment.CenterEnd else Alignment.CenterStart) {
         Row(Modifier.widthIn(max = 260.dp).clip(Rd.m).background(if (out) c.outBrush else SolidColor(c.bubbleIn))
             .padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.Bottom) {
-            Text(t, color = if (out) c.textOut else c.text, fontSize = 15.sp, modifier = Modifier.weight(1f, fill = false))
+            Text(t, color = if (out) c.textOut else c.text, fontSize = 15.sp, lineHeight = 21.sp, modifier = Modifier.weight(1f, fill = false))
             Spacer(Modifier.width(6.dp))
             Text("21:30", color = if (out) c.metaOut else c.metaIn, fontSize = 11.sp, maxLines = 1, softWrap = false)
             if (out) Icon(Lu.CheckCheck, null, tint = c.metaOut.copy(alpha = 1f), modifier = Modifier.padding(start = 2.dp).size(15.dp))
@@ -435,7 +485,7 @@ private fun ColorPickDialog(title: String, key: String, onClose: () -> Unit) {
                         }
                     }
                 }
-                Text(L("Відтінок добирається автоматично, щоб текст залишався розбірливим."), color = c.secondary, fontSize = 12.sp)
+                Text(L("Відтінок добирається автоматично, щоб текст залишався розбірливим."), color = c.secondary, fontSize = 12.sp, lineHeight = 16.sp)
             }
         },
         confirmButton = { TextButton({ Looks.set(key, 0); onClose() }) { Text(L("Як у темі")) } },

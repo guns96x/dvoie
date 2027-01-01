@@ -151,8 +151,8 @@ fun RadioInvite(ch: Chat) {
     val inv = Radio.invites[ch.chatId]
     val join = rememberRadioJoin(ch.chatId)
     // «Приєднатися» в сповіщенні: чат відкрився і код (якщо є) уже введено
-    LaunchedEffect(Radio.joinAsked, AppLock.locked.value) {
-        if (Radio.joinAsked == ch.chatId && !AppLock.locked.value) { Radio.joinAsked = null; join() }
+    LaunchedEffect(Radio.joinAsked, AppLock.covered) {
+        if (Radio.joinAsked == ch.chatId && !AppLock.covered) { Radio.joinAsked = null; join() }
     }
     if (inv == null || Radio.on(ch.chatId)) return
     val c = LocalChat.current
@@ -313,8 +313,11 @@ fun RadioBar(ch: Chat) {
         // Хтось не приєднався — можна покликати ще раз
         val waiting = Radio.peers.values.any { it.net == Radio.Net.Waiting }
         Box(Modifier.height(44.dp), contentAlignment = Alignment.BottomCenter) {
-            if (waiting && !talk) Text(L("Покликати ще раз"), color = c.accent, fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 1,
-                modifier = Modifier.clip(Rd.s).clickable { if (Radio.ringAgain()) Haptic.confirm(v) else Haptic.reject(v) }.padding(horizontal = 14.dp, vertical = 6.dp))
+            // щойно кликали — показуємо, коли можна знову: раніше дотик просто «відмовляв»
+            var left by remember { mutableStateOf(0L) }; var tap by remember { mutableStateOf(0) }
+            LaunchedEffect(waiting, tap) { while (waiting) { left = (Radio.ringWait() + 999) / 1000; kotlinx.coroutines.delay(500) } }
+            if (waiting && !talk) Text(if (left > 0) L("Покличемо ще раз за {0} с", left) else L("Покликати ще раз"), color = if (left > 0) c.secondary else c.accent, fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 1,
+                modifier = Modifier.clip(Rd.s).clickable(enabled = left <= 0) { if (Radio.ringAgain()) Haptic.confirm(v) else Haptic.reject(v); tap++ }.padding(horizontal = 14.dp, vertical = 6.dp))
         }
     }
 }
@@ -341,7 +344,7 @@ private fun KeyHint() {
 internal fun KeyDialog(onClose: () -> Unit) {
     val c = LocalChat.current
     val v = LocalView.current
-    DisposableEffect(Unit) { RadioKeys.testing = true; onDispose { RadioKeys.testing = false } }
+    DisposableEffect(Unit) { Radio.keyStop(); RadioKeys.testing = true; onDispose { RadioKeys.testing = false } }
     GlassDialog(onClose, { TextButton(onClose) { Text(L("Готово")) } }, title = { Text(L("Кнопка навушника")) }, text = {
         Column {
             ToggleItem(Lu.Headphones, L("Говорити дотиком до навушника"), L("Поки рація ввімкнена, кнопка керує нею, а не музикою. Телефон може бути заблокований."), RadioKeys.enabled, c.accent) { Haptic.tick(v); RadioKeys.enabled = it }
@@ -355,7 +358,7 @@ internal fun KeyDialog(onClose: () -> Unit) {
                     RadioKeys.Press.TALK -> L("Отримано: один дотик")
                     RadioKeys.Press.REPEAT -> L("Отримано: два дотики")
                     RadioKeys.Press.CALL -> L("Отримано: три дотики")
-                } + (h?.let { " · ${it.first}" } ?: ""), color = if (h == null) c.text else LiveGreen, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
+                } + (h?.let { " · ${it.first}" } ?: ""), color = if (h == null) c.text else LiveGreen, fontSize = 14.sp, lineHeight = 19.sp, fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp))
             }
         }

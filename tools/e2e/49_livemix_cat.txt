@@ -1,0 +1,10 @@
+cloud off
+screen on
+expect alice Агов @R
+read alice
+send alice Я тут @R
+expectseen alice on
+expecttyping alice
+send alice Бачила @R
+expect alice Бувай @R
+screen off

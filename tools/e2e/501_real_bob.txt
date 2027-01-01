@@ -1,0 +1,8 @@
+cloud http://10.0.2.2:8787
+send alice Двері в мене відчинено @R
+expectvia alice file cloud 900
+send alice Перший дійшов @R
+expectvia alice file cloud 12000
+send alice Великий цілий @R
+bigfile alice 3000
+expect alice І твій дійшов @R

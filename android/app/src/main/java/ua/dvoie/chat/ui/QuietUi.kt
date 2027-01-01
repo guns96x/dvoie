@@ -57,7 +57,7 @@ fun QuietSettings() {
         }
         RowDivider()
         Text(L("Сповіщення надходять без звуку, вібрації та ввімкнення екрана."),
-            color = c.secondary, fontSize = 13.sp, lineHeight = 17.sp, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+            color = c.secondary, fontSize = 13.sp, lineHeight = 18.sp, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
         Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             val now = System.currentTimeMillis()
             listOf(L("1 год") to now + 3_600_000L, L("8 год") to now + 8 * 3_600_000L, L("Доки не вимкну") to Long.MAX_VALUE).forEach { (l, until) ->
@@ -97,7 +97,7 @@ fun QuietSettings() {
         val canAsk = Build.VERSION.SDK_INT >= 33
         SettingsItem(Lu.CirclePlus, L("Плитка в шторці"), if (canAsk) L("Додати перемикач «Тихий режим» у швидкі налаштування")
             else L("Потягніть шторку → олівець → перетягніть «Тихий режим»"), Color(0xFF14B8A6), chevron = canAsk, divider = false) {
-            if (canAsk) runCatching {
+            if (Build.VERSION.SDK_INT >= 33) runCatching {
                 val sbm = ctx.getSystemService(android.app.StatusBarManager::class.java)
                 sbm.requestAddTileService(ComponentName(ctx, QuietTile::class.java), L("Тихий режим"),
                     android.graphics.drawable.Icon.createWithResource(ctx, ua.dvoie.chat.R.drawable.ic_quiet_tile), ctx.mainExecutor) { }
@@ -128,7 +128,7 @@ fun QuietSettings() {
 private fun Chip(label: String, sel: Boolean, modifier: Modifier = Modifier, danger: Boolean = false, onClick: () -> Unit) {
     val c = LocalChat.current
     Text(
-        label, color = when { sel -> Color.White; danger -> Color(0xFFE5484D); else -> c.text }, fontSize = 13.sp,
+        label, color = when { sel -> c.onBrand; danger -> c.danger; else -> c.text }, fontSize = 13.sp,
         fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal, textAlign = TextAlign.Center, maxLines = 1,
         modifier = modifier.clip(Rd.s).background(if (sel) c.brand else SolidColor(c.list))
             .clickable(onClick = onClick).padding(vertical = 9.dp)

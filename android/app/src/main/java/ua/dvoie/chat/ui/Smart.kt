@@ -140,7 +140,7 @@ object Smart {
 fun SmartBand(text: String, action: String, modifier: Modifier = Modifier, onAction: () -> Unit) {
     val c = LocalChat.current
     Row(modifier.fillMaxWidth().clip(Rd.s).background(c.accent.copy(alpha = 0.12f)).padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(text, color = c.text, fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).padding(vertical = 9.dp))
+        Text(text, color = c.text, fontSize = 13.sp, lineHeight = 18.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).padding(vertical = 9.dp))
         Text(action, color = c.accent, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.clip(Rd.s).clickable(onClick = onAction).padding(horizontal = 12.dp, vertical = 9.dp))
     }
 }
@@ -169,7 +169,7 @@ fun DigitsScreen(numbers: List<String>, secure: Boolean, onClose: () -> Unit) {
                         b.forEachIndexed { i, v -> Text(v, color = if (on == i) c.onAccent else c.text, fontSize = size, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Medium, maxLines = 1,
                             modifier = Modifier.clip(Rd.m).background(if (on == i) c.accent else androidx.compose.ui.graphics.Color.Transparent).clickable { Haptic.tick(view); on = if (on == i) -1 else i }.padding(horizontal = 8.dp, vertical = 2.dp)) }
                     }
-                    if (b.size > 1) Text(L("Торкніться частини номера, щоб виділити її"), color = c.secondary, fontSize = 13.sp, modifier = Modifier.padding(top = 18.dp))
+                    if (b.size > 1) Text(L("Торкніться частини номера, щоб виділити її"), color = c.secondary, fontSize = 13.sp, lineHeight = 18.sp, modifier = Modifier.padding(top = 18.dp))
                 }
             }
             IconButton({ if (pick != null && numbers.size > 1) pick = null else onClose() }, Modifier.align(Alignment.TopStart).padding(8.dp)) { Icon(Lu.X, L("Закрити"), tint = c.text) }

@@ -11,6 +11,7 @@ const zlib = require("zlib");
 const crypto = require("crypto");
 const { deleteAccount } = require("./account");
 const mesh = require("./mesh");
+const { seed, ticket } = require("./ticket");
 const PACK_VERSION = 2; // 2 = відеостікери конвертуються в анімований WebP
 
 admin.initializeApp();
@@ -92,9 +93,13 @@ exports.onSignal = onDocumentCreated("chats/{chatId}/signals/{sigId}", async (ev
 // Встановлення пакета стікерів Telegram за посиланням t.me/addstickers/NAME.
 // Сервер один раз забирає пакет через Bot API і кладе файли в наше сховище; токен бота не потрапляє в застосунок.
 // Звичайні стікери — webp, анімовані (.tgs) — розпакований Lottie JSON, відео-стікери — статична мініатюра.
+// Новий пакет — найдорожче, що є на сервері (пам'ять, процесор, сховище), тож на людину є денна межа. Уже зібрані віддаємо без неї.
+const PACKS_DAY = 20, PREVIEWS_DAY = 200;
+const quota = (kind, uid, limit) => mesh.within(`${kind}_${uid}_${Math.floor(Date.now() / 86400000)}`, 1, limit);
 exports.stickerPack = onRequest({ invoker: "public", timeoutSeconds: 540, memory: "2GiB", cpu: 2 }, async (req, res) => {
+  let uid;
   try {
-    await admin.auth().verifyIdToken(String(req.headers.authorization || "").replace("Bearer ", ""));
+    uid = (await admin.auth().verifyIdToken(String(req.headers.authorization || "").replace("Bearer ", ""))).uid;
   } catch (e) {
     res.status(401).json({ error: "auth" });
     return;
@@ -109,6 +114,7 @@ exports.stickerPack = onRequest({ invoker: "public", timeoutSeconds: 540, memory
   if (existing.exists && existing.data().ready && existing.data().v === PACK_VERSION) { res.json(existing.data()); return; }
 
   try {
+    if (!(await quota("s", uid, PACKS_DAY))) { res.status(429).json({ error: "quota" }); return; }
     const doc = await buildPack(name);
     res.json(doc);
   } catch (e) {
@@ -146,7 +152,7 @@ async function buildPack(name) {
         if (!f.ok) continue;
         const buf = await tgFile(token, f.result.file_path);
         let data = buf, ext = "webp", ct = "image/webp", kind = "image";
-        if (s.is_animated && !s.is_video) { data = zlib.gunzipSync(buf); ext = "json"; ct = "application/json"; kind = "lottie"; }
+        if (s.is_animated && !s.is_video) { data = zlib.gunzipSync(buf, { maxOutputLength: 8 << 20 }); ext = "json"; ct = "application/json"; kind = "lottie"; }
         else if (s.is_video) {
           // Відеостікер (webm VP9 з прозорістю) → анімований WebP, який Android програє нативно.
           try { data = await webmToWebp(buf); }
@@ -212,8 +218,9 @@ async function webmToWebp(buf) {
 
 // Прев'ю пакета для «Магазину стікерів»: назва, кількість і 5 мініатюр. Кешується назавжди.
 exports.packPreview = onRequest({ invoker: "public", memory: "256MiB" }, async (req, res) => {
+  let uid;
   try {
-    await admin.auth().verifyIdToken(String(req.headers.authorization || "").replace("Bearer ", ""));
+    uid = (await admin.auth().verifyIdToken(String(req.headers.authorization || "").replace("Bearer ", ""))).uid;
   } catch (e) {
     res.status(401).json({ error: "auth" });
     return;
@@ -223,6 +230,7 @@ exports.packPreview = onRequest({ invoker: "public", memory: "256MiB" }, async (
   const ref = db.doc(`previews/${name}`);
   const ex = await ref.get();
   if (ex.exists) { res.json(ex.data()); return; }
+  if (!(await quota("p", uid, PREVIEWS_DAY))) { res.status(429).json({ error: "quota" }); return; }
 
   const token = process.env.TELEGRAM_BOT_TOKEN;
   const api = (method, params) =>
@@ -347,6 +355,16 @@ exports.iceServers = onRequest({ invoker: "public", memory: "256MiB" }, async (r
 });
 
 // Мережа Dvoie (docs/MESH.md): ключ відправника для шлюзу й сам шлюз.
+/** Перепустка до файлів на Cloudflare — на добу. Ключа ще немає (не ввімкнено) — застосунок кладе файли у Firebase. */
+exports.cloudTicket = onRequest({ invoker: "public", memory: "256MiB", maxInstances: 2, secrets: process.env.FUNCTIONS_EMULATOR === "true" ? [] : ["CLOUD_KEY"] }, async (req, res) => {
+  let uid;
+  try { uid = (await admin.auth().verifyIdToken(String(req.headers.authorization || "").replace("Bearer ", ""))).uid; } catch (e) { res.status(401).json({ error: "auth" }); return; }
+  const s = seed();
+  if (!s) { res.status(503).json({ error: "off" }); return; }
+  const exp = Math.floor(Date.now() / 1000) + 86400;
+  res.set("cache-control", "no-store").json({ t: ticket(s, uid, exp), exp });
+});
+
 exports.meshKey = mesh.meshKey;
 exports.meshRelay = mesh.meshRelay;
 

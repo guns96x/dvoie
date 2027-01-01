@@ -29,4 +29,25 @@ class InkTest {
         val paper = Skins.all.first { it.colors != null && !it.colors!!.dark }.colors!!
         assertTrue(Looks.apply(paper).metaOut == paper.metaOut)
     }
+
+    /**
+     * Людина може вибрати будь-який колір застосунку чи бульбашок — а власні повідомлення мають читатись завжди.
+     * 30.12.2026: у стилі «Ніч» із синім кольором текст зливався з бульбашкою (контраст 1,0), в «Аврорі» з «Океаном» — 2,0.
+     */
+    @Test fun ownTextReadableWithAnyColour() {
+        val bad = ArrayList<String>()
+        try {
+            for ((name, base) in bases) for (i in 0 until Looks.accents.size) for (mine in intArrayOf(0, 0xFFFFEB3B.toInt(), 0xFF7FFFD4.toInt(), 0xFFB9B9C8.toInt(), 0xFF101018.toInt())) {
+                Looks.accent.intValue = i; Looks.myBubble.intValue = mine
+                val c = Looks.apply(base)
+                fun need(what: String, fg: Color, bg: List<Color>) { val k = Ink.contrast(fg, bg); if (k < 4.45f) bad += "$name/$i/${"%06X".format(mine and 0xFFFFFF)} $what %.1f".format(k) }
+                need("текст", c.textOut, c.outGradient)
+                need("посилання", c.accent, listOf(c.card, c.list)); need("на акценті", c.onAccent, listOf(c.accent)); need("кнопка", c.onBrand, c.outGradient)
+                need("червоне", c.danger, listOf(c.card, c.list)); need("застереження", c.warn, listOf(c.card, c.list))
+                val quote = c.outGradient.map { c.quoteOut.compositeOver(it) }
+                need("цитата", c.textOut, quote); need("ім'я в цитаті", c.accentOut, quote)
+            }
+        } finally { Looks.accent.intValue = 0; Looks.myBubble.intValue = 0 }
+        assertTrue("не читається (${bad.size}): " + bad.take(12), bad.isEmpty())
+    }
 }

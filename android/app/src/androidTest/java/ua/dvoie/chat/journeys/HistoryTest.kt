@@ -23,7 +23,7 @@ class HistoryTest {
     private val all = 1200
     private fun m(i: Int, seen: Boolean = true) = Msg("H$i", "H_c", false, "text", "№$i", 1_700_000_000_000L + i, 1, seen = seen)
     @Before fun fill() = runBlocking { clear(); Repo.dao.upsertChat(Chat("H_c", "uh", "Довгий", "long", null, "AAAA")); repeat(all) { Repo.dao.insert(m(it)) } }
-    @After fun clear() = runBlocking { ChatJump.pending = null; Repo.dao.clearMessages(); Repo.dao.deleteChat("H_c") }
+    @After fun clear() = runBlocking { ChatJump.done(); Repo.dao.clearMessages(); Repo.dao.deleteChat("H_c") }
     private fun first(at: Int = 0) = runBlocking { history("H_c", at).first() }
 
     @Test fun newestFirstThenAll() = runBlocking {
@@ -34,7 +34,7 @@ class HistoryTest {
     }
     @Test fun allAtOnceWhenDeeper() {
         assertEquals("повернення на місце", all, first(at = 700).size)
-        ChatJump.pending = "H10"; assertEquals("перехід до давнього", all, first().size); ChatJump.pending = "H1190"; assertEquals(400, first().size); ChatJump.pending = null
+        ChatJump.to("H_c", "H10"); assertEquals("перехід до давнього", all, first().size); ChatJump.to("H_c", "H1190"); assertEquals(400, first().size); ChatJump.done()
         runBlocking { Repo.dao.update(m(1100, seen = false)) }; assertEquals("непрочитане близько", 400, first().size)
         runBlocking { Repo.dao.update(m(5, seen = false)) }; assertEquals("непрочитане глибоко", all, first().size)
     }

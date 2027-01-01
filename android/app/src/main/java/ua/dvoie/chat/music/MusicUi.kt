@@ -165,9 +165,9 @@ private fun SheetButton(icon: ImageVector, label: String, filled: Boolean, modif
             .clickable(onClick = onClick).padding(vertical = 14.dp, horizontal = 12.dp),
         horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically
     ) {
-        Icon(icon, null, tint = if (filled) Color.White else c.accent, modifier = Modifier.size(20.dp))
+        Icon(icon, null, tint = if (filled) c.onBrand else c.accent, modifier = Modifier.size(20.dp))
         Spacer(Modifier.width(6.dp))
-        Text(label, color = if (filled) Color.White else c.text, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, maxLines = 1)
+        Text(label, color = if (filled) c.onBrand else c.text, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, maxLines = 1)
     }
 }
 
@@ -254,7 +254,7 @@ fun MusicSettingsRows() {
         Text(
             L("Якщо системний перемикач неактивний, це захист Android 13+ для застосунків, установлених не з Play Маркету: ") +
                 L("відкрийте «Про застосунок» → ⋮ угорі → «Дозволити обмежені налаштування», потім поверніться сюди."),
-            color = c.secondary, fontSize = 12.sp, modifier = Modifier.padding(start = 60.dp, end = 14.dp, bottom = 6.dp)
+            color = c.secondary, fontSize = 12.sp, lineHeight = 16.sp, modifier = Modifier.padding(start = 60.dp, end = 14.dp, bottom = 6.dp)
         )
         AccessHint(L("Відкрити «Про застосунок»")) { Music.openAppInfo(ctx) }
     }
@@ -283,8 +283,8 @@ fun MusicSettingsRows() {
                             colors = androidx.compose.material3.RadioButtonDefaults.colors(selectedColor = c.accent))
                         Column {
                             Text(l, color = c.text, fontSize = 15.sp)
-                            if (k == "auto") Text(L("Той самий сервіс, що в співрозмовника, якщо він є у вас; інакше YouTube Music"), color = c.secondary, fontSize = 12.sp)
-                            if (k == "ask") Text(L("Сторінка з кнопками всіх сервісів (song.link)"), color = c.secondary, fontSize = 12.sp)
+                            if (k == "auto") Text(L("Той самий сервіс, що в співрозмовника, якщо він є у вас; інакше YouTube Music"), color = c.secondary, fontSize = 12.sp, lineHeight = 16.sp)
+                            if (k == "ask") Text(L("Сторінка з кнопками всіх сервісів (song.link)"), color = c.secondary, fontSize = 12.sp, lineHeight = 16.sp)
                         }
                     }
                 }
@@ -312,10 +312,8 @@ private fun ToggleRow(icon: ImageVector, tint: Color, title: String, sub: String
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
             Text(title, fontSize = 16.sp, color = c.text)
-            Text(sub, color = c.secondary, fontSize = 13.sp)
+            Text(sub, color = c.secondary, fontSize = 13.sp, lineHeight = 18.sp)
         }
-        Switch(value, onChange, colors = SwitchDefaults.colors(
-            checkedThumbColor = c.onAccent, checkedTrackColor = c.accent, checkedBorderColor = Color.Transparent,
-            uncheckedThumbColor = Color.White, uncheckedTrackColor = c.secondary.copy(alpha = 0.32f), uncheckedBorderColor = c.secondary.copy(alpha = 0.5f)))
+        ua.dvoie.chat.ui.OnOff(value, onChange)
     }
 }

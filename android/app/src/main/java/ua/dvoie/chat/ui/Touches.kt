@@ -95,7 +95,7 @@ fun QuoteBar(r: QuoteRise, brush: Brush) = Box(
 
 /** Рядок, який закреслюється рукою: риска йде від першої літери до останньої (150 мс), назад — швидше. */
 @Composable
-fun StrikeText(text: String, done: Boolean, color: Color, size: TextUnit, modifier: Modifier = Modifier) {
+fun StrikeText(text: androidx.compose.ui.text.AnnotatedString, done: Boolean, color: Color, size: TextUnit, modifier: Modifier = Modifier) {
     val p = remember { Animatable(if (done) 1f else 0f) }
     LaunchedEffect(done) { p.animateTo(if (done) 1f else 0f, tween(if (done) 150 else 100, easing = LinearEasing)) }
     var lay by remember { mutableStateOf<TextLayoutResult?>(null) }
@@ -117,6 +117,20 @@ fun StrikeText(text: String, done: Boolean, color: Color, size: TextUnit, modifi
 /** На скільки тягнути вгору, щоб запис закріпився, і вбік, щоб скасувати. У dp: раніше були пікселі, тож на різних екранах — по-різному. */
 val REC_LOCK = 64.dp
 val REC_CANCEL = 56.dp
+/** Коротший запис — випадковий дотик: не надсилаємо, а підказуємо, як записати. */
+const val MIN_REC = 700L
+
+/** Скасований системою дотик приходить як «відпустили», але вже спожитим. Раніше це надсилало голосове, яке людина ще говорила. */
+internal fun lost(ch: androidx.compose.ui.input.pointer.PointerInputChange?) = ch == null || !ch.pressed && ch.isConsumed
+
+/** Чекає, поки палець [id] відпустять: true — на самій кнопці, false — збоку (передумали) чи дотик забрала система. */
+internal suspend fun androidx.compose.ui.input.pointer.AwaitPointerEventScope.releasedOn(id: androidx.compose.ui.input.pointer.PointerId): Boolean {
+    while (true) {
+        val p = awaitPointerEvent().changes.firstOrNull { it.id == id }
+        if (lost(p)) return false
+        if (!p!!.pressed) return p.position.x in 0f..size.width.toFloat() && p.position.y in 0f..size.height.toFloat()
+    }
+}
 
 /** Замок над мікрофоном: дужка піднімається за пальцем, на межі зачиняється з пружиною й за мить зникає. [pull] — 0..1. */
 @Composable

@@ -81,6 +81,8 @@ object Metrics {
 
     private val lock = Any()
     private var box = Box()
+    /** Вийшли чи вимкнули статистику посеред надсилання або запису: те, що почалось раніше, вже нічого не шле й не пише. */
+    @Volatile private var era = 0
     private val saving = java.util.concurrent.atomic.AtomicBoolean(false)
 
     fun init(ctx: Context) {
@@ -96,26 +98,30 @@ object Metrics {
 
     /**
      * Випадкова мітка цього телефона — щоб бачити, скількох зачепила вада, а не кого. Раніше сервер брав відбиток номера акаунта, а за ним, знаючи номер,
-     * людину можна було знайти; «анонімна» має бути справді такою (24.12.2026).
+     * людину можна було знайти; «анонімна» має бути справді такою (24.12.2026). Відгук має окрему мітку (tag_fb): людина може його підписати,
+     * і за спільною міткою підпис стояв би й під статистикою.
      */
-    fun tag(): String = synchronized(lock) { sp.getString("tag", null) ?: java.util.UUID.randomUUID().toString().take(8).also { sp.edit().putString("tag", it).apply() } }
+    fun tag(what: String = "tag"): String = synchronized(lock) { sp.getString(what, null) ?: java.util.UUID.randomUUID().toString().take(8).also { sp.edit().putString(what, it).apply() } }
     /** Вийшли з акаунта: наступна людина на цьому телефоні — інша людина. */
-    fun leave() { if (!::app.isInitialized) return; synchronized(lock) { box = Box() }; file.delete(); out.delete(); val on = sp.getBoolean("on", true); sp.edit().clear().putBoolean("on", on).putLong("since", System.currentTimeMillis()).apply() }
+    fun leave() { if (!::app.isInitialized) return; synchronized(lock) { box = Box(); era++ }; file.delete(); out.delete(); val on = sp.getBoolean("on", true); sp.edit().clear().putBoolean("on", on).putLong("since", System.currentTimeMillis()).apply() }
 
     fun setEnabled(on: Boolean) {
         enabled.value = on; sp.edit().putBoolean("on", on).apply()
-        if (!on) { synchronized(lock) { box = Box() }; file.delete(); out.delete() }
+        if (!on) { synchronized(lock) { box = Box(); era++ }; file.delete(); out.delete() }
     }
 
     /** Назва — лише з коду: латиниця, цифри й «_». Усе інше не береться: так сюди не потрапить нічиє слово, хоч би звідки покликали. */
     private val ok = Regex("[a-z0-9_]{1,32}")
     private fun put(name: String, f: Box.() -> Unit) { if (ok.matches(name)) change(f) }
     private fun change(f: Box.() -> Unit) {
-        if (!enabled.value) return
+        if (!enabled.value || hidden()) return
         synchronized(lock) { box.f() }
         // раз на хвилину: кадри рахуються щомиті, а писати на диск частіше — марна батарея; згортання однаково записує ([flush])
         if (::app.isInitialized && saving.compareAndSet(false, true)) Repo.scope.launch(Dispatchers.IO) { delay(60_000); saving.set(false); save() }
     }
+
+    /** Код під примусом: не лише не надсилаємо, а й не рахуємо — інакше воно пішло б потім разом зі справжнім. */
+    private fun hidden() = ::app.isInitialized && Repo.inDecoy
 
     /** Людина скористалась функцією (видно й у «що було перед збоєм»). */
     fun count(name: String) { Trail.add(name); tally(name) }
@@ -124,7 +130,7 @@ object Metrics {
     /** Скільки тривав крок. */
     fun time(name: String, ms: Long) { if (ms in 0..3_600_000L) put(name) { time(name, ms) } }
     /** Перший раз за весь час на цьому телефоні: з цього складається «скільки людей дійшло до першого повідомлення». */
-    fun first(name: String) { if (::app.isInitialized && enabled.value && !sp.getBoolean("1_$name", false)) { sp.edit().putBoolean("1_$name", true).apply(); tally("first_$name") } }
+    fun first(name: String) { if (::app.isInitialized && enabled.value && !hidden() && !sp.getBoolean("1_$name", false)) { sp.edit().putBoolean("1_$name", true).apply(); tally("first_$name") } }
     /** Крок із розміром: тривалість і яка це була мережа. */
     fun timing(name: String, ms: Long, extra: Map<String, Any?> = emptyMap()) {
         Trail.add(name); time(name, ms)
@@ -136,7 +142,7 @@ object Metrics {
     /** Кожен кадр: назву екрана вже очищено ([ua.dvoie.chat.ui.Frames.at]) — без зайвого розбору. */
     internal fun frame(screen: String, late: Boolean, slow: Boolean, frozen: Boolean) = change { frame(screen, late, slow, frozen) }
 
-    private fun save() { if (enabled.value) runCatching { val s = synchronized(lock) { box.json() }; val t = File(file.path + ".new"); t.writeText(s); t.renameTo(file) } }
+    private fun save() { if (enabled.value) runCatching { val mine = era; val s = synchronized(lock) { box.json() }; val t = File(file.path + ".new"); t.writeText(s); t.renameTo(file); if (mine != era) file.delete() } }
 
     /** Згорнули застосунок (чи щойно відкрили): записати й, коли пора, надіслати. Перші три дні — частіше: хто спробував і видалив, інакше лишився б невидимим. */
     fun flush() {
@@ -145,14 +151,18 @@ object Metrics {
             save()
             val now = System.currentTimeMillis()
             val gap = if (now - sp.getLong("since", now) < 3 * 86_400_000L) 10 * 60_000L else 4 * 3_600_000L
-            if (now - sp.getLong("sent", 0L) >= gap) send()
+            if (now - sp.getLong("sent", 0L) !in 0 until gap) send()   // годинник перевели назад — не чекати, доки він наздожене
         }
     }
 
     private val sending = Mutex()
+    private fun letter(p: JSONObject, env: JSONObject) = JSONObject(p.toString()).put("v", 1).put("e", env).toString()
+    /** Для тестів: що пішло б просто зараз. Нічого не надсилає й не стирає. */
+    internal suspend fun look(): List<String> { val e = env(); return synchronized(lock) { box.parts() }.map { letter(it, e) } }
     /** [post] — для тестів. Повертає, скільки звісток дійшло. */
     internal suspend fun send(post: suspend (String) -> Int = { Diag.post("use", "use", "", it, "") }): Int = sending.withLock {
         if (!enabled.value || Repo.uid == null || !Net.online.value || Repo.inDecoy) return 0   // під кодом під примусом — мовчимо: «чатів 30 → 0 → 30» видавало б його
+        val mine = era
         // спершу те, що не дійшло минулого разу; нове тим часом лежить окремо
         if (!out.exists()) {
             val b = synchronized(lock) { if (box.empty) return 0; box.also { box = Box() } }
@@ -161,7 +171,8 @@ object Metrics {
         val list = runCatching { JSONArray(out.readText()).let { a -> (0 until a.length()).map { a.getJSONObject(it) } } }.getOrNull() ?: run { out.delete(); return 0 }
         val env = env()
         for ((i, p) in list.withIndex()) {
-            val code = post(JSONObject(p.toString()).put("v", 1).put("e", env).toString())
+            if (mine != era) { out.delete(); return i }
+            val code = post(letter(p, env)); if (mine != era) { out.delete(); return i }
             if (code !in 200..299) { out.writeText(JSONArray(list.drop(i)).toString()); return i }   // решта — наступного разу
         }
         out.delete(); sp.edit().putLong("sent", System.currentTimeMillis()).apply()
@@ -186,6 +197,7 @@ object Metrics {
         put("lock") { if (ua.dvoie.chat.ui.AppLock.enabled.value) 1 else 0 }
         // чи можуть до людини дійти сповіщення: перша причина «застосунок не працює»
         put("notif") { ua.dvoie.chat.push.Notifier.health(app).let { h -> listOf(h.permission, h.channel, h.battery, h.calls, h.full, h.exact).joinToString("") { if (it) "1" else "0" } } }
+        put("bkt") { Quality.bucket(app) }   // чи притримує Android фонову роботу застосунку
         runCatching { Repo.dao.chats() }.getOrNull()?.let { l -> j.put("ch", step(l.count { !it.isGroup })); j.put("gr", step(l.count { it.isGroup })) }
         j
     }

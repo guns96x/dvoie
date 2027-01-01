@@ -1,5 +1,7 @@
 package ua.dvoie.chat.ui
 
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.border
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
@@ -174,7 +176,7 @@ fun PlanSheet(onDismiss: () -> Unit, onSend: (text: String, preview: String) -> 
     fun hm(half: Int) = "%02d:%02d".format(java.util.Locale.ROOT, half / 2 % 24, half % 2 * 30)
     GlassSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = c.card, scroll = true) {
         Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 18.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            Text(L("Коли зустрінемось?"), color = c.text, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+            SheetTitle(L("Коли зустрінемось?"))
             Box(Modifier.fillMaxWidth().clip(Rd.m).background(c.accent.copy(alpha = .10f)).padding(horizontal = 14.dp, vertical = 13.dp)) {
                 BasicTextField(what, { what = it.take(80) }, singleLine = true, textStyle = TextStyle(color = c.text, fontSize = 16.sp, fontFamily = Onest), cursorBrush = SolidColor(c.accent), modifier = Modifier.fillMaxWidth(),
                     decorationBox = { inner -> if (what.isEmpty()) Text(L("Що робимо? (можна не писати)"), color = c.secondary, fontSize = 16.sp); inner() })
@@ -186,16 +188,21 @@ fun PlanSheet(onDismiss: () -> Unit, onSend: (text: String, preview: String) -> 
             }
             Column {
                 Text(hm(from) + " – " + if (to == 48) "24:00" else hm(to), color = c.text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
-                RangeSlider(from.toFloat()..to.toFloat(), { r -> val a = Math.round(r.start); val b = Math.round(r.endInclusive); if (b - a >= 2 && (a != from || b != to)) { from = a; to = b; Haptic.tick(view) } }, valueRange = 0f..48f, steps = 47,
-                    colors = SliderDefaults.colors(thumbColor = c.accent, activeTrackColor = c.accent, inactiveTrackColor = c.accent.copy(alpha = .2f), activeTickColor = Color.Transparent, inactiveTickColor = Color.Transparent),
-                    modifier = Modifier.semantics { contentDescription = L("Проміжок часу") })
-                Text(L("Кожен позначить, коли йому зручно. Відповіді бачать усі в цій розмові."), color = c.secondary, fontSize = 13.sp, lineHeight = 17.sp)
+                // круглі повзунки: стандартні рисочки губились, і не видно було, за що тягнути
+                val knob = @Composable { Box(Modifier.size(26.dp).background(c.accent, CircleShape).border(3.dp, c.card, CircleShape)) }
+                val span = remember { androidx.compose.material3.RangeSliderState(from.toFloat(), to.toFloat(), steps = 47, trackRange = 0f..48f) }
+                RangeSlider(span, { r ->
+                    val a = Math.round(r.start); val b = Math.round(r.endInclusive)
+                    if (b - a >= 2 && (a != from || b != to)) { from = a; to = b; span.startValue = a.toFloat(); span.endValue = b.toFloat(); Haptic.tick(view) }
+                }, colors = SliderDefaults.colors(activeTrackColor = c.accent, inactiveTrackColor = c.accent.copy(alpha = .2f), activeTickColor = Color.Transparent, inactiveTickColor = Color.Transparent),
+                    startThumb = { knob() }, endThumb = { knob() }, modifier = Modifier.semantics { contentDescription = L("Проміжок часу") })
+                Text(L("Кожен позначить, коли йому зручно. Відповіді бачать усі в цій розмові."), color = c.secondary, fontSize = 13.sp, lineHeight = 18.sp)
             }
             Button({
                 val s = ms(from); val n = ((ms(to) - s) / Plan.STEP).toInt()
                 val line = L("Коли можемо? {0}, {1}–{2}", dayLower(dayLabelAhead(s)), hm(from), if (to == 48) "24:00" else hm(to))
                 Haptic.confirm(view); onSend(if (what.isBlank()) line else what.trim() + "\n" + line, Plan.json(s, n)); onDismiss()
-            }, enabled = ms(to) > System.currentTimeMillis(), colors = ButtonDefaults.buttonColors(containerColor = c.accent, contentColor = c.onAccent), modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp)) { Text(L("Запитати"), fontSize = 16.sp) }
+            }, enabled = ms(to) > System.currentTimeMillis(), colors = ButtonDefaults.buttonColors(containerColor = c.accent, contentColor = c.onAccent), modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text(L("Запитати"), fontSize = 16.sp, fontWeight = FontWeight.SemiBold) }
             Spacer(Modifier.height(4.dp))
         }
     }

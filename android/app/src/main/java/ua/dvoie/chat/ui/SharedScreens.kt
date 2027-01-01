@@ -1,5 +1,7 @@
 package ua.dvoie.chat.ui
 
+import androidx.compose.foundation.layout.wrapContentHeight
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.WindowInsets
@@ -91,11 +93,11 @@ private fun WishesHub(nav: NavController, chats: List<Chat>) {
         if (c.scenic) Spacer(Modifier.fillMaxWidth().height(210.dp).then(rememberScene(c, .68f)))
         Column(Modifier.fillMaxSize()) {
             SharedTopBar(L("Список бажань")) { nav.back() }
-            Text(L("З кожною людиною — свій список бажань."), color = if (c.scenic) c.text else c.secondary, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 16.dp))
+            Text(L("З кожною людиною — свій список бажань."), color = if (c.scenic) c.text else c.secondary, fontSize = 13.sp, lineHeight = 18.sp, modifier = Modifier.padding(horizontal = 16.dp))
             LazyColumn(Modifier.fillMaxSize().fadeBottom(WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 62.dp),
                 contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 170.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 items(sorted, key = { it.chatId }) { ch ->
-                    val sub = wl[ch.chatId]?.let { w -> L("Мої: {0} · {1}: {2}", w.count { it.mine }, ch.peerName, w.count { !it.mine }) } ?: "…"
+                    val sub = wl[ch.chatId]?.let { w -> L("Мої: {0} · {1}: {2}", w.count { it.mine }, ch.peerName, w.count { !it.mine }) }   // ще вантажиться — нікнейм, а не «…»: п'ять трикрапок виглядали недоробкою
                     Row(Modifier.animateItem().fillMaxWidth().glass(Rd.m, strong = true, depth = 10.dp)
                         .clickable { Haptic.tick(view); nav.navigate("wishes/${ch.chatId}") }.padding(14.dp),
                         verticalAlignment = Alignment.CenterVertically) {
@@ -103,7 +105,7 @@ private fun WishesHub(nav: NavController, chats: List<Chat>) {
                         Spacer(Modifier.width(12.dp))
                         Column(Modifier.weight(1f)) {
                             Text(ch.peerName, color = c.text, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            if (!c.horizon || sub != "…") Text(sub, color = c.secondary, fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            if (sub != null) Text(sub, color = c.secondary, fontSize = 13.sp, lineHeight = 18.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
                             else if (ch.peerUsername.isNotBlank()) Text("@${ch.peerUsername}", color = c.secondary, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                         Icon(Lu.ChevronRight, null, tint = c.secondary, modifier = Modifier.size(18.dp))
@@ -127,7 +129,7 @@ internal fun AddRow(icon: ImageVector, title: String, sub: String, g: List<Color
     Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 20.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(44.dp).clip(CircleShape).background(Brush.linearGradient(g)), contentAlignment = Alignment.Center) { Icon(icon, null, tint = Color.White) }
         Spacer(Modifier.width(14.dp))
-        Column { Text(title, color = c.text, fontSize = 16.sp); Text(sub, color = c.secondary, fontSize = 13.sp) }
+        Column { Text(title, color = c.text, fontSize = 16.sp); Text(sub, color = c.secondary, fontSize = 13.sp, lineHeight = 18.sp) }
     }
 }
 
@@ -156,8 +158,8 @@ private fun WishesSpace(nav: NavController, chatId: String?, peerName: String?) 
     val scope = rememberCoroutineScope()
     var loaded by remember { mutableStateOf<List<Shared.Wish>?>(null) }   // null — відповіді ще немає: «список порожній» було б неправдою
     val wishes = loaded.orEmpty()
-    var tab by remember { mutableIntStateOf(0) }
-    var edit by remember { mutableStateOf<Pair<Boolean, Shared.Wish?>?>(null) }
+    var tab by androidx.compose.runtime.saveable.rememberSaveable { mutableIntStateOf(0) }
+    var edit by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }   // "" — нове бажання, інакше його id: поворот екрана недописаної форми не закриває
     val name = peerName ?: ""
     DisposableEffect(chatId) {
         val reg = chatId?.let { id -> Shared.listenWishes(id) { loaded = it } }
@@ -174,40 +176,40 @@ private fun WishesSpace(nav: NavController, chatId: String?, peerName: String?) 
         Column(Modifier.fillMaxSize()) {
             SharedTopBar(L("Список бажань") + (peerName?.let { " · $it" } ?: "")) { nav.back() }
             if (chatId == null) { Text(L("Спершу почніть чат."), color = c.secondary, modifier = Modifier.padding(24.dp)); return@Column }
-            Row(Modifier.padding(12.dp).glass(Rd.m, strong = true, depth = 8.dp).padding(3.dp)) {
-                listOf(L("Мої бажання"), L("Бажання {0}", name)).forEachIndexed { i, l ->
+            Row(Modifier.padding(12.dp).glass(Rd.m, strong = true, depth = 8.dp).padding(3.dp).height(androidx.compose.foundation.layout.IntrinsicSize.Min)) {
+                listOf(L("Мої бажання"), L("Бажання: {0}", name)).forEachIndexed { i, l ->
                     val sel = tab == i
-                    Text(l, color = if (sel) Color.White else c.secondary, fontWeight = FontWeight.SemiBold, fontSize = 14.sp,
-                        modifier = Modifier.weight(1f).clip(RoundedCornerShape(13.dp)).background(if (sel) c.brand else SolidColor(Color.Transparent))
-                            .clickable { Haptic.tick(view); tab = i }.padding(vertical = 9.dp), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                    Text(l, color = if (sel) c.onBrand else c.secondary, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, lineHeight = 19.sp,
+                        modifier = Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(13.dp)).background(if (sel) c.brand else SolidColor(Color.Transparent))
+                            .clickable { Haptic.tick(view); tab = i }.padding(horizontal = 6.dp, vertical = 9.dp).wrapContentHeight(), textAlign = androidx.compose.ui.text.style.TextAlign.Center)   // вибрана вкладка — на всю висоту, хоч сусідня й у два рядки
                 }
             }
             Text(
                 if (tab == 0) L("Запишіть, що хотіли б отримати в подарунок. {0} бачить цей список.", name)
                 else L("Натисніть «Я подарую», щоб забронювати бажання. {0} цього не побачить.", name),
-                color = c.secondary, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 16.dp)
+                color = c.secondary, fontSize = 13.sp, lineHeight = 18.sp, modifier = Modifier.padding(horizontal = 16.dp)
             )
-            LazyColumn(contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 110.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            LazyColumn(Modifier.fillMaxSize().fadeNav(), contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 110.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (loaded == null) item { Text(L("Завантаження…"), color = c.secondary, modifier = Modifier.padding(12.dp)) }
                 else if (shown.isEmpty()) item { Text(if (tab == 0) L("Ваш список порожній. Натисніть ＋.") else L("Тут поки порожньо."), color = c.secondary, modifier = Modifier.padding(20.dp)) }
                 items(shown, key = { it.id }) { w ->
                     val d = w.data
-                    Column(Modifier.animateItem().fillMaxWidth().glass(Rd.m, strong = true, depth = 10.dp).clickable(enabled = w.mine) { edit = true to w }.padding(14.dp)) {
+                    Column(Modifier.animateItem().fillMaxWidth().glass(Rd.m, strong = true, depth = 10.dp).clickable(enabled = w.mine) { edit = w.id }.padding(14.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Box(Modifier.size(34.dp).clip(RoundedCornerShape(11.dp)).background((if (d.optBoolean("star")) Color(0xFFFF5C9C) else c.accent).copy(alpha = 0.16f)), contentAlignment = Alignment.Center) {
                                 Icon(if (d.optBoolean("star")) Lu.Heart else Lu.Gift, null, tint = if (d.optBoolean("star")) Color(0xFFFF5C9C) else c.accent, modifier = Modifier.size(18.dp))
                             }
                             Spacer(Modifier.width(8.dp))
-                            Text(d.optString("t"), color = c.text, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, modifier = Modifier.weight(1f))
+                            Text(d.optString("t"), color = c.text, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, lineHeight = 22.sp, modifier = Modifier.weight(1f))
                             if (d.optString("pr").isNotBlank()) Text(d.optString("pr"), color = c.accent, fontWeight = FontWeight.SemiBold)
                         }
-                        if (d.optString("n").isNotBlank()) Text(d.optString("n"), color = c.text, fontSize = 14.sp, modifier = Modifier.padding(top = 4.dp))
+                        if (d.optString("n").isNotBlank()) Text(d.optString("n"), color = c.text, fontSize = 14.sp, lineHeight = 19.sp, modifier = Modifier.padding(top = 4.dp))
                         if (d.optString("l").isNotBlank()) Text(L("Відкрити посилання"), color = c.accent, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
                             modifier = Modifier.padding(top = 4.dp).clickable { runCatching { uri.openUri(d.optString("l").let { if (it.startsWith("http")) it else "https://$it" }) } })
                         if (!w.mine) {
                             Spacer(Modifier.height(8.dp))
                             Text(if (w.reservedByMe) L("✓ Ви подаруєте (таємно)") else L("Я подарую"),
-                                color = if (w.reservedByMe) c.online else Color.White, fontWeight = FontWeight.SemiBold, fontSize = 14.sp,
+                                color = if (w.reservedByMe) c.online else c.onBrand, fontWeight = FontWeight.SemiBold, fontSize = 14.sp,
                                 modifier = Modifier.clip(Rd.s).background(if (w.reservedByMe) SolidColor(c.list) else c.brand)
                                     .clickable { Haptic.confirm(view); scope.launch { runCatching { Shared.reserve(chatId, w.id, !w.reservedByMe) }.onFailure { android.widget.Toast.makeText(ctx, L("Не вдалося позначити"), android.widget.Toast.LENGTH_SHORT).show() } } }
                                     .padding(horizontal = 14.dp, vertical = 8.dp))
@@ -218,17 +220,18 @@ private fun WishesSpace(nav: NavController, chatId: String?, peerName: String?) 
         }
         if (tab == 0 && chatId != null) Box(
             Modifier.align(Alignment.BottomEnd).navigationBarsPadding().padding(22.dp).size(60.dp).clip(Rd.m).background(c.addBrush)
-                .clickable { edit = true to null }, contentAlignment = Alignment.Center
+                .clickable { edit = "" }, contentAlignment = Alignment.Center
         ) { Icon(Lu.Plus, L("Додати бажання"), tint = c.onAdd) }
     }
 
-    edit?.let { (_, w) ->
+    edit?.let { id ->
+        val w = wishes.firstOrNull { it.id == id }; if (id.isNotEmpty() && w == null) return@let   // після повороту список ще вантажиться
         val d = w?.data
-        var t by remember { mutableStateOf(d?.optString("t") ?: "") }
-        var n by remember { mutableStateOf(d?.optString("n") ?: "") }
-        var l by remember { mutableStateOf(d?.optString("l") ?: "") }
-        var pr by remember { mutableStateOf(d?.optString("pr") ?: "") }
-        var star by remember { mutableStateOf(d?.optBoolean("star") ?: false) }
+        var t by androidx.compose.runtime.saveable.rememberSaveable(id) { mutableStateOf(d?.optString("t") ?: "") }
+        var n by androidx.compose.runtime.saveable.rememberSaveable(id) { mutableStateOf(d?.optString("n") ?: "") }
+        var l by androidx.compose.runtime.saveable.rememberSaveable(id) { mutableStateOf(d?.optString("l") ?: "") }
+        var pr by androidx.compose.runtime.saveable.rememberSaveable(id) { mutableStateOf(d?.optString("pr") ?: "") }
+        var star by androidx.compose.runtime.saveable.rememberSaveable(id) { mutableStateOf(d?.optBoolean("star") ?: false) }
         GlassDialog(
             onDismissRequest = { edit = null }, containerColor = c.card, scroll = false,
             title = { Text(if (w == null) L("Нове бажання") else L("Бажання")) },

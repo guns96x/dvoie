@@ -81,6 +81,13 @@ class CommonTest {
         val open = ChatView(v.raw, "cap", now + 60_001); assertEquals("таємниця", open.msgs[1].text); assertNull(open.nextOpen)
     }
 
+    /** Пошук людей: почали нове слово — знахідка попереднього вже не під пальцем; допис того самого слова її лишає. */
+    @Test fun foundFitsNewWord() {
+        val p = ua.dvoie.chat.data.Repo.Profile("u", "Олена Кравчук", "olena_k", null, "")
+        for (q in listOf("Оле", "олена", " Олена К", "@olena", "olena_k", "кравч", "олена_к")) assertTrue(q, fits(p, q))
+        for (q in listOf("Олег", "oleg", "", "  ", "@")) org.junit.Assert.assertFalse("«$q»", fits(p, q))
+    }
+
     /** Чернетка дочитується, коли чат уже відкрито: ні стертись від «глянув і вийшов», ні вернутись після надсилання вона не має. */
     @Test fun draftGate() {
         DraftGate().let { assertNull("ще не прочитали, нічого не писали — не чіпати", it.leave("")); assertEquals("написане — зберегти", "а", it.leave("а")) }

@@ -147,6 +147,7 @@ fun CompareScreen(a: Msg, b: Msg, secure: Boolean, onClose: () -> Unit) {
     Dialog(onClose, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false,
         securePolicy = if (secure) androidx.compose.ui.window.SecureFlagPolicy.SecureOn else androidx.compose.ui.window.SecureFlagPolicy.Inherit)) {
         HideWhenLocked()
+        NightBars()
         Box(Modifier.fillMaxSize().background(Color.Black).onSizeChanged { wide = it.width.toFloat().coerceAtLeast(1f) }
             .zoomGestures(zoom, shared = true)) {
             @Composable fun shot(m: Msg, clip: Modifier) = AsyncImage(File(m.localPath!!), null, contentScale = ContentScale.Fit, onSuccess = { zoom.pic = it.painter.intrinsicSize },

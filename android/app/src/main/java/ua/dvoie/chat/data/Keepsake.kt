@@ -16,11 +16,12 @@ internal object Keepsake {
     /** Файл налаштувань → які ключі стосуються контактів. Нове сховище з номерами чатів чи людей — рядок сюди (пропустили — червоніє SecurityTest). */
     private val KEEP: Map<String, (String) -> Boolean> = mapOf(
         "feel" to { k -> k in setOf("mutes", "offs", "chatPins", "pins", "gone", "aliases") }, "safety" to { _ -> true }, "blocks" to { _ -> true }, "trust" to { _ -> true },
+        "cloud" to { k -> k == "rm" },   // недостерте в хмарі: таємниці — лише власникові й зашифровано
         "sounds" to { k -> '_' in k }, "mesh" to { k -> k.startsWith("my_") || k.startsWith("peer_") || k.startsWith("sent_") },
     )
     /** Стосується стертого листування — просто прибрати. */
     private val DROP: Map<String, (String) -> Boolean> = mapOf(
-        "hopeless" to { _ -> true }, "halves" to { _ -> true }, "window" to { _ -> true }, "invite" to { k -> k == "nick" }, "lost_media" to { _ -> true }, "dying" to { _ -> true }, "passing" to { _ -> true }, "music" to { k -> k.startsWith("req_") }, "radio" to { k -> k == "invites" }, "app" to { k -> k == "voice_previews" },
+        "cloud" to Cloud::personal, "hopeless" to { _ -> true }, "halves" to { _ -> true }, "window" to { _ -> true }, "invite" to { k -> k == "nick" }, "lost_media" to { _ -> true }, "dying" to { _ -> true }, "passing" to { _ -> true }, "music" to { k -> k.startsWith("req_") }, "radio" to { k -> k == "invites" }, "app" to { k -> k == "voice_previews" },
     )
     private fun file(ctx: Context, me: String) = File(ctx.filesDir, "keep_" + java.security.MessageDigest.getInstance("SHA-256").digest(me.toByteArray()).joinToString("") { "%02x".format(it) }.take(24))
 
@@ -67,7 +68,7 @@ internal object Keepsake {
 
     /** Те, що вже прочитано в пам'ять, — перечитати. */
     private fun fresh(ctx: Context) {
-        ua.dvoie.chat.ui.Prefs.loadChats(); ua.dvoie.chat.ui.ChatSafety.init(ctx); Blocks.init(ctx)
+        Cloud.leave(); ua.dvoie.chat.ui.Prefs.loadChats(); ua.dvoie.chat.ui.ChatSafety.init(ctx); Blocks.init(ctx)
         ua.dvoie.chat.music.Music.run { requests.clear(); peerTrack.clear(); peerGame.clear(); peerSharing.clear() }
     }
 

@@ -312,18 +312,18 @@ class VoiceRecorder(private val ctx: Context) {
         private set
     @Volatile private var started = 0L
 
-    fun start(id: String) { MediaFocus.recording(); open(id) }
+    fun start(id: String) { MediaFocus.recording(); try { open(id) } catch (e: Exception) { MediaFocus.release("rec"); throw e } }
 
     // Увімкнути й зупинити мікрофон — це чекати на систему до 200 мс. У потоці екрана це завмирання, тож чат користується цими трьома:
     // усе йде по черзі в окремому потоці, відповідь — у головному.
     /** Почати запис; [onReady] — мікрофон уже пише (null) або не ввімкнувся. */
     fun begin(id: String, onReady: (Exception?) -> Unit) {
         MediaFocus.recording()
-        started = System.currentTimeMillis(); pausedTotal = 0; pausedAt = 0
+        started = System.currentTimeMillis(); pausedTotal = 0; pausedAt = 0; val asked = android.os.SystemClock.elapsedRealtime()
         lane.execute {
             file = null
             val e = try { open(id); null } catch (e: Exception) { e }
-            if (e == null) ua.dvoie.chat.data.Metrics.time("mic_start", System.currentTimeMillis() - started) else ua.dvoie.chat.data.Metrics.tally("mic_fail")
+            if (e == null) ua.dvoie.chat.data.Metrics.time("mic_start", android.os.SystemClock.elapsedRealtime() - asked) else ua.dvoie.chat.data.Metrics.tally("mic_fail")
             main.post { if (e != null) MediaFocus.release("rec"); onReady(e) }
         }
     }
@@ -342,18 +342,24 @@ class VoiceRecorder(private val ctx: Context) {
     internal companion object {
         /** Мікрофон справді пише (а не лише натиснули кнопку) — для перевірок. */
         @Volatile var live = false; private set
+        @Volatile private var noOpus = false   // до перезапуску застосунку: щоразу не пробуємо
         private val lane: java.util.concurrent.ExecutorService = java.util.concurrent.Executors.newSingleThreadExecutor { Thread(it, "voice-rec").apply { isDaemon = true } }
         private val laneCtx = lane.asCoroutineDispatcher()
         private val main = android.os.Handler(android.os.Looper.getMainLooper())
     }
 
+    /** Opus (як у Telegram) утричі легший за AAC за тієї ж якості голосу. Android 10 буває без такого кодувальника (спіймав емулятор, 31.12) — тоді пишемо AAC, а не лишаємо людину без голосових. */
     private fun open(id: String) {
-        // Opus (як у Telegram): утричі легший за AAC за тієї ж якості голосу.
-        val opus = Build.VERSION.SDK_INT >= 29
+        if (Build.VERSION.SDK_INT < 29 || noOpus) return open(id, false)
+        try { open(id, true) } catch (e: Exception) { open(id, false); noOpus = true }   // мікрофон зайнятий — не вийде і вдруге, тоді це справжня відмова
+    }
+
+    private fun open(id: String, opus: Boolean) {
         val f = File(Media.dir(ctx), if (opus) "$id.ogg" else "$id.m4a")
         val r = if (Build.VERSION.SDK_INT >= 31) MediaRecorder(ctx) else @Suppress("DEPRECATION") MediaRecorder()
         // рація з навушника: телефон у кишені, тож пише мікрофон навушника
         val head = ua.dvoie.chat.call.AudioRoutes.headMic()
+        try {
         r.setAudioSource(if (head != null) MediaRecorder.AudioSource.VOICE_COMMUNICATION else MediaRecorder.AudioSource.MIC) // звичайний мікрофон: гучніше, ніж «телефонний» режим
         if (opus) {
             r.setOutputFormat(MediaRecorder.OutputFormat.OGG)
@@ -368,7 +374,6 @@ class VoiceRecorder(private val ctx: Context) {
             r.setAudioEncodingBitRate(48000)
         }
         r.setOutputFile(f.path)
-        try {
             if (head != null && Build.VERSION.SDK_INT >= 28) r.setPreferredDevice(head)
             r.prepare()
             r.start()
@@ -521,13 +526,14 @@ object AudioPlayer {
         stop()
         // Пошкоджений чи недокачаний файл не має валити застосунок — просто кажемо, що не відтворюється
         val n = try { create(path, earpiece = false) } catch (e: Exception) {
-            val c = app
+            ua.dvoie.chat.data.Metrics.tally("play_fail"); val c = app
             if (c != null) android.os.Handler(android.os.Looper.getMainLooper()).post {
                 android.widget.Toast.makeText(c, L("Не вдалося відтворити голосове"), android.widget.Toast.LENGTH_SHORT).show()
             }
             return
         }
         n.setOnCompletionListener { onDone(id, title, chatId) }
+        n.setOnErrorListener { _, _, _ -> ua.dvoie.chat.data.Metrics.tally("play_fail"); false }   // далі система сама кличе «дограло»
         if (from > 0f) n.seekTo((n.duration * from).toInt())
         runCatching { n.playbackParams = n.playbackParams.setSpeed(_speed.value) }
         n.start()

@@ -127,7 +127,7 @@ private fun RowItem(icon: androidx.compose.ui.graphics.vector.ImageVector, title
     val c = LocalChat.current
     Row(Modifier.fillMaxWidth().then(if (pick.has(m)) Modifier.background(c.accent.copy(alpha = 0.14f)) else Modifier).pickable(pick, m, onClick).padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(44.dp).clip(if (round) CircleShape else Rd.s).background(c.brand), contentAlignment = Alignment.Center) {
-            Icon(icon, null, tint = Color.White)
+            Icon(icon, null, tint = c.onBrand)
         }
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {

@@ -83,6 +83,7 @@ fun LocationSheet(chatId: String, /** «Потрібна допомога»: з�
     // «Обрати місце на мапі»: шпилька в центрі, людина пересуває мапу під неї (місце зустрічі, адреса)
     var picking by remember { mutableStateOf(false) }
     var pickAt by remember { mutableStateOf<Pair<Double, Double>?>(null) }
+    var moving by remember { mutableStateOf(false) }; var byHand by remember { mutableStateOf(false) }   // мапа ще їде під шпилькою (і чи це палець)
     // Чому ще немає місця: null — шукаємо; "off" — геопозицію на телефоні вимкнено; "none" — не знайшли; "denied" — не дозволили
     var why by remember { mutableStateOf<String?>(null) }
     var attempt by remember { mutableStateOf(0) }
@@ -126,7 +127,8 @@ fun LocationSheet(chatId: String, /** «Потрібна допомога»: з�
                     // без доступу до геопозиції вибір починається з Києва
                     val start = l?.let { it.latitude to it.longitude } ?: pickAt ?: (50.4501 to 30.5234)
                     GeoMap(start, listOfNotNull(l?.let { MapPt(it.latitude, it.longitude, c.accent.toArgb()) }), Modifier.fillMaxSize(),
-                        onCenter = if (picking) ({ pickAt = it }) else null)
+                        onMoving = { hand -> moving = true; byHand = hand },
+                        onCenter = if (picking) ({ pickAt = it; if (moving && byHand) Haptic.tick(view); moving = false }) else null)
                     if (picking) {
                         // кінчик шпильки — рівно в центрі мапи
                         Icon(ua.dvoie.chat.ui.Lu.MapPin, null, tint = c.accent,
@@ -137,7 +139,7 @@ fun LocationSheet(chatId: String, /** «Потрібна допомога»: з�
                     if (why == null) CircularProgressIndicator(color = c.accent)
                     else {
                         Text(when (why) { "off" -> L("Геопозицію на телефоні вимкнено"); "denied" -> L("Dvoie не має доступу до геопозиції"); else -> L("Не вдалося визначити місце. У приміщенні сигнал слабкий: підійдіть до вікна") },
-                            color = c.text, fontSize = 15.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                            color = c.text, fontSize = 15.sp, lineHeight = 21.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                         Text(when (why) { "off" -> L("Увімкнути"); "denied" -> L("Дозволити"); else -> L("Спробувати ще") }, color = c.onAccent, fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
                             modifier = Modifier.padding(top = 12.dp).clip(Rd.s).background(c.accent).clickable { fix() }.padding(horizontal = 18.dp, vertical = 10.dp))
                     }
@@ -146,9 +148,10 @@ fun LocationSheet(chatId: String, /** «Потрібна допомога»: з�
             Spacer(Modifier.height(10.dp))
             if (picking) {
                 val p = pickAt
-                val sub = p?.let { pt -> loc?.let { Geo.fromYou(it.latitude to it.longitude, pt) } ?: Geo.coords(pt.first, pt.second) }
+                // поки мапа їде, під шпилькою вже інше місце, а в нас ще попереднє: кнопка надіслала б його
+                val sub = if (moving) L("Вибираємо місце…") else p?.let { pt -> loc?.let { Geo.fromYou(it.latitude to it.longitude, pt) } ?: Geo.coords(pt.first, pt.second) }
                     ?: L("Пересуньте мапу під шпильку")
-                LocOption(ua.dvoie.chat.ui.Lu.MapPin, L("Надіслати це місце"), sub, enabled = p != null) {
+                LocOption(ua.dvoie.chat.ui.Lu.MapPin, L("Надіслати це місце"), sub, enabled = p != null && !moving) {
                     val pt = p ?: return@LocOption
                     Haptic.confirm(view); Repo.sendPlace(chatId, pt.first, pt.second); onDismiss()
                 }
@@ -170,10 +173,10 @@ fun LocationSheet(chatId: String, /** «Потрібна допомога»: з�
             // Наживо в групі — етап 2 (docs/GROUPS.md): поки лише разова геопозиція
             if (!picking && !ua.dvoie.chat.data.Groups.isGroupId(chatId)) {
             Text(L("Транслювати наживо"), color = c.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 20.dp, top = 8.dp))
-            Text(L("Співрозмовник бачитиме, як ви рухаєтесь. Можна зупинити будь-коли."), color = c.secondary, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 20.dp))
+            Text(L("Співрозмовник бачитиме, як ви рухаєтесь. Можна зупинити будь-коли."), color = c.secondary, fontSize = 13.sp, lineHeight = 18.sp, modifier = Modifier.padding(horizontal = 20.dp))
             Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf(15 to L("15 хв"), 60 to L("1 год"), 480 to L("8 год")).forEach { (min, label) ->
-                    Text(label, color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 15.sp,
+                    Text(label, color = c.onBrand, fontWeight = FontWeight.SemiBold, fontSize = 15.sp,
                         modifier = Modifier.weight(1f).clip(Rd.s).background(c.brand).clickable {
                             if (!granted || !Geo.enabled(ctx)) { why = if (!granted) "denied" else "off"; fix(); return@clickable }
                             Haptic.confirm(view); Repo.startLive(chatId, min); onDismiss()
@@ -197,11 +200,11 @@ fun LocationSheet(chatId: String, /** «Потрібна допомога»: з�
 private fun LocOption(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, sub: String, enabled: Boolean, onClick: () -> Unit) {
     val c = LocalChat.current
     Row(Modifier.fillMaxWidth().clickable(enabled = enabled, onClick = onClick).padding(horizontal = 20.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(42.dp).clip(CircleShape).background(c.brand), contentAlignment = Alignment.Center) { Icon(icon, null, tint = Color.White) }
+        Box(Modifier.size(42.dp).clip(CircleShape).background(c.brand), contentAlignment = Alignment.Center) { Icon(icon, null, tint = c.onBrand) }
         Spacer(Modifier.width(14.dp))
         Column {
             Text(title, color = c.text, fontSize = 16.sp)
-            Text(sub, color = c.secondary, fontSize = 13.sp)
+            Text(sub, color = c.secondary, fontSize = 13.sp, lineHeight = 18.sp)
         }
     }
 }
@@ -294,12 +297,12 @@ fun MapScreen(nav: NavController, msgId: String) {
                 .clickable { routeOpen = true }.padding(horizontal = 22.dp, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Icon(ua.dvoie.chat.ui.Lu.Navigation, null, tint = Color.White)
+            Icon(ua.dvoie.chat.ui.Lu.Navigation, null, tint = c.onBrand)
             Spacer(Modifier.width(8.dp))
-            Text(L("Маршрут"), color = Color.White, fontWeight = FontWeight.SemiBold)
+            Text(L("Маршрут"), color = c.onBrand, fontWeight = FontWeight.SemiBold)
             // відстань від вас — щоб одразу знати, пішки чи їхати
             me?.let { l -> l.latitude to l.longitude }?.takeIf { Geo.meters(it, target) >= 50 }?.let { here ->
-                Text("  ·  " + Geo.distance(here, target), color = Color.White.copy(alpha = 0.85f))
+                Text("  ·  " + Geo.distance(here, target), color = c.onBrand.copy(alpha = 0.85f))
             }
         }
     }
@@ -372,7 +375,7 @@ fun androidx.compose.foundation.layout.BoxScope.GeoAttribution(small: Boolean = 
  */
 @Composable
 fun GeoMap(center: Pair<Double, Double>?, points: List<MapPt>, modifier: Modifier = Modifier, bottomInset: androidx.compose.ui.unit.Dp = 0.dp, texture: Boolean = true,
-           onPointClick: ((MapPt) -> Unit)? = null, onCenter: ((Pair<Double, Double>) -> Unit)? = null) {
+           onPointClick: ((MapPt) -> Unit)? = null, onMoving: (byHand: Boolean) -> Unit = {}, onCenter: ((Pair<Double, Double>) -> Unit)? = null) {
     val ctx = LocalContext.current
     val dark = LocalChat.current.dark
     val owner = androidx.lifecycle.compose.LocalLifecycleOwner.current
@@ -426,14 +429,15 @@ fun GeoMap(center: Pair<Double, Double>?, points: List<MapPt>, modifier: Modifie
         onDispose { m.removeOnMapClickListener(l) }
     }
     // вибір місця: щоразу, як мапа зупинилась, повідомляємо координати центру
-    val curCenter = androidx.compose.runtime.rememberUpdatedState(onCenter)
+    val curCenter = androidx.compose.runtime.rememberUpdatedState(onCenter); val curMoving = androidx.compose.runtime.rememberUpdatedState(onMoving)
     DisposableEffect(map) {
         val m = map ?: return@DisposableEffect onDispose { }
         val l = org.maplibre.android.maps.MapLibreMap.OnCameraIdleListener {
             m.cameraPosition.target?.let { t -> curCenter.value?.invoke(t.latitude to t.longitude) }
         }
-        m.addOnCameraIdleListener(l)
-        onDispose { m.removeOnCameraIdleListener(l) }
+        val go = org.maplibre.android.maps.MapLibreMap.OnCameraMoveStartedListener { why -> curMoving.value(why == org.maplibre.android.maps.MapLibreMap.OnCameraMoveStartedListener.REASON_API_GESTURE) }
+        m.addOnCameraIdleListener(l); m.addOnCameraMoveStartedListener(go)
+        onDispose { m.removeOnCameraIdleListener(l); m.removeOnCameraMoveStartedListener(go) }
     }
     LaunchedEffect(map, onCenter != null) {
         val m = map ?: return@LaunchedEffect
@@ -493,7 +497,7 @@ fun RouteSheet(target: Pair<Double, Double>, me: Pair<Double, Double>?, onDismis
     LaunchedEffect(Unit) { if (mine == null && Geo.hasPermission(ctx)) Geo.current(ctx)?.let { mine = it.latitude to it.longitude } }
     ua.dvoie.chat.ui.GlassSheet(onDismissRequest = onDismiss, scroll = true) {
         Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 6.dp)) {
-            Text(L("Маршрут"), fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = c.text)
+            ua.dvoie.chat.ui.SheetTitle(L("Маршрут"))
             Text(listOfNotNull(mine?.let { Geo.fromYou(it, target) }, Geo.coords(target.first, target.second).replace(",", ", "))
                 .joinToString("  ·  "), fontSize = 13.sp, color = c.secondary)
         }
@@ -536,7 +540,7 @@ private fun RouteRow(icon: android.graphics.drawable.Drawable?, vector: androidx
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
             Text(title, color = c.text, fontSize = 16.sp)
-            if (sub != null) Text(sub, color = c.secondary, fontSize = 12.sp)
+            if (sub != null) Text(sub, color = c.secondary, fontSize = 12.sp, lineHeight = 16.sp)
         }
     }
 }

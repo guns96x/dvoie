@@ -13,10 +13,12 @@ send bob Сигнал2 @R
 sleep 12
 expectnot bob Заблоковано @R
 block bob off
+screen on
 send bob Сигнал3 @R
 expect bob Розблоковано @R
 # --- «друкує…»
 expecttyping bob
+screen off
 # --- автовидалення для обох
 ttl bob 3600
 send bob Сигнал4 @R

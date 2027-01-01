@@ -75,7 +75,7 @@ object RoundPlayer {
                 if (mp === n && v.width > 0) _state.update { it.copy(videoW = v.width, videoH = v.height) }
             }
             override fun onPlaybackStateChanged(st: Int) { if (st == Player.STATE_ENDED) scope.launch { if (mp === n) ended(id) } }
-            override fun onPlayerError(e: PlaybackException) { scope.launch { if (mp === n) stop() } }
+            override fun onPlayerError(e: PlaybackException) { ua.dvoie.chat.data.Metrics.tally("play_fail"); scope.launch { if (mp === n) stop() } }
         })
         MediaFocus.take("round:$id")
         _state.value = State(id, chatId, title, true)

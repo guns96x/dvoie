@@ -1,5 +1,6 @@
 package ua.dvoie.chat.call
 
+import ua.dvoie.chat.ui.calmFont
 import ua.dvoie.chat.ui.Rd
 
 import ua.dvoie.chat.L
@@ -378,6 +379,7 @@ class CallService : Service() {
 
 /** Екран дзвінка: вхідний, вихідний, розмова (голос і відео). */
 class CallActivity : ComponentActivity() {
+    override fun attachBaseContext(base: android.content.Context) { super.attachBaseContext(base); calmFont(base) }
     private val perms = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { res ->
         // Без мікрофона не відхиляємо мовчки: людина натиснула «Прийняти». Дзвінок дзвонить далі, а ми кажемо, що треба
         if (CallManager.allowed(this)) CallManager.accept(this)
@@ -426,10 +428,10 @@ class CallActivity : ComponentActivity() {
                 val inc by CallManager.incoming.collectAsState()
                 val sess by CallManager.session.collectAsState()
                 val ended by CallManager.lastEnded.collectAsState()
-                // невдалий дзвінок — 3 с, щоб людина встигла прочитати причину; звичайне завершення — одразу
+                // є що прочитати (не з'єдналось, зайнято, не відповідає, урвалось) — 2–3 с; поклали слухавку самі — одразу
                 LaunchedEffect(inc, sess) {
                     if (inc == null && sess == null) {
-                        delay(if (ended?.endReason == "failed") 3000 else 600)
+                        delay(when (ended?.endReason) { "failed" -> 3000L; "busy_remote", "declined_remote", "timeout", "lost" -> 2000L; else -> 600L })
                         if (CallManager.incoming.value == null && CallManager.session.value == null) finish()
                     }
                 }
@@ -510,6 +512,7 @@ private fun InCall(s: CallSession, chat: Chat?) {
     val notice by s.notice.collectAsState(); val micDead by s.micDead.collectAsState()
     val weak by s.weak.collectAsState()
     LaunchedEffect(weak) { if (weak) Haptic.threshold(view) }
+    LaunchedEffect(micDead) { if (micDead) Haptic.threshold(view) }
     DisposableEffect(camOn, sharing, remoteCam, speaker, headset) { activity.proximity(!camOn && !sharing && !remoteCam && !speaker && headset == null); onDispose { } }
     LaunchedEffect(remoteCam) { if (remoteCam && !s.video) Haptic.confirm(view) }
     LaunchedEffect(notice) { if (notice != null) { delay(6000); s.notice.value = null } }
@@ -547,6 +550,9 @@ private fun InCall(s: CallSession, chat: Chat?) {
             }
             else VideoView(remote!!, mirror = false, modifier = Modifier.fillMaxSize())
         }
+        // кнопки сховались, а сказати є що: «вас не чути» чи обрив людина мовчки пропускала (Astra, 30.12)
+        if (!shownBars) (if (micDead) micBusy() else if (weak) L("Зв'язок урвався, відновлюємо…") else notice)?.let {
+            CallNote(it, Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 12.dp)) }
         if (shownBars) {
         // на світлому відео білі кнопки й напис губились би
         if (showRemote) Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Brush.verticalGradient(
@@ -566,11 +572,10 @@ private fun InCall(s: CallSession, chat: Chat?) {
             Spacer(Modifier.height(6.dp))
             Text(status, color = Color.White.copy(alpha = 0.8f), fontSize = 15.sp)
             if (watching) { Spacer(Modifier.height(4.dp)); Text(L("Показує свій екран"), color = Color.White, fontSize = 13.sp, modifier = Modifier.clip(Rd.m).background(Color(0x66000000)).padding(horizontal = 12.dp, vertical = 6.dp)) }
-            val hint = if (micDead) L("Мікрофон зайнятий іншим застосунком — вас не чути") else notice ?: if (sharing) L("Співрозмовник бачить ваш екран. Можна відкривати інші застосунки — розмова триває") else if (showRemote && !camOn && !remoteScreen) L("Вас не видно — ваша камера вимкнена") else null
+            val hint = if (micDead) micBusy() else notice ?: if (sharing) L("Співрозмовник бачить ваш екран. Можна відкривати інші застосунки — розмова триває") else if (showRemote && !camOn && !remoteScreen) L("Вас не видно — ваша камера вимкнена") else null
             if (hint != null) {
                 Spacer(Modifier.height(10.dp))
-                Text(hint, color = Color.White, fontSize = 13.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                    modifier = Modifier.padding(horizontal = 40.dp).clip(Rd.m).background(Color(0x66000000)).padding(horizontal = 12.dp, vertical = 6.dp))
+                CallNote(hint)
             }
         }
         // Своє відео — у віконці.
@@ -585,7 +590,7 @@ private fun InCall(s: CallSession, chat: Chat?) {
         if (phase == CallSession.Phase.Active) SharePill(sharing, showRemote) { Haptic.tick(view); activity.share(s, !sharing) }
         CallBar(muted, canVideo, camOn, speaker, headset != null, Modifier,
             onMute = { if (muted) Haptic.tick(view) else Haptic.confirm(view); s.toggleMute() }, onCamera = { Haptic.tick(view); activity.camera(s, !camOn) }, onSwitch = { Haptic.tick(view); s.switchCamera() },
-            onSpeaker = { Haptic.tick(view); s.toggleSpeaker() }, onEnd = { Haptic.reject(view); s.hangup("hangup") })
+            onSpeaker = { Haptic.tick(view); s.toggleSpeaker() }, onEnd = { Haptic.tick(view); s.hangup("hangup") })
         }
         }
     }
@@ -635,23 +640,39 @@ fun CallStrip(): Boolean {
 internal fun CallBar(muted: Boolean, canVideo: Boolean, camOn: Boolean, speaker: Boolean, headset: Boolean, modifier: Modifier = Modifier,
                      onMute: () -> Unit, onCamera: () -> Unit, onSwitch: () -> Unit, onSpeaker: () -> Unit, onEnd: () -> Unit) {
     val off = Color(0x33FFFFFF); val dark = Color(0xFF2A1B5E)
+    val mic = if (muted) L("Увімк. мік") else L("Вимк. мік"); val cam = if (camOn) L("Вимк. відео") else L("Увімк. відео"); val flip = L("Перемкнути"); val end = L("Завершити")
+    val out = if (!speaker && headset) L("Навушники") else L("Динамік")   // назва кнопки не міняється, увімкнено — видно з підсвічування
+    val font = labelFont(listOfNotNull(mic, cam.takeIf { canVideo }, flip.takeIf { canVideo && camOn }, out, end))
     Row(
         modifier.fillMaxWidth().navigationBarsPadding().padding(bottom = 40.dp, start = 12.dp, end = 12.dp),
         horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically
     ) {
-        CallButton(ua.dvoie.chat.ui.Lu.Mic, slash = muted, label = if (muted) L("Увімк. мік") else L("Вимк. мік"),
+        CallButton(ua.dvoie.chat.ui.Lu.Mic, slash = muted, label = mic, font = font,
             bg = if (muted) Color.White else off, iconTint = if (muted) dark else Color.White, modifier = Modifier.weight(1f), onClick = onMute)
         if (canVideo) {
-            CallButton(if (camOn) ua.dvoie.chat.ui.Lu.VideoOff else ua.dvoie.chat.ui.Lu.Video, if (camOn) L("Вимк. відео") else L("Увімк. відео"),
-                if (camOn) Color.White else off, iconTint = if (camOn) dark else Color.White, modifier = Modifier.weight(1f), onClick = onCamera)
-            if (camOn) CallButton(ua.dvoie.chat.ui.Lu.SwitchCamera, L("Перемкнути"), off, modifier = Modifier.weight(1f), onClick = onSwitch)
+            CallButton(if (camOn) ua.dvoie.chat.ui.Lu.VideoOff else ua.dvoie.chat.ui.Lu.Video, cam, font = font,
+                bg = if (camOn) Color.White else off, iconTint = if (camOn) dark else Color.White, modifier = Modifier.weight(1f), onClick = onCamera)
+            if (camOn) CallButton(ua.dvoie.chat.ui.Lu.SwitchCamera, flip, off, font = font, modifier = Modifier.weight(1f), onClick = onSwitch)
         }
         CallButton(if (speaker) ua.dvoie.chat.ui.Lu.VolumeTwo else ua.dvoie.chat.ui.Lu.PhoneCall,
-            if (!speaker && headset) L("Навушники") else L("Динамік"),   // назва кнопки не міняється, увімкнено — видно з підсвічування
-            if (speaker) Color.White else off, iconTint = if (speaker) dark else Color.White, modifier = Modifier.weight(1f), onClick = onSpeaker)
-        CallButton(ua.dvoie.chat.ui.Lu.PhoneOff, L("Завершити"), Color(0xFFFF4D67), modifier = Modifier.weight(1f), onClick = onEnd)
+            out, if (speaker) Color.White else off, font = font, iconTint = if (speaker) dark else Color.White, modifier = Modifier.weight(1f), onClick = onSpeaker)
+        CallButton(ua.dvoie.chat.ui.Lu.PhoneOff, end, Color(0xFFFF4D67), font = font, modifier = Modifier.weight(1f), onClick = onEnd)
     }
 }
+
+/** Один розмір на всі підписи, і кожен — цілком («Перемкнути», а не «Пере…»): скільки дозволяє найдовший у своїй частці ширини. */
+@Composable
+private fun labelFont(names: List<String>): androidx.compose.ui.unit.TextUnit {
+    val ruler = androidx.compose.ui.text.rememberTextMeasurer(); val most = ua.dvoie.chat.ui.spUpTo(12f, 1.4f); val style = androidx.compose.material3.LocalTextStyle.current.copy(fontSize = most)
+    val cell = with(androidx.compose.ui.platform.LocalDensity.current) { ((androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp.dp - 24.dp) / names.size - 6.dp).toPx() }
+    return remember(names, most, cell) { val wide = names.maxOf { ruler.measure(it, style, maxLines = 1).size.width }; if (wide <= cell) most else most * (cell / wide) }
+}
+
+private fun micBusy() = L("Мікрофон зайнятий іншим застосунком — вас не чути")
+
+@Composable
+private fun CallNote(text: String, modifier: Modifier = Modifier) = Text(text, color = Color.White, fontSize = 13.sp, lineHeight = 18.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+    modifier = modifier.padding(horizontal = 40.dp).clip(Rd.m).background(Color(0x99000000)).padding(horizontal = 12.dp, vertical = 6.dp))
 
 @Composable
 private fun VideoView(track: VideoTrack, mirror: Boolean, modifier: Modifier, overlay: Boolean = false, whole: Boolean = false) {
@@ -677,7 +698,7 @@ private fun VideoView(track: VideoTrack, mirror: Boolean, modifier: Modifier, ov
 
 @Composable
 private fun CallButton(
-    icon: ImageVector, label: String, bg: Color, big: Boolean = false, iconTint: Color = Color.White, modifier: Modifier = Modifier, slash: Boolean? = null, onClick: () -> Unit,
+    icon: ImageVector, label: String, bg: Color, big: Boolean = false, iconTint: Color = Color.White, modifier: Modifier = Modifier, slash: Boolean? = null, font: androidx.compose.ui.unit.TextUnit = 12.sp, onClick: () -> Unit,
 ) {
     Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
         Box(
@@ -689,6 +710,6 @@ private fun CallButton(
         }
         Spacer(Modifier.height(6.dp))
         // один рядок: з великим шрифтом підписи відбирали місце в сусідів, і «Завершити» зникала
-        Text(label, color = Color.White.copy(alpha = 0.85f), fontSize = 12.sp, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+        Text(label, color = Color.White.copy(alpha = 0.85f), fontSize = font, lineHeight = font * 2f, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
     }
 }

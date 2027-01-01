@@ -1,5 +1,6 @@
 package ua.dvoie.chat.ui
 
+import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.boundsInParent
 import androidx.compose.ui.semantics.contentDescription
@@ -304,8 +305,8 @@ private fun Modifier.onHold(label: String, skip: (androidx.compose.ui.geometry.O
 /** На що це відповідь: чиє й що там було; дотик веде до самого повідомлення. Одна для бульбашок, кружечків і стікерів. */
 @Composable
 private fun Quote(r: Msg, who: String, accent: Color, ink: Color, back: Color, modifier: Modifier, onClick: () -> Unit) = Row(
-    modifier.clip(RoundedCornerShape(6.dp)).background(back).clickable(onClickLabel = L("Показати в чаті"), onClick = onClick)) {
-    Box(Modifier.width(3.dp).height(40.dp).background(accent))
+    modifier.height(androidx.compose.foundation.layout.IntrinsicSize.Min).clip(RoundedCornerShape(6.dp)).background(back).clickable(onClickLabel = L("Показати в чаті"), onClick = onClick)) {
+    Box(Modifier.width(3.dp).fillMaxHeight().background(accent))   // риска — на всю цитату: з великим шрифтом вона була коротша за текст
     Column(Modifier.padding(horizontal = 8.dp, vertical = 3.dp)) {
         Text(who, color = accent, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Text(Notifier.preview(r), color = ink, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -343,7 +344,8 @@ fun Bubble(
     val drag = remember { Animatable(0f) }
     val density = LocalDensity.current
     val limit = with(density) { 72.dp.toPx() }
-    val trigger = with(density) { 56.dp.toPx() }
+    // одноразове змахом закривається (і стирається), а не цитується: межа далі, і значок — хрестик, а не стрілка (Astra, 30.12)
+    val trigger = with(density) { (if (m.once) 72.dp else 56.dp).toPx() }
     val meta = if (out) c.metaOut else c.metaIn
     val isMedia = !m.once && (m.type == "image" || m.type == "video" || m.type == "gif")
     val bigEmoji = !m.once && m.type == "text" && reply == null && isEmojiOnly(m.text)
@@ -397,22 +399,23 @@ fun Bubble(
             )
             .pointerInput(m.id, selecting) {
                 if (selecting) return@pointerInput
-                var fired = false
+                var fired = false; var stiff = false   // закрите одноразове змах не бере: стирати ще нічого
                 detectHorizontalDragGestures(
-                    onDragStart = { fired = false; pull[0] = drag.value },
+                    onDragStart = { fired = false; pull[0] = drag.value; stiff = m.once && !Once.isOpen(m.id) },
                     onDragEnd = {
-                        if (drag.value <= -trigger) onSwipeReply(m) else if (drag.value >= trigger) fix?.invoke(fresher)
+                        if (fired) { if (drag.value < 0f) onSwipeReply(m) else fix?.invoke(fresher) }
                         scope.launch { ready.animateTo(0f) }
                         scope.launch { drag.animateTo(0f, androidx.compose.animation.core.spring(dampingRatio = 0.5f, stiffness = 420f)) }
                     },
                     onDragCancel = { scope.launch { ready.animateTo(0f) }; scope.launch { drag.animateTo(0f) } },
                     onHorizontalDrag = { ch, dx ->
                         ch.consume()
+                        if (stiff) return@detectHorizontalDragGestures
                         pull[0] = (pull[0] + dx).let { if (fix == null) it.coerceAtMost(0f) else it }
                         val far = kotlin.math.abs(pull[0]); val over = (far - trigger).coerceAtLeast(0f)
                         val v = kotlin.math.sign(pull[0]) * if (over == 0f) far else trigger + (limit * 1.5f - trigger) * (1f - 1f / (1f + over / (limit * 1.6f)))
                         if (!fired && kotlin.math.abs(v) >= trigger) { fired = true; Haptic.threshold(swipeView); scope.launch { ready.animateTo(1f, androidx.compose.animation.core.spring(dampingRatio = 0.35f, stiffness = 600f)) } }
-                        else if (fired && kotlin.math.abs(v) < trigger) { fired = false; scope.launch { ready.animateTo(0f) } }
+                        else if (fired && kotlin.math.abs(v) < trigger * 0.82f) { fired = false; scope.launch { ready.animateTo(0f) } }
                         scope.launch { drag.snapTo(v) }
                     }
                 )
@@ -445,7 +448,7 @@ fun Bubble(
                     val s = 0.5f + 0.4f * k + 0.25f * ready.value; scaleX = s; scaleY = s; rotationZ = (1f - k) * 60f
                 }.clip(CircleShape).background(androidx.compose.ui.graphics.lerp(c.chip.copy(alpha = 1f), c.accent, ready.value.coerceIn(0f, 1f))),
             contentAlignment = Alignment.Center
-        ) { Icon(Lu.Reply, null, tint = Color.White, modifier = Modifier.size(18.dp)) }
+        ) { Icon(if (m.once) Lu.X else Lu.Reply, null, tint = Color.White, modifier = Modifier.size(18.dp)) }
         if (pulling && onSwipeEdit != null) Box(
             Modifier.align(Alignment.CenterStart).padding(start = 12.dp).size(32.dp)
                 .graphicsLayer {
@@ -542,7 +545,7 @@ fun Bubble(
                 Column(Modifier.padding(if (isMedia && m.text == null && reply == null) 2.dp else 0.dp)) {
                     // одноразове — лише обкладинка; вміст відкривається у вікні без скріншотів (OnceViewer)
                     if (m.once) OnceContent(m, out, accent, if (out) c.textOut else c.text, meta) else Column {
-                    if (reply != null) Quote(reply, asked(reply), accent, if (out) c.textOut else c.text, accent.copy(alpha = if (out) 0.18f else 0.10f), Modifier.padding(start = 6.dp, end = 6.dp, top = 6.dp)) { onReplyClick(reply.id) }
+                    if (reply != null) Quote(reply, asked(reply), accent, if (out) c.textOut else c.text, if (out) c.quoteOut else accent.copy(alpha = 0.10f), Modifier.padding(start = 6.dp, end = 6.dp, top = 6.dp)) { onReplyClick(reply.id) }
                     CapsuleOpenedLabel(m, accent)
                     ForwardedLabel(m, accent)
                     when (m.type) {
@@ -720,7 +723,7 @@ private fun VoiceContent(m: Msg, out: Boolean, title: String = "") {
         Column(Modifier.width(androidx.compose.foundation.layout.IntrinsicSize.Max)) {
             val view = LocalView.current
             Waveform(
-                m.waveform, m.id, { st?.value?.takeIf { it.id == m.id }?.progress ?: 0f }, accent, accent.copy(alpha = 0.35f), m.durationMs,
+                m.waveform, m.id, { st?.value?.takeIf { it.id == m.id }?.progress ?: 0f }, accent, accent.copy(alpha = 0.5f), m.durationMs,
                 onSeek = { f -> if (ready) AudioPlayer.seek(m.id, m.localPath!!, f, title, m.chatId) },
             )
             Spacer(Modifier.height(1.dp))
@@ -772,6 +775,13 @@ fun encodeWaveform(samples: List<Float>): String? {
     }
 }
 
+/** Підпис над пальцем, що веде по хвилі: не виходить за край екрана. */
+private class OverFinger : androidx.compose.ui.window.PopupPositionProvider {
+    var x by mutableIntStateOf(0)
+    override fun calculatePosition(anchorBounds: androidx.compose.ui.unit.IntRect, windowSize: androidx.compose.ui.unit.IntSize, layoutDirection: androidx.compose.ui.unit.LayoutDirection, popupContentSize: androidx.compose.ui.unit.IntSize) =
+        androidx.compose.ui.unit.IntOffset((anchorBounds.left + x - popupContentSize.width / 2).coerceIn(0, max(0, windowSize.width - popupContentSize.width)), max(0, anchorBounds.top - popupContentSize.height * 3 / 2))
+}
+
 /** [progress] — лямбдою: поки голосове грає, хвиля лише перемальовується, без перебудови й розкладки. */
 @Composable
 internal fun Waveform(code: String?, seed: String, progress: () -> Float, active: Color, inactive: Color, durationMs: Long, onSeek: (Float) -> Unit) {
@@ -794,9 +804,9 @@ internal fun Waveform(code: String?, seed: String, progress: () -> Float, active
     Box(
         Modifier.layout { me, cs -> val up = 4.dp.roundToPx(); val full = 42.dp.roundToPx(); val p = me.measure(cs.copy(minHeight = full, maxHeight = full)); layout(p.width, 20.dp.roundToPx()) { p.place(0, -up) } }
             .pointerInput(bars.size) {
-                var lastBar = -1
+                var lastBar = -1; var ten = -1L
                 detectHorizontalDragGestures(
-                    onDragStart = { o -> dragFrac = (o.x / widthPx).coerceIn(0f, 1f); lastBar = -1 },
+                    onDragStart = { o -> dragFrac = (o.x / widthPx).coerceIn(0f, 1f); lastBar = -1; ten = (dragFrac!! * durationMs / 10_000).toLong() },
                     onDragEnd = { dragFrac?.let(send); dragFrac = null },
                     onDragCancel = { dragFrac = null },
                     onHorizontalDrag = { ch, dx ->
@@ -805,10 +815,18 @@ internal fun Waveform(code: String?, seed: String, progress: () -> Float, active
                         dragFrac = f
                         val bar = (f * bars.size).toInt()
                         val now = android.os.SystemClock.uptimeMillis()
-                        if (bar != lastBar && now - felt > 48) { lastBar = bar; felt = now; Haptic.tick(view) }   // швидкий рух — «шестерня», а не дзижчання
+                        val t = (f * durationMs / 10_000).toLong()
+                        if (t != ten) { ten = t; lastBar = bar; felt = now; Haptic.threshold(view) }   // кожні 10 секунд — чіткіший відгук
+                        else if (bar != lastBar && now - felt > 48) { lastBar = bar; felt = now; Haptic.tick(view) }   // швидкий рух — «шестерня», а не дзижчання
                     }
                 )
             }) {
+    // де саме відпустимо: час унизу бульбашки палець закриває, тож показуємо над ним
+    dragFrac?.let { f -> if (durationMs > 0) androidx.compose.ui.window.Popup(popupPositionProvider = remember { OverFinger() }.also { it.x = (f * widthPx).toInt() }, properties = androidx.compose.ui.window.PopupProperties(focusable = false)) {
+        val c = LocalChat.current
+        Text(durText((f * durationMs).toLong()) + " / " + durText(durationMs), color = c.text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
+            modifier = Modifier.clip(Rd.s).background(c.card).border(1.dp, c.divider, Rd.s).padding(horizontal = 10.dp, vertical = 5.dp))
+    } }
     // одне полотно, а не 48 окремих елементів на кожне голосове: чат із голосовими гортався важко
     androidx.compose.foundation.Canvas(
         Modifier.padding(top = 4.dp).width(4.dp * bars.size).height(20.dp).onSizeChanged { widthPx = max(1, it.width) }
@@ -894,8 +912,8 @@ fun LinkCard(card: ua.dvoie.chat.data.LinkPreview.Card, out: Boolean) {
         Box(Modifier.width(3.dp).fillMaxHeight().background(accent))
         Column(Modifier.padding(8.dp)) {
             Text(card.site, color = accent, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(card.title, color = if (out) c.textOut else c.text, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            if (card.desc.isNotBlank()) Text(card.desc, color = (if (out) c.textOut else c.text).copy(alpha = 0.85f), fontSize = 13.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
+            Text(card.title, color = if (out) c.textOut else c.text, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, lineHeight = 19.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            if (card.desc.isNotBlank()) Text(card.desc, color = (if (out) c.textOut else c.text).copy(alpha = 0.85f), fontSize = 13.sp, lineHeight = 18.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
             if (shape != null) {
                 Spacer(Modifier.height(6.dp))
                 Box(Modifier.fillMaxWidth().aspectRatio(shape.coerceIn(1.2f, 2.2f)).clip(RoundedCornerShape(6.dp)).background(accent.copy(alpha = 0.08f))) {
@@ -967,7 +985,7 @@ private fun RoundGone(mine: Boolean) {
         Icon(Lu.VideoOff, null, tint = Color.White.copy(alpha = 0.8f), modifier = Modifier.size(34.dp))
         Spacer(Modifier.height(10.dp))
         Text(if (mine) L("Відео вже немає на телефоні") else L("Відео видалено з телефона"), color = Color.White.copy(alpha = 0.85f),
-            fontSize = 13.sp, lineHeight = 17.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+            fontSize = 13.sp, lineHeight = 18.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
     }
 }
 
@@ -976,7 +994,7 @@ private fun RoundGone(mine: Boolean) {
 private fun FailedRow(fileGone: Boolean, onRetry: () -> Unit) {
     val c = LocalChat.current
     Row(
-        Modifier.padding(top = 1.dp, end = 6.dp).heightIn(min = 28.dp).clip(Rd.s)
+        Modifier.padding(top = 1.dp, end = 6.dp).heightIn(min = 28.dp).clip(Rd.s).then(if (LocalOnPhoto.current) Modifier.background(c.bg.copy(alpha = .72f)) else Modifier)
             .clickable(enabled = !fileGone, onClick = onRetry).padding(horizontal = 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -997,7 +1015,7 @@ internal fun DownloadRetry(id: String) {
             contentAlignment = Alignment.Center
         ) { Icon(Lu.RefreshCw, L("Повторити"), tint = Color.White) }
         if (id in lost) Text(
-            if (ua.dvoie.chat.data.Passing.asking(id)) L("Питаємо в учасників групи.\nЗ'явиться, щойно хтось віддасть") else L("Файл недоступний.\nПопросіть надіслати ще раз"), color = Color.White, fontSize = 12.sp,
+            if (ua.dvoie.chat.data.Passing.asking(id)) L("Питаємо в учасників групи.\nЗ'явиться, щойно хтось віддасть") else L("Файл недоступний.\nПопросіть надіслати ще раз"), color = Color.White, fontSize = 12.sp, lineHeight = 16.sp,
             textAlign = androidx.compose.ui.text.style.TextAlign.Center,
             modifier = Modifier.padding(top = 6.dp).clip(Rd.s).background(LocalChat.current.scrim)
                 .padding(horizontal = 8.dp, vertical = 3.dp)
@@ -1005,10 +1023,32 @@ internal fun DownloadRetry(id: String) {
     }
 }
 
+/**
+ * Відсотки стоять на місці: інтернету немає чи зв'язок слабкий — кажемо про це під кільцем, щоб завмерле кільце не здавалось поломкою (порада Astra, 30.12.2026).
+ * [smooth] — [Repo.wire]: null — файл ще стискається, мережа ні до чого; false — відсотки йдуть великими шматками, тож зупинка нічого не означає.
+ * Напис лежить поверх і місця не займає: кільце не стрибає.
+ */
+@Composable
+internal fun WaitWhy(p: Float?, smooth: Boolean?, ring: androidx.compose.ui.unit.Dp) {
+    val online by ua.dvoie.chat.data.Net.online.collectAsState()
+    var say by remember { androidx.compose.runtime.mutableStateOf<String?>(null) }; var last by remember { androidx.compose.runtime.mutableStateOf("") }; val moved = remember { LongArray(1) }
+    androidx.compose.runtime.LaunchedEffect(p, smooth, online) {
+        val text = when { p == null || smooth == null || p >= 1f -> null; !online -> L("Чекаємо на інтернет"); smooth -> L("Слабкий зв'язок"); else -> null }
+        val now = android.os.SystemClock.elapsedRealtime(); val flows = now - moved[0] < 1_500; moved[0] = now
+        if (text == null || flows || say != text) say = null   // відсотки знову йдуть; одинокий крок на поганому зв'язку напису не гасить — інакше блимав би
+        if (text != null) { kotlinx.coroutines.delay(if (online) 5_000 else 1_800); last = text; say = text }
+    }
+    androidx.compose.animation.AnimatedVisibility(say != null, Modifier.wrapContentSize(unbounded = true).offset(y = ring / 2 + 18.dp),
+        enter = androidx.compose.animation.fadeIn(androidx.compose.animation.core.tween(140)), exit = androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(180))) {
+        Text(last, color = Color.White, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false,
+            modifier = Modifier.clip(Rd.s).background(LocalChat.current.scrim).padding(horizontal = 8.dp, vertical = 3.dp))
+    }
+}
+
 /** Кільце завантаження; коли людина вже торкнулась — ще й видно, що чекати недовго й натискати знову не треба. */
 @Composable
 internal fun WaitRing(id: String) = Column(horizontalAlignment = Alignment.CenterHorizontally) {
-    LoadRing(id, Color.White, 44.dp)
+    LoadRing(id, Color.White, 44.dp, why = ua.dvoie.chat.media.PlaySoon.wanted != id)
     if (ua.dvoie.chat.media.PlaySoon.wanted == id) Text(L("Зараз увімкнеться"), color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
         modifier = Modifier.padding(top = 8.dp).clip(Rd.s).background(LocalChat.current.scrim).padding(horizontal = 9.dp, vertical = 3.dp))
 }
@@ -1037,9 +1077,10 @@ internal fun LoadOrAsk(m: Msg, color: Color, size: androidx.compose.ui.unit.Dp) 
 }
 
 @Composable
-internal fun LoadRing(id: String, color: Color, size: androidx.compose.ui.unit.Dp) {
+internal fun LoadRing(id: String, color: Color, size: androidx.compose.ui.unit.Dp, /** Під кільцем пояснювати, чого чекаємо. */ why: Boolean = true) {
     val p = Repo.progress.at(id)
     Box(contentAlignment = Alignment.Center) {
+        if (why && size >= 34.dp) WaitWhy(p, Repo.wire.at(id), size)
         if (p != null) {
             val anim by androidx.compose.animation.core.animateFloatAsState(p, label = "lr")
             CircularProgressIndicator(progress = { anim }, color = color, strokeWidth = 2.5.dp, trackColor = color.copy(alpha = 0.25f), modifier = Modifier.size(size))
